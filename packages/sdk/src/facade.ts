@@ -1,0 +1,532 @@
+import type {EditOp, NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
+import {
+    documentToDocxBytes,
+    documentToHtml,
+    documentToMarkdown,
+    extractNodeText,
+    extractOutline,
+    findTextMatches,
+} from "@doc-office/view-doc";
+import {
+    SafeFormulaEvaluator,
+    colIndexToLabel,
+    formatCellValue,
+    parseCellRef,
+    sheetToCsv,
+    sheetsToXlsxBytes,
+} from "@doc-office/view-sheet";
+import type {EvalValue} from "@doc-office/view-sheet";
+import {
+    addShape,
+    addTextBox,
+    appendSlide,
+    appendSlideFromTemplate,
+    createShapeNode,
+    createTextBoxNode,
+    extractSlideDeck,
+    slidesToPptxBytes,
+    updateObjectFrame,
+    updateShapeStyle,
+    updateTextBoxContent,
+} from "@doc-office/view-slide";
+import type {SlideTemplateId, SlideView} from "@doc-office/view-slide";
+import {DocUnit, SheetUnit, Workspace} from "@doc-office/workspace-core";
+import {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
+import type {UnitLintReport, WorkspaceLintReport} from "./lint.js";
+import {renderDocUnitSvg, renderSheetUnitSvg, renderSlideUnitSvg, renderUnitPreview} from "./render.js";
+import type {RenderPreviewOptions, UnitVisualPreview} from "./render.js";
+
+/**
+ * High-level semantic Facade for DocOffice Docs units.
+ * Designed so AI agents and scripts edit by meaning rather than fragile numeric CRDT paths.
+ */
+export class DocFacade {
+    readonly unit: DocUnit;
+
+    constructor(unit: DocUnit) {
+        this.unit = unit;
+    }
+
+    get id(): string {
+        return this.unit.id;
+    }
+
+    readText(): string {
+        return (this.unit.readModel().children ?? []).map(c => extractNodeText(c)).join("\n");
+    }
+
+    readOutline() {
+        return extractOutline(this.unit.readModel());
+    }
+
+    readBlocks(): Array<{index: number; type: string; text: string}> {
+        return (this.unit.readModel().children ?? []).map((node, index) => ({
+            index,
+            type: node.type,
+            text: extractNodeText(node),
+        }));
+    }
+
+    appendSection(input: {
+        heading?: string;
+        level?: 1 | 2 | 3;
+        body?: string;
+        bullets?: string[];
+        callout?: {tone?: "info" | "warning" | "success" | "ai"; text: string};
+    }): this {
+        const nodes: NodeJSON[] = [];
+        if (input.heading) {
+            const hType = input.level === 1 ? "heading1" : input.level === 3 ? "heading3" : "heading2";
+            nodes.push({type: hType, runs: [{text: input.heading, marks: {}}]});
+        }
+        if (input.body) {
+            for (const para of input.body.split(/\n+/).filter(Boolean)) {
+                nodes.push({type: "paragraph", runs: [{text: para, marks: {}}]});
+            }
+        }
+        if (input.bullets?.length) {
+            nodes.push({
+                type: "list",
+                children: input.bullets.map(b => ({
+                    type: "list-item",
+                    attrs: {listType: "bullet", level: 0},
+                    runs: [{text: b, marks: {}}],
+                })),
+            });
+        }
+        if (input.callout) {
+            nodes.push({
+                type: "callout",
+                attrs: {tone: input.callout.tone ?? "ai", icon: "sparkle"},
+                children: [{type: "paragraph", runs: [{text: input.callout.text, marks: {}}]}],
+            });
+        }
+        if (nodes.length > 0) {
+            const insertAt = this.unit.readModel().children?.length ?? 0;
+            this.unit.edit([{op: "insert", at: [insertAt], content: nodes}]);
+        }
+        return this;
+    }
+
+    insertTableFromData(headers: readonly string[], rows: readonly (readonly string[])[]): this {
+        if (headers.length === 0) return this;
+        const makeCell = (text: string, bold = false): NodeJSON => ({
+            type: "cell",
+            children: [{type: "cell-body", children: [{type: "paragraph", runs: text ? [{text, marks: bold ? {bold: true} : {}}] : []}]}],
+        });
+        const tableNode: NodeJSON = {
+            type: "table",
+            attrs: {header: true},
+            children: [
+                {type: "row", children: headers.map(h => makeCell(h, true))},
+                ...rows.map(r => ({
+                    type: "row",
+                    children: headers.map((_, c) => makeCell(r[c] ?? "")),
+                })),
+            ],
+        };
+        const insertAt = this.unit.readModel().children?.length ?? 0;
+        this.unit.edit([{op: "insert", at: [insertAt], content: [tableNode]}]);
+        return this;
+    }
+
+    replaceText(find: string, replacement: string): number {
+        const model = this.unit.readModel();
+        const matches = findTextMatches(model, find);
+        if (matches.length === 0) return 0;
+        const edits: EditOp[] = [];
+        for (let i = matches.length - 1; i >= 0; i--) {
+            const m = matches[i];
+            edits.push({op: "delete", at: [m.blockIndex, m.start], count: m.end - m.start});
+            if (replacement) edits.push({op: "insert", at: [m.blockIndex, m.start], content: replacement});
+        }
+        this.unit.edit(edits);
+        return matches.length;
+    }
+
+    exportMarkdown(): string {
+        return documentToMarkdown(this.unit.readModel());
+    }
+
+    exportHtml(title = this.unit.id): string {
+        return documentToHtml(this.unit.readModel(), title);
+    }
+
+    exportDocxBytes(): Uint8Array {
+        return documentToDocxBytes(this.unit.readModel());
+    }
+
+    lint(): UnitLintReport {
+        return lintDocUnit(this.unit);
+    }
+}
+
+/**
+ * High-level semantic Facade for DocOffice Sheets units (A1 notation, table builders, safe evaluation, lint).
+ */
+export class SheetFacade {
+    readonly unit: SheetUnit;
+
+    constructor(unit: SheetUnit) {
+        this.unit = unit;
+    }
+
+    get id(): string {
+        return this.unit.id;
+    }
+
+    setCell(ref: string, valueOrFormula: string | number | boolean | null, style: SparseCellPatch = {}): this {
+        const coord = parseCellRef(ref);
+        if (!coord) throw new Error(`Invalid cell reference: ${ref}`);
+        if (typeof valueOrFormula === "string" && valueOrFormula.trim().startsWith("=")) {
+            this.unit.setCell(coord.row, coord.col, {...style, formula: valueOrFormula.trim(), value: null});
+        } else {
+            this.unit.setCell(coord.row, coord.col, {...style, formula: "", value: valueOrFormula});
+        }
+        return this;
+    }
+
+    evaluateCell(ref: string): EvalValue {
+        const coord = parseCellRef(ref);
+        if (!coord) throw new Error(`Invalid cell reference: ${ref}`);
+        return new SafeFormulaEvaluator(this.unit).evaluateCell(coord.row, coord.col);
+    }
+
+    setTable(
+        startRef: string,
+        headers: readonly string[],
+        rows: readonly (readonly (string | number | boolean | null)[])[],
+        options: {numberFormatCols?: Record<number, string>; dataBarCols?: number[]} = {},
+    ): this {
+        const start = parseCellRef(startRef);
+        if (!start) throw new Error(`Invalid start reference: ${startRef}`);
+        headers.forEach((h, c) => {
+            this.unit.setCell(start.row, start.col + c, {value: h, formula: "", bold: true, fill: "#f1f5f9"});
+        });
+        rows.forEach((row, r) => {
+            row.forEach((val, c) => {
+                const nf = options.numberFormatCols?.[c] ?? "";
+                const cf = options.dataBarCols?.includes(c) ? "databar" : "";
+                const style: SparseCellPatch = {
+                    ...(nf ? {numberFormat: nf} : {}),
+                    ...(cf ? {condFormat: cf} : {}),
+                };
+                if (typeof val === "string" && val.trim().startsWith("=")) {
+                    this.unit.setCell(start.row + 1 + r, start.col + c, {...style, formula: val.trim(), value: null});
+                } else {
+                    this.unit.setCell(start.row + 1 + r, start.col + c, {...style, formula: "", value: val});
+                }
+            });
+        });
+        return this;
+    }
+
+    readRangeEvaluated(rangeRef: string): Array<Array<{ref: string; value: EvalValue; formatted: string; formula: string}>> {
+        const [a, b] = rangeRef.split(":");
+        const s = parseCellRef(a);
+        const e = parseCellRef(b ?? a);
+        if (!s || !e) throw new Error(`Invalid range reference: ${rangeRef}`);
+        const r0 = Math.min(s.row, e.row);
+        const r1 = Math.max(s.row, e.row);
+        const c0 = Math.min(s.col, e.col);
+        const c1 = Math.max(s.col, e.col);
+        const ev = new SafeFormulaEvaluator(this.unit);
+        const grid: Array<Array<{ref: string; value: EvalValue; formatted: string; formula: string}>> = [];
+        for (let r = r0; r <= r1; r++) {
+            const rowOut: Array<{ref: string; value: EvalValue; formatted: string; formula: string}> = [];
+            for (let c = c0; c <= c1; c++) {
+                const cell = this.unit.getCell(r, c);
+                const val = ev.evaluateCell(r, c);
+                const nf = typeof cell.numberFormat === "string" ? cell.numberFormat : "";
+                rowOut.push({
+                    ref: `${colIndexToLabel(c)}${r + 1}`,
+                    value: val,
+                    formatted: formatCellValue(val, nf),
+                    formula: typeof cell.formula === "string" ? cell.formula : "",
+                });
+            }
+            grid.push(rowOut);
+        }
+        return grid;
+    }
+
+    exportCsv(): string {
+        return sheetToCsv(this.unit);
+    }
+
+    exportXlsxBytes(sheetName = "Sheet 1"): Uint8Array {
+        return sheetsToXlsxBytes([{name: sheetName, unit: this.unit}]);
+    }
+
+    lint(): UnitLintReport {
+        return lintSheetUnit(this.unit);
+    }
+}
+
+/**
+ * High-level semantic Facade for DocOffice Slides units (templates, KPI slides, layout auto-fix, lint, PPTX).
+ */
+export class SlideFacade {
+    readonly unit: DocUnit;
+
+    constructor(unit: DocUnit) {
+        this.unit = unit;
+    }
+
+    get id(): string {
+        return this.unit.id;
+    }
+
+    listSlides(): SlideView[] {
+        return extractSlideDeck(this.unit);
+    }
+
+    addSlideFromTemplate(template: SlideTemplateId): number {
+        return appendSlideFromTemplate(this.unit, template, this.listSlides().length + 1);
+    }
+
+    addKpiSlide(input: {
+        title: string;
+        cards: Array<{metric: string; label: string; fill?: string; stroke?: string}>;
+        notes?: string;
+        background?: string;
+    }): number {
+        const cards = input.cards.slice(0, 4);
+        const count = Math.max(1, cards.length);
+        const margin = 80;
+        const gap = 28;
+        const totalW = 1280 - margin * 2 - gap * (count - 1);
+        const cardW = Math.floor(totalW / count);
+        const palette = [
+            {fill: "#eff6ff", stroke: "#2563eb"},
+            {fill: "#ecfdf5", stroke: "#059669"},
+            {fill: "#ede9fe", stroke: "#7c3aed"},
+            {fill: "#fef3c7", stroke: "#d97706"},
+        ];
+        const objects: NodeJSON[] = [
+            createTextBoxNode({text: input.title, frame: {x: margin, y: 64, width: 1120, height: 84, z: 10}, bold: true}),
+            ...cards.map((card, i) => {
+                const pal = palette[i % palette.length];
+                return {
+                    type: "shape",
+                    attrs: {
+                        kind: "rectangle",
+                        frame: {x: margin + i * (cardW + gap), y: 200, width: cardW, height: 340, rotation: 0, z: i + 2},
+                        fill: card.fill ?? pal.fill,
+                        stroke: card.stroke ?? pal.stroke,
+                        label: `${card.metric}\n${card.label}`,
+                        shadow: true,
+                    },
+                };
+            }),
+        ];
+        return appendSlide(this.unit, {
+            title: input.title,
+            background: input.background ?? "#ffffff",
+            notes: input.notes ?? "",
+            objects,
+        });
+    }
+
+    addShapeWithLabel(slideIndex: number, options: {
+        kind?: "rectangle" | "ellipse" | "diamond" | "triangle";
+        label: string;
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        fill?: string;
+        stroke?: string;
+    }): number[] {
+        const slide = this.listSlides()[slideIndex];
+        if (!slide) throw new Error(`Slide index out of range: ${slideIndex}`);
+        const path = addShape(this.unit, slide.rootIndex, {
+            kind: options.kind ?? "rectangle",
+            frame: {x: options.x, y: options.y, width: options.width, height: options.height, z: slide.objects.length + 2},
+            fill: options.fill ?? "#eff6ff",
+            stroke: options.stroke ?? "#2563eb",
+        });
+        updateShapeStyle(this.unit, path, {label: options.label, shadow: true});
+        return path;
+    }
+
+    addText(slideIndex: number, text: string, frame: {x: number; y: number; width?: number; height?: number}): number[] {
+        const slide = this.listSlides()[slideIndex];
+        if (!slide) throw new Error(`Slide index out of range: ${slideIndex}`);
+        return addTextBox(this.unit, slide.rootIndex, {
+            text,
+            frame: {x: frame.x, y: frame.y, width: frame.width ?? 480, height: frame.height ?? 90, z: slide.objects.length + 10},
+        });
+    }
+
+    updateTextByMatch(slideIndex: number, matchText: string, nextText: string): boolean {
+        const slide = this.listSlides()[slideIndex];
+        if (!slide) return false;
+        const target = slide.objects.find(
+            o => (o.type === "text-box" && (o.text ?? "").includes(matchText)) || (o.type === "shape" && (o.label ?? "").includes(matchText)),
+        );
+        if (!target) return false;
+        if (target.type === "text-box") updateTextBoxContent(this.unit, target.path, nextText);
+        else updateShapeStyle(this.unit, target.path, {label: nextText});
+        return true;
+    }
+
+    /**
+     * Self-correction helper for AI agents: clamps out-of-bounds objects inside the 1280×720 canvas
+     * and nudges overlapping sibling objects apart cleanly.
+     */
+    autoFixLayout(slideIndex?: number): number {
+        const deck = this.listSlides();
+        const targets = slideIndex !== undefined ? [deck[slideIndex]].filter(Boolean) : deck;
+        let fixes = 0;
+
+        for (const slide of targets) {
+            const {width: cw, height: ch} = slide.canvas;
+            const visible = slide.objects.filter(o => !o.hidden && !o.locked);
+            const boxes = visible.map(o => ({obj: o, f: {...o.frame}}));
+
+            // 1. Clamp inside canvas + expand height if text overflows
+            for (const item of boxes) {
+                let dirty = false;
+                const txt = item.obj.type === "text-box" ? (item.obj.text ?? "") : (item.obj.label ?? "");
+                if (txt.length > 0 && item.obj.shapeKind !== "line" && item.obj.shapeKind !== "arrow") {
+                    const fontSize = item.obj.fontSize ?? (item.f.y < 180 && item.f.width > 500 ? 40 : 22);
+                    const charsPerLine = Math.max(4, Math.floor((item.f.width - 24) / (fontSize * 0.62)));
+                    const lines = txt.split("\n").reduce((acc, l) => acc + Math.max(1, Math.ceil(l.length / charsPerLine)), 0);
+                    const estH = Math.ceil(lines * fontSize * 1.38 + 20);
+                    if (estH > item.f.height + 14) {
+                        item.f.height = Math.min(ch - 32, estH);
+                        dirty = true;
+                    }
+                }
+                if (item.f.x < 16) { item.f.x = 16; dirty = true; }
+                if (item.f.y < 16) { item.f.y = 16; dirty = true; }
+                if (item.f.x + item.f.width > cw - 16) {
+                    item.f.x = Math.max(16, cw - 16 - item.f.width);
+                    dirty = true;
+                }
+                if (item.f.y + item.f.height > ch - 16) {
+                    item.f.y = Math.max(16, ch - 16 - item.f.height);
+                    dirty = true;
+                }
+                if (dirty) {
+                    updateObjectFrame(this.unit, item.obj.path, item.f);
+                    fixes++;
+                }
+            }
+
+            // 2. Push colliding non-container sibling objects apart vertically/horizontally
+            for (let i = 0; i < boxes.length; i++) {
+                for (let j = i + 1; j < boxes.length; j++) {
+                    const a = boxes[i];
+                    const b = boxes[j];
+                    if (a.obj.shapeKind === "line" || b.obj.shapeKind === "line") continue;
+                    // Skip intentional shape card containing a text-box
+                    const aContainsB =
+                        b.f.x >= a.f.x - 4 && b.f.y >= a.f.y - 4 && b.f.x + b.f.width <= a.f.x + a.f.width + 4 && b.f.y + b.f.height <= a.f.y + a.f.height + 4;
+                    const bContainsA =
+                        a.f.x >= b.f.x - 4 && a.f.y >= b.f.y - 4 && a.f.x + a.f.width <= b.f.x + b.f.width + 4 && a.f.y + a.f.height <= b.f.y + b.f.height + 4;
+                    if ((a.obj.type === "shape" && b.obj.type === "text-box" && aContainsB) || (b.obj.type === "shape" && a.obj.type === "text-box" && bContainsA)) {
+                        continue;
+                    }
+                    const ox = Math.max(0, Math.min(a.f.x + a.f.width, b.f.x + b.f.width) - Math.max(a.f.x, b.f.x));
+                    const oy = Math.max(0, Math.min(a.f.y + a.f.height, b.f.y + b.f.height) - Math.max(a.f.y, b.f.y));
+                    const minArea = Math.min(a.f.width * a.f.height, b.f.width * b.f.height);
+                    if (minArea > 0 && (ox * oy) / minArea > 0.18) {
+                        const nextY = Math.min(ch - 16 - b.f.height, a.f.y + a.f.height + 18);
+                        if (nextY !== b.f.y) {
+                            b.f.y = Math.max(16, nextY);
+                            updateObjectFrame(this.unit, b.obj.path, {y: b.f.y});
+                            fixes++;
+                        }
+                    }
+                }
+            }
+        }
+        return fixes;
+    }
+
+    exportPptxBytes(): Uint8Array {
+        return slidesToPptxBytes(this.listSlides());
+    }
+
+    lint(): UnitLintReport {
+        return lintSlideUnit(this.unit);
+    }
+
+    renderSvg(options: RenderPreviewOptions = {}): UnitVisualPreview {
+        return renderSlideUnitSvg(this.unit, options);
+    }
+}
+
+/**
+ * Isomorphic OfficeSDK Facade: identical API in Browser, Node.js, CLI, and AI Agents.
+ */
+export class OfficeSDK {
+    readonly workspace: Workspace;
+
+    constructor(workspace: Workspace) {
+        this.workspace = workspace;
+    }
+
+    listUnits() {
+        return this.workspace.listUnits();
+    }
+
+    doc(unitId: string): DocFacade {
+        const u = this.workspace.openUnit(unitId);
+        if (!(u instanceof DocUnit) || u.kind !== "doc") {
+            throw new Error(`Unit ${unitId} is not a DocUnit("doc")`);
+        }
+        return new DocFacade(u);
+    }
+
+    sheet(unitId: string): SheetFacade {
+        const u = this.workspace.openUnit(unitId);
+        if (!(u instanceof SheetUnit)) {
+            throw new Error(`Unit ${unitId} is not a SheetUnit`);
+        }
+        return new SheetFacade(u);
+    }
+
+    slide(unitId: string): SlideFacade {
+        const u = this.workspace.openUnit(unitId);
+        if (!(u instanceof DocUnit) || u.kind !== "slide") {
+            throw new Error(`Unit ${unitId} is not a Slide DocUnit("slide")`);
+        }
+        return new SlideFacade(u);
+    }
+
+    lintUnit(unitId: string): UnitLintReport {
+        const u = this.workspace.openUnit(unitId);
+        if (u instanceof SheetUnit) return lintSheetUnit(u);
+        if (u.kind === "slide") return lintSlideUnit(u);
+        return lintDocUnit(u);
+    }
+
+    lintAll(): WorkspaceLintReport {
+        const reports: UnitLintReport[] = [];
+        for (const meta of this.workspace.listUnits()) {
+            try {
+                reports.push(this.lintUnit(meta.id));
+            } catch {
+                // Skip uninitialized or unsupported unit kinds
+            }
+        }
+        const totalErrors = reports.reduce((acc, r) => acc + r.errorCount, 0);
+        const totalWarnings = reports.reduce((acc, r) => acc + r.warningCount, 0);
+        return {ok: totalErrors === 0, totalErrors, totalWarnings, reports};
+    }
+
+    renderPreview(unitId: string, options: RenderPreviewOptions = {}): UnitVisualPreview {
+        return renderUnitPreview(this.workspace, unitId, options);
+    }
+}
+
+export {renderDocUnitSvg, renderSheetUnitSvg, renderSlideUnitSvg, renderUnitPreview};
+
+export function createOffice(workspace: Workspace): OfficeSDK {
+    return new OfficeSDK(workspace);
+}
+
+export {createShapeNode, createTextBoxNode};

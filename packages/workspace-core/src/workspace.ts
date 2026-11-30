@@ -1,0 +1,294 @@
+import {Client} from "@barocss/doc-sync";
+import type {EditOp, Op, SparseCellPatch} from "@barocss/doc-sync";
+import type {SharedMap} from "@barocss/doc-sync/data";
+import {
+    WORKSPACE_META_SCHEMA,
+    schemaVersionForUnitKind,
+    treeSchemaForUnitKind,
+} from "@doc-office/schemas";
+import type {OfficeUnitKind, OfficeUnitMeta} from "@doc-office/schemas";
+import {CommandBus} from "./commands.js";
+import type {CommandContext} from "./commands.js";
+import {MemoryStorageAdapter} from "./storage.js";
+import type {StorageAdapter} from "./storage.js";
+import type {SyncHubProvider} from "./transport.js";
+import {DocUnit, SheetUnit} from "./unit.js";
+import type {OfficeUnit} from "./unit.js";
+
+const META_STORAGE_KEY = "workspace:meta";
+const META_UNIT_ID = "__workspace_meta__";
+const unitStorageKey = (unitId: string) => `unit:${unitId}`;
+
+export interface WorkspaceOptions {
+    actor: string;
+    storage?: StorageAdapter;
+    hubProvider?: SyncHubProvider;
+    restoredMetaState?: unknown;
+}
+
+export interface CreateUnitInput {
+    id?: string;
+    kind: OfficeUnitKind;
+    title: string;
+    folderId?: string | null;
+}
+
+/**
+ * Isomorphic Workspace Facade (Univer-inspired, built cleanly on @barocss/doc-sync).
+ * - Uses Client.data (CRDT SharedMap) for workspace unit registry & metadata.
+ * - Supports standalone Local mode (with StorageAdapter) and real-time Sync mode (via SyncHubProvider).
+ */
+export class Workspace {
+    readonly actor: string;
+    readonly commands = new CommandBus();
+    private readonly storage: StorageAdapter;
+    private readonly hubProvider?: SyncHubProvider;
+    private readonly metaClient: Client;
+    private readonly units = new Map<string, OfficeUnit>();
+    private readonly restoredUnitStates = new Map<string, unknown>();
+
+    constructor(options: WorkspaceOptions) {
+        this.actor = options.actor;
+        this.storage = options.storage ?? new MemoryStorageAdapter();
+        this.hubProvider = options.hubProvider;
+
+        if (options.restoredMetaState !== undefined) {
+            if (options.hubProvider) {
+                throw new Error("Restored local workspace cannot connect directly to sync without handoff");
+            }
+            this.metaClient = Client.fromState(options.restoredMetaState, {
+                schema: WORKSPACE_META_SCHEMA,
+            });
+        } else {
+            const transport = this.hubProvider?.transportFor(
+                META_UNIT_ID,
+                this.actor,
+                WORKSPACE_META_SCHEMA,
+            );
+            this.metaClient = new Client({
+                schema: WORKSPACE_META_SCHEMA,
+                actor: this.actor,
+                transport,
+            });
+            if (transport) this.metaClient.connect();
+        }
+
+        this.registerBuiltInCommands();
+    }
+
+    get mode(): "local" | "sync" {
+        return this.metaClient.mode;
+    }
+
+    private unitsMap(): SharedMap {
+        const existing = this.metaClient.data.root.get("units");
+        if (existing && typeof existing === "object" && "get" in existing && "set" in existing) {
+            return existing as SharedMap;
+        }
+        const created = this.metaClient.data.createMap();
+        this.metaClient.data.root.set("units", created);
+        return created;
+    }
+
+    private registerBuiltInCommands(): void {
+        this.commands.register<CreateUnitInput, OfficeUnit>("unit.create", input =>
+            this.createUnit(input),
+        );
+        this.commands.register<{unitId: string; title: string}, void>("unit.rename", ({unitId, title}) =>
+            this.renameUnit(unitId, title),
+        );
+        this.commands.register<{unitId: string}, void>("unit.delete", ({unitId}) =>
+            this.deleteUnit(unitId),
+        );
+        this.commands.register<{unitId: string; edits: EditOp[]}, Op[]>(
+            "doc.edit",
+            ({unitId, edits}) => {
+                const unit = this.requireDocUnit(unitId);
+                return unit.edit(edits);
+            },
+        );
+        this.commands.register<
+            {unitId: string; row: number; column: number; patch: SparseCellPatch},
+            void
+        >("sheet.setCell", ({unitId, row, column, patch}) => {
+            const unit = this.requireSheetUnit(unitId);
+            unit.setCell(row, column, patch);
+        });
+    }
+
+    async executeCommand<P, R>(
+        id: string,
+        payload: P,
+        source: CommandContext["source"] = "user",
+    ): Promise<R> {
+        return this.commands.execute<P, R>(id, payload, {actor: this.actor, source});
+    }
+
+    createUnit(input: CreateUnitInput): OfficeUnit {
+        const id = input.id ?? `${input.kind}-${crypto.randomUUID().slice(0, 8)}`;
+        if (this.units.has(id) || this.getUnitMeta(id)) {
+            throw new Error(`Unit already exists: ${id}`);
+        }
+        const now = new Date().toISOString();
+        const meta: OfficeUnitMeta = {
+            id,
+            kind: input.kind,
+            title: input.title.trim() || "Untitled",
+            folderId: input.folderId ?? null,
+            createdAt: now,
+            updatedAt: now,
+            schemaVersion: schemaVersionForUnitKind(input.kind),
+        };
+        this.unitsMap().set(id, JSON.stringify(meta));
+        return this.openUnit(id);
+    }
+
+    getUnitMeta(unitId: string): OfficeUnitMeta | null {
+        const raw = this.unitsMap().get(unitId);
+        if (typeof raw !== "string") return null;
+        return JSON.parse(raw) as OfficeUnitMeta;
+    }
+
+    listUnits(): OfficeUnitMeta[] {
+        const map = this.unitsMap();
+        const out: OfficeUnitMeta[] = [];
+        for (const [, raw] of map.entries()) {
+            if (typeof raw === "string") {
+                out.push(JSON.parse(raw) as OfficeUnitMeta);
+            }
+        }
+        return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    }
+
+    renameUnit(unitId: string, title: string): void {
+        const meta = this.getUnitMeta(unitId);
+        if (!meta) throw new Error(`Unknown unit: ${unitId}`);
+        const updated: OfficeUnitMeta = {
+            ...meta,
+            title: title.trim() || meta.title,
+            updatedAt: new Date().toISOString(),
+        };
+        this.unitsMap().set(unitId, JSON.stringify(updated));
+    }
+
+    deleteUnit(unitId: string): void {
+        const existing = this.units.get(unitId);
+        if (existing) {
+            existing.dispose();
+            this.units.delete(unitId);
+        }
+        this.restoredUnitStates.delete(unitId);
+        this.unitsMap().delete(unitId);
+    }
+
+    openUnit(unitId: string): OfficeUnit {
+        const cached = this.units.get(unitId);
+        if (cached) return cached;
+
+        const meta = this.getUnitMeta(unitId);
+        if (!meta) throw new Error(`Unknown unit: ${unitId}`);
+
+        const restored = this.restoredUnitStates.get(unitId);
+        let unit: OfficeUnit;
+        if (meta.kind === "sheet") {
+            unit = new SheetUnit({
+                id: unitId,
+                actor: this.actor,
+                restoredState: restored,
+            });
+        } else {
+            const transport = this.hubProvider
+                ? this.hubProvider.transportFor(
+                    unitId,
+                    this.actor,
+                    treeSchemaForUnitKind(meta.kind),
+                )
+                : undefined;
+            unit = new DocUnit({
+                id: unitId,
+                kind: meta.kind,
+                actor: this.actor,
+                transport,
+                restoredState: restored,
+            });
+        }
+        this.units.set(unitId, unit);
+        return unit;
+    }
+
+    requireDocUnit(unitId: string): DocUnit {
+        const unit = this.openUnit(unitId);
+        if (!(unit instanceof DocUnit)) {
+            throw new Error(`Unit ${unitId} is not a document/slide/board unit`);
+        }
+        return unit;
+    }
+
+    requireSheetUnit(unitId: string): SheetUnit {
+        const unit = this.openUnit(unitId);
+        if (!(unit instanceof SheetUnit)) {
+            throw new Error(`Unit ${unitId} is not a sheet unit`);
+        }
+        return unit;
+    }
+
+    /**
+     * Explicit local snapshot persistence (standalone / offline mode).
+     */
+    async saveLocal(): Promise<{savedUnits: string[]}> {
+        if (this.mode !== "local") {
+            throw new Error("saveLocal() is only available in local mode");
+        }
+        const metaState = this.metaClient.captureState();
+        await this.storage.set(META_STORAGE_KEY, JSON.stringify(metaState));
+        const savedUnits: string[] = [];
+        for (const [id, unit] of this.units) {
+            await this.storage.set(unitStorageKey(id), JSON.stringify(unit.captureState()));
+            savedUnits.push(id);
+        }
+        return {savedUnits};
+    }
+
+    static async openLocal(
+        storage: StorageAdapter,
+        options: {actor?: string} = {},
+    ): Promise<Workspace> {
+        const rawMeta = await storage.get(META_STORAGE_KEY);
+        if (!rawMeta) {
+            throw new Error("No saved local workspace found in storage");
+        }
+        const metaState = JSON.parse(rawMeta) as {actor?: string};
+        const ws = new Workspace({
+            actor: options.actor ?? metaState.actor ?? "local-user",
+            storage,
+            restoredMetaState: metaState,
+        });
+        for (const meta of ws.listUnits()) {
+            const rawUnit = await storage.get(unitStorageKey(meta.id));
+            if (rawUnit) {
+                ws.restoredUnitStates.set(meta.id, JSON.parse(rawUnit));
+            }
+        }
+        return ws;
+    }
+
+    async openUnitReady(unitId: string, timeoutMs = 2000): Promise<OfficeUnit> {
+        const unit = this.openUnit(unitId);
+        if (unit instanceof DocUnit) {
+            await unit.waitUntilReady(timeoutMs);
+        }
+        return unit;
+    }
+
+    dispose(options: {discardHistory?: boolean} = {}): void {
+        for (const unit of this.units.values()) {
+            if (unit instanceof DocUnit) unit.dispose(options);
+            else unit.dispose();
+        }
+        this.units.clear();
+        if (options.discardHistory && this.metaClient.mode === "sync") {
+            this.metaClient.clearHistory();
+        }
+        this.metaClient.dispose();
+    }
+}

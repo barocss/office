@@ -1,0 +1,22 @@
+import {createDataSchema} from "@barocss/doc-sync/data";
+import {schemaVersion} from "@barocss/doc-sync";
+import type {Schema} from "@barocss/doc-sync";
+
+export type OfficeUnitKind = "doc" | "sheet" | "slide" | "board";
+
+export interface OfficeUnitMeta {
+    id: string;
+    kind: OfficeUnitKind;
+    title: string;
+    folderId: string | null;
+    createdAt: string;
+    updatedAt: string;
+    schemaVersion: string;
+}
+
+/**
+ * Workspace directory/metadata schema powered by @barocss/doc-sync/data (Client.data).
+ * Keeps unit registry, folders, cross-unit links, and AI mission records in CRDT SharedMap/SharedList.
+ */
+export const WORKSPACE_META_SCHEMA: Schema = createDataSchema();
+export const WORKSPACE_META_SCHEMA_VERSION = schemaVersion(WORKSPACE_META_SCHEMA);

@@ -1,0 +1,152 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import {Client, StructuralSheet} from "@barocss/doc-sync";
+import {NodeHttpTransport} from "@barocss/doc-sync/node";
+import {OFFICE_DOC_SCHEMA, OFFICE_SHEET_SCHEMA} from "@doc-office/schemas";
+import {startOfficeServer} from "../src/server.ts";
+
+const waitFor = async (check: () => boolean, timeoutMs = 2000) => {
+    const start = Date.now();
+    while (!check()) {
+        if (Date.now() - start > timeoutMs) throw new Error("Timed out waiting for condition");
+        await new Promise(r => setTimeout(r, 15));
+    }
+};
+
+test("HTTP/SSE office server syncs two peers, serves MCP JSON-RPC, and persists across restart", async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "doc-office-srv-"));
+    const srv1 = await startOfficeServer({port: 0, dataDir});
+
+    try {
+        const alice = new Client({
+            schema: OFFICE_DOC_SCHEMA,
+            actor: "alice",
+            transport: new NodeHttpTransport("doc-live", "alice", srv1.url),
+        });
+        const bob = new Client({
+            schema: OFFICE_DOC_SCHEMA,
+            actor: "bob",
+            transport: new NodeHttpTransport("doc-live", "bob", srv1.url),
+        });
+        alice.connect();
+        bob.connect();
+
+        await waitFor(() => alice.synchronized && bob.synchronized);
+        alice.edit([{op: "insert", at: [0, 0], content: "Persisted over SSE"}]);
+
+        await waitFor(() => {
+            const run = bob.model().children?.[0]?.runs?.[0];
+            return Boolean(run && "text" in run && run.text === "Persisted over SSE");
+        });
+
+        // Verify MCP JSON-RPC 2.0 endpoint (tools/list + unit_read_slice)
+        const listRes = await fetch(`${srv1.url}/api/mcp`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "tools/list"}),
+        });
+        assert.equal(listRes.status, 200);
+        const listJson = (await listRes.json()) as {result: {tools: Array<{name: string}>}};
+        assert(listJson.result.tools.length >= 15);
+        assert(listJson.result.tools.some(t => t.name === "office_render_preview"));
+
+        // Verify headless SVG preview HTTP endpoint + MCP tool
+        const svgRes = await fetch(`${srv1.url}/api/preview/doc-live.svg?lintOverlay=1`);
+        assert.equal(svgRes.status, 200);
+        assert(svgRes.headers.get("content-type")?.includes("image/svg+xml"));
+        const svgText = await svgRes.text();
+        assert(svgText.includes("<svg"));
+        assert(svgText.includes("Persisted over SSE"));
+
+        const readRes = await fetch(`${srv1.url}/api/mcp`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 2,
+                method: "tools/call",
+                params: {name: "unit_read_slice", arguments: {unitId: "doc-live"}},
+            }),
+        });
+        const readJson = (await readRes.json()) as {result: {structuredContent: {slice: {total: number}}}};
+        assert.equal(readJson.result.structuredContent.slice.total, 1);
+
+        // Verify MCP unit_propose_edits pushes live CRDT update to connected SSE peers
+        const mcpEditRes = await fetch(`${srv1.url}/api/mcp`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 3,
+                method: "tools/call",
+                params: {
+                    name: "unit_propose_edits",
+                    arguments: {
+                        unitId: "doc-live",
+                        actor: "antigravity-mcp",
+                        docEdits: [{op: "insert", at: [1], content: [{type: "paragraph", runs: [{text: "Edited by MCP", marks: {}}]}]}],
+                    },
+                },
+            }),
+        });
+        assert.equal(mcpEditRes.status, 200);
+        await waitFor(() => {
+            const p2 = bob.model().children?.[1]?.runs?.[0];
+            return Boolean(p2 && "text" in p2 && p2.text === "Edited by MCP");
+        });
+
+        // Verify StructuralSheet sync endpoint persistence
+        const sheetA = new StructuralSheet({
+            actor: "alice",
+            sheetId: "sheet-q4",
+            rows: 1000,
+            columns: 52,
+            schema: OFFICE_SHEET_SCHEMA,
+        });
+        const ops = [
+            ...sheetA.setCell(0, 0, {value: "Revenue", bold: true}),
+            ...sheetA.setCell(0, 1, {value: 99000, formula: "=SUM(B2:B4)"}),
+        ];
+        const postSheet = await fetch(`${srv1.url}/api/sheets/sheet-q4/ops`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({ops}),
+        });
+        assert.equal(postSheet.status, 200);
+
+        alice.clearHistory();
+        bob.clearHistory();
+        alice.dispose();
+        bob.dispose();
+    } finally {
+        await srv1.close();
+    }
+
+    // Restart server on the same JSONL dataDir and verify both Doc & Sheet replay!
+    const srv2 = await startOfficeServer({port: 0, dataDir});
+    try {
+        const carol = new Client({
+            schema: OFFICE_DOC_SCHEMA,
+            actor: "carol",
+            transport: new NodeHttpTransport("doc-live", "carol", srv2.url),
+        });
+        carol.connect();
+        await waitFor(() => carol.synchronized);
+        const run = carol.model().children?.[0]?.runs?.[0];
+        assert(run && "text" in run);
+        assert.equal(run.text, "Persisted over SSE");
+
+        const restoredSheetRoom = srv2.sheets.getOrCreate("sheet-q4");
+        assert.equal(restoredSheetRoom.sheet.getCell(0, 0).value, "Revenue");
+        assert.equal(restoredSheetRoom.sheet.getCell(0, 1).formula, "=SUM(B2:B4)");
+
+        carol.clearHistory();
+        carol.dispose();
+    } finally {
+        await srv2.close();
+        fs.rmSync(dataDir, {recursive: true, force: true});
+    }
+});

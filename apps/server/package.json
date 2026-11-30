@@ -1,0 +1,17 @@
+{
+  "name": "@doc-office/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@barocss/doc-sync": "file:../../../doc-sync/packages/doc-sync",
+    "@doc-office/ai-harness": "*",
+    "@doc-office/schemas": "*",
+    "@doc-office/sdk": "*",
+    "@doc-office/workspace-core": "*"
+  }
+}

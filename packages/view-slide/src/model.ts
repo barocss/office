@@ -1,0 +1,779 @@
+import type {EditOp, NodeJSON} from "@barocss/doc-sync";
+import type {DocUnit} from "@doc-office/workspace-core";
+
+export interface SlideFrame {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    rotation: number;
+    z: number;
+}
+
+export type SlideShapeKind = "rectangle" | "ellipse" | "diamond" | "triangle" | "line" | "arrow";
+export type SlideAlignMode = "left" | "center" | "right" | "top" | "middle" | "bottom" | "distribute-h" | "distribute-v";
+export type SlideTransitionKind = "none" | "fade" | "slide" | "zoom";
+export type SlideTemplateId = "blank" | "title" | "two-column" | "comparison" | "kpi";
+
+export interface SlideObjectView {
+    /** Stable model path inside the DocUnit root (e.g. [slideChildIdx, objChildIdx]). */
+    path: number[];
+    id: string;
+    type: "text-box" | "shape" | "image" | "chart";
+    frame: SlideFrame;
+    text?: string;
+    label?: string;
+    fontSize?: number;
+    textAlign?: "left" | "center" | "right";
+    textColor?: string;
+    shapeKind?: SlideShapeKind;
+    fill?: string;
+    stroke?: string;
+    strokeWidth?: number;
+    dashed?: boolean;
+    shadow?: boolean;
+    opacity?: number;
+    radius?: number;
+    groupId?: string;
+    locked?: boolean;
+    hidden?: boolean;
+    src?: string;
+    alt?: string;
+}
+
+export interface SlideView {
+    /** Child index inside office-deck root */
+    rootIndex: number;
+    slideNumber: number;
+    title: string;
+    notes: string;
+    layout: string;
+    transition: SlideTransitionKind;
+    canvas: {
+        width: number;
+        height: number;
+        background: string;
+    };
+    objects: SlideObjectView[];
+}
+
+export interface SnapResult {
+    x: number;
+    y: number;
+    guidesX: number[];
+    guidesY: number[];
+}
+
+function readNodeText(node: NodeJSON | undefined): string {
+    if (!node) return "";
+    const parts: string[] = [];
+    if (node.runs) {
+        for (const r of node.runs) {
+            if ("text" in r) parts.push(r.text);
+        }
+    }
+    if (node.children) {
+        for (const c of node.children) {
+            const t = readNodeText(c);
+            if (t) parts.push(t);
+        }
+    }
+    return parts.join("\n");
+}
+
+function readFrame(attrs: Record<string, unknown> | undefined): SlideFrame {
+    const raw = (attrs?.frame ?? {}) as Partial<SlideFrame>;
+    return {
+        x: typeof raw.x === "number" ? raw.x : 80,
+        y: typeof raw.y === "number" ? raw.y : 80,
+        width: typeof raw.width === "number" ? raw.width : 320,
+        height: typeof raw.height === "number" ? raw.height : 120,
+        rotation: typeof raw.rotation === "number" ? raw.rotation : 0,
+        z: typeof raw.z === "number" ? raw.z : 0,
+    };
+}
+
+/**
+ * Extracts all structured slides and their absolute-positioned objects from a DocUnit("slide").
+ */
+export function extractSlideDeck(unit: DocUnit): SlideView[] {
+    const root = unit.readModel();
+    const children = root.children ?? [];
+    const slides: SlideView[] = [];
+
+    for (let rootIdx = 0; rootIdx < children.length; rootIdx++) {
+        const node = children[rootIdx];
+        if (node.type !== "slide") continue;
+
+        const canvasRaw = (node.attrs?.canvas ?? {}) as {width?: number; height?: number; background?: string};
+        const canvas = {
+            width: typeof canvasRaw.width === "number" ? canvasRaw.width : 1280,
+            height: typeof canvasRaw.height === "number" ? canvasRaw.height : 720,
+            background: typeof canvasRaw.background === "string" ? canvasRaw.background : "#ffffff",
+        };
+
+        let title = "";
+        let notes = "";
+        const objects: SlideObjectView[] = [];
+        const slideChildren = node.children ?? [];
+
+        for (let objIdx = 0; objIdx < slideChildren.length; objIdx++) {
+            const child = slideChildren[objIdx];
+            if (child.type === "slide-title") {
+                title = readNodeText(child);
+                continue;
+            }
+            if (child.type === "speaker-notes") {
+                notes = readNodeText(child);
+                continue;
+            }
+            if (
+                child.type === "text-box" ||
+                child.type === "shape" ||
+                child.type === "image" ||
+                child.type === "chart"
+            ) {
+                const path = [rootIdx, objIdx];
+                objects.push({
+                    path,
+                    id: path.join("."),
+                    type: child.type,
+                    frame: readFrame(child.attrs),
+                    text: child.type === "text-box" ? readNodeText(child) : undefined,
+                    label: typeof child.attrs?.label === "string" ? child.attrs.label : "",
+                    fontSize: typeof child.attrs?.fontSize === "number" ? child.attrs.fontSize : undefined,
+                    textAlign:
+                        child.attrs?.textAlign === "center" || child.attrs?.textAlign === "right"
+                            ? child.attrs.textAlign
+                            : "left",
+                    textColor: typeof child.attrs?.textColor === "string" ? child.attrs.textColor : undefined,
+                    shapeKind: child.type === "shape" ? ((child.attrs?.kind as SlideShapeKind) ?? "rectangle") : undefined,
+                    fill: typeof child.attrs?.fill === "string" ? child.attrs.fill : undefined,
+                    stroke: typeof child.attrs?.stroke === "string" ? child.attrs.stroke : undefined,
+                    strokeWidth: typeof child.attrs?.strokeWidth === "number" ? child.attrs.strokeWidth : 2,
+                    dashed: child.attrs?.dashed === true,
+                    shadow: child.attrs?.shadow === true,
+                    opacity: typeof child.attrs?.opacity === "number" ? child.attrs.opacity : 100,
+                    radius: typeof child.attrs?.radius === "number" ? child.attrs.radius : 12,
+                    groupId: typeof child.attrs?.groupId === "string" ? child.attrs.groupId : "",
+                    locked: child.attrs?.locked === true,
+                    hidden: child.attrs?.hidden === true,
+                    src: typeof child.attrs?.src === "string" ? child.attrs.src : undefined,
+                    alt: typeof child.attrs?.alt === "string" ? child.attrs.alt : undefined,
+                });
+            }
+        }
+
+        objects.sort((a, b) => a.frame.z - b.frame.z || a.path[1] - b.path[1]);
+        const tr = node.attrs?.transition;
+        const transition: SlideTransitionKind =
+            tr === "fade" || tr === "slide" || tr === "zoom" ? tr : "none";
+        slides.push({
+            rootIndex: rootIdx,
+            slideNumber: slides.length + 1,
+            title,
+            notes,
+            layout: typeof node.attrs?.layout === "string" ? node.attrs.layout : "blank",
+            transition,
+            canvas,
+            objects,
+        });
+    }
+
+    return slides;
+}
+
+export function createSlideNode(options: {
+    title?: string;
+    background?: string;
+    notes?: string;
+    objects?: NodeJSON[];
+} = {}): NodeJSON {
+    return {
+        type: "slide",
+        attrs: {
+            layout: "blank",
+            canvas: {
+                width: 1280,
+                height: 720,
+                background: options.background ?? "#ffffff",
+            },
+        },
+        children: [
+            {
+                type: "slide-title",
+                runs: options.title ? [{text: options.title, marks: {}}] : [],
+            },
+            ...(options.objects ?? []),
+            {
+                type: "speaker-notes",
+                children: [
+                    {
+                        type: "paragraph",
+                        runs: options.notes ? [{text: options.notes, marks: {}}] : [],
+                    },
+                ],
+            },
+        ],
+    };
+}
+
+export function createTextBoxNode(options: {
+    text: string;
+    frame: Partial<SlideFrame>;
+    bold?: boolean;
+}): NodeJSON {
+    const frame: SlideFrame = {
+        x: options.frame.x ?? 120,
+        y: options.frame.y ?? 120,
+        width: options.frame.width ?? 480,
+        height: options.frame.height ?? 110,
+        rotation: options.frame.rotation ?? 0,
+        z: options.frame.z ?? 10,
+    };
+    const lines = options.text.split("\n");
+    return {
+        type: "text-box",
+        attrs: {frame},
+        children: lines.map(line => ({
+            type: "paragraph",
+            runs: line ? [{text: line, marks: options.bold ? {bold: true} : {}}] : [],
+        })),
+    };
+}
+
+export function createShapeNode(options: {
+    kind: SlideShapeKind;
+    frame: Partial<SlideFrame>;
+    fill?: string;
+    stroke?: string;
+    opacity?: number;
+    radius?: number;
+}): NodeJSON {
+    const frame: SlideFrame = {
+        x: options.frame.x ?? 160,
+        y: options.frame.y ?? 160,
+        width: options.frame.width ?? 240,
+        height: options.frame.height ?? 140,
+        rotation: options.frame.rotation ?? 0,
+        z: options.frame.z ?? 1,
+    };
+    return {
+        type: "shape",
+        attrs: {
+            kind: options.kind,
+            frame,
+            fill: options.fill ?? "#eff6ff",
+            stroke: options.stroke ?? "#2563eb",
+            opacity: options.opacity ?? 100,
+            radius: options.radius ?? 12,
+        },
+    };
+}
+
+export function createImageNode(options: {
+    src: string;
+    alt?: string;
+    frame: Partial<SlideFrame>;
+}): NodeJSON {
+    const frame: SlideFrame = {
+        x: options.frame.x ?? 180,
+        y: options.frame.y ?? 140,
+        width: options.frame.width ?? 480,
+        height: options.frame.height ?? 280,
+        rotation: options.frame.rotation ?? 0,
+        z: options.frame.z ?? 8,
+    };
+    return {
+        type: "image",
+        attrs: {
+            src: options.src,
+            alt: options.alt ?? "Slide Image",
+            frame,
+        },
+    };
+}
+
+/**
+ * Appends a new blank (or starter) slide into the DocUnit deck.
+ */
+export function appendSlide(
+    unit: DocUnit,
+    options: {title?: string; background?: string; notes?: string; objects?: NodeJSON[]} = {},
+): number {
+    const rootChildren = unit.readModel().children ?? [];
+    const insertAt = rootChildren.length;
+    const node = createSlideNode(options);
+    unit.edit([{op: "insert", at: [insertAt], content: [node]}]);
+    return insertAt;
+}
+
+export function deleteSlide(unit: DocUnit, rootIndex: number): void {
+    unit.edit([{op: "delete", at: [rootIndex], count: 1}]);
+}
+
+function slideInsertIndex(unit: DocUnit, slideRootIndex: number): number {
+    const slide = unit.readModel().children?.[slideRootIndex];
+    const children = slide?.children ?? [];
+    // Insert right before speaker-notes (the required last child)
+    const notesIdx = children.findIndex(c => c.type === "speaker-notes");
+    return notesIdx >= 0 ? notesIdx : children.length;
+}
+
+export function addTextBox(
+    unit: DocUnit,
+    slideRootIndex: number,
+    options: {text: string; frame: Partial<SlideFrame>; bold?: boolean},
+): number[] {
+    const idx = slideInsertIndex(unit, slideRootIndex);
+    unit.edit([{op: "insert", at: [slideRootIndex, idx], content: [createTextBoxNode(options)]}]);
+    return [slideRootIndex, idx];
+}
+
+export function addShape(
+    unit: DocUnit,
+    slideRootIndex: number,
+    options: {kind: SlideShapeKind; frame: Partial<SlideFrame>; fill?: string; stroke?: string; opacity?: number; radius?: number},
+): number[] {
+    const idx = slideInsertIndex(unit, slideRootIndex);
+    unit.edit([{op: "insert", at: [slideRootIndex, idx], content: [createShapeNode(options)]}]);
+    return [slideRootIndex, idx];
+}
+
+export function addImage(
+    unit: DocUnit,
+    slideRootIndex: number,
+    options: {src: string; alt?: string; frame: Partial<SlideFrame>},
+): number[] {
+    const idx = slideInsertIndex(unit, slideRootIndex);
+    unit.edit([{op: "insert", at: [slideRootIndex, idx], content: [createImageNode(options)]}]);
+    return [slideRootIndex, idx];
+}
+
+export function duplicateSlide(unit: DocUnit, slideRootIndex: number): number {
+    const source = unit.readModel().children?.[slideRootIndex];
+    if (!source || source.type !== "slide") return slideRootIndex;
+    const cloned = structuredClone(source);
+    const insertAt = slideRootIndex + 1;
+    unit.edit([{op: "insert", at: [insertAt], content: [cloned]}]);
+    return insertAt;
+}
+
+export function cloneSlideObjectNodes(
+    unit: DocUnit,
+    objectPaths: readonly number[][],
+    offsetPx = 28,
+): NodeJSON[] {
+    const model = unit.readModel();
+    const clones: NodeJSON[] = [];
+    for (const p of objectPaths) {
+        const node = model.children?.[p[0]]?.children?.[p[1]];
+        if (!node) continue;
+        const copy = structuredClone(node);
+        const f = readFrame(copy.attrs);
+        copy.attrs = {
+            ...(copy.attrs ?? {}),
+            frame: {...f, x: f.x + offsetPx, y: f.y + offsetPx, z: f.z + 1},
+        };
+        clones.push(copy);
+    }
+    return clones;
+}
+
+export function pasteSlideObjectNodes(
+    unit: DocUnit,
+    slideRootIndex: number,
+    nodes: readonly NodeJSON[],
+): number[][] {
+    if (nodes.length === 0) return [];
+    const idx = slideInsertIndex(unit, slideRootIndex);
+    const cloned = nodes.map(n => structuredClone(n));
+    unit.edit([{op: "insert", at: [slideRootIndex, idx], content: cloned}]);
+    return cloned.map((_, i) => [slideRootIndex, idx + i]);
+}
+
+export function duplicateSlideObjects(
+    unit: DocUnit,
+    slideRootIndex: number,
+    objectPaths: readonly number[][],
+): number[][] {
+    const clones = cloneSlideObjectNodes(unit, objectPaths, 28);
+    return pasteSlideObjectNodes(unit, slideRootIndex, clones);
+}
+
+export function deleteSlideObjects(unit: DocUnit, objectPaths: readonly number[][]): void {
+    if (objectPaths.length === 0) return;
+    // Delete in descending child index order so earlier paths never shift
+    const sorted = [...objectPaths].sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0));
+    unit.edit(sorted.map(at => ({op: "delete", at, count: 1})));
+}
+
+export function updateTextBoxStyle(
+    unit: DocUnit,
+    objectPath: number[],
+    style: {fontSize?: number; textAlign?: "left" | "center" | "right"; textColor?: string},
+): void {
+    const attrs: Record<string, unknown> = {};
+    if (style.fontSize !== undefined) attrs.fontSize = Math.max(10, Math.min(140, Math.round(style.fontSize)));
+    if (style.textAlign !== undefined) attrs.textAlign = style.textAlign;
+    if (style.textColor !== undefined) attrs.textColor = style.textColor;
+    if (Object.keys(attrs).length > 0) {
+        unit.edit([{op: "update", at: objectPath, attrs}]);
+    }
+}
+
+export function alignObjects(
+    unit: DocUnit,
+    objects: readonly SlideObjectView[],
+    mode: SlideAlignMode,
+    canvasWidth = 1280,
+    canvasHeight = 720,
+): void {
+    if (objects.length === 0) return;
+    const edits: EditOp[] = [];
+    const multi = objects.length > 1;
+
+    const minX = multi ? Math.min(...objects.map(o => o.frame.x)) : 0;
+    const maxX = multi ? Math.max(...objects.map(o => o.frame.x + o.frame.width)) : canvasWidth;
+    const minY = multi ? Math.min(...objects.map(o => o.frame.y)) : 0;
+    const maxY = multi ? Math.max(...objects.map(o => o.frame.y + o.frame.height)) : canvasHeight;
+    const midX = (minX + maxX) / 2;
+    const midY = (minY + maxY) / 2;
+
+    if (mode === "distribute-h" && objects.length >= 3) {
+        const sorted = [...objects].sort((a, b) => a.frame.x - b.frame.x);
+        const totalObjW = sorted.reduce((acc, o) => acc + o.frame.width, 0);
+        const span = sorted[sorted.length - 1].frame.x + sorted[sorted.length - 1].frame.width - sorted[0].frame.x;
+        const gap = (span - totalObjW) / (sorted.length - 1);
+        let curX = sorted[0].frame.x;
+        for (const obj of sorted) {
+            edits.push({op: "update", at: obj.path, attrs: {frame: {x: Math.round(curX)}}});
+            curX += obj.frame.width + gap;
+        }
+    } else if (mode === "distribute-v" && objects.length >= 3) {
+        const sorted = [...objects].sort((a, b) => a.frame.y - b.frame.y);
+        const totalObjH = sorted.reduce((acc, o) => acc + o.frame.height, 0);
+        const span = sorted[sorted.length - 1].frame.y + sorted[sorted.length - 1].frame.height - sorted[0].frame.y;
+        const gap = (span - totalObjH) / (sorted.length - 1);
+        let curY = sorted[0].frame.y;
+        for (const obj of sorted) {
+            edits.push({op: "update", at: obj.path, attrs: {frame: {y: Math.round(curY)}}});
+            curY += obj.frame.height + gap;
+        }
+    } else {
+        for (const obj of objects) {
+            if (mode === "left") edits.push({op: "update", at: obj.path, attrs: {frame: {x: Math.round(minX)}}});
+            if (mode === "center") edits.push({op: "update", at: obj.path, attrs: {frame: {x: Math.round(midX - obj.frame.width / 2)}}});
+            if (mode === "right") edits.push({op: "update", at: obj.path, attrs: {frame: {x: Math.round(maxX - obj.frame.width)}}});
+            if (mode === "top") edits.push({op: "update", at: obj.path, attrs: {frame: {y: Math.round(minY)}}});
+            if (mode === "middle") edits.push({op: "update", at: obj.path, attrs: {frame: {y: Math.round(midY - obj.frame.height / 2)}}});
+            if (mode === "bottom") edits.push({op: "update", at: obj.path, attrs: {frame: {y: Math.round(maxY - obj.frame.height)}}});
+        }
+    }
+
+    if (edits.length > 0) unit.edit(edits);
+}
+
+export function bringToFront(unit: DocUnit, target: SlideObjectView, allObjects: readonly SlideObjectView[]): void {
+    const maxZ = Math.max(0, ...allObjects.map(o => o.frame.z));
+    updateObjectFrame(unit, target.path, {z: maxZ + 1});
+}
+
+export function sendToBack(unit: DocUnit, target: SlideObjectView, allObjects: readonly SlideObjectView[]): void {
+    const minZ = Math.min(0, ...allObjects.map(o => o.frame.z));
+    updateObjectFrame(unit, target.path, {z: minZ - 1});
+}
+
+export function updateObjectFrame(
+    unit: DocUnit,
+    objectPath: number[],
+    patch: Partial<SlideFrame>,
+): void {
+    const rounded: Partial<SlideFrame> = {};
+    if (patch.x !== undefined) rounded.x = Math.round(patch.x);
+    if (patch.y !== undefined) rounded.y = Math.round(patch.y);
+    if (patch.width !== undefined) rounded.width = Math.max(24, Math.round(patch.width));
+    if (patch.height !== undefined) rounded.height = Math.max(24, Math.round(patch.height));
+    if (patch.rotation !== undefined) rounded.rotation = Math.max(-360, Math.min(360, Math.round(patch.rotation)));
+    if (patch.z !== undefined) rounded.z = Math.round(patch.z);
+    unit.edit([{op: "update", at: objectPath, attrs: {frame: rounded}}]);
+}
+
+export function updateShapeStyle(
+    unit: DocUnit,
+    objectPath: number[],
+    style: {
+        label?: string;
+        fill?: string;
+        stroke?: string;
+        strokeWidth?: number;
+        dashed?: boolean;
+        shadow?: boolean;
+        opacity?: number;
+        radius?: number;
+    },
+): void {
+    const attrs: Record<string, unknown> = {};
+    if (style.label !== undefined) attrs.label = style.label;
+    if (style.fill !== undefined) attrs.fill = style.fill;
+    if (style.stroke !== undefined) attrs.stroke = style.stroke;
+    if (style.strokeWidth !== undefined) attrs.strokeWidth = Math.max(0, Math.min(16, Math.round(style.strokeWidth)));
+    if (style.dashed !== undefined) attrs.dashed = style.dashed;
+    if (style.shadow !== undefined) attrs.shadow = style.shadow;
+    if (style.opacity !== undefined) attrs.opacity = Math.max(10, Math.min(100, Math.round(style.opacity)));
+    if (style.radius !== undefined) attrs.radius = Math.max(0, Math.min(120, Math.round(style.radius)));
+    if (Object.keys(attrs).length > 0) {
+        unit.edit([{op: "update", at: objectPath, attrs}]);
+    }
+}
+
+export function updateObjectMeta(
+    unit: DocUnit,
+    objectPath: number[],
+    meta: {locked?: boolean; hidden?: boolean; groupId?: string; shadow?: boolean},
+): void {
+    const attrs: Record<string, unknown> = {};
+    if (meta.locked !== undefined) attrs.locked = meta.locked;
+    if (meta.hidden !== undefined) attrs.hidden = meta.hidden;
+    if (meta.groupId !== undefined) attrs.groupId = meta.groupId;
+    if (meta.shadow !== undefined) attrs.shadow = meta.shadow;
+    if (Object.keys(attrs).length > 0) {
+        unit.edit([{op: "update", at: objectPath, attrs}]);
+    }
+}
+
+export function groupSlideObjects(unit: DocUnit, objects: readonly SlideObjectView[]): string {
+    if (objects.length < 2) return "";
+    const groupId = `grp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    unit.edit(objects.map(o => ({op: "update", at: o.path, attrs: {groupId}})));
+    return groupId;
+}
+
+export function ungroupSlideObjects(unit: DocUnit, objects: readonly SlideObjectView[]): void {
+    if (objects.length === 0) return;
+    unit.edit(objects.map(o => ({op: "update", at: o.path, attrs: {groupId: ""}})));
+}
+
+export function reorderSlide(unit: DocUnit, fromRootIndex: number, toRootIndex: number): void {
+    if (fromRootIndex === toRootIndex) return;
+    const children = unit.readModel().children ?? [];
+    const target = children[fromRootIndex];
+    if (!target || target.type !== "slide") return;
+    const cloned = structuredClone(target);
+    const adjustedDest = toRootIndex > fromRootIndex ? toRootIndex : toRootIndex;
+    unit.edit([
+        {op: "delete", at: [fromRootIndex], count: 1},
+        {op: "insert", at: [adjustedDest], content: [cloned]},
+    ]);
+}
+
+export function updateSlideTransition(
+    unit: DocUnit,
+    slideRootIndex: number,
+    transition: SlideTransitionKind,
+): void {
+    unit.edit([{op: "update", at: [slideRootIndex], attrs: {transition}}]);
+}
+
+export const SLIDE_LAYOUT_TEMPLATES: ReadonlyArray<{id: SlideTemplateId; label: string; desc: string}> = [
+    {id: "blank", label: "빈 슬라이드", desc: "자유 배치 캔버스"},
+    {id: "title", label: "표지 타이틀", desc: "중앙 대제목 + 부제목"},
+    {id: "two-column", label: "2단 본문", desc: "제목 + 좌우 2컬럼 카드"},
+    {id: "comparison", label: "비교 레이아웃", desc: "Before / After 대비"},
+    {id: "kpi", label: "KPI 대시보드", desc: "핵심 지표 3카드"},
+];
+
+export function appendSlideFromTemplate(unit: DocUnit, template: SlideTemplateId, slideNumber = 1): number {
+    if (template === "title") {
+        return appendSlide(unit, {
+            title: `표지 ${slideNumber}`,
+            background: "#1e293b",
+            objects: [
+                createShapeNode({kind: "rectangle", frame: {x: 84, y: 210, width: 120, height: 10, z: 2}, fill: "#3b82f6", stroke: "#3b82f6"}),
+                createTextBoxNode({text: "프레젠테이션 대제목", frame: {x: 84, y: 246, width: 1080, height: 110, z: 10}, bold: true}),
+                createTextBoxNode({text: "부제목 또는 발표자 · 날짜를 입력하세요", frame: {x: 84, y: 374, width: 880, height: 72, z: 11}}),
+            ],
+        });
+    }
+    if (template === "two-column") {
+        return appendSlide(unit, {
+            title: `2단 슬라이드 ${slideNumber}`,
+            background: "#ffffff",
+            objects: [
+                createTextBoxNode({text: "핵심 아젠다 요약", frame: {x: 80, y: 64, width: 1120, height: 80, z: 10}, bold: true}),
+                {
+                    type: "shape",
+                    attrs: {kind: "rectangle", frame: {x: 80, y: 176, width: 540, height: 460, rotation: 0, z: 2}, fill: "#f8fafc", stroke: "#cbd5e1", label: "좌측 섹션 내용을 입력하세요", shadow: true},
+                },
+                {
+                    type: "shape",
+                    attrs: {kind: "rectangle", frame: {x: 660, y: 176, width: 540, height: 460, rotation: 0, z: 3}, fill: "#eff6ff", stroke: "#93c5fd", label: "우측 섹션 내용을 입력하세요", shadow: true},
+                },
+            ],
+        });
+    }
+    if (template === "comparison") {
+        return appendSlide(unit, {
+            title: `비교 ${slideNumber}`,
+            background: "#f8fafc",
+            objects: [
+                createTextBoxNode({text: "As-Is vs To-Be 비교", frame: {x: 80, y: 58, width: 1120, height: 76, z: 10}, bold: true}),
+                {
+                    type: "shape",
+                    attrs: {kind: "rectangle", frame: {x: 80, y: 170, width: 490, height: 450, rotation: 0, z: 2}, fill: "#fef2f2", stroke: "#f87171", label: "기존 방식 (As-Is)\n• 이중 스토어 동기화 지연\n• 수동 서식 작업", shadow: true},
+                },
+                createShapeNode({kind: "arrow", frame: {x: 590, y: 375, width: 100, height: 44, z: 6}, fill: "#2563eb", stroke: "#2563eb"}),
+                {
+                    type: "shape",
+                    attrs: {kind: "rectangle", frame: {x: 710, y: 170, width: 490, height: 450, rotation: 0, z: 3}, fill: "#ecfdf5", stroke: "#10b981", label: "DocOffice 방식 (To-Be)\n• 단일 doc-sync CRDT\n• 실시간 MCP AI 협업", shadow: true},
+                },
+            ],
+        });
+    }
+    if (template === "kpi") {
+        return appendSlide(unit, {
+            title: `KPI ${slideNumber}`,
+            background: "#ffffff",
+            objects: [
+                createTextBoxNode({text: "분기 핵심 KPI 하이라이트", frame: {x: 80, y: 64, width: 1120, height: 80, z: 10}, bold: true}),
+                {
+                    type: "shape",
+                    attrs: {kind: "rectangle", frame: {x: 80, y: 200, width: 344, height: 340, rotation: 0, z: 2}, fill: "#eff6ff", stroke: "#2563eb", label: "₩1.45억\nQ4 총 매출 (+28%)", shadow: true},
+                },
+                {
+                    type: "shape",
+                    attrs: {kind: "rectangle", frame: {x: 468, y: 200, width: 344, height: 340, rotation: 0, z: 3}, fill: "#ecfdf5", stroke: "#059669", label: "99.98%\n실시간 CRDT 동기화율", shadow: true},
+                },
+                {
+                    type: "shape",
+                    attrs: {kind: "rectangle", frame: {x: 856, y: 200, width: 344, height: 340, rotation: 0, z: 4}, fill: "#ede9fe", stroke: "#7c3aed", label: "3.4x\nAI 공동 저작 생산성", shadow: true},
+                },
+            ],
+        });
+    }
+    return appendSlide(unit, {
+        title: `슬라이드 ${slideNumber}`,
+        background: "#ffffff",
+        objects: [createTextBoxNode({text: `슬라이드 ${slideNumber} 제목`, frame: {x: 96, y: 80, width: 1088, height: 84, z: 10}, bold: true})],
+    });
+}
+
+export function updateSlideBackground(unit: DocUnit, slideRootIndex: number, background: string): void {
+    unit.edit([{op: "update", at: [slideRootIndex], attrs: {canvas: {background}}}]);
+}
+
+export function updateTextBoxContent(unit: DocUnit, objectPath: number[], nextText: string): void {
+    const model = unit.readModel();
+    const slide = model.children?.[objectPath[0]];
+    const box = slide?.children?.[objectPath[1]];
+    if (!box || box.type !== "text-box") return;
+
+    const existingLines = box.children ?? [];
+    const edits: EditOp[] = [];
+
+    // Remove extra trailing paragraphs beyond the first
+    for (let i = existingLines.length - 1; i >= 1; i--) {
+        edits.push({op: "delete", at: [...objectPath, i], count: 1});
+    }
+    const firstLen = readNodeText(existingLines[0]).length;
+    if (firstLen > 0) {
+        edits.push({op: "delete", at: [...objectPath, 0, 0], count: firstLen});
+    }
+
+    const lines = nextText.replace(/\r\n/g, "\n").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+        if (i > 0) edits.push({op: "split", at: [...objectPath, i - 1, lines[i - 1].length]});
+        if (lines[i].length > 0) {
+            edits.push({op: "insert", at: [...objectPath, i, 0], content: lines[i]});
+        }
+    }
+
+    if (edits.length > 0) unit.edit(edits);
+}
+
+export function updateSlideNotes(unit: DocUnit, slideRootIndex: number, notes: string): void {
+    const slide = unit.readModel().children?.[slideRootIndex];
+    const children = slide?.children ?? [];
+    const notesIdx = children.findIndex(c => c.type === "speaker-notes");
+    if (notesIdx < 0) return;
+
+    const notesNode = children[notesIdx];
+    const firstPara = notesNode.children?.[0];
+    const currentLen = readNodeText(firstPara).length;
+    const edits: EditOp[] = [];
+    if (currentLen > 0) edits.push({op: "delete", at: [slideRootIndex, notesIdx, 0, 0], count: currentLen});
+    if (notes.length > 0) edits.push({op: "insert", at: [slideRootIndex, notesIdx, 0, 0], content: notes});
+    if (edits.length > 0) unit.edit(edits);
+}
+
+export function deleteSlideObject(unit: DocUnit, objectPath: number[]): void {
+    unit.edit([{op: "delete", at: objectPath, count: 1}]);
+}
+
+/**
+ * Figma/Keynote-style smart alignment snapping against slide center and sibling object edges.
+ */
+export function snapFrameToGuides(
+    moving: {x: number; y: number; width: number; height: number},
+    siblings: readonly SlideObjectView[],
+    canvasWidth: number,
+    canvasHeight: number,
+    threshold = 8,
+): SnapResult {
+    const targetsX: number[] = [0, canvasWidth / 2, canvasWidth];
+    const targetsY: number[] = [0, canvasHeight / 2, canvasHeight];
+
+    for (const s of siblings) {
+        targetsX.push(s.frame.x, s.frame.x + s.frame.width / 2, s.frame.x + s.frame.width);
+        targetsY.push(s.frame.y, s.frame.y + s.frame.height / 2, s.frame.y + s.frame.height);
+    }
+
+    let snappedX = moving.x;
+    let bestDx = threshold + 1;
+    const guidesX: number[] = [];
+
+    const anchorsX = [
+        {offset: 0, pos: moving.x},
+        {offset: moving.width / 2, pos: moving.x + moving.width / 2},
+        {offset: moving.width, pos: moving.x + moving.width},
+    ];
+    for (const t of targetsX) {
+        for (const a of anchorsX) {
+            const dist = Math.abs(a.pos - t);
+            if (dist < bestDx) {
+                bestDx = dist;
+                snappedX = t - a.offset;
+                guidesX.length = 0;
+                guidesX.push(t);
+            }
+        }
+    }
+
+    let snappedY = moving.y;
+    let bestDy = threshold + 1;
+    const guidesY: number[] = [];
+
+    const anchorsY = [
+        {offset: 0, pos: moving.y},
+        {offset: moving.height / 2, pos: moving.y + moving.height / 2},
+        {offset: moving.height, pos: moving.y + moving.height},
+    ];
+    for (const t of targetsY) {
+        for (const a of anchorsY) {
+            const dist = Math.abs(a.pos - t);
+            if (dist < bestDy) {
+                bestDy = dist;
+                snappedY = t - a.offset;
+                guidesY.length = 0;
+                guidesY.push(t);
+            }
+        }
+    }
+
+    return {
+        x: Math.round(snappedX),
+        y: Math.round(snappedY),
+        guidesX: bestDx <= threshold ? guidesX : [],
+        guidesY: bestDy <= threshold ? guidesY : [],
+    };
+}

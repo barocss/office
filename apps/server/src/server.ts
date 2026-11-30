@@ -1,0 +1,316 @@
+import http from "node:http";
+import type {IncomingMessage, ServerResponse} from "node:http";
+import type {StructuralSheetOp} from "@barocss/doc-sync";
+import type {Ack, Change, Presence, ServerEvent} from "@barocss/doc-sync/sync";
+import {OfficeMcpBridge} from "./mcp.ts";
+import type {JsonRpcRequest} from "./mcp.ts";
+import {DurableSheetStore} from "./sheet-store.ts";
+import {DurableHubStore} from "./store.ts";
+
+export interface OfficeServerOptions {
+    dataDir?: string | null;
+    host?: string;
+    port?: number;
+}
+
+export interface OfficeServerHandle {
+    readonly server: http.Server;
+    readonly store: DurableHubStore;
+    readonly sheets: DurableSheetStore;
+    readonly mcp: OfficeMcpBridge;
+    readonly url: string;
+    close(): Promise<void>;
+}
+
+const MAX_BODY_BYTES = 1_048_576;
+
+function setCors(res: ServerResponse): void {
+    res.setHeader("access-control-allow-origin", "*");
+    res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+    res.setHeader(
+        "access-control-allow-headers",
+        "content-type, x-doc-sync-protocol, x-doc-sync-epoch, x-doc-sync-schema",
+    );
+}
+
+function sendJson(res: ServerResponse, status: number, payload: unknown): void {
+    setCors(res);
+    res.writeHead(status, {"content-type": "application/json; charset=utf-8"});
+    res.end(JSON.stringify(payload));
+}
+
+async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const chunk of req) {
+        const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+        total += buf.length;
+        if (total > MAX_BODY_BYTES) throw new Error("Request body too large");
+        chunks.push(buf);
+    }
+    const text = Buffer.concat(chunks).toString("utf8");
+    return JSON.parse(text) as T;
+}
+
+/**
+ * Persistent HTTP/SSE sync server supporting:
+ * - /api/docs/:id/*   (DocHub Protocol v3 — wire-compatible with @barocss/doc-sync HttpTransport)
+ * - /api/sheets/:id/* (StructuralSheet CRDT real-time SSE sync + JSONL durability)
+ * - /api/mcp          (MCP JSON-RPC 2.0 endpoint for external AI agents)
+ */
+export async function startOfficeServer(
+    options: OfficeServerOptions = {},
+): Promise<OfficeServerHandle> {
+    const store = new DurableHubStore(options.dataDir ?? null);
+    const sheets = new DurableSheetStore(options.dataDir ?? null);
+    const mcp = new OfficeMcpBridge(store, sheets);
+    const activeStreams = new Set<ServerResponse>();
+
+    const server = http.createServer(async (req, res) => {
+        setCors(res);
+        if (req.method === "OPTIONS") {
+            res.writeHead(204);
+            res.end();
+            return;
+        }
+
+        const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        if (req.method === "GET" && url.pathname === "/api/health") {
+            sendJson(res, 200, {
+                ok: true,
+                docs: store.listDocIds(),
+                sheets: sheets.listSheetIds(),
+                mcp: "/api/mcp",
+            });
+            return;
+        }
+
+        // ── Visual Preview SVG Endpoint (Docs, Sheets, Slides + Worktree) ──
+        const previewMatch = /^\/api\/preview\/([^/]+?)(?:\.svg)?$/.exec(url.pathname);
+        if (previewMatch && req.method === "GET") {
+            const unitId = decodeURIComponent(previewMatch[1]);
+            const worktreeId = url.searchParams.get("worktreeId") || undefined;
+            const slideIndexRaw = url.searchParams.get("slideIndex");
+            const slideIndex = slideIndexRaw !== null ? Math.max(0, Number.parseInt(slideIndexRaw, 10) || 0) : 0;
+            const showLintOverlay = url.searchParams.get("lintOverlay") === "1" || url.searchParams.get("lintOverlay") === "true";
+            try {
+                const preview = mcp.renderPreview(unitId, {worktreeId, slideIndex, showLintOverlay});
+                setCors(res);
+                res.writeHead(200, {
+                    "content-type": "image/svg+xml; charset=utf-8",
+                    "cache-control": "no-store",
+                });
+                res.end(preview.svg);
+            } catch (error) {
+                sendJson(res, 404, {error: error instanceof Error ? error.message : String(error)});
+            }
+            return;
+        }
+
+        // ── AI Worktree PR Review Endpoints ──────────────────────
+        if (req.method === "GET" && url.pathname === "/api/worktrees") {
+            sendJson(res, 200, {worktrees: mcp.listWorktrees()});
+            return;
+        }
+        const wtActionMatch = /^\/api\/worktrees\/([^/]+)\/(merge|discard)$/.exec(url.pathname);
+        if (wtActionMatch && req.method === "POST") {
+            const wtId = decodeURIComponent(wtActionMatch[1]);
+            const action = wtActionMatch[2];
+            try {
+                const result = action === "merge" ? mcp.mergeWorktree(wtId) : mcp.discardWorktree(wtId);
+                sendJson(res, 200, result);
+            } catch (error) {
+                sendJson(res, 404, {error: error instanceof Error ? error.message : String(error)});
+            }
+            return;
+        }
+
+        // ── MCP JSON-RPC 2.0 Endpoint ─────────────────────────────
+        if (req.method === "POST" && url.pathname === "/api/mcp") {
+            try {
+                const rpc = await readJsonBody<JsonRpcRequest>(req);
+                sendJson(res, 200, mcp.handle(rpc));
+            } catch (error) {
+                sendJson(res, 400, {
+                    jsonrpc: "2.0",
+                    id: null,
+                    error: {code: -32700, message: error instanceof Error ? error.message : "Invalid JSON"},
+                });
+            }
+            return;
+        }
+
+        // ── StructuralSheet Sync Endpoints ────────────────────────
+        const sheetMatch = /^\/api\/sheets\/([^/]+)\/(stream|ops)$/.exec(url.pathname);
+        if (sheetMatch) {
+            const sheetId = decodeURIComponent(sheetMatch[1]);
+            const action = sheetMatch[2];
+            const room = sheets.getOrCreate(sheetId);
+
+            if (req.method === "GET" && action === "stream") {
+                res.writeHead(200, {
+                    "content-type": "text/event-stream; charset=utf-8",
+                    "cache-control": "no-cache, no-transform",
+                    connection: "keep-alive",
+                });
+                activeStreams.add(res);
+                res.write(`data: ${JSON.stringify({type: "snapshot", ops: room.opsLog})}\n\n`);
+
+                const listener = (ops: StructuralSheetOp[]) => {
+                    if (!res.writableEnded) {
+                        res.write(`data: ${JSON.stringify({type: "ops", ops})}\n\n`);
+                    }
+                };
+                room.listeners.add(listener);
+                const heartbeat = setInterval(() => {
+                    if (!res.writableEnded) res.write(": keepalive\n\n");
+                }, 25_000);
+                req.on("close", () => {
+                    clearInterval(heartbeat);
+                    room.listeners.delete(listener);
+                    activeStreams.delete(res);
+                });
+                return;
+            }
+
+            if (req.method === "POST" && action === "ops") {
+                try {
+                    const body = await readJsonBody<{ops: StructuralSheetOp[]}>(req);
+                    const result = sheets.submitOps(sheetId, body.ops);
+                    sendJson(res, 200, {ok: true, ...result});
+                } catch (error) {
+                    sendJson(res, 409, {error: error instanceof Error ? error.message : String(error)});
+                }
+                return;
+            }
+
+            sendJson(res, 405, {error: "Method not allowed"});
+            return;
+        }
+
+        // ── DocHub Sync Endpoints ─────────────────────────────────
+        const match = /^\/api\/docs\/([^/]+)\/(stream|changes|ack|presence|leave)$/.exec(url.pathname);
+        if (!match) {
+            sendJson(res, 404, {error: "Not found"});
+            return;
+        }
+
+        const docId = decodeURIComponent(match[1]);
+        const action = match[2];
+        const schemaHeader = (req.headers["x-doc-sync-schema"] as string | undefined)
+            ?? url.searchParams.get("schemaVersion")
+            ?? undefined;
+        const hub = store.getOrCreate(docId, schemaHeader);
+
+        if (req.method === "GET" && action === "stream") {
+            const since = Number(url.searchParams.get("since") ?? "0") || 0;
+            const actor = url.searchParams.get("actor") ?? "";
+            const epoch = url.searchParams.get("epoch") ?? undefined;
+
+            res.writeHead(200, {
+                "content-type": "text/event-stream; charset=utf-8",
+                "cache-control": "no-cache, no-transform",
+                connection: "keep-alive",
+            });
+            activeStreams.add(res);
+
+            const writeEvent = (event: ServerEvent) => {
+                if (!res.writableEnded) {
+                    res.write(`data: ${JSON.stringify(event)}\n\n`);
+                }
+            };
+
+            if (actor) hub.connect(actor, since);
+            const hello = hub.hello(since, epoch);
+            writeEvent(hello);
+            if (hello.type === "hello" && hello.snapshot === null) {
+                for (const envelope of hub.since(since)) {
+                    writeEvent({type: "change", envelope});
+                }
+            }
+
+            const unlisten = hub.listen(writeEvent);
+            const heartbeat = setInterval(() => {
+                if (!res.writableEnded) res.write(": keepalive\n\n");
+            }, 25_000);
+
+            req.on("close", () => {
+                clearInterval(heartbeat);
+                unlisten();
+                activeStreams.delete(res);
+                if (actor) {
+                    hub.disconnect(actor);
+                    hub.dropPresence(actor);
+                }
+            });
+            return;
+        }
+
+        if (req.method !== "POST") {
+            sendJson(res, 405, {error: "Method not allowed"});
+            return;
+        }
+
+        const reqEpoch = (req.headers["x-doc-sync-epoch"] as string | undefined)
+            ?? url.searchParams.get("epoch")
+            ?? undefined;
+        if (reqEpoch && reqEpoch !== hub.epoch) {
+            sendJson(res, 409, {error: "epoch_mismatch", epoch: hub.epoch});
+            return;
+        }
+
+        try {
+            if (action === "changes") {
+                const change = await readJsonBody<Change>(req);
+                const envelope = hub.submit(change);
+                sendJson(res, 200, {ok: true, serverSeq: envelope?.serverSeq ?? null});
+                return;
+            }
+            if (action === "ack") {
+                const ack = await readJsonBody<Ack>(req);
+                hub.ack(ack);
+                sendJson(res, 200, {ok: true});
+                return;
+            }
+            if (action === "presence") {
+                const presence = await readJsonBody<Presence>(req);
+                hub.setPresence(presence);
+                sendJson(res, 200, {ok: true});
+                return;
+            }
+            if (action === "leave") {
+                const body = await readJsonBody<{actor?: string}>(req);
+                if (body.actor) hub.leave(body.actor);
+                sendJson(res, 200, {ok: true});
+                return;
+            }
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            sendJson(res, 409, {error: message});
+            return;
+        }
+    });
+
+    const host = options.host ?? "127.0.0.1";
+    const port = options.port ?? 5420;
+    await new Promise<void>(resolve => server.listen(port, host, resolve));
+    const addr = server.address();
+    const actualPort = typeof addr === "object" && addr ? addr.port : port;
+    const url = `http://${host}:${actualPort}`;
+
+    return {
+        server,
+        store,
+        sheets,
+        mcp,
+        url,
+        close: () =>
+            new Promise<void>((resolve, reject) => {
+                for (const stream of activeStreams) {
+                    if (!stream.writableEnded) stream.end();
+                }
+                activeStreams.clear();
+                server.close(err => (err ? reject(err) : resolve()));
+            }),
+    };
+}

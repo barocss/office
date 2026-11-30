@@ -1,0 +1,25 @@
+{
+  "name": "@doc-office/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@barocss/doc-sync": "file:../../../doc-sync/packages/doc-sync",
+    "@doc-office/schemas": "*",
+    "@doc-office/view-doc": "*",
+    "@doc-office/view-sheet": "*",
+    "@doc-office/view-slide": "*",
+    "@doc-office/workspace-core": "*"
+  }
+}

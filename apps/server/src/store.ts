@@ -1,0 +1,93 @@
+import fs from "node:fs";
+import path from "node:path";
+import {DocHub, createDataHub} from "@barocss/doc-sync/server";
+import type {Schema} from "@barocss/doc-sync";
+import type {Envelope} from "@barocss/doc-sync/sync";
+import {
+    OFFICE_BOARD_SCHEMA,
+    OFFICE_BOARD_SCHEMA_VERSION,
+    OFFICE_DOC_SCHEMA,
+    OFFICE_DOC_SCHEMA_VERSION,
+    OFFICE_SLIDE_SCHEMA,
+    OFFICE_SLIDE_SCHEMA_VERSION,
+    WORKSPACE_META_SCHEMA,
+    WORKSPACE_META_SCHEMA_VERSION,
+} from "@doc-office/schemas";
+
+const SCHEMA_BY_VERSION = new Map<string, Schema>([
+    [OFFICE_DOC_SCHEMA_VERSION, OFFICE_DOC_SCHEMA],
+    [OFFICE_SLIDE_SCHEMA_VERSION, OFFICE_SLIDE_SCHEMA],
+    [OFFICE_BOARD_SCHEMA_VERSION, OFFICE_BOARD_SCHEMA],
+    [WORKSPACE_META_SCHEMA_VERSION, WORKSPACE_META_SCHEMA],
+]);
+
+export function resolveSchemaByVersion(version: string | null | undefined, docId: string): Schema {
+    if (version && SCHEMA_BY_VERSION.has(version)) {
+        return SCHEMA_BY_VERSION.get(version)!;
+    }
+    if (docId === "__workspace_meta__") return WORKSPACE_META_SCHEMA;
+    if (docId.startsWith("slide-")) return OFFICE_SLIDE_SCHEMA;
+    if (docId.startsWith("board-")) return OFFICE_BOARD_SCHEMA;
+    return OFFICE_DOC_SCHEMA;
+}
+
+function safeFileName(docId: string): string {
+    return docId.replace(/[^a-zA-Z0-9._-]/g, "_");
+}
+
+/**
+ * Append-only JSONL hub store: persists every accepted Envelope and replays on restart.
+ */
+export class DurableHubStore {
+    private readonly dir: string | null;
+    private readonly hubs = new Map<string, DocHub>();
+
+    constructor(dir: string | null = null) {
+        this.dir = dir;
+        if (dir) fs.mkdirSync(dir, {recursive: true});
+    }
+
+    getOrCreate(docId: string, requestedSchemaVersion?: string | null): DocHub {
+        const existing = this.hubs.get(docId);
+        if (existing) return existing;
+
+        const schema = resolveSchemaByVersion(requestedSchemaVersion, docId);
+        const hub = schema === WORKSPACE_META_SCHEMA
+            ? createDataHub({generation: `gen-${docId}`})
+            : new DocHub({schema, generation: `gen-${docId}`});
+
+        const file = this.dir ? path.join(this.dir, `${safeFileName(docId)}.jsonl`) : null;
+        if (file && fs.existsSync(file)) {
+            const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+            for (const line of lines) {
+                const envelope = JSON.parse(line) as Envelope;
+                if (envelope.change) {
+                    hub.submit(envelope.change);
+                } else if (envelope.gc !== undefined) {
+                    hub.replayGc(envelope.gc);
+                }
+            }
+        }
+
+        if (file) {
+            hub.onAppend = envelope => {
+                fs.appendFileSync(file, `${JSON.stringify(envelope)}\n`, "utf8");
+            };
+        }
+
+        this.hubs.set(docId, hub);
+        return hub;
+    }
+
+    listDocIds(): string[] {
+        const ids = new Set<string>(this.hubs.keys());
+        if (this.dir && fs.existsSync(this.dir)) {
+            for (const entry of fs.readdirSync(this.dir)) {
+                if (entry.endsWith(".jsonl") && !entry.startsWith("sheet_")) {
+                    ids.add(entry.slice(0, -".jsonl".length));
+                }
+            }
+        }
+        return [...ids].sort();
+    }
+}

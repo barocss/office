@@ -1,0 +1,1209 @@
+import {useEffect, useMemo, useRef, useState} from "react";
+import {
+    AlignCenter,
+    AlignJustify,
+    AlignLeft,
+    AlignRight,
+    Asterisk,
+    AtSign,
+    Bold,
+    BookOpen,
+    Calendar,
+    Check,
+    CheckCircle2,
+    ChevronDown,
+    ChevronRightSquare,
+    ChevronUp,
+    Code,
+    Columns3,
+    Download,
+    Eye,
+    FilePlus2,
+    GitCompareArrows,
+    Heading1,
+    Heading2,
+    Heading3,
+    Highlighter,
+    ImagePlus,
+    IndentDecrease,
+    IndentIncrease,
+    Italic,
+    Link2,
+    List,
+    ListOrdered,
+    ListTodo,
+    ListTree,
+    Merge,
+    MessageSquarePlus,
+    MessageSquareText,
+    Minus,
+    Paintbrush,
+    Palette,
+    PanelLeft,
+    Pencil,
+    Pilcrow,
+    Plus,
+    Printer,
+    Quote,
+    Redo2,
+    RemoveFormatting,
+    Rows3,
+    ScrollText,
+    Search,
+    Sigma,
+    SlidersHorizontal,
+    Sparkles,
+    Split,
+    SquareCode,
+    Strikethrough,
+    Subscript,
+    Superscript,
+    Table,
+    Trash2,
+    Underline,
+    Undo2,
+    Upload,
+    X,
+    ZoomIn,
+    ZoomOut,
+} from "lucide-react";
+import type {EditProposal} from "@doc-office/ai-harness";
+import {
+    MARGIN_PRESETS,
+    NativeDocEditor,
+    PAPER_SIZES,
+    buildPageConfig,
+    computeProposalDiff,
+    documentToDocxBytes,
+    documentToHtml,
+    documentToMarkdown,
+} from "@doc-office/view-doc";
+import type {
+    DocEditMode,
+    DocEditorStats,
+    DocLayoutMode,
+    MarginPresetKey,
+    PaperSizeKey,
+    ParagraphAlign,
+    SlashMenuState,
+} from "@doc-office/view-doc";
+import type {DocUnit} from "@doc-office/workspace-core";
+
+interface DocStageProps {
+    unit: DocUnit;
+    look?: "space" | "classic";
+    title: string;
+    pendingProposals: EditProposal[];
+    onApproveProposal: (id: string) => void;
+    onRejectProposal: (id: string) => void;
+}
+
+const TEXT_COLORS = ["", "#0f172a", "#2563eb", "#059669", "#d97706", "#dc2626", "#7c3aed"];
+const HIGHLIGHT_COLORS = ["", "#fef08a", "#bbf7d0", "#bfdbfe", "#fbcfe8", "#e9d5ff"];
+const CELL_BG_COLORS = ["", "#f8fafc", "#eff6ff", "#ecfdf5", "#fef3c7", "#fce7f3"];
+
+const SAMPLE_DIAGRAM_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320" viewBox="0 0 640 320">
+      <rect width="640" height="320" rx="16" fill="#f8fafc" stroke="#cbd5e1" stroke-width="2"/>
+      <rect x="36" y="108" width="160" height="104" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="2.5"/>
+      <text x="116" y="156" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#1e3a8a">Native DOM</text>
+      <text x="116" y="178" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#3b82f6">A4 Word Engine</text>
+      <rect x="240" y="108" width="160" height="104" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="2.5"/>
+      <text x="320" y="156" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#312e81">doc-sync</text>
+      <text x="320" y="178" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#4f46e5">RGA CRDT Core</text>
+      <rect x="444" y="108" width="160" height="104" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="2.5"/>
+      <text x="524" y="156" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#065f46">MCP / AI</text>
+      <text x="524" y="178" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#059669">Proposal Sync</text>
+      <line x1="196" y1="160" x2="236" y2="160" stroke="#64748b" stroke-width="2.5"/>
+      <line x1="400" y1="160" x2="440" y2="160" stroke="#64748b" stroke-width="2.5"/>
+    </svg>`,
+)}`;
+
+function triggerDownload(filename: string, content: string | Uint8Array, mime: string): void {
+    const part: BlobPart = typeof content === "string" ? content : new Uint8Array(content);
+    const blob = new Blob([part], {type: mime});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+}
+
+export function DocStage({
+    unit,
+    look = "classic",
+    title,
+    pendingProposals,
+    onApproveProposal,
+    onRejectProposal,
+}: DocStageProps) {
+    const mountRef = useRef<HTMLDivElement | null>(null);
+    const editorRef = useRef<NativeDocEditor | null>(null);
+    const findInputRef = useRef<HTMLInputElement | null>(null);
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const mdImportRef = useRef<HTMLInputElement | null>(null);
+    const docxImportRef = useRef<HTMLInputElement | null>(null);
+
+    const [layoutMode, setLayoutMode] = useState<DocLayoutMode>(() => (look === "space" ? "continuous" : "paged"));
+    const [zoom, setZoom] = useState(1);
+    const [stats, setStats] = useState<DocEditorStats | null>(null);
+    const [outlineOpen, setOutlineOpen] = useState(() => look === "classic");
+
+    useEffect(() => {
+        setLayoutMode(look === "space" ? "continuous" : "paged");
+        setOutlineOpen(look === "classic");
+    }, [look]);
+    const [commentsOpen, setCommentsOpen] = useState(false);
+    const [commentDraft, setCommentDraft] = useState("");
+    const [findOpen, setFindOpen] = useState(false);
+    const [findQuery, setFindQuery] = useState("");
+    const [replaceText, setReplaceText] = useState("");
+    const [slashMenu, setSlashMenu] = useState<SlashMenuState | null>(null);
+    const [openPopover, setOpenPopover] = useState<"color" | "highlight" | "link" | "image" | "insert" | "page" | "export" | null>(null);
+    const [linkInput, setLinkInput] = useState("https://");
+    const [imageUrl, setImageUrl] = useState("");
+    const [imageCaption, setImageCaption] = useState("아키텍처 다이어그램");
+    const [footnoteDraft, setFootnoteDraft] = useState("");
+
+    // Page setup state
+    const [paperSize, setPaperSize] = useState<PaperSizeKey>("a4");
+    const [orientation, setOrientation] = useState<"portrait" | "landscape">("portrait");
+    const [marginPreset, setMarginPreset] = useState<MarginPresetKey>("normal");
+    const [columns, setColumns] = useState<1 | 2 | 3>(1);
+    const [headerText, setHeaderText] = useState(`${title} · DocOffice Word Engine`);
+    const [footerText, setFooterText] = useState("AI-First Collaborative Workspace");
+
+    useEffect(() => {
+        const container = mountRef.current;
+        if (!container) return;
+
+        const editor = new NativeDocEditor({
+            unit,
+            container,
+            layoutMode,
+            pageConfig: buildPageConfig({
+                size: paperSize,
+                orientation,
+                margin: marginPreset,
+                columns,
+                headerText,
+                footerText,
+            }),
+            userProfile: {name: "Owner", color: "#2563eb"},
+            onStateChange: next => setStats(next),
+            onSlashMenuChange: next => setSlashMenu(next),
+            onRequestFind: () => {
+                setFindOpen(true);
+                setTimeout(() => findInputRef.current?.focus(), 0);
+            },
+        });
+        editorRef.current = editor;
+        setStats(editor.getStats());
+
+        return () => {
+            editor.destroy();
+            editorRef.current = null;
+        };
+    }, [unit, title]);
+
+    useEffect(() => {
+        editorRef.current?.setLayoutMode(layoutMode);
+    }, [layoutMode]);
+
+    // Global Cmd/Ctrl+F shortcut inside Docs view
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+                e.preventDefault();
+                setFindOpen(true);
+                setTimeout(() => findInputRef.current?.focus(), 0);
+            } else if (e.key === "Escape" && findOpen) {
+                setFindOpen(false);
+                setFindQuery("");
+                editorRef.current?.setFindQuery("");
+                editorRef.current?.focus();
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [findOpen]);
+
+    const applyPageSetup = (next: {
+        size?: PaperSizeKey;
+        orientation?: "portrait" | "landscape";
+        margin?: MarginPresetKey;
+        columns?: 1 | 2 | 3;
+        header?: string;
+        footer?: string;
+    }) => {
+        const s = next.size ?? paperSize;
+        const o = next.orientation ?? orientation;
+        const m = next.margin ?? marginPreset;
+        const c = next.columns ?? columns;
+        const h = next.header ?? headerText;
+        const f = next.footer ?? footerText;
+        setPaperSize(s);
+        setOrientation(o);
+        setMarginPreset(m);
+        setColumns(c);
+        setHeaderText(h);
+        setFooterText(f);
+        editorRef.current?.setPageConfig(
+            buildPageConfig({size: s, orientation: o, margin: m, columns: c, headerText: h, footerText: f}),
+        );
+    };
+
+    const slashItems = useMemo(() => {
+        const all = [
+            {id: "h1", label: "제목 1 (H1)", keywords: "h1 heading 제목", icon: Heading1, run: () => editorRef.current?.setBlockType("heading1")},
+            {id: "h2", label: "제목 2 (H2)", keywords: "h2 heading 제목", icon: Heading2, run: () => editorRef.current?.setBlockType("heading2")},
+            {id: "table", label: "표 삽입 (3×3)", keywords: "table 표 grid", icon: Table, run: () => editorRef.current?.insertTable(3, 3)},
+            {id: "callout", label: "콜아웃 박스", keywords: "callout 콜아웃 안내", icon: MessageSquareText, run: () => editorRef.current?.insertCallout("info")},
+            {id: "task", label: "체크리스트", keywords: "task todo 체크", icon: ListTodo, run: () => editorRef.current?.setBlockType("task")},
+            {id: "image", label: "샘플 다이어그램 이미지", keywords: "image figure 이미지 그림", icon: ImagePlus, run: () => editorRef.current?.insertFigureImage(SAMPLE_DIAGRAM_SVG, "Architecture", "DocOffice 아키텍처 다이어그램")},
+            {id: "toc", label: "자동 목차 (TOC)", keywords: "toc 목차 outline", icon: ListTree, run: () => editorRef.current?.insertToc()},
+            {id: "equation", label: "수식 블록 (LaTeX)", keywords: "equation math 수식 latex", icon: Sigma, run: () => editorRef.current?.insertEquation("E = mc^2")},
+            {id: "toggle", label: "토글 섹션", keywords: "toggle 토글 접기", icon: ChevronRightSquare, run: () => editorRef.current?.insertToggle()},
+            {id: "mention", label: "@AI 에이전트 멘션 칩", keywords: "mention ai 멘션 @", icon: AtSign, run: () => editorRef.current?.insertMention("agent", "Antigravity AI")},
+            {id: "date", label: "오늘 날짜 스마트 칩", keywords: "date today 날짜", icon: Calendar, run: () => editorRef.current?.insertMention("date", new Date().toISOString().slice(0, 10))},
+            {id: "pagebreak", label: "페이지 나누기 (⌘Enter)", keywords: "page break 페이지 나누기", icon: FilePlus2, run: () => editorRef.current?.insertPageBreak()},
+            {id: "code", label: "코드 블록", keywords: "code 코드", icon: SquareCode, run: () => editorRef.current?.setBlockType("code-block")},
+            {id: "divider", label: "구분선", keywords: "divider hr 구분선", icon: Minus, run: () => editorRef.current?.insertDivider()},
+        ];
+        const q = slashMenu?.query.trim().toLowerCase() ?? "";
+        if (!q) return all;
+        return all.filter(item => item.label.toLowerCase().includes(q) || item.keywords.includes(q));
+    }, [slashMenu]);
+
+    const runSlashCommand = (fn: () => void) => {
+        editorRef.current?.consumeSlashCommand();
+        fn();
+        setSlashMenu(null);
+    };
+
+    const activeMarks = stats?.activeMarks ?? {};
+    const activeBlock = stats?.activeBlockType ?? "paragraph";
+    const activeStyle = stats?.activeStyle ?? {align: "left" as ParagraphAlign, spacing: 1, indent: 0};
+    const activeTable = stats?.activeTable ?? null;
+    const editMode: DocEditMode = stats?.editMode ?? "editing";
+    const suggestionCount = stats?.suggestionCount ?? 0;
+    const formatPainterActive = stats?.formatPainterActive ?? false;
+    const outline = stats?.outline ?? [];
+    const comments = stats?.comments ?? [];
+    const unresolvedCount = comments.filter(c => !c.resolved).length;
+    const currentPageCfg = buildPageConfig({size: paperSize, orientation, margin: marginPreset, columns, headerText, footerText});
+
+    const handleFindChange = (q: string) => {
+        setFindQuery(q);
+        editorRef.current?.setFindQuery(q);
+    };
+
+    const handleCloseFind = () => {
+        setFindOpen(false);
+        setFindQuery("");
+        editorRef.current?.setFindQuery("");
+        editorRef.current?.focus();
+    };
+
+    const handleImageFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+            if (typeof reader.result === "string") {
+                editorRef.current?.insertFigureImage(reader.result, file.name, file.name);
+                setOpenPopover(null);
+            }
+        };
+        reader.readAsDataURL(file);
+        e.target.value = "";
+    };
+
+    const handleAddComment = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!commentDraft.trim()) return;
+        editorRef.current?.addComment(commentDraft);
+        setCommentDraft("");
+    };
+
+    const handleMdImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+            if (typeof reader.result === "string") {
+                editorRef.current?.importMarkdown(reader.result);
+                setOpenPopover(null);
+            }
+        };
+        reader.readAsText(file, "utf-8");
+        e.target.value = "";
+    };
+
+    const handleDocxImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        void file.arrayBuffer().then(buf => editorRef.current?.importDocxBytes(new Uint8Array(buf))).then(() => {
+            setOpenPopover(null);
+        });
+        e.target.value = "";
+    };
+
+    return (
+        <div className={`stage-column ${look === "space" ? "look-space-stage" : "look-classic-stage"}`}>
+            {/* AI Space Minimal Co-Editing Bar vs Classic Full Word Ribbon */}
+            {look === "space" ? (
+                <div className="space-toolbar no-print">
+                    <div className="space-toolbar-left">
+                        <button
+                            type="button"
+                            className={`space-btn ${outlineOpen ? "active" : ""}`}
+                            onClick={() => setOutlineOpen(o => !o)}
+                            title="문서 목차 토글"
+                        >
+                            <PanelLeft size={14} />
+                            <span>목차</span>
+                        </button>
+                        <div className="space-divider" />
+                        <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.undo()} title="실행 취소 (⌘Z)">
+                            <Undo2 size={14} />
+                        </button>
+                        <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.redo()} title="다시 실행 (⌘⇧Z)">
+                            <Redo2 size={14} />
+                        </button>
+                        <div className="space-divider" />
+                        <button type="button" className={`space-icon-btn ${activeBlock === "heading1" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("heading1")} title="제목 1">
+                            <Heading1 size={14} />
+                        </button>
+                        <button type="button" className={`space-icon-btn ${activeBlock === "heading2" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("heading2")} title="제목 2">
+                            <Heading2 size={14} />
+                        </button>
+                        <button type="button" className={`space-icon-btn ${activeBlock === "paragraph" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("paragraph")} title="본문">
+                            <Pilcrow size={14} />
+                        </button>
+                        <div className="space-divider" />
+                        <button type="button" className={`space-icon-btn ${activeMarks.bold ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("bold")} title="굵게 (⌘B)">
+                            <Bold size={14} />
+                        </button>
+                        <button type="button" className={`space-icon-btn ${activeMarks.italic ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("italic")} title="기울임 (⌘I)">
+                            <Italic size={14} />
+                        </button>
+                        <button type="button" className={`space-icon-btn ${activeMarks.code ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("code")} title="인라인 코드">
+                            <Code size={14} />
+                        </button>
+                        <div className="space-divider" />
+                        <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.toggleList("bullet")} title="글머리 목록">
+                            <List size={14} />
+                        </button>
+                        <button type="button" className={`space-icon-btn ${activeBlock === "task" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("task")} title="체크리스트">
+                            <ListTodo size={14} />
+                        </button>
+                        <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.insertTable(3, 3)} title="표 삽입">
+                            <Table size={14} />
+                        </button>
+                        <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.insertCallout("ai")} title="AI 콜아웃 삽입">
+                            <Sparkles size={14} />
+                        </button>
+                    </div>
+
+                    <div className="space-toolbar-right" style={{position: "relative"}}>
+                        <div className="mode-pill-group" role="group" aria-label="AI 협업 편집 모드">
+                            <button
+                                type="button"
+                                className={`mode-pill-btn ${editMode === "editing" ? "active" : ""}`}
+                                onClick={() => editorRef.current?.setEditMode("editing")}
+                            >
+                                <Pencil size={12} /><span>편집</span>
+                            </button>
+                            <button
+                                type="button"
+                                className={`mode-pill-btn suggesting ${editMode === "suggesting" ? "active" : ""}`}
+                                onClick={() => editorRef.current?.setEditMode("suggesting")}
+                            >
+                                <GitCompareArrows size={12} /><span>제안</span>
+                            </button>
+                        </div>
+                        <button
+                            type="button"
+                            className={`space-icon-btn ${commentsOpen ? "active" : ""}`}
+                            onClick={() => setCommentsOpen(o => !o)}
+                            title="코멘트"
+                        >
+                            <MessageSquarePlus size={14} />
+                            {unresolvedCount > 0 && <span className="comment-badge">{unresolvedCount}</span>}
+                        </button>
+                        <button
+                            type="button"
+                            className={`space-icon-btn ${findOpen ? "active" : ""}`}
+                            onClick={() => {
+                                if (findOpen) handleCloseFind();
+                                else {
+                                    setFindOpen(true);
+                                    setTimeout(() => findInputRef.current?.focus(), 0);
+                                }
+                            }}
+                            title="찾기 (⌘F)"
+                        >
+                            <Search size={14} />
+                        </button>
+                        <button
+                            type="button"
+                            className={`space-btn ${openPopover === "export" ? "active" : ""}`}
+                            onClick={() => setOpenPopover(p => (p === "export" ? null : "export"))}
+                        >
+                            <Download size={13} /><span>내보내기</span>
+                        </button>
+                        {openPopover === "export" && (
+                            <div className="ribbon-popover" style={{right: 0, top: 38, width: 214}}>
+                                <div className="popover-label">가져오기 / 내보내기</div>
+                                <button type="button" className="popover-menu-btn" onClick={() => docxImportRef.current?.click()}>Word 가져오기 (.docx)</button>
+                                <button type="button" className="popover-menu-btn" onClick={() => mdImportRef.current?.click()}>Markdown 가져오기 (.md)</button>
+                                <div style={{borderTop: "1px solid #e2e8f0", margin: "4px 0"}} />
+                                <button type="button" className="popover-menu-btn" onClick={() => { triggerDownload(`${title}.docx`, documentToDocxBytes(unit.readModel()), "application/vnd.openxmlformats-officedocument.wordprocessingml.document"); setOpenPopover(null); }}>Word 내보내기 (.docx)</button>
+                                <button type="button" className="popover-menu-btn" onClick={() => { triggerDownload(`${title}.md`, documentToMarkdown(unit.readModel()), "text/markdown;charset=utf-8"); setOpenPopover(null); }}>Markdown 내보내기 (.md)</button>
+                                <button type="button" className="popover-menu-btn" onClick={() => { triggerDownload(`${title}.html`, documentToHtml(unit.readModel(), title), "text/html;charset=utf-8"); setOpenPopover(null); }}>HTML 내보내기 (.html)</button>
+                            </div>
+                        )}
+                        <input ref={mdImportRef} type="file" accept=".md,.markdown,.txt" style={{display: "none"}} onChange={handleMdImportFile} />
+                        <input ref={docxImportRef} type="file" accept=".docx" style={{display: "none"}} onChange={handleDocxImportFile} />
+                    </div>
+                </div>
+            ) : (
+            <div className="ribbon no-print">
+                <div className="ribbon-group">
+                    <button
+                        type="button"
+                        className={`tool-btn ${outlineOpen ? "active" : ""}`}
+                        onClick={() => setOutlineOpen(o => !o)}
+                        title="문서 개요 (목차) 패널"
+                    >
+                        <PanelLeft size={15} />
+                    </button>
+                    <button type="button" className="tool-btn" onClick={() => editorRef.current?.undo()} title="실행 취소 (⌘Z)">
+                        <Undo2 size={15} />
+                    </button>
+                    <button type="button" className="tool-btn" onClick={() => editorRef.current?.redo()} title="다시 실행 (⌘⇧Z)">
+                        <Redo2 size={15} />
+                    </button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${formatPainterActive ? "active" : ""}`}
+                        onClick={() => editorRef.current?.toggleFormatPainter()}
+                        title="서식 복사 (Format Painter)"
+                    >
+                        <Paintbrush size={14} />
+                    </button>
+                    <button
+                        type="button"
+                        className="tool-btn"
+                        onClick={() => editorRef.current?.clearFormatting()}
+                        title="선택 영역 서식 지우기"
+                    >
+                        <RemoveFormatting size={14} />
+                    </button>
+                </div>
+
+                <div className="ribbon-group" style={{position: "relative"}}>
+                    <button
+                        type="button"
+                        className={`tool-btn ${layoutMode === "continuous" ? "active" : ""}`}
+                        onClick={() => setLayoutMode("continuous")}
+                        title="연속 웹 문서 보기"
+                    >
+                        <ScrollText size={14} />
+                        <span>Web</span>
+                    </button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${layoutMode === "paged" ? "active" : ""}`}
+                        onClick={() => setLayoutMode("paged")}
+                        title="페이지 레이아웃 보기"
+                    >
+                        <BookOpen size={14} />
+                        <span>{paperSize.toUpperCase()}</span>
+                    </button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${openPopover === "page" ? "active" : ""}`}
+                        onClick={() => setOpenPopover(p => (p === "page" ? null : "page"))}
+                        title="페이지 설정 및 머리글/바닥글"
+                    >
+                        <SlidersHorizontal size={14} />
+                    </button>
+                    {openPopover === "page" && (
+                        <div className="ribbon-popover" style={{left: 0, width: 280}}>
+                            <div className="popover-label">페이지 설정 & 머리글/바닥글</div>
+                            <div className="page-setup-grid">
+                                <label>
+                                    <span>용지 크기</span>
+                                    <select value={paperSize} onChange={e => applyPageSetup({size: e.target.value as PaperSizeKey})}>
+                                        {(Object.entries(PAPER_SIZES) as Array<[PaperSizeKey, {label: string}]>).map(([k, v]) => (
+                                            <option key={k} value={k}>{v.label}</option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <label>
+                                    <span>방향</span>
+                                    <select value={orientation} onChange={e => applyPageSetup({orientation: e.target.value as "portrait" | "landscape"})}>
+                                        <option value="portrait">세로 (Portrait)</option>
+                                        <option value="landscape">가로 (Landscape)</option>
+                                    </select>
+                                </label>
+                                <label>
+                                    <span>여백</span>
+                                    <select value={marginPreset} onChange={e => applyPageSetup({margin: e.target.value as MarginPresetKey})}>
+                                        {(Object.entries(MARGIN_PRESETS) as Array<[MarginPresetKey, {label: string}]>).map(([k, v]) => (
+                                            <option key={k} value={k}>{v.label}</option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <label>
+                                    <span>다단 (Columns)</span>
+                                    <select value={columns} onChange={e => applyPageSetup({columns: Number(e.target.value) as 1 | 2 | 3})}>
+                                        <option value={1}>1단 (기본)</option>
+                                        <option value={2}>2단 편집</option>
+                                        <option value={3}>3단 편집</option>
+                                    </select>
+                                </label>
+                                <label>
+                                    <span>머리글</span>
+                                    <input className="popover-input" value={headerText} onChange={e => applyPageSetup({header: e.target.value})} />
+                                </label>
+                                <label>
+                                    <span>바닥글</span>
+                                    <input className="popover-input" value={footerText} onChange={e => applyPageSetup({footer: e.target.value})} />
+                                </label>
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                <div className="ribbon-group">
+                    <button type="button" className={`tool-btn ${activeBlock === "paragraph" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("paragraph")} title="본문">
+                        <Pilcrow size={15} />
+                    </button>
+                    <button type="button" className={`tool-btn ${activeBlock === "heading1" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("heading1")} title="제목 1">
+                        <Heading1 size={15} />
+                    </button>
+                    <button type="button" className={`tool-btn ${activeBlock === "heading2" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("heading2")} title="제목 2">
+                        <Heading2 size={15} />
+                    </button>
+                    <button type="button" className={`tool-btn ${activeBlock === "heading3" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("heading3")} title="제목 3">
+                        <Heading3 size={15} />
+                    </button>
+                    <button type="button" className={`tool-btn ${activeBlock === "quote" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("quote")} title="인용구">
+                        <Quote size={15} />
+                    </button>
+                    <button type="button" className={`tool-btn ${activeBlock === "code-block" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("code-block")} title="코드 블록">
+                        <SquareCode size={15} />
+                    </button>
+                </div>
+
+                <div className="ribbon-group" style={{position: "relative"}}>
+                    <select
+                        className="ribbon-select"
+                        title="글꼴"
+                        value={typeof activeMarks.fontFamily === "string" ? activeMarks.fontFamily : ""}
+                        onChange={e => editorRef.current?.setMarkValue("fontFamily", e.target.value)}
+                    >
+                        <option value="">기본 고딕</option>
+                        <option value="Georgia, 'Noto Serif KR', serif">명조 (Serif)</option>
+                        <option value="'JetBrains Mono', ui-monospace, monospace">고정폭 (Mono)</option>
+                    </select>
+                    <select
+                        className="ribbon-select"
+                        style={{width: 58}}
+                        title="글자 크기"
+                        value={typeof activeMarks.fontSize === "number" ? String(activeMarks.fontSize) : "15"}
+                        onChange={e => editorRef.current?.setMarkValue("fontSize", Number(e.target.value))}
+                    >
+                        {[12, 13, 14, 15, 18, 22, 28, 36].map(sz => (
+                            <option key={sz} value={sz}>{sz}px</option>
+                        ))}
+                    </select>
+                    <button type="button" className={`tool-btn ${activeMarks.bold ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("bold")} title="굵게 (⌘B)">
+                        <Bold size={15} />
+                    </button>
+                    <button type="button" className={`tool-btn ${activeMarks.italic ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("italic")} title="기울임 (⌘I)">
+                        <Italic size={15} />
+                    </button>
+                    <button type="button" className={`tool-btn ${activeMarks.underline ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("underline")} title="밑줄 (⌘U)">
+                        <Underline size={15} />
+                    </button>
+                    <button type="button" className={`tool-btn ${activeMarks.strike ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("strike")} title="취소선">
+                        <Strikethrough size={15} />
+                    </button>
+                    <button type="button" className={`tool-btn ${activeMarks.superscript ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("superscript")} title="위첨자">
+                        <Superscript size={15} />
+                    </button>
+                    <button type="button" className={`tool-btn ${activeMarks.subscript ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("subscript")} title="아래첨자">
+                        <Subscript size={15} />
+                    </button>
+                    <button type="button" className={`tool-btn ${activeMarks.code ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("code")} title="인라인 코드 (⌘E)">
+                        <Code size={15} />
+                    </button>
+
+                    <button type="button" className={`tool-btn ${openPopover === "color" ? "active" : ""}`} onClick={() => setOpenPopover(p => (p === "color" ? null : "color"))} title="글자 색상">
+                        <Palette size={15} style={{color: typeof activeMarks.color === "string" && activeMarks.color ? activeMarks.color : undefined}} />
+                    </button>
+                    {openPopover === "color" && (
+                        <div className="ribbon-popover" style={{left: 110}}>
+                            <div className="popover-label">글자 색상</div>
+                            <div className="swatch-row">
+                                {TEXT_COLORS.map(c => (
+                                    <button key={c || "default"} type="button" className="swatch" style={{background: c || "#ffffff"}} title={c || "기본색"} onClick={() => { editorRef.current?.setMarkValue("color", c); setOpenPopover(null); }} />
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    <button type="button" className={`tool-btn ${openPopover === "highlight" ? "active" : ""}`} onClick={() => setOpenPopover(p => (p === "highlight" ? null : "highlight"))} title="형광펜 강조">
+                        <Highlighter size={15} />
+                    </button>
+                    {openPopover === "highlight" && (
+                        <div className="ribbon-popover" style={{left: 140}}>
+                            <div className="popover-label">형광펜</div>
+                            <div className="swatch-row">
+                                {HIGHLIGHT_COLORS.map(c => (
+                                    <button key={c || "none"} type="button" className="swatch" style={{background: c || "#ffffff"}} title={c || "없음"} onClick={() => { editorRef.current?.setMarkValue("highlight", c); setOpenPopover(null); }} />
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    <button type="button" className={`tool-btn ${openPopover === "link" ? "active" : ""}`} onClick={() => setOpenPopover(p => (p === "link" ? null : "link"))} title="하이퍼링크 삽입">
+                        <Link2 size={15} />
+                    </button>
+                    {openPopover === "link" && (
+                        <div className="ribbon-popover" style={{left: 140, width: 240}}>
+                            <div className="popover-label">링크 URL (선택 텍스트에 적용)</div>
+                            <div style={{display: "flex", gap: 4}}>
+                                <input className="popover-input" value={linkInput} onChange={e => setLinkInput(e.target.value)} placeholder="https://..." />
+                                <button type="button" className="btn-xs" onClick={() => { if (/^https?:\/\/\S+$/.test(linkInput.trim())) editorRef.current?.setMarkValue("link", linkInput.trim()); setOpenPopover(null); }}>적용</button>
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                <div className="ribbon-group">
+                    <button type="button" className={`tool-btn ${activeStyle.align === "left" ? "active" : ""}`} onClick={() => editorRef.current?.setAlign("left")} title="왼쪽 정렬"><AlignLeft size={15} /></button>
+                    <button type="button" className={`tool-btn ${activeStyle.align === "center" ? "active" : ""}`} onClick={() => editorRef.current?.setAlign("center")} title="가운데 정렬"><AlignCenter size={15} /></button>
+                    <button type="button" className={`tool-btn ${activeStyle.align === "right" ? "active" : ""}`} onClick={() => editorRef.current?.setAlign("right")} title="오른쪽 정렬"><AlignRight size={15} /></button>
+                    <button type="button" className={`tool-btn ${activeStyle.align === "justify" ? "active" : ""}`} onClick={() => editorRef.current?.setAlign("justify")} title="양쪽 정렬"><AlignJustify size={15} /></button>
+                    {[1, 1.5, 2].map(sp => (
+                        <button key={sp} type="button" className={`tool-btn ${activeStyle.spacing === sp ? "active" : ""}`} onClick={() => editorRef.current?.setSpacing(sp)} title={`줄간격 ${sp}x`}><span>{sp}x</span></button>
+                    ))}
+                    <button type="button" className="tool-btn" onClick={() => editorRef.current?.adjustIndent(-1)} title="내어쓰기 (⇧Tab)"><IndentDecrease size={15} /></button>
+                    <button type="button" className="tool-btn" onClick={() => editorRef.current?.adjustIndent(1)} title="들여쓰기 (Tab)"><IndentIncrease size={15} /></button>
+                </div>
+
+                <div className="ribbon-group" style={{position: "relative"}}>
+                    <button type="button" className="tool-btn" onClick={() => editorRef.current?.toggleList("bullet")} title="글머리 기호 목록"><List size={15} /></button>
+                    <button type="button" className="tool-btn" onClick={() => editorRef.current?.toggleList("numbered")} title="번호 매기기 목록"><ListOrdered size={15} /></button>
+                    <button type="button" className={`tool-btn ${activeBlock === "task" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("task")} title="체크리스트"><ListTodo size={15} /></button>
+                    <button type="button" className="tool-btn" onClick={() => editorRef.current?.insertTable(3, 3)} title="3×3 표 삽입"><Table size={15} /></button>
+                    <button type="button" className="tool-btn" onClick={() => editorRef.current?.insertCallout("info")} title="콜아웃 박스 삽입"><MessageSquareText size={15} /></button>
+                    <button type="button" className={`tool-btn ${openPopover === "image" ? "active" : ""}`} onClick={() => setOpenPopover(p => (p === "image" ? null : "image"))} title="이미지 삽입"><ImagePlus size={15} /></button>
+                    {openPopover === "image" && (
+                        <div className="ribbon-popover" style={{left: 80, width: 270}}>
+                            <div className="popover-label">이미지 블록 삽입 (Figure + Caption)</div>
+                            <div style={{display: "flex", flexDirection: "column", gap: 6}}>
+                                <input className="popover-input" value={imageUrl} onChange={e => setImageUrl(e.target.value)} placeholder="이미지 URL (https://...)" />
+                                <input className="popover-input" value={imageCaption} onChange={e => setImageCaption(e.target.value)} placeholder="캡션 설명" />
+                                <div style={{display: "flex", gap: 6}}>
+                                    <button
+                                        type="button"
+                                        className="btn-xs"
+                                        onClick={() => {
+                                            if (imageUrl.trim()) {
+                                                editorRef.current?.insertFigureImage(imageUrl.trim(), imageCaption, imageCaption);
+                                                setImageUrl("");
+                                                setOpenPopover(null);
+                                            }
+                                        }}
+                                    >
+                                        URL 삽입
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn-xs"
+                                        style={{display: "inline-flex", alignItems: "center", gap: 4}}
+                                        onClick={() => fileInputRef.current?.click()}
+                                    >
+                                        <Upload size={11} /> 파일 선택
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn-xs"
+                                        onClick={() => {
+                                            editorRef.current?.insertFigureImage(SAMPLE_DIAGRAM_SVG, "Architecture", imageCaption);
+                                            setOpenPopover(null);
+                                        }}
+                                    >
+                                        샘플 도표
+                                    </button>
+                                </div>
+                                <input ref={fileInputRef} type="file" accept="image/*" style={{display: "none"}} onChange={handleImageFile} />
+                            </div>
+                        </div>
+                    )}
+                    <button type="button" className="tool-btn" onClick={() => editorRef.current?.insertDivider()} title="구분선 삽입"><Minus size={15} /></button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${openPopover === "insert" ? "active" : ""}`}
+                        onClick={() => setOpenPopover(p => (p === "insert" ? null : "insert"))}
+                        title="고급 워드 요소 삽입 (페이지 나누기 · 목차 · 수식 · 토글 · 각주)"
+                    >
+                        <Plus size={14} />
+                        <span>삽입</span>
+                    </button>
+                    {openPopover === "insert" && (
+                        <div className="ribbon-popover" style={{right: 0, width: 248}}>
+                            <div className="popover-label">워드 요소 삽입</div>
+                            <button type="button" className="popover-menu-btn" style={{display: "flex", alignItems: "center", gap: 8}} onClick={() => { editorRef.current?.insertPageBreak(); setOpenPopover(null); }}>
+                                <FilePlus2 size={14} /> 페이지 나누기 (⌘Enter)
+                            </button>
+                            <button type="button" className="popover-menu-btn" style={{display: "flex", alignItems: "center", gap: 8}} onClick={() => { editorRef.current?.insertToc(); setOpenPopover(null); }}>
+                                <ListTree size={14} /> 자동 목차 블록 (TOC)
+                            </button>
+                            <button type="button" className="popover-menu-btn" style={{display: "flex", alignItems: "center", gap: 8}} onClick={() => { editorRef.current?.insertEquation("\\sum_{i=1}^{n} x_i = \\text{Total}"); setOpenPopover(null); }}>
+                                <Sigma size={14} /> 수식 블록 (LaTeX)
+                            </button>
+                            <button type="button" className="popover-menu-btn" style={{display: "flex", alignItems: "center", gap: 8}} onClick={() => { editorRef.current?.insertToggle(); setOpenPopover(null); }}>
+                                <ChevronRightSquare size={14} /> 접이식 토글 섹션
+                            </button>
+                            <div style={{borderTop: "1px solid #e2e8f0", margin: "6px 0", paddingTop: 6}}>
+                                <div className="popover-label" style={{marginBottom: 4}}>스마트 칩 (@멘션 · 날짜)</div>
+                                <div style={{display: "flex", gap: 4, flexWrap: "wrap"}}>
+                                    <button type="button" className="btn-xs" style={{display: "inline-flex", alignItems: "center", gap: 3}} onClick={() => { editorRef.current?.insertMention("user", "Owner"); setOpenPopover(null); }}>
+                                        <AtSign size={11} /> @Owner
+                                    </button>
+                                    <button type="button" className="btn-xs" style={{display: "inline-flex", alignItems: "center", gap: 3}} onClick={() => { editorRef.current?.insertMention("agent", "Antigravity AI"); setOpenPopover(null); }}>
+                                        <Sparkles size={11} /> @AI
+                                    </button>
+                                    <button type="button" className="btn-xs" style={{display: "inline-flex", alignItems: "center", gap: 3}} onClick={() => { editorRef.current?.insertMention("date", new Date().toISOString().slice(0, 10)); setOpenPopover(null); }}>
+                                        <Calendar size={11} /> 오늘 날짜
+                                    </button>
+                                </div>
+                            </div>
+                            <div style={{borderTop: "1px solid #e2e8f0", margin: "8px 0 6px", paddingTop: 6}}>
+                                <div className="popover-label" style={{marginBottom: 4}}>각주(Footnote) 삽입</div>
+                                <div style={{display: "flex", gap: 4}}>
+                                    <input className="popover-input" value={footnoteDraft} onChange={e => setFootnoteDraft(e.target.value)} placeholder="각주 설명 입력..." />
+                                    <button
+                                        type="button"
+                                        className="btn-xs"
+                                        onClick={() => {
+                                            if (footnoteDraft.trim()) {
+                                                editorRef.current?.insertFootnote(footnoteDraft);
+                                                setFootnoteDraft("");
+                                                setOpenPopover(null);
+                                            }
+                                        }}
+                                    >
+                                        <Asterisk size={11} />
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                <div className="ribbon-group" style={{marginLeft: "auto", position: "relative"}}>
+                    <div className="mode-pill" role="group" aria-label="문서 편집 모드">
+                        <button
+                            type="button"
+                            className={`mode-pill-btn ${editMode === "editing" ? "active" : ""}`}
+                            onClick={() => editorRef.current?.setEditMode("editing")}
+                            title="직접 편집 모드"
+                        >
+                            <Pencil size={12} />
+                            <span>편집</span>
+                        </button>
+                        <button
+                            type="button"
+                            className={`mode-pill-btn suggest ${editMode === "suggesting" ? "active" : ""}`}
+                            onClick={() => editorRef.current?.setEditMode("suggesting")}
+                            title="제안 모드 (변경 내용 추적 / Track Changes)"
+                        >
+                            <GitCompareArrows size={12} />
+                            <span>제안</span>
+                        </button>
+                        <button
+                            type="button"
+                            className={`mode-pill-btn ${editMode === "viewing" ? "active" : ""}`}
+                            onClick={() => editorRef.current?.setEditMode("viewing")}
+                            title="열람 전용 모드 (읽기 전용)"
+                        >
+                            <Eye size={12} />
+                            <span>열람</span>
+                        </button>
+                    </div>
+                    <button
+                        type="button"
+                        className={`tool-btn ${commentsOpen ? "active" : ""}`}
+                        onClick={() => setCommentsOpen(o => !o)}
+                        title="코멘트 패널 (CRDT 앵커)"
+                    >
+                        <MessageSquarePlus size={15} />
+                        {unresolvedCount > 0 && <span className="comment-badge">{unresolvedCount}</span>}
+                    </button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${findOpen ? "active" : ""}`}
+                        onClick={() => {
+                            if (findOpen) handleCloseFind();
+                            else {
+                                setFindOpen(true);
+                                setTimeout(() => findInputRef.current?.focus(), 0);
+                            }
+                        }}
+                        title="찾기 및 바꾸기 (⌘F)"
+                    >
+                        <Search size={15} />
+                    </button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${openPopover === "export" ? "active" : ""}`}
+                        onClick={() => setOpenPopover(p => (p === "export" ? null : "export"))}
+                        title="내보내기 (Markdown / HTML)"
+                    >
+                        <Download size={15} />
+                    </button>
+                    {openPopover === "export" && (
+                        <div className="ribbon-popover" style={{right: 0, width: 214}}>
+                            <div className="popover-label">가져오기 / 내보내기</div>
+                            <button type="button" className="popover-menu-btn" onClick={() => docxImportRef.current?.click()}>
+                                Word 문서 가져오기 (.docx)
+                            </button>
+                            <button type="button" className="popover-menu-btn" onClick={() => mdImportRef.current?.click()}>
+                                Markdown 가져오기 (.md)
+                            </button>
+                            <div style={{borderTop: "1px solid #e2e8f0", margin: "4px 0"}} />
+                            <button
+                                type="button"
+                                className="popover-menu-btn"
+                                onClick={() => {
+                                    triggerDownload(
+                                        `${title}.docx`,
+                                        documentToDocxBytes(unit.readModel()),
+                                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                    );
+                                    setOpenPopover(null);
+                                }}
+                            >
+                                Word 문서 내보내기 (.docx)
+                            </button>
+                            <button type="button" className="popover-menu-btn" onClick={() => { triggerDownload(`${title}.md`, documentToMarkdown(unit.readModel()), "text/markdown;charset=utf-8"); setOpenPopover(null); }}>
+                                Markdown 내보내기 (.md)
+                            </button>
+                            <button type="button" className="popover-menu-btn" onClick={() => { triggerDownload(`${title}.html`, documentToHtml(unit.readModel(), title), "text/html;charset=utf-8"); setOpenPopover(null); }}>
+                                HTML 내보내기 (.html)
+                            </button>
+                        </div>
+                    )}
+                    <input ref={mdImportRef} type="file" accept=".md,.markdown,.txt" style={{display: "none"}} onChange={handleMdImportFile} />
+                    <input ref={docxImportRef} type="file" accept=".docx" style={{display: "none"}} onChange={handleDocxImportFile} />
+                    <button type="button" className="tool-btn" onClick={() => window.print()} title="인쇄 / PDF 저장">
+                        <Printer size={15} />
+                    </button>
+                </div>
+            </div>
+            )}
+
+            {/* Track Changes / Viewing Mode Banner */}
+            {(editMode === "suggesting" || suggestionCount > 0 || editMode === "viewing") && (
+                <div className={`track-changes-bar no-print ${editMode === "viewing" ? "viewing" : ""}`}>
+                    {editMode === "viewing" ? (
+                        <>
+                            <span className="track-changes-badge">
+                                <Eye size={13} /> 열람 전용 모드 — 문서 편집이 잠겨 있습니다
+                            </span>
+                            <button type="button" className="btn-xs" onClick={() => editorRef.current?.setEditMode("editing")}>
+                                편집 모드로 전환
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            <span className="track-changes-badge">
+                                <GitCompareArrows size={13} />
+                                {editMode === "suggesting"
+                                    ? "제안 모드 (Track Changes) 활성 — 입력은 초록 밑줄, 삭제는 빨간 취소선으로 기록됩니다"
+                                    : "검토 대기 중인 제안 변경 사항이 있습니다"}
+                                {suggestionCount > 0 && ` · 제안 ${suggestionCount}건`}
+                            </span>
+                            {suggestionCount > 0 && (
+                                <div style={{display: "inline-flex", gap: 6, marginLeft: "auto"}}>
+                                    <button
+                                        type="button"
+                                        className="btn-xs btn-accept"
+                                        style={{display: "inline-flex", alignItems: "center", gap: 4}}
+                                        onClick={() => editorRef.current?.acceptAllSuggestions()}
+                                    >
+                                        <Check size={12} /> 모두 수락
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn-xs btn-reject"
+                                        style={{display: "inline-flex", alignItems: "center", gap: 4}}
+                                        onClick={() => editorRef.current?.rejectAllSuggestions()}
+                                    >
+                                        <X size={12} /> 모두 거절
+                                    </button>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </div>
+            )}
+
+            {/* Contextual Table Editing Bar */}
+            {activeTable && (
+                <div className="table-context-bar no-print">
+                    <span className="table-ctx-badge">
+                        표 편집 · 행 {activeTable.rowIndex + 1}/{activeTable.rows}, 열 {activeTable.colIndex + 1}/{activeTable.cols}
+                        {(activeTable.colspan > 1 || activeTable.rowspan > 1) && ` (${activeTable.colspan}×${activeTable.rowspan} 병합)`}
+                    </span>
+                    <button type="button" className="btn-xs" style={{display: "inline-flex", alignItems: "center", gap: 4}} onClick={() => editorRef.current?.insertTableRowAfter()}>
+                        <Rows3 size={12} /> + 행
+                    </button>
+                    <button type="button" className="btn-xs" onClick={() => editorRef.current?.deleteTableRow()}>행 삭제</button>
+                    <button type="button" className="btn-xs" style={{display: "inline-flex", alignItems: "center", gap: 4}} onClick={() => editorRef.current?.insertTableColumnAfter()}>
+                        <Columns3 size={12} /> + 열
+                    </button>
+                    <button type="button" className="btn-xs" onClick={() => editorRef.current?.deleteTableColumn()}>열 삭제</button>
+                    <span style={{width: 1, height: 16, background: "#cbd5e1", margin: "0 2px"}} />
+                    <button
+                        type="button"
+                        className="btn-xs"
+                        disabled={!activeTable.canMergeRight}
+                        style={{display: "inline-flex", alignItems: "center", gap: 3, opacity: activeTable.canMergeRight ? 1 : 0.45}}
+                        onClick={() => editorRef.current?.mergeTableCellRight()}
+                        title="오른쪽 셀과 병합 (colspan)"
+                    >
+                        <Merge size={12} /> 우측 병합
+                    </button>
+                    <button
+                        type="button"
+                        className="btn-xs"
+                        disabled={!activeTable.canMergeDown}
+                        style={{display: "inline-flex", alignItems: "center", gap: 3, opacity: activeTable.canMergeDown ? 1 : 0.45}}
+                        onClick={() => editorRef.current?.mergeTableCellDown()}
+                        title="아래쪽 셀과 병합 (rowspan)"
+                    >
+                        <Merge size={12} style={{transform: "rotate(90deg)"}} /> 하단 병합
+                    </button>
+                    <button
+                        type="button"
+                        className="btn-xs"
+                        disabled={!activeTable.canSplit}
+                        style={{display: "inline-flex", alignItems: "center", gap: 3, opacity: activeTable.canSplit ? 1 : 0.45}}
+                        onClick={() => editorRef.current?.splitTableCell()}
+                        title="병합된 셀 분할"
+                    >
+                        <Split size={12} /> 셀 분할
+                    </button>
+                    <span style={{fontSize: 11, color: "#64748b", marginLeft: 4}}>셀 배경:</span>
+                    <div style={{display: "inline-flex", gap: 4}}>
+                        {CELL_BG_COLORS.map(c => (
+                            <button key={c || "clear"} type="button" className="swatch" style={{width: 18, height: 18, background: c || "#ffffff"}} title={c || "없음"} onClick={() => editorRef.current?.setTableCellBackground(c)} />
+                        ))}
+                    </div>
+                    <button type="button" className="btn-xs" style={{marginLeft: "auto", color: "#dc2626", display: "inline-flex", alignItems: "center", gap: 3}} onClick={() => editorRef.current?.deleteActiveTable()}>
+                        <Trash2 size={12} /> 표 삭제
+                    </button>
+                </div>
+            )}
+
+            {/* Find & Replace Bar */}
+            {findOpen && (
+                <div className="find-bar no-print">
+                    <Search size={14} style={{color: "#64748b"}} />
+                    <input ref={findInputRef} className="find-input" value={findQuery} onChange={e => handleFindChange(e.target.value)} onKeyDown={e => { if (e.key === "Enter") editorRef.current?.stepFindMatch(e.shiftKey ? -1 : 1); }} placeholder="문서 내 찾기..." />
+                    <span className="find-count">{stats && stats.findMatchCount > 0 ? `${stats.activeFindIndex + 1} / ${stats.findMatchCount}` : "0 / 0"}</span>
+                    <button type="button" className="tool-btn" onClick={() => editorRef.current?.stepFindMatch(-1)} title="이전 항목"><ChevronUp size={14} /></button>
+                    <button type="button" className="tool-btn" onClick={() => editorRef.current?.stepFindMatch(1)} title="다음 항목"><ChevronDown size={14} /></button>
+                    <span style={{color: "#cbd5e1"}}>|</span>
+                    <input className="find-input" value={replaceText} onChange={e => setReplaceText(e.target.value)} placeholder="바꿀 내용..." />
+                    <button type="button" className="btn-xs" onClick={() => editorRef.current?.replaceCurrentMatch(replaceText)}>바꾸기</button>
+                    <button type="button" className="btn-xs" onClick={() => editorRef.current?.replaceAllMatches(replaceText)}>모두 바꾸기</button>
+                    <button type="button" className="tool-btn" onClick={handleCloseFind} title="닫기 (Esc)"><X size={14} /></button>
+                </div>
+            )}
+
+            {/* Word Horizontal Ruler */}
+            {layoutMode === "paged" && (
+                <div className="word-ruler-bar no-print" aria-label="Word page ruler">
+                    <div className="word-ruler-track" style={{width: `${currentPageCfg.widthPx * zoom}px`}}>
+                        <div className="word-ruler-margin-left" style={{width: `${currentPageCfg.marginLeftPx * zoom}px`}} />
+                        <div className="word-ruler-margin-right" style={{width: `${currentPageCfg.marginRightPx * zoom}px`}} />
+                        <div className="word-ruler-ticks" style={{inset: `0 ${currentPageCfg.marginRightPx * zoom}px`}}>
+                            {Array.from({length: 17}, (_, cm) => (
+                                <span key={cm}>{cm}</span>
+                            ))}
+                        </div>
+                        <div
+                            className="word-ruler-indent"
+                            style={{left: `${(currentPageCfg.marginLeftPx + activeStyle.indent * 24) * zoom}px`}}
+                            title={`문단 들여쓰기: ${activeStyle.indent}`}
+                        />
+                    </div>
+                </div>
+            )}
+
+            {/* Main Body: Outline TOC | Word Page Canvas | Optional Comments Drawer */}
+            <div className="doc-workspace-body">
+                {outlineOpen && (
+                    <aside className="doc-outline-pane no-print" aria-label="문서 개요">
+                        <div className="doc-outline-header">문서 개요</div>
+                        {outline.length === 0 ? (
+                            <div className="doc-outline-empty">H1~H3 제목을 추가하면 목차가 자동으로 구성됩니다.</div>
+                        ) : (
+                            <nav className="doc-outline-list">
+                                {outline.map(item => (
+                                    <button
+                                        key={`${item.blockIndex}-${item.text}`}
+                                        type="button"
+                                        className={`doc-outline-item level-${item.level} ${stats?.cursor.blockIndex === item.blockIndex ? "active" : ""}`}
+                                        onClick={() => editorRef.current?.scrollToBlock(item.blockIndex)}
+                                    >
+                                        {item.text}
+                                    </button>
+                                ))}
+                            </nav>
+                        )}
+                    </aside>
+                )}
+
+                <div className="stage-scroll">
+                    {pendingProposals.map(proposal => {
+                        if (proposal.preview.kind !== "tree") return null;
+                        const hunks = computeProposalDiff(proposal.preview.before, proposal.preview.after);
+                        return (
+                            <div key={proposal.id} className="proposal-banner no-print" data-proposal-id={proposal.id}>
+                                <div className="proposal-header">
+                                    <div className="proposal-title" style={{display: "inline-flex", alignItems: "center", gap: 6}}>
+                                        <Sparkles size={15} />
+                                        <span>AI Proposal ({proposal.id}) · {proposal.rationale}</span>
+                                    </div>
+                                    <div className="proposal-actions">
+                                        <button type="button" className="btn-reject" style={{display: "inline-flex", alignItems: "center", gap: 4}} onClick={() => onRejectProposal(proposal.id)}>
+                                            <X size={13} /><span>거절</span>
+                                        </button>
+                                        <button type="button" className="btn-approve" style={{display: "inline-flex", alignItems: "center", gap: 4}} onClick={() => onApproveProposal(proposal.id)}>
+                                            <Check size={13} /><span>승인 및 반영</span>
+                                        </button>
+                                    </div>
+                                </div>
+                                {hunks.map(hunk => (
+                                    <div key={`${proposal.id}-${hunk.index}`} className="diff-hunk">
+                                        {hunk.segments.map((seg, idx) =>
+                                            seg.kind === "delete" ? <span key={idx} className="diff-del">{seg.text}</span>
+                                            : seg.kind === "insert" ? <span key={idx} className="diff-ins">{seg.text}</span>
+                                            : <span key={idx}>{seg.text}</span>,
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        );
+                    })}
+
+                    <div style={{transform: `scale(${zoom})`, transformOrigin: "top center"}}>
+                        <div ref={mountRef} />
+                    </div>
+                </div>
+
+                {/* Collapsible CRDT Token-Anchored Comments Drawer */}
+                {commentsOpen && (
+                    <aside className="doc-comments-pane no-print" aria-label="문서 코멘트">
+                        <div className="doc-comments-header">
+                            <span>코멘트 ({unresolvedCount})</span>
+                            <button type="button" className="tool-btn" onClick={() => setCommentsOpen(false)}><X size={14} /></button>
+                        </div>
+
+                        <form className="comment-form" onSubmit={handleAddComment}>
+                            <textarea
+                                className="comment-textarea"
+                                value={commentDraft}
+                                onChange={e => setCommentDraft(e.target.value)}
+                                placeholder="현재 커서/선택 위치에 CRDT 앵커 코멘트 남기기..."
+                            />
+                            <button type="submit" className="btn-xs" style={{alignSelf: "flex-end", background: "#2563eb", color: "#fff", borderColor: "#2563eb"}}>
+                                코멘트 등록
+                            </button>
+                        </form>
+
+                        <div className="comment-list">
+                            {comments.length === 0 ? (
+                                <div className="doc-outline-empty">등록된 코멘트가 없습니다. 본문을 선택하고 코멘트를 남겨보세요.</div>
+                            ) : (
+                                comments.map(c => (
+                                    <div key={c.id} className={`comment-card ${c.resolved ? "resolved" : ""}`} onClick={() => editorRef.current?.focusComment(c.id)}>
+                                        <div className="comment-meta">
+                                            <strong>{c.author}</strong>
+                                            <span>{c.createdAt}</span>
+                                        </div>
+                                        <div className="comment-quote">“{c.quote}”</div>
+                                        <div className="comment-text">{c.text}</div>
+                                        <div className="comment-actions" onClick={e => e.stopPropagation()}>
+                                            <button type="button" className="btn-xs" style={{display: "inline-flex", alignItems: "center", gap: 3}} onClick={() => editorRef.current?.toggleResolveComment(c.id)}>
+                                                <CheckCircle2 size={11} /> {c.resolved ? "다시 열기" : "해결"}
+                                            </button>
+                                            <button type="button" className="btn-xs" style={{color: "#dc2626"}} onClick={() => editorRef.current?.deleteComment(c.id)}>
+                                                삭제
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    </aside>
+                )}
+            </div>
+
+            {/* Slash (/) Command Floating Popover */}
+            {slashMenu && slashItems.length > 0 && (
+                <div
+                    className="slash-menu no-print"
+                    style={{left: Math.min(slashMenu.x, window.innerWidth - 250), top: Math.min(slashMenu.y, window.innerHeight - 280)}}
+                    role="menu"
+                >
+                    <div className="popover-label">슬래시 명령 (/{slashMenu.query})</div>
+                    {slashItems.map(item => {
+                        const Icon = item.icon;
+                        return (
+                            <button key={item.id} type="button" className="slash-item" onMouseDown={e => { e.preventDefault(); runSlashCommand(item.run); }}>
+                                <Icon size={14} />
+                                <span>{item.label}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+
+            <div className="status-footer no-print">
+                <span>
+                    {stats
+                        ? `doc-sync Native DOM Word · 블록 ${stats.blocks} · 단어 ${stats.words} · 글자 ${stats.chars} · ${
+                            stats.layoutMode === "paged" ? `${paperSize.toUpperCase()} ${stats.pages}페이지` : "연속 스크롤"
+                        } · "/" 입력으로 빠른 삽입`
+                        : "준비 중..."}
+                </span>
+                <div style={{display: "inline-flex", alignItems: "center", gap: 6}}>
+                    <button type="button" className="tool-btn" style={{padding: "2px 4px"}} onClick={() => setZoom(z => Math.max(0.75, +(z - 0.1).toFixed(2)))} title="축소">
+                        <ZoomOut size={12} />
+                    </button>
+                    <span style={{fontWeight: 700, minWidth: 36, textAlign: "center"}}>{Math.round(zoom * 100)}%</span>
+                    <button type="button" className="tool-btn" style={{padding: "2px 4px"}} onClick={() => setZoom(z => Math.min(1.25, +(z + 0.1).toFixed(2)))} title="확대">
+                        <ZoomIn size={12} />
+                    </button>
+                    <span style={{color: "#cbd5e1"}}>|</span>
+                    <span>경로 [{(stats?.activeNodePath ?? [0]).join(", ")}]</span>
+                </div>
+            </div>
+        </div>
+    );
+}

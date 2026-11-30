@@ -1,0 +1,895 @@
+import {useEffect, useMemo, useState} from "react";
+import {
+    AlertTriangle,
+    Check,
+    CheckCircle2,
+    Download,
+    ExternalLink,
+    Eye,
+    FileText,
+    GitBranch,
+    LayoutGrid,
+    LayoutPanelTop,
+    Presentation,
+    Save,
+    Sheet,
+    Sparkles,
+    Wand2,
+    X,
+} from "lucide-react";
+import {AIWorkspaceHarness} from "@doc-office/ai-harness";
+import type {EditProposal} from "@doc-office/ai-harness";
+import {createOffice} from "@doc-office/sdk";
+import type {UnitLintReport, UnitVisualPreview, WorktreeDiffReport} from "@doc-office/sdk";
+import {appendSlide, createShapeNode, createTextBoxNode} from "@doc-office/view-slide";
+import {
+    BrowserLocalStorageAdapter,
+    DocUnit,
+    HttpHubProvider,
+    InMemoryHubRegistry,
+    SheetUnit,
+    Workspace,
+} from "@doc-office/workspace-core";
+import {DocStage} from "./components/DocStage.tsx";
+import {SheetStage} from "./components/SheetStage.tsx";
+import {SlideStage} from "./components/SlideStage.tsx";
+
+type AppKind = "doc" | "sheet" | "slide";
+type SessionMode = "sync" | "local";
+export type OfficeLook = "space" | "classic";
+
+function parseInitialLook(): OfficeLook {
+    const param = new URLSearchParams(window.location.search).get("look");
+    if (param === "space" || param === "classic") return param;
+    const saved = window.localStorage.getItem("doc-office-look");
+    if (saved === "space" || saved === "classic") return saved;
+    return "space";
+}
+
+interface RouteState {
+    kind: AppKind;
+    unitId: string;
+}
+
+interface OfficeRuntime {
+    mode: SessionMode;
+    serverConnected: boolean;
+    ownerWs: Workspace;
+    harness: AIWorkspaceHarness;
+    storage: BrowserLocalStorageAdapter;
+}
+
+const DEFAULT_ROUTES: Record<AppKind, {unitId: string; label: string; fileName: string; color: string}> = {
+    doc: {unitId: "doc-q4-plan", label: "Docs", fileName: "Q4 제품 전략 보고서", color: "#2563eb"},
+    sheet: {unitId: "sheet-q4-rev", label: "Sheets", fileName: "Q4 매출 지표", color: "#059669"},
+    slide: {unitId: "slide-exec", label: "Slides", fileName: "임원 보고 덱", color: "#d97706"},
+};
+
+function parseRoute(pathname: string): RouteState {
+    const m = /^\/(doc|sheet|slide)(?:\/([^/]+))?/.exec(pathname);
+    if (m) {
+        const kind = m[1] as AppKind;
+        return {kind, unitId: m[2] ? decodeURIComponent(m[2]) : DEFAULT_ROUTES[kind].unitId};
+    }
+    return {kind: "doc", unitId: DEFAULT_ROUTES.doc.unitId};
+}
+
+function isDocEmpty(doc: DocUnit): boolean {
+    const children = doc.readModel().children ?? [];
+    if (children.length === 0) return true;
+    if (children.length > 1) return false;
+    const only = children[0];
+    return only.type === "paragraph" && (!only.runs || only.runs.length === 0);
+}
+
+function seedDocContent(doc: DocUnit): void {
+    const h1 = "Q4 제품 전략 보고서";
+    const intro =
+        "doc-sync CRDT 엔진 위에 ProseMirror 없이 직접 구현한 네이티브 DOM 워드프로세서입니다. 좌측 문서 개요(목차), 상단 리본의 색상·형광펜·표 편집·콜아웃·찾기/바꾸기(⌘F)·DOCX/MD/HTML/인쇄 내보내기를 바로 사용해 보세요.";
+    const h2a = "1. 핵심 아키텍처 마일스톤";
+    const task1 = "ProseMirror-free 네이티브 DOM 워드 엔진 + A4 페이지네이션 완료";
+    const task2 = "외부 AI 채팅(MCP)을 통한 실시간 공동 저작 및 인라인 Diff 승인";
+    const h2b = "2. 분기별 KPI 요약 표";
+    doc.edit([
+        {op: "update", at: [0], attrs: {type: "heading1"}},
+        {op: "insert", at: [0, 0], content: h1},
+        {op: "split", at: [0, h1.length]},
+        {op: "update", at: [1], attrs: {type: "paragraph"}},
+        {op: "insert", at: [1, 0], content: intro},
+        {op: "split", at: [1, intro.length]},
+        {op: "update", at: [2], attrs: {type: "heading2"}},
+        {op: "insert", at: [2, 0], content: h2a},
+        {op: "split", at: [2, h2a.length]},
+        {op: "update", at: [3], attrs: {type: "task", checked: true}},
+        {op: "insert", at: [3, 0], content: task1},
+        {op: "split", at: [3, task1.length]},
+        {op: "update", at: [4], attrs: {type: "task", checked: false}},
+        {op: "insert", at: [4, 0], content: task2},
+        {op: "split", at: [4, task2.length]},
+        {op: "update", at: [5], attrs: {type: "heading2"}},
+        {op: "insert", at: [5, 0], content: h2b},
+        {
+            op: "insert",
+            at: [6],
+            content: [
+                {
+                    type: "callout",
+                    attrs: {tone: "info", icon: "sparkle"},
+                    children: [
+                        {
+                            type: "paragraph",
+                            runs: [{text: "안내: 아래 표의 셀을 클릭하면 상단에 표 전용 편집 바가 열리며 Tab 키로 셀 간 이동할 수 있습니다.", marks: {}}],
+                        },
+                    ],
+                },
+                {
+                    type: "table",
+                    attrs: {header: true},
+                    children: [
+                        {
+                            type: "row",
+                            children: [
+                                {type: "cell", children: [{type: "cell-body", children: [{type: "paragraph", runs: [{text: "제품 영역", marks: {bold: true}}]}]}]},
+                                {type: "cell", children: [{type: "cell-body", children: [{type: "paragraph", runs: [{text: "렌더링 엔진", marks: {bold: true}}]}]}]},
+                                {type: "cell", children: [{type: "cell-body", children: [{type: "paragraph", runs: [{text: "상태", marks: {bold: true}}]}]}]},
+                            ],
+                        },
+                        {
+                            type: "row",
+                            children: [
+                                {type: "cell", children: [{type: "cell-body", children: [{type: "paragraph", runs: [{text: "Docs", marks: {}}]}]}]},
+                                {type: "cell", children: [{type: "cell-body", children: [{type: "paragraph", runs: [{text: "Native DOM + A4 Pagination", marks: {}}]}]}]},
+                                {type: "cell", attrs: {backgroundColor: "#ecfdf5"}, children: [{type: "cell-body", children: [{type: "paragraph", runs: [{text: "고도화 완료", marks: {color: "#059669", bold: true}}]}]}]},
+                            ],
+                        },
+                        {
+                            type: "row",
+                            children: [
+                                {type: "cell", children: [{type: "cell-body", children: [{type: "paragraph", runs: [{text: "Sheets", marks: {}}]}]}]},
+                                {type: "cell", children: [{type: "cell-body", children: [{type: "paragraph", runs: [{text: "Canvas 2D + Safe AST Formula", marks: {}}]}]}]},
+                                {type: "cell", attrs: {backgroundColor: "#eff6ff"}, children: [{type: "cell-body", children: [{type: "paragraph", runs: [{text: "운영 가능", marks: {color: "#2563eb", bold: true}}]}]}]},
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+    ]);
+}
+
+function seedSheetContent(sheet: SheetUnit): void {
+    sheet.setCell(0, 0, {value: "제품군", bold: true, fill: "#f1f5f9"});
+    sheet.setCell(0, 1, {value: "Q4 매출 (원)", bold: true, fill: "#f1f5f9", align: "right"});
+    sheet.setCell(0, 2, {value: "매출 비중", bold: true, fill: "#f1f5f9", align: "right"});
+    sheet.setCell(0, 3, {value: "목표 대비", bold: true, fill: "#f1f5f9", align: "center"});
+
+    sheet.setCell(1, 0, {value: "Docs Word Engine"});
+    sheet.setCell(1, 1, {value: 48000000, numberFormat: "currency", condFormat: "databar"});
+    sheet.setCell(1, 2, {formula: "=B2/$B$5", numberFormat: "percent"});
+    sheet.setCell(1, 3, {formula: '=IF(B2 >= 40000000, "초과 달성", "진행 중")', align: "center", textColor: "#059669", bold: true});
+
+    sheet.setCell(2, 0, {value: "Sheets Canvas"});
+    sheet.setCell(2, 1, {value: 35000000, numberFormat: "currency", condFormat: "databar"});
+    sheet.setCell(2, 2, {formula: "=B3/$B$5", numberFormat: "percent"});
+    sheet.setCell(2, 3, {formula: '=IF(B3 >= 40000000, "초과 달성", "진행 중")', align: "center", textColor: "#d97706"});
+
+    sheet.setCell(3, 0, {value: "Enterprise Sync"});
+    sheet.setCell(3, 1, {value: 62000000, numberFormat: "currency", condFormat: "databar"});
+    sheet.setCell(3, 2, {formula: "=B4/$B$5", numberFormat: "percent"});
+    sheet.setCell(3, 3, {formula: '=IF(B4 >= 40000000, "초과 달성", "진행 중")', align: "center", textColor: "#059669", bold: true});
+
+    sheet.setCell(4, 0, {value: "합계 (SUM)", bold: true, fill: "#eff6ff"});
+    sheet.setCell(4, 1, {formula: "=SUM(B2:B4)", bold: true, fill: "#eff6ff", numberFormat: "currency", note: "안전 AST 수식 엔진 실시간 계산"});
+    sheet.setCell(4, 2, {formula: "=SUM(C2:C4)", bold: true, fill: "#eff6ff", numberFormat: "percent"});
+    sheet.setCell(4, 3, {formula: '=IF(B5 >= 120000000, "목표 달성", "미달")', bold: true, fill: "#eff6ff", align: "center", textColor: "#2563eb"});
+
+    sheet.setCell(5, 0, {value: "평균 (AVG)", bold: true, fill: "#f8fafc"});
+    sheet.setCell(5, 1, {formula: "=ROUND(AVERAGE(B2:B4), 0)", bold: true, fill: "#f8fafc", numberFormat: "currency"});
+    sheet.setCell(5, 2, {formula: '=COUNTIF(B2:B4, ">=40000000") & "개 초과"', fill: "#f8fafc", align: "right", textColor: "#475569"});
+    sheet.setCell(5, 3, {formula: '=IFERROR(VLOOKUP("Docs Word Engine", A2:D4, 4), "-")', fill: "#f8fafc", align: "center"});
+}
+
+function seedSlideContent(slide: DocUnit): void {
+    appendSlide(slide, {
+        title: "표지",
+        background: "#ffffff",
+        notes: "2026 Q4 DocOffice 아키텍처 발표 표지 슬라이드",
+        objects: [
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 64, y: 64, width: 1152, height: 18, z: 1},
+                fill: "#2563eb",
+                stroke: "#2563eb",
+            }),
+            createTextBoxNode({
+                text: "2026 Q4 DocOffice 아키텍처 보고",
+                frame: {x: 84, y: 140, width: 920, height: 96, z: 10},
+                bold: true,
+            }),
+            createTextBoxNode({
+                text: "단일 doc-sync CRDT 코어 위에 도메인별 최적 렌더러를 결합한 AI-First 오피스 스위트",
+                frame: {x: 84, y: 264, width: 880, height: 90, z: 11},
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 84, y: 410, width: 320, height: 180, z: 2},
+                fill: "#eff6ff",
+                stroke: "#2563eb",
+            }),
+            createTextBoxNode({
+                text: "Docs · Native DOM\nA4 페이지 & 눈금자",
+                frame: {x: 110, y: 455, width: 270, height: 96, z: 12},
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 472, y: 410, width: 320, height: 180, z: 2},
+                fill: "#ecfdf5",
+                stroke: "#059669",
+            }),
+            createTextBoxNode({
+                text: "Sheets · Canvas 2D\n안전 AST 수식 엔진",
+                frame: {x: 498, y: 455, width: 270, height: 96, z: 13},
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 860, y: 410, width: 320, height: 180, z: 2},
+                fill: "#fef3c7",
+                stroke: "#d97706",
+            }),
+            createTextBoxNode({
+                text: "Slides · Design Canvas\n절대좌표 & 스마트 스냅",
+                frame: {x: 886, y: 455, width: 270, height: 96, z: 14},
+            }),
+        ],
+    });
+    appendSlide(slide, {
+        title: "협업 데이터 흐름",
+        background: "#f8fafc",
+        notes: "도형과 화살표를 드래그하거나 더블클릭해서 자유롭게 편집할 수 있습니다.",
+        objects: [
+            createTextBoxNode({
+                text: "실시간 CRDT & MCP AI 협업 흐름",
+                frame: {x: 84, y: 64, width: 880, height: 86, z: 10},
+                bold: true,
+            }),
+            createShapeNode({
+                kind: "ellipse",
+                frame: {x: 110, y: 240, width: 240, height: 240, z: 2},
+                fill: "#eff6ff",
+                stroke: "#2563eb",
+            }),
+            createTextBoxNode({
+                text: "Human Editor\nDOM / Canvas",
+                frame: {x: 145, y: 320, width: 170, height: 80, z: 12},
+            }),
+            createShapeNode({
+                kind: "arrow",
+                frame: {x: 370, y: 338, width: 140, height: 44, z: 4},
+                fill: "#2563eb",
+                stroke: "#2563eb",
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 525, y: 250, width: 260, height: 220, z: 2},
+                fill: "#ffffff",
+                stroke: "#0f172a",
+            }),
+            createTextBoxNode({
+                text: "doc-sync CRDT\nProtocol v3",
+                frame: {x: 555, y: 320, width: 200, height: 80, z: 13},
+            }),
+            createShapeNode({
+                kind: "arrow",
+                frame: {x: 805, y: 338, width: 140, height: 44, z: 4},
+                fill: "#4f46e5",
+                stroke: "#4f46e5",
+            }),
+            createShapeNode({
+                kind: "ellipse",
+                frame: {x: 960, y: 240, width: 240, height: 240, z: 2},
+                fill: "#ede9fe",
+                stroke: "#4f46e5",
+            }),
+            createTextBoxNode({
+                text: "AI Agent\nMCP JSON-RPC",
+                frame: {x: 995, y: 320, width: 170, height: 80, z: 14},
+            }),
+        ],
+    });
+}
+
+function seedOfficeSuite(ws: Workspace): void {
+    const doc = ws.createUnit({id: "doc-q4-plan", kind: "doc", title: "Q4 제품 전략 보고서"}) as DocUnit;
+    seedDocContent(doc);
+    const sheet = ws.createUnit({id: "sheet-q4-rev", kind: "sheet", title: "Q4 매출 지표"}) as SheetUnit;
+    seedSheetContent(sheet);
+    const slide = ws.createUnit({id: "slide-exec", kind: "slide", title: "임원 보고 덱"}) as DocUnit;
+    seedSlideContent(slide);
+}
+
+function createOfficeRuntime(mode: SessionMode): OfficeRuntime {
+    const storage = new BrowserLocalStorageAdapter("doc-office-v3:");
+    if (mode === "local") {
+        const ownerWs = new Workspace({actor: "solo-owner", storage});
+        seedOfficeSuite(ownerWs);
+        const harness = new AIWorkspaceHarness({workspace: ownerWs, autonomy: "proposal"});
+        return {mode, serverConnected: false, ownerWs, harness, storage};
+    }
+
+    const hubs = new InMemoryHubRegistry();
+    const ownerWs = new Workspace({actor: "owner-user", hubProvider: hubs});
+    seedOfficeSuite(ownerWs);
+    const harness = new AIWorkspaceHarness({workspace: ownerWs, autonomy: "proposal"});
+    return {mode, serverConnected: false, ownerWs, harness, storage};
+}
+
+let liveConnectPromise: Promise<OfficeRuntime | null> | null = null;
+
+async function connectLiveServerRuntime(): Promise<OfficeRuntime | null> {
+    if (liveConnectPromise) return liveConnectPromise;
+    liveConnectPromise = (async () => {
+        try {
+            const res = await fetch("/api/health", {signal: AbortSignal.timeout(1500)});
+            if (!res.ok) return null;
+            const storage = new BrowserLocalStorageAdapter("doc-office-v3:");
+            const actor = `web-owner-${Math.random().toString(36).slice(2, 6)}`;
+            const ownerWs = new Workspace({actor, hubProvider: new HttpHubProvider("")});
+            const doc = ownerWs.createUnit({id: "doc-q4-plan", kind: "doc", title: "Q4 제품 전략 보고서"}) as DocUnit;
+            const sheet = ownerWs.createUnit({id: "sheet-q4-rev", kind: "sheet", title: "Q4 매출 지표"}) as SheetUnit;
+            const slide = ownerWs.createUnit({id: "slide-exec", kind: "slide", title: "임원 보고 덱"}) as DocUnit;
+
+            await Promise.all([doc.waitUntilReady(3000), slide.waitUntilReady(3000)]);
+            if (isDocEmpty(doc)) seedDocContent(doc);
+            if (!(slide.readModel().children ?? []).some(c => c.type === "slide")) seedSlideContent(slide);
+            seedSheetContent(sheet);
+
+            const harness = new AIWorkspaceHarness({workspace: ownerWs, autonomy: "proposal"});
+            return {mode: "sync", serverConnected: true, ownerWs, harness, storage};
+        } catch {
+            liveConnectPromise = null;
+            return null;
+        }
+    })();
+    return liveConnectPromise;
+}
+
+export function App() {
+    const [route, setRoute] = useState<RouteState>(() => parseRoute(window.location.pathname));
+    const [look, setLook] = useState<OfficeLook>(() => parseInitialLook());
+    const [mode, setMode] = useState<SessionMode>("sync");
+    const [runtime, setRuntime] = useState<OfficeRuntime>(() => createOfficeRuntime("sync"));
+    const [launcherOpen, setLauncherOpen] = useState(false);
+    const [lintOpen, setLintOpen] = useState(false);
+    const [previewOpen, setPreviewOpen] = useState(false);
+    const [previewLintOverlay, setPreviewLintOverlay] = useState(true);
+    const [previewSlideIdx, setPreviewSlideIdx] = useState(0);
+    const [worktrees, setWorktrees] = useState<WorktreeDiffReport[]>([]);
+    const [tick, setTick] = useState(0);
+    const [notice, setNotice] = useState("");
+
+    const switchLook = (next: OfficeLook) => {
+        setLook(next);
+        try {
+            window.localStorage.setItem("doc-office-look", next);
+        } catch {
+            // Ignore storage errors
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.set("look", next);
+        window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    };
+
+    const bump = () => setTick(t => t + 1);
+
+    // Upgrade automatically to live HTTP/SSE + MCP sync server when apps/server is running
+    useEffect(() => {
+        if (mode !== "sync" || runtime.serverConnected) return;
+        let cancelled = false;
+        void connectLiveServerRuntime().then(live => {
+            if (!live || cancelled) return;
+            const oldWs = runtime.ownerWs;
+            setRuntime(live);
+            setTick(t => t + 1);
+            // Defer disposal until after React unmounts editors bound to oldWs
+            setTimeout(() => {
+                try {
+                    oldWs.dispose({discardHistory: true});
+                } catch {
+                    // Ignore if doc-sync has pending local state during handoff
+                }
+            }, 50);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [mode, runtime.serverConnected]);
+
+    // Poll pending AI Worktrees from apps/server for Human PR Review & 1-click Merge
+    useEffect(() => {
+        if (!runtime.serverConnected) {
+            setWorktrees([]);
+            return;
+        }
+        let active = true;
+        const fetchWorktrees = async () => {
+            try {
+                const res = await fetch("/api/worktrees");
+                if (!res.ok || !active) return;
+                const data = (await res.json()) as {worktrees?: WorktreeDiffReport[]};
+                if (active && Array.isArray(data.worktrees)) setWorktrees(data.worktrees);
+            } catch {
+                // Ignore transient poll errors
+            }
+        };
+        void fetchWorktrees();
+        const timer = setInterval(() => void fetchWorktrees(), 2000);
+        return () => {
+            active = false;
+            clearInterval(timer);
+        };
+    }, [runtime.serverConnected]);
+
+    const handleMergeWorktree = async (worktreeId: string) => {
+        const res = await fetch(`/api/worktrees/${encodeURIComponent(worktreeId)}/merge`, {method: "POST"});
+        if (res.ok) {
+            setWorktrees(prev => prev.filter(w => w.worktreeId !== worktreeId));
+            setNotice("AI Worktree 머지 완료 (SSE 실시간 반영)");
+            bump();
+        }
+    };
+
+    const handleDiscardWorktree = async (worktreeId: string) => {
+        const res = await fetch(`/api/worktrees/${encodeURIComponent(worktreeId)}/discard`, {method: "POST"});
+        if (res.ok) {
+            setWorktrees(prev => prev.filter(w => w.worktreeId !== worktreeId));
+            setNotice("AI Worktree 초안을 거절했습니다.");
+        }
+    };
+
+    const activeLint: UnitLintReport | null = useMemo(() => {
+        try {
+            return createOffice(runtime.ownerWs).lintUnit(route.unitId);
+        } catch {
+            return null;
+        }
+    }, [runtime, route.unitId, tick]);
+
+    const activePreview: UnitVisualPreview | null = useMemo(() => {
+        if (!previewOpen) return null;
+        try {
+            return createOffice(runtime.ownerWs).renderPreview(route.unitId, {
+                slideIndex: previewSlideIdx,
+                showLintOverlay: previewLintOverlay,
+            });
+        } catch {
+            return null;
+        }
+    }, [previewOpen, runtime, route.unitId, previewSlideIdx, previewLintOverlay, tick]);
+
+    const handleDownloadPreviewSvg = () => {
+        if (!activePreview) return;
+        const blob = new Blob([activePreview.svg], {type: "image/svg+xml;charset=utf-8"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${route.unitId}-preview.svg`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+    };
+
+    const handleAutoFixLint = () => {
+        if (route.kind !== "slide") return;
+        try {
+            const fixed = createOffice(runtime.ownerWs).slide(route.unitId).autoFixLayout();
+            setNotice(fixed > 0 ? `슬라이드 레이아웃 ${fixed}건 자동 수정 완료` : "수정할 레이아웃 이슈가 없습니다.");
+            setLintOpen(false);
+            bump();
+        } catch {
+            // Ignore
+        }
+    };
+
+    // Keep browser URL in sync with current independent file route (preserving ?look=)
+    useEffect(() => {
+        const expectedPath = `/${route.kind}/${encodeURIComponent(route.unitId)}`;
+        const qs = window.location.search;
+        if (window.location.pathname !== expectedPath) {
+            window.history.replaceState(null, "", `${expectedPath}${qs}`);
+        }
+    }, [route]);
+
+    useEffect(() => {
+        const onPop = () => setRoute(parseRoute(window.location.pathname));
+        window.addEventListener("popstate", onPop);
+        return () => window.removeEventListener("popstate", onPop);
+    }, []);
+
+    const navigateTo = (kind: AppKind, unitId = DEFAULT_ROUTES[kind].unitId) => {
+        const target = `/${kind}/${encodeURIComponent(unitId)}?look=${look}`;
+        window.history.pushState(null, "", target);
+        setRoute({kind, unitId});
+        setPreviewSlideIdx(0);
+        setLauncherOpen(false);
+    };
+
+    const activeMeta = useMemo(
+        () => runtime.ownerWs.getUnitMeta(route.unitId),
+        [runtime, route.unitId, tick],
+    );
+    const activeUnit = useMemo(() => {
+        if (!runtime.ownerWs.getUnitMeta(route.unitId)) {
+            return runtime.ownerWs.createUnit({
+                id: route.unitId,
+                kind: route.kind,
+                title: DEFAULT_ROUTES[route.kind].fileName,
+            });
+        }
+        return runtime.ownerWs.openUnit(route.unitId);
+    }, [runtime, route.unitId, route.kind, tick]);
+
+    const pendingProposals: EditProposal[] = useMemo(
+        () => runtime.harness.proposals.list({unitId: route.unitId, status: "pending"}),
+        [runtime, route.unitId, tick],
+    );
+
+    const toggleMode = () => {
+        const next: SessionMode = mode === "sync" ? "local" : "sync";
+        const oldWs = runtime.ownerWs;
+        liveConnectPromise = null;
+        setRuntime(createOfficeRuntime(next));
+        setMode(next);
+        setNotice("");
+        bump();
+        setTimeout(() => {
+            try {
+                oldWs.dispose({discardHistory: true});
+            } catch {
+                // Ignore if pending sync ops exist on old workspace
+            }
+        }, 50);
+    };
+
+    const handleSaveLocal = async () => {
+        const {savedUnits} = await runtime.ownerWs.saveLocal();
+        setNotice(`저장됨 (${savedUnits.length}개 파일)`);
+    };
+
+    const handleApprove = (proposalId: string) => {
+        runtime.harness.proposals.accept(proposalId, runtime.ownerWs, {decidedBy: runtime.ownerWs.actor});
+        bump();
+    };
+
+    const handleReject = (proposalId: string) => {
+        runtime.harness.proposals.reject(proposalId, {decidedBy: runtime.ownerWs.actor});
+        bump();
+    };
+
+    const appColor = DEFAULT_ROUTES[route.kind].color;
+    const AppIcon = route.kind === "doc" ? FileText : route.kind === "sheet" ? Sheet : Presentation;
+
+    return (
+        <div className={`office-shell look-${look}`} data-look={look}>
+            <header className="office-topbar">
+                <div className="topbar-left" style={{position: "relative"}}>
+                    <button
+                        type="button"
+                        className="launcher-btn"
+                        aria-label="오피스 앱 전환기"
+                        title="다른 오피스 앱 / 파일 열기"
+                        onClick={() => setLauncherOpen(o => !o)}
+                    >
+                        <LayoutGrid size={17} />
+                    </button>
+
+                    <div className="app-file-identity">
+                        <span className="app-badge" style={{background: appColor}}>
+                            <AppIcon size={14} strokeWidth={2.2} />
+                        </span>
+                        <span className="app-file-title">{activeMeta?.title ?? DEFAULT_ROUTES[route.kind].fileName}</span>
+                        <span className="app-ext-chip">.{route.kind}</span>
+                    </div>
+
+                    {launcherOpen && (
+                        <>
+                            <div className="launcher-backdrop" onClick={() => setLauncherOpen(false)} />
+                            <div className="launcher-popover" role="menu">
+                                <div className="launcher-heading">독립 오피스 파일 열기</div>
+                                {(["doc", "sheet", "slide"] as AppKind[]).map(k => {
+                                    const item = DEFAULT_ROUTES[k];
+                                    const Icon = k === "doc" ? FileText : k === "sheet" ? Sheet : Presentation;
+                                    const href = `/${k}/${encodeURIComponent(item.unitId)}?look=${look}`;
+                                    return (
+                                        <div key={k} className={`launcher-row ${route.kind === k ? "active" : ""}`}>
+                                            <button
+                                                type="button"
+                                                className="launcher-item-main"
+                                                onClick={() => navigateTo(k, item.unitId)}
+                                            >
+                                                <span className="app-badge" style={{background: item.color}}>
+                                                    <Icon size={13} />
+                                                </span>
+                                                <div style={{textAlign: "left"}}>
+                                                    <div style={{fontWeight: 700, fontSize: 12}}>{item.label}</div>
+                                                    <div style={{fontSize: 11, color: "#64748b"}}>{item.fileName}.{k}</div>
+                                                </div>
+                                            </button>
+                                            <a
+                                                href={href}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="launcher-newtab"
+                                                title="새 브라우저 탭에서 열기"
+                                                onClick={() => setLauncherOpen(false)}
+                                            >
+                                                <ExternalLink size={13} />
+                                            </a>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </>
+                    )}
+                </div>
+
+                {/* Dual-Look Switcher: AI Space (Claude/Codex calm canvas) vs Classic Office (full ribbon) */}
+                <div className="look-switcher" role="tablist" aria-label="에디터 룩 전환">
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={look === "space"}
+                        className={`look-tab ${look === "space" ? "active" : ""}`}
+                        onClick={() => switchLook("space")}
+                        title="AI Space 룩 — Claude/Codex 스타일 심플 공동 편집 캔버스"
+                    >
+                        <Sparkles size={13} />
+                        <span>AI Space</span>
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={look === "classic"}
+                        className={`look-tab ${look === "classic" ? "active" : ""}`}
+                        onClick={() => switchLook("classic")}
+                        title="Classic Office 룩 — 전통 오피스 전체 리본 및 속성 패널"
+                    >
+                        <LayoutPanelTop size={13} />
+                        <span>Classic</span>
+                    </button>
+                </div>
+
+                <div className="topbar-right" style={{position: "relative"}}>
+                    {notice && <span style={{fontSize: 11, color: "#059669", fontWeight: 600}}>{notice}</span>}
+                    <button
+                        type="button"
+                        className={`preview-pill ${previewOpen ? "active" : ""}`}
+                        onClick={() => setPreviewOpen(o => !o)}
+                        title="AI Visual Feedback — 헤드리스 SVG 렌더링 스냅샷 보기"
+                    >
+                        <Eye size={13} />
+                        <span>SVG</span>
+                    </button>
+                    {activeLint && (
+                        <>
+                            <button
+                                type="button"
+                                className={`lint-pill ${activeLint.errorCount > 0 ? "has-error" : activeLint.warningCount > 0 ? "has-warn" : "is-ok"}`}
+                                onClick={() => setLintOpen(o => !o)}
+                                title="AI Harness 구조 · 수식 · 레이아웃 Lint 진단"
+                            >
+                                {activeLint.errorCount === 0 && activeLint.warningCount === 0 ? (
+                                    <><CheckCircle2 size={13} /><span>Lint OK</span></>
+                                ) : (
+                                    <><AlertTriangle size={13} /><span>Lint {activeLint.issues.length}건</span></>
+                                )}
+                            </button>
+                            {lintOpen && (
+                                <div className="ribbon-popover" style={{right: 170, top: 42, width: 320, zIndex: 9000}}>
+                                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8}}>
+                                        <span className="popover-label" style={{marginBottom: 0}}>Office Harness Lint 진단</span>
+                                        <button type="button" className="tool-btn" style={{padding: 2}} onClick={() => setLintOpen(false)}><X size={13} /></button>
+                                    </div>
+                                    {activeLint.issues.length === 0 ? (
+                                        <div style={{fontSize: 12, color: "#059669", padding: "8px 0"}}>
+                                            ✓ 구조·수식·레이아웃 오류가 없습니다.
+                                        </div>
+                                    ) : (
+                                        <div style={{display: "flex", flexDirection: "column", gap: 6, maxHeight: 220, overflowY: "auto"}}>
+                                            {activeLint.issues.map((iss, i) => (
+                                                <div key={i} className={`lint-issue-row ${iss.severity}`}>
+                                                    <div style={{fontWeight: 700, fontSize: 11}}>{iss.code} · {iss.location}</div>
+                                                    <div style={{fontSize: 11, color: "#334155"}}>{iss.message}</div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                    {route.kind === "slide" && activeLint.issues.some(i => i.autoFixable) && (
+                                        <button
+                                            type="button"
+                                            className="btn-xs btn-accept"
+                                            style={{width: "100%", marginTop: 8, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5}}
+                                            onClick={handleAutoFixLint}
+                                        >
+                                            <Wand2 size={12} /> 레이아웃 자동 수정 (Auto-Fix)
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                        </>
+                    )}
+                    {mode === "local" && (
+                        <button
+                            type="button"
+                            className="btn-xs"
+                            style={{display: "inline-flex", alignItems: "center", gap: 4}}
+                            onClick={handleSaveLocal}
+                        >
+                            <Save size={12} />
+                            <span>스냅샷 저장</span>
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        className="sync-pill"
+                        onClick={toggleMode}
+                        title="Live Sync / 단독 Local 모드 전환"
+                    >
+                        <span className={`sync-dot ${mode === "local" ? "local" : ""}`} />
+                        <span>
+                            {mode === "local"
+                                ? "단독 Local"
+                                : runtime.serverConnected
+                                  ? "Live Server · MCP Connected"
+                                  : "Local Sync · Offline"}
+                        </span>
+                    </button>
+                </div>
+            </header>
+
+            {/* AI Worktree PR Review Banner (appears automatically when an AI/MCP agent submits an isolated draft) */}
+            {worktrees.length > 0 && (
+                <div className="worktree-pr-stack no-print">
+                    {worktrees.map(wt => (
+                        <div key={wt.worktreeId} className="worktree-pr-banner">
+                            <div className="worktree-pr-head">
+                                <div className="worktree-pr-title">
+                                    <GitBranch size={15} color="#4f46e5" />
+                                    <Sparkles size={14} color="#7c3aed" />
+                                    <strong>AI Worktree 초안: {wt.title}</strong>
+                                    <span className="wt-meta-chip">{wt.author}</span>
+                                    <span className={`wt-lint-chip ${wt.lint.ok ? "ok" : "err"}`}>
+                                        {wt.lint.ok ? "✓ Lint 통과" : `⚠ Lint 오류 ${wt.lint.totalErrors}건`}
+                                    </span>
+                                </div>
+                                <div className="worktree-pr-actions">
+                                    <button
+                                        type="button"
+                                        className="btn-xs btn-reject"
+                                        style={{display: "inline-flex", alignItems: "center", gap: 4}}
+                                        onClick={() => void handleDiscardWorktree(wt.worktreeId)}
+                                    >
+                                        <X size={12} /> 거절
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn-xs btn-accept"
+                                        style={{display: "inline-flex", alignItems: "center", gap: 4}}
+                                        onClick={() => void handleMergeWorktree(wt.worktreeId)}
+                                    >
+                                        <Check size={12} /> 머지 및 반영
+                                    </button>
+                                </div>
+                            </div>
+                            {wt.unitDiffs.length > 0 && (
+                                <div className="worktree-pr-diffs">
+                                    {wt.unitDiffs.map(ud => (
+                                        <div key={ud.unitId} className="wt-diff-group">
+                                            <span className="wt-diff-unit">{ud.unitId} ({ud.summary})</span>
+                                            <span className="wt-diff-preview">{ud.details.slice(0, 2).join("  |  ")}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {route.kind === "slide" && activeUnit instanceof DocUnit ? (
+                <SlideStage
+                    key={`slide-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    unit={activeUnit}
+                    look={look}
+                />
+            ) : route.kind === "sheet" && activeUnit instanceof SheetUnit ? (
+                <SheetStage
+                    key={`sheet-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    unit={activeUnit}
+                    look={look}
+                    serverConnected={runtime.serverConnected}
+                    pendingProposals={pendingProposals}
+                    version={tick}
+                    onApproveProposal={handleApprove}
+                    onRejectProposal={handleReject}
+                    onSheetMutated={bump}
+                />
+            ) : activeUnit instanceof DocUnit ? (
+                <DocStage
+                    key={`doc-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    unit={activeUnit}
+                    look={look}
+                    title={activeMeta?.title ?? DEFAULT_ROUTES.doc.fileName}
+                    pendingProposals={pendingProposals}
+                    onApproveProposal={handleApprove}
+                    onRejectProposal={handleReject}
+                />
+            ) : null}
+
+            {/* Headless Visual Feedback SVG Preview Modal (Same SVG produced by MCP/CLI office_render_preview) */}
+            {previewOpen && activePreview && (
+                <div className="svg-preview-backdrop" onClick={() => setPreviewOpen(false)}>
+                    <div className="svg-preview-modal" onClick={e => e.stopPropagation()}>
+                        <div className="svg-preview-header">
+                            <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                                <Eye size={16} color="#4f46e5" />
+                                <strong>AI Visual Feedback — Headless SVG 스냅샷</strong>
+                                <span className="wt-meta-chip">{activePreview.width}×{activePreview.height}</span>
+                                <span className={`wt-lint-chip ${activePreview.lint.ok ? "ok" : "err"}`}>
+                                    {activePreview.lint.ok ? "✓ Lint OK" : `⚠ ${activePreview.lint.issues.length}건`}
+                                </span>
+                            </div>
+                            <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                                {route.kind === "slide" && Number(activePreview.metadata.slideCount ?? 0) > 1 && (
+                                    <select
+                                        className="ribbon-select"
+                                        value={previewSlideIdx}
+                                        onChange={e => setPreviewSlideIdx(Number(e.target.value))}
+                                    >
+                                        {Array.from({length: Number(activePreview.metadata.slideCount ?? 1)}, (_, i) => (
+                                            <option key={i} value={i}>슬라이드 {i + 1}</option>
+                                        ))}
+                                    </select>
+                                )}
+                                <label style={{display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, cursor: "pointer"}}>
+                                    <input
+                                        type="checkbox"
+                                        checked={previewLintOverlay}
+                                        onChange={e => setPreviewLintOverlay(e.target.checked)}
+                                    />
+                                    <span>Lint 오버레이</span>
+                                </label>
+                                <button type="button" className="btn-xs" style={{display: "inline-flex", alignItems: "center", gap: 4}} onClick={handleDownloadPreviewSvg}>
+                                    <Download size={12} /> SVG 저장
+                                </button>
+                                <button type="button" className="tool-btn" onClick={() => setPreviewOpen(false)}>
+                                    <X size={15} />
+                                </button>
+                            </div>
+                        </div>
+                        <div className="svg-preview-canvas">
+                            <img
+                                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(activePreview.svg)}`}
+                                alt={`${route.unitId} headless visual preview`}
+                            />
+                        </div>
+                        <div className="svg-preview-footer">
+                            <span>MCP Tool: <code>office_render_preview</code></span>
+                            <span>CLI: <code>cli.js preview {route.unitId} --lint-overlay --out preview.svg</code></span>
+                            {runtime.serverConnected && (
+                                <a
+                                    href={`/api/preview/${encodeURIComponent(route.unitId)}.svg?lintOverlay=${previewLintOverlay ? "1" : "0"}${route.kind === "slide" ? `&slideIndex=${previewSlideIdx}` : ""}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    style={{color: "#4f46e5", fontWeight: 600, textDecoration: "none"}}
+                                >
+                                    /api/preview/{route.unitId}.svg ↗
+                                </a>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
