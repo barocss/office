@@ -23,7 +23,7 @@ doc-sync는 타입 검사, 테스트(2,503 통과 / 2 건너뜀 / 실패 0), tar
 
 Trusted Publisher 연결 17개와 직접 npm publish 권한은 사용자가 승인했다. doc-sync 10개와 Office 7개, 총 17개 연결을 모두 저장했다. 저장소, npm-release.yml, npm 환경, 직접 publish 권한 및 Pending validation 상태를 확인했다. 완료 보고서는 output/package-artifacts/oidc-setup.json이다. 추가 설정을 위한 인증 코드 대기는 없다. 연결은 최초 CI 발행 전까지 Pending validation이다. npm은 저장 후 2일 안에 최초 CI 발행을 요구하며, 만료하면 다시 생성해야 한다. 검증을 위한 불필요한 패키지 버전은 만들지 않는다.
 
-코드와 문서는 작업 브랜치에 push했다. draft PR: https://github.com/barocss/office/pull/1, https://github.com/barocss/doc-sync/pull/36. 아직 main에 합치지 않았다. PR CI는 두 저장소 모두 성공했고 Office OIDC preflight는 main 병합 후 실행한다. 현재 OIDC 진행 상태 문서 갱신은 로컬 작업 트리에 있다.
+코드와 문서는 작업 브랜치에 push했다. draft PR: https://github.com/barocss/office/pull/1, https://github.com/barocss/doc-sync/pull/36. 아직 main에 합치지 않았다. PR CI는 두 저장소 모두 성공했고 Office OIDC preflight는 main 병합 후 실행한다. OIDC 설정 완료 결과도 이 브랜치에 기록했다.
 
 근거: Office output/package-artifacts/{report,root-public-ci,public-registry-install}.json 및 doc-sync output/release-preparation/의 리허설·공개 설치 보고서. 웹의 기존 약 904KB 청크 경고는 남아 있다.
 
