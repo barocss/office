@@ -5,8 +5,8 @@ import {
     WORKSPACE_META_SCHEMA,
     schemaVersionForUnitKind,
     treeSchemaForUnitKind,
-} from "@doc-office/schemas";
-import type {OfficeUnitKind, OfficeUnitMeta} from "@doc-office/schemas";
+} from "@barocss/office-schemas";
+import type {OfficeUnitKind, OfficeUnitMeta} from "@barocss/office-schemas";
 import {CommandBus} from "./commands.js";
 import type {CommandContext} from "./commands.js";
 import {MemoryStorageAdapter} from "./storage.js";

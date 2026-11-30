@@ -1,0 +1,46 @@
+name: npm OIDC preflight
+
+# This checks GitHub token issuance only. It never publishes to npm.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/npm-oidc-preflight.yml
+
+permissions:
+  contents: read
+
+jobs:
+  oidc:
+    if: github.repository == 'barocss/office' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+      - name: Install npm with Trusted Publishing support
+        run: npm install --global npm@11.5.1
+      - name: Check OIDC claims without printing the token
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const token = await core.getIDToken('npm:registry.npmjs.org');
+            const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+            const expected = {
+              iss: 'https://token.actions.githubusercontent.com',
+              aud: 'npm:registry.npmjs.org',
+              repository: 'barocss/office',
+              ref: 'refs/heads/main',
+              environment: 'npm',
+              runner_environment: 'github-hosted',
+            };
+            for (const [key, value] of Object.entries(expected)) {
+              if (claims[key] !== value) throw new Error(`Unexpected OIDC claim: ${key}`);
+            }
+            core.info('GitHub OIDC claims verified for barocss/office (environment: npm).');

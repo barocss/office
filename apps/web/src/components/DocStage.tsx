@@ -67,7 +67,7 @@ import {
     ZoomIn,
     ZoomOut,
 } from "lucide-react";
-import type {EditProposal} from "@doc-office/ai-harness";
+import type {EditProposal} from "@barocss/office-ai-harness";
 import {
     MARGIN_PRESETS,
     NativeDocEditor,
@@ -77,7 +77,7 @@ import {
     documentToDocxBytes,
     documentToHtml,
     documentToMarkdown,
-} from "@doc-office/view-doc";
+} from "@barocss/office-doc";
 import type {
     DocEditMode,
     DocEditorStats,
@@ -86,8 +86,8 @@ import type {
     PaperSizeKey,
     ParagraphAlign,
     SlashMenuState,
-} from "@doc-office/view-doc";
-import type {DocUnit} from "@doc-office/workspace-core";
+} from "@barocss/office-doc";
+import type {DocUnit} from "@barocss/office-core";
 
 interface DocStageProps {
     unit: DocUnit;

@@ -1,20 +1,46 @@
 {
-  "name": "@doc-office/view-doc",
-  "version": "0.1.0",
-  "private": true,
+  "name": "@barocss/office-doc",
+  "version": "0.1.1",
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     }
   },
   "scripts": {
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "prepack": "node ../../scripts/build-packages.mjs view-doc"
   },
   "dependencies": {
-    "@barocss/doc-sync": "file:../../../doc-sync/packages/doc-sync",
-    "@doc-office/ai-harness": "*",
-    "@doc-office/workspace-core": "*"
+    "@barocss/doc-sync": "^0.1.0",
+    "@barocss/office-ai-harness": "^0.1.1",
+    "@barocss/office-core": "^0.1.1"
+  },
+  "license": "MIT",
+  "description": "Native DOM document engine, pagination, and document import and export.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/barocss/office.git",
+    "directory": "packages/view-doc"
+  },
+  "homepage": "https://github.com/barocss/office#readme",
+  "bugs": {
+    "url": "https://github.com/barocss/office/issues"
   }
 }

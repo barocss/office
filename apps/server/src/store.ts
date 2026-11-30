@@ -12,7 +12,7 @@ import {
     OFFICE_SLIDE_SCHEMA_VERSION,
     WORKSPACE_META_SCHEMA,
     WORKSPACE_META_SCHEMA_VERSION,
-} from "@doc-office/schemas";
+} from "@barocss/office-schemas";
 
 const SCHEMA_BY_VERSION = new Map<string, Schema>([
     [OFFICE_DOC_SCHEMA_VERSION, OFFICE_DOC_SCHEMA],

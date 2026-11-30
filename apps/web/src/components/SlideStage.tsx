@@ -76,7 +76,7 @@ import {
     updateSlideTransition,
     updateTextBoxContent,
     updateTextBoxStyle,
-} from "@doc-office/view-slide";
+} from "@barocss/office-slide";
 import type {
     SlideAlignMode,
     SlideFrame,
@@ -85,8 +85,8 @@ import type {
     SlideTemplateId,
     SlideTransitionKind,
     SlideView,
-} from "@doc-office/view-slide";
-import type {DocUnit} from "@doc-office/workspace-core";
+} from "@barocss/office-slide";
+import type {DocUnit} from "@barocss/office-core";
 
 interface SlideStageProps {
     unit: DocUnit;

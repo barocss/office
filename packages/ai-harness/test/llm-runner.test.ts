@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {AIWorkspaceHarness, runLLMToolLoop} from "@doc-office/ai-harness";
-import type {LLMTransport} from "@doc-office/ai-harness";
-import {DocUnit, Workspace} from "@doc-office/workspace-core";
+import {AIWorkspaceHarness, runLLMToolLoop} from "@barocss/office-ai-harness";
+import type {LLMTransport} from "@barocss/office-ai-harness";
+import {DocUnit, Workspace} from "@barocss/office-core";
 
 test("runLLMToolLoop executes multi-turn tool calls (list -> read -> propose) and stops cleanly", async () => {
     const ws = new Workspace({actor: "llm-test-actor"});

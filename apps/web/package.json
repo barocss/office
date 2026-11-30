@@ -9,14 +9,14 @@
     "preview": "vite preview --port 5175 --host 127.0.0.1"
   },
   "dependencies": {
-    "@barocss/doc-sync": "file:../../../doc-sync/packages/doc-sync",
-    "@doc-office/ai-harness": "*",
-    "@doc-office/schemas": "*",
-    "@doc-office/sdk": "*",
-    "@doc-office/view-doc": "*",
-    "@doc-office/view-sheet": "*",
-    "@doc-office/view-slide": "*",
-    "@doc-office/workspace-core": "*",
+    "@barocss/doc-sync": "^0.1.0",
+    "@barocss/office-ai-harness": "^0.1.1",
+    "@barocss/office-schemas": "^0.1.1",
+    "@barocss/office-sdk": "^0.1.1",
+    "@barocss/office-doc": "^0.1.1",
+    "@barocss/office-sheet": "^0.1.1",
+    "@barocss/office-slide": "^0.1.1",
+    "@barocss/office-core": "^0.1.1",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

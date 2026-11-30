@@ -12,8 +12,8 @@ import {
     htmlToDocumentNodes,
     markdownToDocumentNodes,
     paginateBlocks,
-} from "@doc-office/view-doc";
-import {DocUnit, Workspace} from "@doc-office/workspace-core";
+} from "@barocss/office-doc";
+import {DocUnit, Workspace} from "@barocss/office-core";
 
 test("extractOutline, findTextMatches, and MD/HTML export handle rich doc models cleanly", () => {
     const ws = new Workspace({actor: "export-tester"});

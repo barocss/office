@@ -1,0 +1,109 @@
+name: Npm release
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish verified packages on main with npm Trusted Publishing
+        required: false
+        type: boolean
+        default: false
+      packages:
+        description: Package directories in packages/ (comma-separated), or all
+        required: false
+        type: string
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:web
+      - run: npm run check:packages
+
+  publish:
+    needs: [verify]
+    if: github.repository == 'barocss/office' && github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
+    concurrency:
+      group: office-npm-publish
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: npm
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+      - run: npm ci
+      - run: npm install --global npm@11.5.1
+      - run: npm run check:packages
+      - name: Publish verified tarballs in dependency order
+        env:
+          PACKAGES_FILTER: ${{ inputs.packages }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "${NPM_TOKEN:-}" && test -z "${NODE_AUTH_TOKEN:-}"
+          umask 077
+          npmrc="$RUNNER_TEMP/office-oidc-npmrc"
+          : > "$npmrc"
+          export NPM_CONFIG_USERCONFIG="$npmrc"
+          ALL_PKGS=(schemas workspace-core ai-harness view-doc view-sheet view-slide sdk)
+          if [ "$PACKAGES_FILTER" != "all" ]; then
+            IFS=',' read -ra requested <<< "$PACKAGES_FILTER"
+            test "${#requested[@]}" -gt 0
+            for dir in "${requested[@]}"; do
+              case "$dir" in
+                schemas|workspace-core|ai-harness|view-doc|view-sheet|view-slide|sdk) ;;
+                *) echo "Unknown package directory: $dir" >&2; exit 1 ;;
+              esac
+            done
+          fi
+          for dir in "${ALL_PKGS[@]}"; do
+            if [ "$PACKAGES_FILTER" != "all" ] && [[ ",$PACKAGES_FILTER," != *",$dir,"* ]]; then
+              continue
+            fi
+            pkg_name=$(node -p "require('./packages/$dir/package.json').name")
+            pkg_ver=$(node -p "require('./packages/$dir/package.json').version")
+            lookup="$RUNNER_TEMP/office-version-lookup.json"
+            if npm view "${pkg_name}@${pkg_ver}" version --json --registry=https://registry.npmjs.org > "$lookup" 2> "$RUNNER_TEMP/office-version-lookup.log"; then
+              echo "Already published: ${pkg_name}@${pkg_ver}"
+              continue
+            else
+              # Registry/network/authentication errors must not be treated as unpublished versions.
+              node --input-type=module -e 'import fs from "node:fs"; const value=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(value.error?.code!=="E404") process.exit(1);' "$lookup"
+              tgz=$(node --input-type=module -e 'import fs from "node:fs"; const report=JSON.parse(fs.readFileSync("output/package-artifacts/report.json","utf8")); const pkg=report.packages.find(item=>item.name===process.argv[1]); if(!pkg) throw Error("Missing verified tarball"); console.log(pkg.tarball);' "$pkg_name")
+              npm publish "$tgz" --access public --provenance --registry=https://registry.npmjs.org
+            fi
+            tag="${pkg_name}@${pkg_ver}"
+            if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+            fi
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              gh release create "$tag" --verify-tag --title "$tag" --generate-notes
+            fi
+          done

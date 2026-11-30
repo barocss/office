@@ -6,7 +6,7 @@ import {
     MemoryStorageAdapter,
     SheetUnit,
     Workspace,
-} from "@doc-office/workspace-core";
+} from "@barocss/office-core";
 
 const flush = () => new Promise<void>(resolve => setTimeout(resolve, 10));
 

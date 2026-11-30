@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import {Client, StructuralSheet} from "@barocss/doc-sync";
 import {NodeHttpTransport} from "@barocss/doc-sync/node";
-import {OFFICE_DOC_SCHEMA, OFFICE_SHEET_SCHEMA} from "@doc-office/schemas";
+import {OFFICE_DOC_SCHEMA, OFFICE_SHEET_SCHEMA} from "@barocss/office-schemas";
 import {startOfficeServer} from "../src/server.ts";
 
 const waitFor = async (check: () => boolean, timeoutMs = 2000) => {

@@ -1,5 +1,5 @@
 import type {EditOp, NodeJSON} from "@barocss/doc-sync";
-import type {DocUnit} from "@doc-office/workspace-core";
+import type {DocUnit} from "@barocss/office-core";
 
 export interface SlideFrame {
     x: number;

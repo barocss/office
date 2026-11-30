@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {createOffice, createOfficeWorktree} from "@doc-office/sdk";
-import {Workspace} from "@doc-office/workspace-core";
+import {createOffice, createOfficeWorktree} from "@barocss/office-sdk";
+import {Workspace} from "@barocss/office-core";
 
 test("OfficeSDK Facades + Linter + autoFixLayout + Isolated Worktree cross-unit PR merge", () => {
     const liveWs = new Workspace({actor: "live-owner"});

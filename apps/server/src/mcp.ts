@@ -1,9 +1,9 @@
-import {AI_TOOL_DEFINITIONS, ProposalManager} from "@doc-office/ai-harness";
+import {AI_TOOL_DEFINITIONS, ProposalManager} from "@barocss/office-ai-harness";
 import {Doc, readDocumentSlice} from "@barocss/doc-sync";
 import type {EditOp, SliceQuery, SparseCellPatch} from "@barocss/doc-sync";
-import {createOffice, createOfficeWorktree} from "@doc-office/sdk";
-import type {OfficeWorktree, RenderPreviewOptions, UnitVisualPreview, WorktreeDiffReport} from "@doc-office/sdk";
-import {DocUnit, SheetUnit, Workspace} from "@doc-office/workspace-core";
+import {createOffice, createOfficeWorktree} from "@barocss/office-sdk";
+import type {OfficeWorktree, RenderPreviewOptions, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
+import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import type {DurableHubStore} from "./store.ts";
 import type {DurableSheetStore} from "./sheet-store.ts";
 

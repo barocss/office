@@ -18,8 +18,8 @@ import {
     updateShapeStyle,
     updateTextBoxContent,
     updateTextBoxStyle,
-} from "@doc-office/view-slide";
-import {DocUnit, Workspace} from "@doc-office/workspace-core";
+} from "@barocss/office-slide";
+import {DocUnit, Workspace} from "@barocss/office-core";
 
 test("view-slide CRDT helpers manage slides, absolute frames, shapes, text boxes, and undo cleanly", () => {
     const ws = new Workspace({actor: "slide-designer"});

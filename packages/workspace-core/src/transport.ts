@@ -2,7 +2,7 @@ import {DocHub, createDataHub} from "@barocss/doc-sync/server";
 import type {Schema} from "@barocss/doc-sync";
 import {HttpTransport} from "@barocss/doc-sync/sync";
 import type {Outbound, Presence, ServerEvent, Transport} from "@barocss/doc-sync/sync";
-import {WORKSPACE_META_SCHEMA} from "@doc-office/schemas";
+import {WORKSPACE_META_SCHEMA} from "@barocss/office-schemas";
 
 /**
  * In-memory Transport bridging a SyncClient directly to a DocHub.

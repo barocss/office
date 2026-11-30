@@ -1,10 +1,10 @@
 import type {EditOp, NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
-import {DocUnit, SheetUnit} from "@doc-office/workspace-core";
+import {DocUnit, SheetUnit} from "@barocss/office-core";
 import type {
     SheetCellPreview,
     UnitRevisionBase,
     Workspace,
-} from "@doc-office/workspace-core";
+} from "@barocss/office-core";
 
 export type AutonomyMode = "proposal" | "scoped_auto" | "live";
 export type ProposalStatus = "pending" | "applied" | "rejected" | "stale";
