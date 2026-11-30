@@ -1,6 +1,6 @@
 import type {DocUnit, SheetUnit} from "@barocss/office-core";
 import {extractNodeText, extractOutline} from "@barocss/office-doc";
-import {SafeFormulaEvaluator, colIndexToLabel} from "@barocss/office-sheet";
+import {SafeFormulaEvaluator, colIndexToLabel, parseValidationRule, validateCellValue} from "@barocss/office-sheet";
 import {extractSlideDeck} from "@barocss/office-slide";
 import type {SlideObjectView} from "@barocss/office-slide";
 
@@ -149,6 +149,21 @@ export function lintSheetUnit(unit: SheetUnit, maxRows = 200, maxCols = 52): Uni
                 message: `셀 ${ref} 수식 오류(${val}): ${String(entry.cell.formula ?? "")}`,
                 location: ref,
             });
+        }
+
+        const rule = parseValidationRule(entry.cell.validation);
+        if (rule) {
+            const check = validateCellValue(val, rule);
+            if (!check.valid) {
+                issues.push({
+                    unitId: unit.id,
+                    kind: "sheet",
+                    severity: "warning",
+                    code: "SHEET_VALIDATION_VIOLATION",
+                    message: `셀 ${ref} 데이터 유효성 위반: ${check.message ?? "규칙에 맞지 않는 값입니다."}`,
+                    location: ref,
+                });
+            }
         }
     }
 

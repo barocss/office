@@ -14,8 +14,10 @@
  *   office init <workspace.json>
  */
 
-import {mkdirSync, writeFileSync} from "node:fs";
-import {dirname, resolve} from "node:path";
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {homedir} from "node:os";
+import {dirname, join, resolve} from "node:path";
+import {fileURLToPath} from "node:url";
 import {OfficeStdioMcpHandler, attachStdioMcpTransport, loadWorkspaceFromFile, saveWorkspaceToFile} from "./mcp-stdio.js";
 
 interface CliFlags {
@@ -27,6 +29,7 @@ interface CliFlags {
     dryRun: boolean;
     force: boolean;
     out?: string;
+    target?: string;
     positional: string[];
 }
 
@@ -39,6 +42,7 @@ function parseArgs(argv: string[]): CliFlags {
     let dryRun = false;
     let force = false;
     let out: string | undefined;
+    let target: string | undefined;
     const positional: string[] = [];
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
@@ -58,6 +62,8 @@ function parseArgs(argv: string[]): CliFlags {
             force = true;
         } else if (arg === "--out" && argv[i + 1]) {
             out = argv[++i];
+        } else if (arg === "--target" && argv[i + 1]) {
+            target = argv[++i];
         } else {
             positional.push(arg);
         }
@@ -71,6 +77,7 @@ function parseArgs(argv: string[]): CliFlags {
         dryRun,
         force,
         out,
+        target,
         positional,
     };
 }
@@ -250,6 +257,35 @@ async function main(): Promise<void> {
         }
         process.stdout.write(res.svg);
         return;
+    }
+
+    if (cmd === "skill") {
+        const skillPath = resolve(dirname(fileURLToPath(import.meta.url)), "../skills/barocss-office/SKILL.md");
+        const content = readFileSync(skillPath, "utf8");
+        if (arg1 === "show" || !arg1) {
+            process.stdout.write(content);
+            return;
+        }
+        if (arg1 === "install") {
+            const targetKey = (flags.target ?? "claude").toLowerCase();
+            const home = homedir();
+            const destDir =
+                targetKey === "claude"
+                    ? join(home, ".claude", "skills", "barocss-office")
+                    : targetKey === "codex"
+                      ? join(home, ".codex", "skills", "barocss-office")
+                      : targetKey === "cursor"
+                        ? resolve(".cursor", "skills", "barocss-office")
+                        : targetKey === "antigravity"
+                          ? join(home, ".gemini", "antigravity", "skills", "barocss-office")
+                          : resolve(flags.target ?? "./.agents/skills/barocss-office");
+            mkdirSync(destDir, {recursive: true});
+            const destFile = join(destDir, "SKILL.md");
+            writeFileSync(destFile, content, "utf8");
+            console.log(JSON.stringify({installed: true, target: targetKey, path: destFile}, null, 2));
+            return;
+        }
+        throw new Error("Usage: skill show | skill install [--target claude|codex|cursor|antigravity|<dir>]");
     }
 
     if (cmd === "worktree") {

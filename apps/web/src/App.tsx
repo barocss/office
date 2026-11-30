@@ -175,17 +175,17 @@ function seedSheetContent(sheet: SheetUnit): void {
     sheet.setCell(1, 0, {value: "Docs Word Engine"});
     sheet.setCell(1, 1, {value: 48000000, numberFormat: "currency", condFormat: "databar"});
     sheet.setCell(1, 2, {formula: "=B2/$B$5", numberFormat: "percent"});
-    sheet.setCell(1, 3, {formula: '=IF(B2 >= 40000000, "초과 달성", "진행 중")', align: "center", textColor: "#059669", bold: true});
+    sheet.setCell(1, 3, {formula: '=IF(B2 >= 40000000, "초과 달성", "진행 중")', align: "center", textColor: "#059669", bold: true, validation: "list:초과 달성|진행 중|미달"});
 
     sheet.setCell(2, 0, {value: "Sheets Canvas"});
     sheet.setCell(2, 1, {value: 35000000, numberFormat: "currency", condFormat: "databar"});
     sheet.setCell(2, 2, {formula: "=B3/$B$5", numberFormat: "percent"});
-    sheet.setCell(2, 3, {formula: '=IF(B3 >= 40000000, "초과 달성", "진행 중")', align: "center", textColor: "#d97706"});
+    sheet.setCell(2, 3, {formula: '=IF(B3 >= 40000000, "초과 달성", "진행 중")', align: "center", textColor: "#d97706", validation: "list:초과 달성|진행 중|미달"});
 
     sheet.setCell(3, 0, {value: "Enterprise Sync"});
     sheet.setCell(3, 1, {value: 62000000, numberFormat: "currency", condFormat: "databar"});
     sheet.setCell(3, 2, {formula: "=B4/$B$5", numberFormat: "percent"});
-    sheet.setCell(3, 3, {formula: '=IF(B4 >= 40000000, "초과 달성", "진행 중")', align: "center", textColor: "#059669", bold: true});
+    sheet.setCell(3, 3, {formula: '=IF(B4 >= 40000000, "초과 달성", "진행 중")', align: "center", textColor: "#059669", bold: true, validation: "list:초과 달성|진행 중|미달"});
 
     sheet.setCell(4, 0, {value: "합계 (SUM)", bold: true, fill: "#eff6ff"});
     sheet.setCell(4, 1, {formula: "=SUM(B2:B4)", bold: true, fill: "#eff6ff", numberFormat: "currency", note: "안전 AST 수식 엔진 실시간 계산"});

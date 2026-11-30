@@ -153,10 +153,12 @@ type AstNode =
 
 class Parser {
     private readonly tokens: Token[];
+    private readonly namedRanges: Record<string, string>;
     private pos = 0;
 
-    constructor(tokens: Token[]) {
+    constructor(tokens: Token[], namedRanges: Record<string, string> = {}) {
         this.tokens = tokens;
+        this.namedRanges = namedRanges;
     }
 
     private peek(): Token | undefined {
@@ -263,6 +265,13 @@ class Parser {
                 return {kind: "call", fn: upper, args};
             }
 
+            // Named range lookup (e.g. =SUM(Q4_REVENUE), =B2 * TAX_RATE)
+            const namedTarget = this.namedRanges[upper];
+            if (namedTarget) {
+                const subTokens = tokenize(namedTarget);
+                return new Parser(subTokens).parse();
+            }
+
             // Cell ref or range A1:B4
             const start = parseCellRef(t.value);
             if (!start) throw new FormulaError("#NAME?");
@@ -308,6 +317,8 @@ function toNumber(v: EvalValue): number {
 export interface FormulaEvaluatorOptions {
     /** Map of sheet display names or IDs to SheetUnit instances for cross-sheet formulas (e.g. `Sheet2!B2`, `'피벗 요약'!C5`). */
     sheets?: Record<string, SheetUnit>;
+    /** Optional named ranges map (case-insensitive, e.g. `{ Q4_REVENUE: "B2:B4", TAX_RATE: "E1" }`). */
+    namedRanges?: Record<string, string>;
     /** Internal shared cycle-detection set across linked evaluators. */
     sharedVisiting?: Set<string>;
     /** Internal shared child evaluator cache across linked sheets. */
@@ -378,6 +389,7 @@ export function extractFormulaReferences(formula: string): FormulaReferenceHighl
 export class SafeFormulaEvaluator {
     private readonly unit: SheetUnit;
     private readonly sheets: Record<string, SheetUnit>;
+    private readonly namedRanges: Record<string, string>;
     private readonly cache = new Map<string, EvalValue>();
     private readonly visiting: Set<string>;
     private readonly evaluators: Map<SheetUnit, SafeFormulaEvaluator>;
@@ -385,6 +397,12 @@ export class SafeFormulaEvaluator {
     constructor(unit: SheetUnit, options: FormulaEvaluatorOptions = {}) {
         this.unit = unit;
         this.sheets = options.sheets ?? {};
+        this.namedRanges = {};
+        if (options.namedRanges) {
+            for (const [k, v] of Object.entries(options.namedRanges)) {
+                this.namedRanges[k.trim().toUpperCase()] = v.trim();
+            }
+        }
         this.visiting = options.sharedVisiting ?? new Set<string>();
         this.evaluators = options.sharedEvaluators ?? new Map<SheetUnit, SafeFormulaEvaluator>();
         this.evaluators.set(unit, this);
@@ -451,7 +469,7 @@ export class SafeFormulaEvaluator {
 
     evalExpression(expr: string): EvalValue {
         try {
-            const ast = new Parser(tokenize(expr)).parse();
+            const ast = new Parser(tokenize(expr), this.namedRanges).parse();
             return this.evalNode(ast);
         } catch (err) {
             if (err instanceof FormulaError) return err.code;

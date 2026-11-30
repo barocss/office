@@ -6,7 +6,7 @@ export {
     syncCrossUnitBindings,
 } from "./binding.js";
 export type {BindingSyncReport, LiveBindingEntry} from "./binding.js";
-export {DocFacade, OfficeSDK, SheetFacade, SlideFacade, createOffice} from "./facade.js";
+export {DocFacade, OfficeSDK, SheetFacade, SheetRangeFacade, SlideFacade, createOffice} from "./facade.js";
 export {generateDeckFromDoc, searchWorkspace, summarizeWorkspace} from "./intelligence.js";
 export type {
     GenerateDeckFromDocOptions,

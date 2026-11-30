@@ -13,10 +13,11 @@ import {
     computePivotSummary,
     formatCellValue,
     parseCellRef,
+    serializeValidationRule,
     sheetToCsv,
     sheetsToXlsxBytes,
 } from "@barocss/office-sheet";
-import type {EvalValue, PivotSummaryResult} from "@barocss/office-sheet";
+import type {EvalValue, PivotSummaryResult, SheetValidationRule} from "@barocss/office-sheet";
 import {
     addChart,
     addShape,
@@ -169,11 +170,109 @@ export class DocFacade {
 }
 
 /**
- * High-level semantic Facade for DocOffice Sheets units (A1 notation, table builders, safe evaluation, lint).
+ * Univer-style fluent Range Facade for batch cell mutations, formatting, and Data Validation.
+ */
+export class SheetRangeFacade {
+    private readonly facade: SheetFacade;
+    readonly r0: number;
+    readonly r1: number;
+    readonly c0: number;
+    readonly c1: number;
+
+    constructor(facade: SheetFacade, rangeRef: string) {
+        const [a, b] = rangeRef.split(":");
+        const s = parseCellRef(a);
+        const e = parseCellRef(b ?? a);
+        if (!s || !e) throw new Error(`Invalid range reference: ${rangeRef}`);
+        this.facade = facade;
+        this.r0 = Math.min(s.row, e.row);
+        this.r1 = Math.max(s.row, e.row);
+        this.c0 = Math.min(s.col, e.col);
+        this.c1 = Math.max(s.col, e.col);
+    }
+
+    setValues(values: readonly (readonly (string | number | boolean | null)[])[]): this {
+        for (let dr = 0; dr < values.length && this.r0 + dr <= this.r1; dr++) {
+            const row = values[dr];
+            for (let dc = 0; dc < row.length && this.c0 + dc <= this.c1; dc++) {
+                const val = row[dc];
+                if (typeof val === "string" && val.trim().startsWith("=")) {
+                    this.facade.unit.setCell(this.r0 + dr, this.c0 + dc, {formula: val.trim(), value: null});
+                } else {
+                    this.facade.unit.setCell(this.r0 + dr, this.c0 + dc, {formula: "", value: val});
+                }
+            }
+        }
+        return this;
+    }
+
+    setStyle(patch: Partial<Pick<SparseCellPatch, "bold" | "italic" | "fill" | "textColor" | "align" | "fontSize">>): this {
+        for (let r = this.r0; r <= this.r1; r++) {
+            for (let c = this.c0; c <= this.c1; c++) {
+                this.facade.unit.setCell(r, c, patch);
+            }
+        }
+        return this;
+    }
+
+    setNumberFormat(numberFormat: string): this {
+        for (let r = this.r0; r <= this.r1; r++) {
+            for (let c = this.c0; c <= this.c1; c++) {
+                this.facade.unit.setCell(r, c, {numberFormat});
+            }
+        }
+        return this;
+    }
+
+    setConditionalFormat(condFormat: string): this {
+        for (let r = this.r0; r <= this.r1; r++) {
+            for (let c = this.c0; c <= this.c1; c++) {
+                this.facade.unit.setCell(r, c, {condFormat});
+            }
+        }
+        return this;
+    }
+
+    setValidation(rule: SheetValidationRule | null): this {
+        const serialized = serializeValidationRule(rule);
+        for (let r = this.r0; r <= this.r1; r++) {
+            for (let c = this.c0; c <= this.c1; c++) {
+                this.facade.unit.setCell(r, c, {validation: serialized});
+            }
+        }
+        return this;
+    }
+
+    clear(): this {
+        for (let r = this.r0; r <= this.r1; r++) {
+            for (let c = this.c0; c <= this.c1; c++) {
+                this.facade.unit.setCell(r, c, {formula: "", value: null});
+            }
+        }
+        return this;
+    }
+
+    getValues(): EvalValue[][] {
+        const ev = this.facade.createEvaluator();
+        const out: EvalValue[][] = [];
+        for (let r = this.r0; r <= this.r1; r++) {
+            const row: EvalValue[] = [];
+            for (let c = this.c0; c <= this.c1; c++) {
+                row.push(ev.evaluateCell(r, c));
+            }
+            out.push(row);
+        }
+        return out;
+    }
+}
+
+/**
+ * High-level semantic Facade for DocOffice Sheets units (A1 notation, RangeFacade, Named Ranges, Data Validation, safe evaluation, lint).
  */
 export class SheetFacade {
     readonly unit: SheetUnit;
     private readonly sheets?: Record<string, SheetUnit>;
+    private readonly namedRanges: Record<string, string> = {};
 
     constructor(unit: SheetUnit, sheets?: Record<string, SheetUnit>) {
         this.unit = unit;
@@ -182,6 +281,27 @@ export class SheetFacade {
 
     get id(): string {
         return this.unit.id;
+    }
+
+    range(rangeRef: string): SheetRangeFacade {
+        return new SheetRangeFacade(this, rangeRef);
+    }
+
+    defineNamedRange(name: string, targetRef: string): this {
+        const clean = name.trim().toUpperCase();
+        if (!/^[A-Z_][A-Z0-9_]*$/.test(clean)) {
+            throw new Error(`Invalid named range identifier: ${name}`);
+        }
+        this.namedRanges[clean] = targetRef.trim();
+        return this;
+    }
+
+    getNamedRanges(): Record<string, string> {
+        return {...this.namedRanges};
+    }
+
+    createEvaluator(): SafeFormulaEvaluator {
+        return new SafeFormulaEvaluator(this.unit, {sheets: this.sheets, namedRanges: this.namedRanges});
     }
 
     setCell(ref: string, valueOrFormula: string | number | boolean | null, style: SparseCellPatch = {}): this {
@@ -198,7 +318,7 @@ export class SheetFacade {
     evaluateCell(ref: string): EvalValue {
         const coord = parseCellRef(ref);
         if (!coord) throw new Error(`Invalid cell reference: ${ref}`);
-        return new SafeFormulaEvaluator(this.unit, {sheets: this.sheets}).evaluateCell(coord.row, coord.col);
+        return this.createEvaluator().evaluateCell(coord.row, coord.col);
     }
 
     setTable(
@@ -239,7 +359,7 @@ export class SheetFacade {
         const r1 = Math.max(s.row, e.row);
         const c0 = Math.min(s.col, e.col);
         const c1 = Math.max(s.col, e.col);
-        const ev = new SafeFormulaEvaluator(this.unit, {sheets: this.sheets});
+        const ev = this.createEvaluator();
         const grid: Array<Array<{ref: string; value: EvalValue; formatted: string; formula: string}>> = [];
         for (let r = r0; r <= r1; r++) {
             const rowOut: Array<{ref: string; value: EvalValue; formatted: string; formula: string}> = [];

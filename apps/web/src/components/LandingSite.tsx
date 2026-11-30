@@ -49,18 +49,16 @@ import { createOffice } from "@barocss/office-sdk";
 const ws = new Workspace({ actor: "ai_agent" });
 const office = createOffice(ws);
 
-// 1. 시트 다중 탭 수식 + 스파크라인 계산
-office.sheet("sheet-q4-rev").setCell("B2", 58_000_000);
-const total = office.sheet("sheet-q4-rev").evaluateCell("B5");
+// 1. Fluent RangeFacade + Named Ranges + Data Validation
+const sheet = office.sheet("sheet-q4-rev");
+sheet.defineNamedRange("Q4_REV", "B2:B4");
+sheet.range("D2:D4").setValidation({ type: "list", options: ["초과 달성", "진행 중", "미달"] });
+sheet.setCell("B2", 58_000_000);
+const total = sheet.evaluateCell("B5"); // =SUM(Q4_REV) -> 155_000_000
 
-// 2. Docs & Slides 실시간 바인딩 일괄 동기화 + PPTX 생성
+// 2. Docs & Slides 실시간 바인딩 동기화 + Portable Agent Skill 설치
 office.syncBindings();
-office.slide("slide-exec").addChart(0, {
-  kind: "bar",
-  title: "Q4 제품별 매출",
-  data: [{ label: "Docs", value: 58 }, { label: "Sheets", value: 35 }],
-});
-const pptxBytes = office.slide("slide-exec").exportPptxBytes();`,
+// $ npx @barocss/office-sdk skill install --target claude`,
     },
     {
         id: "worktree",
@@ -319,9 +317,9 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                             <h3>Sheets · Canvas 2D Grid</h3>
                             <p>60fps 고성능 Canvas 2D 스프레드시트와 안전한 AST 수식 엔진 (<code>eval()</code> 제로).</p>
                             <ul>
-                                <li><Check size={13} /><span>클릭/드래그 수식 빌더 &amp; 6색 점선 참조 하이라이트</span></li>
-                                <li><Check size={13} /><span>다중 시트 교차 수식(<code>'시트'!B2:B4</code>) &amp; <code>SPARKLINE()</code></span></li>
-                                <li><Check size={13} /><span>피벗 집계·시트 생성, 임계값/막대 조건부 서식, 1행/1열 고정, XLSX</span></li>
+                                <li><Check size={13} /><span>클릭/드래그 수식 빌더, <strong>Named Ranges</strong> &amp; 6색 참조 하이라이트</span></li>
+                                <li><Check size={13} /><span><strong>Bases 실시간 그리드↔칸반 뷰</strong> &amp; 드롭다운·체크박스 데이터 유효성</span></li>
+                                <li><Check size={13} /><span>다중 시트 교차 수식(<code>'시트'!B2:B4</code>), <code>SPARKLINE()</code>, 피벗, XLSX</span></li>
                             </ul>
                             <button type="button" className="site-card-cta green" onClick={() => onLaunchEditor("sheet")}>
                                 Sheets 에디터 체험하기 <ArrowRight size={14} />

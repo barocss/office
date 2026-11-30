@@ -26,3 +26,5 @@ export {computePivotSummary} from "./pivot.js";
 export type {PivotGroupRow, PivotSummaryResult} from "./pivot.js";
 export {sheetsToXlsxBytes, xlsxBytesToCellPatches} from "./xlsx.js";
 export type {ParsedXlsxCell, WorkbookSheetExport} from "./xlsx.js";
+export {parseValidationRule, serializeValidationRule, validateCellValue} from "./validation.js";
+export type {SheetValidationRule, ValidationCheckResult} from "./validation.js";

@@ -1,5 +1,21 @@
 # @barocss/office-slide
 
+## 0.3.0
+
+### Minor Changes
+
+- Univer-class v0.3.0 evolution:
+  
+  - **Sheets Data Validation (`@barocss/office-schemas`, `@barocss/office-sheet`, `@barocss/office-sdk`)**: CRDT `validation` field (`list`, `checkbox`, `number` range), Canvas 2D dropdown chips & interactive checkbox toggle, floating dropdown picker, and `SHEET_VALIDATION_VIOLATION` detection in `lintSheetUnit()`.
+  - **Named Ranges & Fluent `SheetRangeFacade`**: Formula engine `namedRanges` support (`=SUM(Q4_REV)`) and Univer-style fluent `office.sheet(id).range("B2:B4").setValues().setStyle().setValidation()` API.
+  - **Univer Bases Grid ↔ Kanban Multi-View**: Live bidirectional Kanban Board rendered directly over CRDT `SheetUnit` with drag-and-drop & 1-click lane moves and row creation.
+  - **Portable Agent Skills (`@barocss/office-sdk`)**: Version-matched `skills/barocss-office/SKILL.md` bundled in npm package with `office skill show` and `office skill install --target claude|codex|cursor|antigravity`.
+
+### Patch Changes
+
+- Updated dependencies
+  - @barocss/office-core@0.3.0
+
 ## 0.2.0
 
 ### Minor Changes

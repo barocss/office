@@ -9,6 +9,7 @@ import {
     BarChart3,
     Bold,
     Check,
+    CheckSquare,
     ChevronDown,
     ChevronUp,
     Columns3,
@@ -22,6 +23,8 @@ import {
     Flame,
     Hash,
     Italic,
+    Kanban,
+    ListChecks,
     PaintBucket,
     Palette,
     PanelLeft,
@@ -52,9 +55,11 @@ import {
     formatCellValue,
     parseDelimitedGrid,
     parseSparklineValue,
+    parseValidationRule,
     sheetToCsv,
     sheetsToXlsxBytes,
     shiftFormulaReferences,
+    validateCellValue,
     xlsxBytesToCellPatches,
 } from "@barocss/office-sheet";
 import type {CellCoord, NumberFormatPreset} from "@barocss/office-sheet";
@@ -205,6 +210,10 @@ export function SheetStage({
     const [scrollTop, setScrollTop] = useState(0);
     const [scrollLeft, setScrollLeft] = useState(0);
     const [condThreshold, setCondThreshold] = useState("40000000");
+    const [sheetView, setSheetView] = useState<"grid" | "kanban">("grid");
+    const [kanbanGroupCol, setKanbanGroupCol] = useState(3);
+    const [dragKanbanRow, setDragKanbanRow] = useState<number | null>(null);
+    const [dropdownCell, setDropdownCell] = useState<{row: number; col: number; options: string[]} | null>(null);
 
     // Sync primary tab when primaryUnit changes (e.g. live server handoff)
     useEffect(() => {
@@ -576,8 +585,31 @@ export function SheetStage({
                 }
             }
 
+            const valRule = parseValidationRule(entry.cell.validation);
+            const valCheck = valRule ? validateCellValue(evaluated, valRule) : {valid: true};
             const spark = parseSparklineValue(evaluated);
-            if (spark && spark.values.length > 0) {
+            if (valRule?.type === "checkbox") {
+                const checked = evaluated === true || String(evaluated ?? "").toLowerCase() === "true";
+                const boxSize = 16;
+                const bx = Math.round(x + (w - boxSize) / 2);
+                const by = Math.round(y + (h - boxSize) / 2);
+                ctx.fillStyle = checked ? "#2563eb" : "#ffffff";
+                ctx.strokeStyle = checked ? "#2563eb" : "#94a3b8";
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.roundRect(bx, by, boxSize, boxSize, 4);
+                ctx.fill();
+                ctx.stroke();
+                if (checked) {
+                    ctx.strokeStyle = "#ffffff";
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(bx + 3.5, by + 8.5);
+                    ctx.lineTo(bx + 6.8, by + 11.5);
+                    ctx.lineTo(bx + 12.5, by + 4.8);
+                    ctx.stroke();
+                }
+            } else if (spark && spark.values.length > 0) {
                 const padX = 8;
                 const padY = 5;
                 const innerW = Math.max(10, w - padX * 2);
@@ -651,8 +683,51 @@ export function SheetStage({
                 ctx.beginPath();
                 ctx.rect(x + 2, y + 1, w - 4, h - 2);
                 ctx.clip();
-                ctx.fillText(text, drawX, y + h / 2);
+                if (valRule?.type === "list") {
+                    const pillTone = text.includes("초과") || text.includes("완료") || text.includes("달성")
+                        ? {bg: "#ecfdf5", fg: "#047857", bd: "#a7f3d0"}
+                        : text.includes("진행")
+                          ? {bg: "#fef3c7", fg: "#b45309", bd: "#fde68a"}
+                          : text.includes("미달") || text.includes("지연")
+                            ? {bg: "#ffe4e6", fg: "#be123c", bd: "#fecdd3"}
+                            : {bg: "#eef2ff", fg: "#3730a3", bd: "#c7d2fe"};
+                    const pillW = Math.min(w - 22, Math.max(46, ctx.measureText(text).width + 18));
+                    const pillH = Math.min(h - 6, 22);
+                    const px = x + Math.max(6, (w - 14 - pillW) / 2);
+                    const py = y + (h - pillH) / 2;
+                    ctx.fillStyle = pillTone.bg;
+                    ctx.strokeStyle = pillTone.bd;
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.roundRect(px, py, pillW, pillH, 999);
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.fillStyle = pillTone.fg;
+                    ctx.textAlign = "center";
+                    ctx.fillText(text, px + pillW / 2, y + h / 2);
+                    // Dropdown caret
+                    ctx.fillStyle = "#64748b";
+                    ctx.font = "600 10px Inter, sans-serif";
+                    ctx.fillText("▾", x + w - 10, y + h / 2);
+                } else {
+                    ctx.fillText(text, drawX, y + h / 2);
+                }
                 ctx.restore();
+            } else if (valRule?.type === "list") {
+                ctx.fillStyle = "#94a3b8";
+                ctx.font = "600 10px Inter, sans-serif";
+                ctx.textAlign = "center";
+                ctx.fillText("▾", x + w - 10, y + h / 2);
+            }
+
+            if (!valCheck.valid) {
+                ctx.fillStyle = "#e11d48";
+                ctx.beginPath();
+                ctx.moveTo(x + w - 9, y + 1);
+                ctx.lineTo(x + w - 1, y + 1);
+                ctx.lineTo(x + w - 1, y + 9);
+                ctx.closePath();
+                ctx.fill();
             }
 
             if (typeof entry.cell.note === "string" && entry.cell.note) {
@@ -862,7 +937,7 @@ export function SheetStage({
             ctx.lineTo(totalWidth, dividerY);
             ctx.stroke();
         }
-    }, [unit, selection, normSel, selected, version, proposedCells, evaluator, colWidths, rowHeights, colOffsets, rowOffsets, totalWidth, totalHeight, fillTarget, freezeTopRow, freezeFirstCol, scrollTop, scrollLeft, rowFilterText, formulaHighlights]);
+    }, [unit, selection, normSel, selected, version, proposedCells, evaluator, colWidths, rowHeights, colOffsets, rowOffsets, totalWidth, totalHeight, fillTarget, freezeTopRow, freezeFirstCol, scrollTop, scrollLeft, rowFilterText, formulaHighlights, sheetView]);
 
     // ── Cell Mutations & Bulk Formatting ─────────────────────────────────
     const commitCell = useCallback(
@@ -1208,10 +1283,33 @@ export function SheetStage({
             return;
         }
 
-        // 4. Cell selection / Shift-extend selection
+        // 4. Cell selection / Data Validation checkbox toggle & dropdown picker
         const col = findColAt(x);
         const row = findRowAt(y);
         setEditing(false);
+        const clickedCell = unit.getCell(row, col);
+        const clickedRule = parseValidationRule(clickedCell.validation);
+        if (clickedRule?.type === "checkbox" && !e.shiftKey) {
+            const cur = evaluator.evaluateCell(row, col);
+            const nextVal = !(cur === true || String(cur ?? "").toLowerCase() === "true");
+            unit.setCell(row, col, {value: nextVal, formula: ""});
+            setSelection({anchor: {row, col}, focus: {row, col}});
+            setDropdownCell(null);
+            onSheetMutated();
+            return;
+        }
+        if (clickedRule?.type === "list" && !e.shiftKey) {
+            const onCaret = x >= colOffsets[col + 1] - 24;
+            const alreadySelected = selected.row === row && selected.col === col;
+            if (onCaret || alreadySelected) {
+                setSelection({anchor: {row, col}, focus: {row, col}});
+                setDropdownCell(prev =>
+                    prev && prev.row === row && prev.col === col ? null : {row, col, options: clickedRule.options},
+                );
+                return;
+            }
+        }
+        setDropdownCell(null);
         if (e.shiftKey) {
             setSelection(prev => ({anchor: prev.anchor, focus: {row, col}}));
         } else {
@@ -1530,6 +1628,88 @@ export function SheetStage({
         [unit, version, pivotGroupCol, pivotValueCol],
     );
 
+    const kanbanModel = useMemo(() => {
+        const lanesOrder: string[] = [];
+        const pushLane = (name: string) => {
+            if (name && !lanesOrder.includes(name)) lanesOrder.push(name);
+        };
+        const cards: Array<{
+            row: number;
+            title: string;
+            metric: string;
+            subMetric: string;
+            lane: string;
+        }> = [];
+        for (let r = 1; r < VISIBLE_ROWS; r++) {
+            const titleRaw = evaluator.evaluateCell(r, 0);
+            const title = titleRaw !== null && titleRaw !== undefined ? String(titleRaw).trim() : "";
+            if (!title) continue;
+            if (/^(합계|평균|총계|소계|total|average|sum)(\s|\(|$)/i.test(title)) continue;
+            const grpCell = unit.getCell(r, kanbanGroupCol);
+            const rule = parseValidationRule(grpCell.validation);
+            if (rule?.type === "list") {
+                for (const opt of rule.options) pushLane(opt);
+            }
+            const laneRaw = evaluator.evaluateCell(r, kanbanGroupCol);
+            const lane = laneRaw !== null && laneRaw !== undefined && String(laneRaw).trim() ? String(laneRaw).trim() : "미분류";
+            pushLane(lane);
+
+            const metricCell = unit.getCell(r, 1);
+            const metricVal = evaluator.evaluateCell(r, 1);
+            const metricFmt = typeof metricCell.numberFormat === "string" ? metricCell.numberFormat : "";
+            const subCell = unit.getCell(r, 2);
+            const subVal = evaluator.evaluateCell(r, 2);
+            const subFmt = typeof subCell.numberFormat === "string" ? subCell.numberFormat : "";
+            cards.push({
+                row: r,
+                title,
+                metric: formatCellValue(metricVal, metricFmt),
+                subMetric: formatCellValue(subVal, subFmt),
+                lane,
+            });
+        }
+        if (lanesOrder.length === 0) lanesOrder.push("초과 달성", "진행 중", "미달");
+        const groupHeaderRaw = evaluator.evaluateCell(0, kanbanGroupCol);
+        const groupHeader = groupHeaderRaw ? String(groupHeaderRaw) : `${colIndexToLabel(kanbanGroupCol)}열`;
+        return {lanes: lanesOrder, cards, groupHeader};
+    }, [unit, version, evaluator, kanbanGroupCol]);
+
+    const handleMoveKanbanCard = (row: number, targetLane: string) => {
+        const curCell = unit.getCell(row, kanbanGroupCol);
+        const toneColor = targetLane.includes("초과") || targetLane.includes("완료")
+            ? "#059669"
+            : targetLane.includes("진행")
+              ? "#d97706"
+              : "#dc2626";
+        unit.setCell(row, kanbanGroupCol, {
+            formula: "",
+            value: targetLane,
+            textColor: toneColor,
+            validation: typeof curCell.validation === "string" && curCell.validation ? curCell.validation : "list:초과 달성|진행 중|미달",
+        });
+        onSheetMutated();
+    };
+
+    const handleAddKanbanCard = (targetLane: string) => {
+        let insertRow = 1;
+        for (let r = 1; r < VISIBLE_ROWS; r++) {
+            const v = evaluator.evaluateCell(r, 0);
+            if (v === null || v === undefined || String(v).trim() === "") {
+                insertRow = r;
+                break;
+            }
+        }
+        unit.setCell(insertRow, 0, {value: `신규 항목 #${insertRow}`});
+        unit.setCell(insertRow, 1, {value: 25000000, numberFormat: "currency", condFormat: "databar"});
+        unit.setCell(insertRow, 3, {
+            value: targetLane,
+            align: "center",
+            validation: "list:초과 달성|진행 중|미달",
+            textColor: targetLane.includes("초과") ? "#059669" : targetLane.includes("진행") ? "#d97706" : "#dc2626",
+        });
+        onSheetMutated();
+    };
+
     const handleMaterializePivotSheet = () => {
         const nextIdx = tabs.length + 1;
         const nextId = `${primaryUnit.id}-pivot-${nextIdx}`;
@@ -1707,8 +1887,62 @@ export function SheetStage({
                                     >
                                         <Eraser size={13} /> 조건부 서식 지우기
                                     </button>
+                                    <div className="doc-block-menu-sep" />
+                                    <div className="popover-label">데이터 유효성 (Validation)</div>
+                                    <button
+                                        type="button"
+                                        className="doc-block-menu-item"
+                                        onClick={() => {
+                                            applyPatchToSelection({validation: "list:초과 달성|진행 중|미달"});
+                                            setOpenPopover(null);
+                                        }}
+                                    >
+                                        <ListChecks size={13} color="#4f46e5" /> 상태 드롭다운 (초과/진행/미달)
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="doc-block-menu-item"
+                                        onClick={() => {
+                                            applyPatchToSelection({validation: "checkbox", value: false, formula: ""});
+                                            setOpenPopover(null);
+                                        }}
+                                    >
+                                        <CheckSquare size={13} color="#2563eb" /> 체크박스 셀로 변환
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="doc-block-menu-item"
+                                        onClick={() => {
+                                            applyPatchToSelection({validation: ""});
+                                            setOpenPopover(null);
+                                        }}
+                                    >
+                                        <X size={13} /> 유효성 규칙 제거
+                                    </button>
                                 </div>
                             )}
+                        </div>
+                        <div className="sheet-view-switch" role="tablist" aria-label="시트 뷰 전환">
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={sheetView === "grid"}
+                                className={`sheet-view-btn ${sheetView === "grid" ? "active" : ""}`}
+                                onClick={() => setSheetView("grid")}
+                                title="Canvas 2D 스프레드시트 그리드 뷰"
+                            >
+                                <Table2 size={12} /><span>그리드</span>
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={sheetView === "kanban"}
+                                className={`sheet-view-btn ${sheetView === "kanban" ? "active" : ""}`}
+                                onClick={() => setSheetView("kanban")}
+                                title="Univer Bases식 실시간 칸반 보드 뷰"
+                            >
+                                <Kanban size={12} /><span>칸반</span>
+                            </button>
                         </div>
                         <button
                             type="button"
@@ -2181,6 +2415,85 @@ export function SheetStage({
             </div>
 
             <div className="sheet-workspace-row">
+                {sheetView === "kanban" ? (
+                    <div className="sheet-kanban-viewport" role="region" aria-label="Bases 칸반 보드 뷰">
+                        <div className="sheet-kanban-header">
+                            <div style={{display: "inline-flex", alignItems: "center", gap: 8}}>
+                                <Kanban size={15} color="#4f46e5" />
+                                <strong>Bases 칸반 보드</strong>
+                                <span className="sheet-kanban-sub">
+                                    그룹 기준: <code>{kanbanModel.groupHeader}</code> · 카드 {kanbanModel.cards.length}건 (CRDT 시트 실시간 양방향 동기화)
+                                </span>
+                            </div>
+                            <button type="button" className="btn-xs" onClick={() => setSheetView("grid")}>
+                                그리드로 돌아가기
+                            </button>
+                        </div>
+                        <div className="sheet-kanban-lanes">
+                            {kanbanModel.lanes.map(lane => {
+                                const laneCards = kanbanModel.cards.filter(c => c.lane === lane);
+                                return (
+                                    <div
+                                        key={lane}
+                                        className="sheet-kanban-lane"
+                                        onDragOver={e => e.preventDefault()}
+                                        onDrop={e => {
+                                            e.preventDefault();
+                                            if (dragKanbanRow !== null) {
+                                                handleMoveKanbanCard(dragKanbanRow, lane);
+                                                setDragKanbanRow(null);
+                                            }
+                                        }}
+                                    >
+                                        <div className="sheet-kanban-lane-head">
+                                            <span className="sheet-kanban-lane-title">{lane}</span>
+                                            <span className="sheet-kanban-lane-count">{laneCards.length}</span>
+                                        </div>
+                                        <div className="sheet-kanban-cards">
+                                            {laneCards.map(card => (
+                                                <div
+                                                    key={card.row}
+                                                    className="sheet-kanban-card"
+                                                    draggable
+                                                    onDragStart={() => setDragKanbanRow(card.row)}
+                                                    onDragEnd={() => setDragKanbanRow(null)}
+                                                >
+                                                    <div className="sheet-kanban-card-title">{card.title}</div>
+                                                    <div className="sheet-kanban-card-metrics">
+                                                        {card.metric && <strong>{card.metric}</strong>}
+                                                        {card.subMetric && <span>{card.subMetric}</span>}
+                                                    </div>
+                                                    <div className="sheet-kanban-card-moves">
+                                                        {kanbanModel.lanes
+                                                            .filter(other => other !== lane)
+                                                            .map(other => (
+                                                                <button
+                                                                    key={other}
+                                                                    type="button"
+                                                                    className="sheet-kanban-move-pill"
+                                                                    onClick={() => handleMoveKanbanCard(card.row, other)}
+                                                                    title={`${other} 단계로 이동`}
+                                                                >
+                                                                    → {other}
+                                                                </button>
+                                                            ))}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                        <button
+                                            type="button"
+                                            className="sheet-kanban-add-btn"
+                                            onClick={() => handleAddKanbanCard(lane)}
+                                        >
+                                            <Plus size={12} /> 새 항목 추가
+                                        </button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </div>
+                ) : (
                 <div
                     ref={viewportRef}
                     className="sheet-canvas-viewport"
@@ -2200,6 +2513,43 @@ export function SheetStage({
                         onPointerUp={handleCanvasPointerUp}
                         onDoubleClick={handleCanvasDoubleClick}
                     />
+                    {dropdownCell && (
+                        <div
+                            className="sheet-val-dropdown no-print"
+                            role="listbox"
+                            aria-label="셀 데이터 유효성 드롭다운"
+                            style={{
+                                left: colOffsets[dropdownCell.col],
+                                top: rowOffsets[dropdownCell.row + 1] + 2,
+                                minWidth: colWidths[dropdownCell.col],
+                            }}
+                        >
+                            {dropdownCell.options.map(opt => (
+                                <button
+                                    key={opt}
+                                    type="button"
+                                    role="option"
+                                    className="sheet-val-option"
+                                    onClick={() => {
+                                        const toneColor = opt.includes("초과") || opt.includes("완료")
+                                            ? "#059669"
+                                            : opt.includes("진행")
+                                              ? "#d97706"
+                                              : "#dc2626";
+                                        unit.setCell(dropdownCell.row, dropdownCell.col, {
+                                            formula: "",
+                                            value: opt,
+                                            textColor: toneColor,
+                                        });
+                                        setDropdownCell(null);
+                                        onSheetMutated();
+                                    }}
+                                >
+                                    {opt}
+                                </button>
+                            ))}
+                        </div>
+                    )}
                     {editing && (
                         <input
                             ref={inlineEditorRef}
@@ -2246,6 +2596,7 @@ export function SheetStage({
                         />
                     )}
                 </div>
+                )}
 
                 {/* Live Interactive SVG Chart Panel */}
                 {chartOpen && (
