@@ -1,6 +1,8 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {
+    Download,
     GitFork,
+    LayoutList,
     Link2,
     Maximize2,
     Minus,
@@ -12,6 +14,7 @@ import {
     Workflow,
 } from "lucide-react";
 import type {DocUnit} from "@barocss/office-core";
+import {BoardFacade} from "@barocss/office-sdk";
 import {
     addShape,
     connectSlideObjects,
@@ -23,6 +26,7 @@ import {
 } from "@barocss/office-slide";
 import type {SlideObjectView} from "@barocss/office-slide";
 import type {OfficeLook} from "../App.tsx";
+import {useUnitPresence} from "../lib/presence.ts";
 
 interface BoardStageProps {
     unit: DocUnit;
@@ -65,6 +69,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
     const [connectMode, setConnectMode] = useState(false);
     const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
     const [stickyColorIdx, setStickyColorIdx] = useState(0);
+    const {peers, broadcastCursor} = useUnitPresence(unit.id);
 
     // Local smooth drag/resize preview overrides (committed to CRDT on pointerup)
     const [dragPreview, setDragPreview] = useState<Record<string, {x: number; y: number; width: number; height: number}>>({});
@@ -221,32 +226,57 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
         };
     }, [zoom, unit, boardSlide, refresh]);
 
-    // Delete selected card with Backspace / Delete when not editing
-    useEffect(() => {
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (editingId) return;
-            const tag = (e.target as HTMLElement | null)?.tagName;
-            if (tag === "INPUT" || tag === "TEXTAREA") return;
-            if ((e.key === "Backspace" || e.key === "Delete") && selectedObj && boardSlide) {
-                e.preventDefault();
-                // Also remove connectors attached to this object
-                const attached = connectors.filter(c => c.fromId === selectedObj.id || c.toId === selectedObj.id);
-                const toDelete = [...attached, selectedObj].sort((a, b) => b.path[1] - a.path[1]);
-                for (const item of toDelete) {
-                    deleteSlideObject(unit, item.path);
-                }
-                setSelectedId(null);
-                refresh();
-            } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
-                e.preventDefault();
-                if (e.shiftKey) unit.redo();
-                else unit.undo();
-                refresh();
-            }
-        };
-        window.addEventListener("keydown", onKeyDown);
-        return () => window.removeEventListener("keydown", onKeyDown);
-    }, [editingId, selectedObj, connectors, boardSlide, unit, refresh]);
+    const handleAutoLayout = useCallback(() => {
+        const facade = new BoardFacade(unit);
+        facade.autoLayout();
+        refresh();
+        window.setTimeout(() => fitToContent(), 30);
+    }, [unit, refresh, fitToContent]);
+
+    const handleExportBoardSvg = useCallback(() => {
+        const svg = new BoardFacade(unit).exportSvg();
+        const blob = new Blob([svg], {type: "image/svg+xml;charset=utf-8"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${unit.id}.svg`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+    }, [unit]);
+
+    const minimap = useMemo(() => {
+        if (cards.length === 0) return null;
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const c of cards) {
+            minX = Math.min(minX, c.frame.x);
+            minY = Math.min(minY, c.frame.y);
+            maxX = Math.max(maxX, c.frame.x + c.frame.width);
+            maxY = Math.max(maxY, c.frame.y + c.frame.height);
+        }
+        const pad = 80;
+        minX -= pad;
+        minY -= pad;
+        maxX += pad;
+        maxY += pad;
+        const spanW = Math.max(400, maxX - minX);
+        const spanH = Math.max(260, maxY - minY);
+        const boxW = 160;
+        const boxH = 100;
+        const scale = Math.min((boxW - 12) / spanW, (boxH - 12) / spanH);
+        const offsetX = (boxW - spanW * scale) / 2;
+        const offsetY = (boxH - spanH * scale) / 2;
+        const rect = viewportRef.current?.getBoundingClientRect();
+        const vpW = rect ? rect.width / zoom : 1100;
+        const vpH = rect ? rect.height / zoom : 700;
+        const vpX = -pan.x / zoom;
+        const vpY = -pan.y / zoom;
+        return {boxW, boxH, minX, minY, scale, offsetX, offsetY, vpX, vpY, vpW, vpH};
+    }, [cards, pan, zoom]);
 
     const addStickyNoteAt = useCallback(
         (wx: number, wy: number, label = "새 아이디어 메모", autoEdit = false) => {
@@ -331,8 +361,66 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
             setEditDraft(parent ? "하위 전략 노드" : "핵심 토픽");
             refresh();
         },
-        [boardSlide, connectors, cards.length, objects.length, screenToWorld, unit, refresh],
+        [boardSlide, connectors, cards, objects.length, screenToWorld, unit, refresh],
     );
+
+    // Delete / Undo / Redo / Tab (child branch) / Enter (sibling) / Cmd+D (duplicate)
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (editingId) return;
+            const tag = (e.target as HTMLElement | null)?.tagName;
+            if (tag === "INPUT" || tag === "TEXTAREA") return;
+            if ((e.key === "Backspace" || e.key === "Delete") && selectedObj && boardSlide) {
+                e.preventDefault();
+                const attached = connectors.filter(c => c.fromId === selectedObj.id || c.toId === selectedObj.id);
+                const toDelete = [...attached, selectedObj].sort((a, b) => b.path[1] - a.path[1]);
+                for (const item of toDelete) {
+                    deleteSlideObject(unit, item.path);
+                }
+                setSelectedId(null);
+                refresh();
+            } else if (e.key === "Tab" && selectedObj && boardSlide) {
+                e.preventDefault();
+                addMindmapNode(selectedObj);
+            } else if (e.key === "Enter" && selectedObj && boardSlide) {
+                e.preventDefault();
+                const incoming = connectors.find(c => c.toId === selectedObj.id);
+                const parentObj = incoming?.fromId ? cardById.get(incoming.fromId) : undefined;
+                if (parentObj) {
+                    addMindmapNode(parentObj);
+                } else {
+                    addStickyNoteAt(selectedObj.frame.x, selectedObj.frame.y + selectedObj.frame.height + 24, "새 메모", true);
+                }
+            } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d" && selectedObj && boardSlide) {
+                e.preventDefault();
+                const path = addShape(unit, boardSlide.rootIndex, {
+                    kind: "rectangle",
+                    label: selectedObj.label || "복제 카드",
+                    fill: selectedObj.fill,
+                    stroke: selectedObj.stroke,
+                    strokeWidth: 2,
+                    radius: selectedObj.radius ?? 12,
+                    shadow: true,
+                    frame: {
+                        x: selectedObj.frame.x + 28,
+                        y: selectedObj.frame.y + 28,
+                        width: selectedObj.frame.width,
+                        height: selectedObj.frame.height,
+                        z: objects.length + 6,
+                    },
+                });
+                setSelectedId(path.join("."));
+                refresh();
+            } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+                e.preventDefault();
+                if (e.shiftKey) unit.redo();
+                else unit.undo();
+                refresh();
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [editingId, selectedObj, connectors, cardById, boardSlide, unit, objects.length, refresh, addMindmapNode, addStickyNoteAt]);
 
     const commitEdit = useCallback(
         (obj: SlideObjectView) => {
@@ -428,6 +516,24 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                     <Link2 size={14} />
                     <span>{connectMode ? (connectSourceId ? "대상 클릭" : "시작 클릭") : "연결선"}</span>
                 </button>
+                <button
+                    type="button"
+                    className="board-tool-btn"
+                    onClick={handleAutoLayout}
+                    title="마인드맵 트리를 좌→우 깔끔하게 자동 정렬"
+                >
+                    <LayoutList size={14} />
+                    <span>자동 정렬</span>
+                </button>
+                <button
+                    type="button"
+                    className="board-tool-btn"
+                    onClick={handleExportBoardSvg}
+                    title="현재 화이트보드를 SVG 벡터 이미지로 저장"
+                >
+                    <Download size={14} />
+                    <span>SVG</span>
+                </button>
                 <span className="board-bar-sep" />
                 <button
                     type="button"
@@ -495,6 +601,10 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                     backgroundPosition: `${pan.x}px ${pan.y}px`,
                 }}
                 onWheel={handleWheel}
+                onPointerMove={e => {
+                    const pt = screenToWorld(e.clientX, e.clientY);
+                    broadcastCursor(pt.x, pt.y);
+                }}
                 onPointerDown={e => {
                     if (e.target !== e.currentTarget && !(e.target as HTMLElement).classList.contains("board-world-svg")) {
                         return;
@@ -712,7 +822,77 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                             </div>
                         );
                     })}
+
+                    {/* Live Remote Collaborator Cursors (Multi-Tab Presence) */}
+                    {peers.map(peer =>
+                        peer.cursor ? (
+                            <div
+                                key={peer.peerId}
+                                className="board-remote-cursor"
+                                style={{
+                                    left: peer.cursor.x,
+                                    top: peer.cursor.y,
+                                }}
+                            >
+                                <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                                    <path d="M1 1L6 14L8.5 8.5L14 6L1 1Z" fill={peer.color} stroke="#ffffff" strokeWidth="1.2" />
+                                </svg>
+                                <span className="board-remote-cursor-tag" style={{background: peer.color}}>
+                                    {peer.name}
+                                </span>
+                            </div>
+                        ) : null,
+                    )}
                 </div>
+
+                {/* Compact Bottom-Right Interactive Minimap */}
+                {minimap && (
+                    <div
+                        className="board-minimap no-print"
+                        title="클릭해 해당 위치로 이동"
+                        onPointerDown={e => {
+                            e.stopPropagation();
+                            const box = e.currentTarget.getBoundingClientRect();
+                            const mx = e.clientX - box.left;
+                            const my = e.clientY - box.top;
+                            const targetWorldX = (mx - minimap.offsetX) / minimap.scale + minimap.minX;
+                            const targetWorldY = (my - minimap.offsetY) / minimap.scale + minimap.minY;
+                            const vp = viewportRef.current?.getBoundingClientRect();
+                            if (vp) {
+                                setPan({
+                                    x: Math.round(vp.width / 2 - targetWorldX * zoom),
+                                    y: Math.round(vp.height / 2 - targetWorldY * zoom),
+                                });
+                            }
+                        }}
+                    >
+                        <svg width={minimap.boxW} height={minimap.boxH} viewBox={`0 0 ${minimap.boxW} ${minimap.boxH}`}>
+                            {cards.map(c => (
+                                <rect
+                                    key={c.id}
+                                    x={minimap.offsetX + (c.frame.x - minimap.minX) * minimap.scale}
+                                    y={minimap.offsetY + (c.frame.y - minimap.minY) * minimap.scale}
+                                    width={Math.max(4, c.frame.width * minimap.scale)}
+                                    height={Math.max(3, c.frame.height * minimap.scale)}
+                                    rx={2}
+                                    fill={c.fill || "#e4e4e7"}
+                                    stroke={c.stroke || "#71717a"}
+                                    strokeWidth={0.8}
+                                />
+                            ))}
+                            <rect
+                                x={minimap.offsetX + (minimap.vpX - minimap.minX) * minimap.scale}
+                                y={minimap.offsetY + (minimap.vpY - minimap.minY) * minimap.scale}
+                                width={Math.max(12, minimap.vpW * minimap.scale)}
+                                height={Math.max(10, minimap.vpH * minimap.scale)}
+                                rx={2}
+                                fill="rgba(9, 9, 11, 0.05)"
+                                stroke="#09090b"
+                                strokeWidth={1.1}
+                            />
+                        </svg>
+                    </div>
+                )}
             </div>
         </main>
     );

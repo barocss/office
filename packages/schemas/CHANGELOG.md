@@ -1,5 +1,15 @@
 # @barocss/office-schemas
 
+## 0.6.0
+
+### Minor Changes
+
+- Live SDK Playground, Pro Boards Auto-Layout & Minimap, Multi-Tab Presence & 29 MCP Tools (`0.6.0`):
+  
+  - **Live SDK Playground (`/playground`)**: zero-backend browser sandbox executing real `@barocss/office-core` + `@barocss/office-sdk` presets (Mindmap Auto-Layout, Formula & Doc Sync, AI Worktree PR, Plugin API `office.use`) with real-time SVG, JSON, and Lint output.
+  - **Pro Boards (`BoardStage` & `BoardFacade`)**: added tidy left-to-right mindmap tree `autoLayout()`, standalone `exportSvg()`, `Tab` child branching, `Enter` sibling branching, `⌘D` duplicate, compact interactive bottom-right Minimap, and MCP tool #29 (`board_auto_layout`).
+  - **Real-Time Multi-Tab Presence (`BroadcastChannel`)**: topbar active collaborator avatars, live multiplayer cursors on infinite Boards, and remote collaborator cell selection rings on Canvas 2D Sheets.
+
 ## 0.5.0
 
 ### Minor Changes

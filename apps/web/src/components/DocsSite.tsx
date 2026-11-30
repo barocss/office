@@ -14,6 +14,7 @@ interface DocsSiteProps {
     slug: string;
     onSelectSlug: (slug: string) => void;
     onOpenShowcase: () => void;
+    onOpenPlayground: () => void;
     onOpenChangelog: () => void;
     onLaunchEditor: (kind: DocEditorTarget) => void;
     onNavigateHome: () => void;
@@ -38,7 +39,7 @@ function BrandMark() {
     );
 }
 
-export default function DocsSite({slug, onSelectSlug, onOpenShowcase, onOpenChangelog, onLaunchEditor, onNavigateHome}: DocsSiteProps) {
+export default function DocsSite({slug, onSelectSlug, onOpenShowcase, onOpenPlayground, onOpenChangelog, onLaunchEditor, onNavigateHome}: DocsSiteProps) {
     const [query, setQuery] = useState("");
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -121,6 +122,9 @@ export default function DocsSite({slug, onSelectSlug, onOpenShowcase, onOpenChan
                         </button>
                         <button type="button" className="docs-nav-btn" onClick={onOpenShowcase}>
                             템플릿
+                        </button>
+                        <button type="button" className="docs-nav-btn" onClick={onOpenPlayground}>
+                            플레이그라운드
                         </button>
                         <button type="button" className="docs-nav-btn" onClick={onOpenChangelog}>
                             변경 이력

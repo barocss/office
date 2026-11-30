@@ -6500,3 +6500,200 @@ body,
         gap: 14px;
     }
 }
+
+
+/* ── v0.6.0: Board Minimap, Multiplayer Presence & Live SDK Playground ──── */
+.board-minimap {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    z-index: 520;
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid #e4e4e7;
+    border-radius: 8px;
+    padding: 4px;
+    box-shadow: 0 6px 20px rgba(9, 9, 11, 0.08);
+    cursor: pointer;
+}
+
+.board-remote-cursor {
+    position: absolute;
+    pointer-events: none;
+    z-index: 120;
+    transform: translate(-1px, -1px);
+    transition: left 60ms linear, top 60ms linear;
+}
+
+.board-remote-cursor-tag {
+    display: inline-block;
+    margin-left: 10px;
+    margin-top: -2px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    color: #ffffff;
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.presence-avatars {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 5px;
+    border: 1px solid #e4e4e7;
+    border-radius: 999px;
+    background: #fafafa;
+}
+
+.presence-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.playground-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.05fr;
+    gap: 1px;
+    background: #e4e4e7;
+    border: 1px solid #e4e4e7;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.playground-pane {
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.playground-pane-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    background: #fafafa;
+    border-bottom: 1px solid #e4e4e7;
+    min-height: 44px;
+    flex-wrap: wrap;
+}
+
+.playground-param-ctrl {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: #09090b;
+    font-variant-numeric: tabular-nums;
+}
+
+.playground-code {
+    flex: 1;
+    background: #09090b;
+    padding: 18px 20px;
+    overflow: auto;
+    min-height: 360px;
+}
+
+.playground-code pre {
+    margin: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: #e4e4e7;
+    white-space: pre;
+}
+
+.playground-output {
+    flex: 1;
+    padding: 18px;
+    overflow: auto;
+    min-height: 320px;
+    background: #ffffff;
+}
+
+.playground-svg-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 300px;
+    border: 1px solid #f4f4f5;
+    border-radius: 6px;
+    background: #fafafa;
+    padding: 12px;
+}
+
+.playground-svg-wrap img {
+    max-width: 100%;
+    max-height: 340px;
+    height: auto;
+    display: block;
+}
+
+.playground-json {
+    margin: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: #18181b;
+    background: #fafafa;
+    border: 1px solid #e4e4e7;
+    border-radius: 6px;
+    padding: 14px;
+    overflow: auto;
+}
+
+.playground-lint-box {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.playground-lint-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border: 1px solid #e4e4e7;
+    border-radius: 6px;
+    background: #fafafa;
+    font-size: 13px;
+}
+
+.playground-lint-issue {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid #e4e4e7;
+    border-radius: 6px;
+    font-size: 12.5px;
+    color: #27272a;
+    flex-wrap: wrap;
+}
+
+.playground-footer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    border-top: 1px solid #e4e4e7;
+    background: #fafafa;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 960px) {
+    .playground-grid {
+        grid-template-columns: 1fr;
+    }
+}

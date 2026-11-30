@@ -35,6 +35,7 @@ import {
     Workspace,
 } from "@barocss/office-core";
 import type {TemplateId} from "./components/ShowcasePage.tsx";
+import {useUnitPresence} from "./lib/presence.ts";
 
 const DocStage = lazy(() => import("./components/DocStage.tsx"));
 const SheetStage = lazy(() => import("./components/SheetStage.tsx"));
@@ -44,6 +45,7 @@ const LandingSite = lazy(() => import("./components/LandingSite.tsx"));
 const DocsSite = lazy(() => import("./components/DocsSite.tsx"));
 const ShowcasePage = lazy(() => import("./components/ShowcasePage.tsx"));
 const ChangelogPage = lazy(() => import("./components/ChangelogPage.tsx"));
+const PlaygroundPage = lazy(() => import("./components/PlaygroundPage.tsx"));
 
 const BASE_PATH = (
     ((import.meta as unknown as {env?: {BASE_URL?: string}}).env?.BASE_URL ?? "/")
@@ -77,7 +79,7 @@ function parseDocsSlug(pathname: string): string | null {
     return null;
 }
 
-type SitePageMode = "landing" | "docs" | "showcase" | "changelog" | "editor";
+type SitePageMode = "landing" | "docs" | "showcase" | "changelog" | "playground" | "editor";
 
 function parseSitePageMode(pathname: string): {mode: SitePageMode; docsSlug: string} {
     const p = stripBase(pathname);
@@ -86,6 +88,7 @@ function parseSitePageMode(pathname: string): {mode: SitePageMode; docsSlug: str
     if (ds !== null) return {mode: "docs", docsSlug: ds};
     if (p === "/showcase" || p === "/showcase/") return {mode: "showcase", docsSlug: "getting-started"};
     if (p === "/changelog" || p === "/changelog/") return {mode: "changelog", docsSlug: "getting-started"};
+    if (p === "/playground" || p === "/playground/") return {mode: "playground", docsSlug: "getting-started"};
     return {mode: "editor", docsSlug: "getting-started"};
 }
 
@@ -708,6 +711,7 @@ export function App() {
     const [worktrees, setWorktrees] = useState<WorktreeDiffReport[]>([]);
     const [tick, setTick] = useState(0);
     const [notice, setNotice] = useState("");
+    const {self: localPeer, peers: unitPeers} = useUnitPresence(route.unitId);
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -956,6 +960,12 @@ export function App() {
         setLauncherOpen(false);
     };
 
+    const navigateToPlayground = () => {
+        window.history.pushState(null, "", withBase("/playground"));
+        setSiteMode("playground");
+        setLauncherOpen(false);
+    };
+
     const navigateToHome = () => {
         window.history.pushState(null, "", withBase("/"));
         setSiteMode("landing");
@@ -1076,6 +1086,7 @@ export function App() {
                     onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)}
                     onOpenDocs={navigateToDocs}
                     onOpenShowcase={navigateToShowcase}
+                    onOpenPlayground={navigateToPlayground}
                     onOpenChangelog={navigateToChangelog}
                 />
             </Suspense>
@@ -1089,6 +1100,7 @@ export function App() {
                     slug={docsSlug}
                     onSelectSlug={navigateToDocs}
                     onOpenShowcase={navigateToShowcase}
+                    onOpenPlayground={navigateToPlayground}
                     onOpenChangelog={navigateToChangelog}
                     onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)}
                     onNavigateHome={navigateToHome}
@@ -1103,6 +1115,21 @@ export function App() {
                 <ShowcasePage
                     onLaunchTemplate={handleLaunchTemplate}
                     onOpenDocs={navigateToDocs}
+                    onOpenPlayground={navigateToPlayground}
+                    onOpenChangelog={navigateToChangelog}
+                    onNavigateHome={navigateToHome}
+                    onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)}
+                />
+            </Suspense>
+        );
+    }
+
+    if (siteMode === "playground") {
+        return (
+            <Suspense fallback={<div className="stage-loading">플레이그라운드를 불러오는 중...</div>}>
+                <PlaygroundPage
+                    onOpenDocs={navigateToDocs}
+                    onOpenShowcase={navigateToShowcase}
                     onOpenChangelog={navigateToChangelog}
                     onNavigateHome={navigateToHome}
                     onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)}
@@ -1117,6 +1144,7 @@ export function App() {
                 <ChangelogPage
                     onOpenDocs={navigateToDocs}
                     onOpenShowcase={navigateToShowcase}
+                    onOpenPlayground={navigateToPlayground}
                     onNavigateHome={navigateToHome}
                     onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)}
                 />
@@ -1232,6 +1260,16 @@ export function App() {
 
                 <div className="topbar-right" style={{position: "relative"}}>
                     {notice && <span style={{fontSize: 11, color: "#059669", fontWeight: 600}}>{notice}</span>}
+                    {unitPeers.length > 0 && (
+                        <div className="presence-avatars" title={`현재 이 파일에 ${unitPeers.length + 1}명 접속 중 (실시간 멀티탭 Presence)`}>
+                            <span className="presence-dot" style={{background: localPeer.color}}>나</span>
+                            {unitPeers.slice(0, 3).map(p => (
+                                <span key={p.peerId} className="presence-dot" style={{background: p.color}} title={`${p.name} 접속 중`}>
+                                    {p.name.slice(0, 1)}
+                                </span>
+                            ))}
+                        </div>
+                    )}
                     {bindingStatus.staleCount > 0 && (
                         <button
                             type="button"

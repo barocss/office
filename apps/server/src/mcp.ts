@@ -200,6 +200,15 @@ const SEMANTIC_MCP_TOOLS = [
         },
     },
     {
+        name: "board_auto_layout",
+        description: "Automatically arrange a CRDT Board mindmap tree left-to-right with balanced spacing and zero overlaps.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {unitId: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
         name: "office_list_plugins",
         description: "List registered OfficeSDK plugins, custom formulas, lint rules, and custom plugin tools.",
         inputSchema: {type: "object", properties: {}},
@@ -898,8 +907,11 @@ export class OfficeMcpBridge {
             }
         }
 
-        if (name === "board_add_sticky" || name === "board_add_mindmap_node" || name === "board_connect") {
+        if (name === "board_add_sticky" || name === "board_add_mindmap_node" || name === "board_connect" || name === "board_auto_layout") {
             const applyBoardOp = (sdk: ReturnType<typeof createOffice>) => {
+                if (name === "board_auto_layout") {
+                    return {movedCount: sdk.board(unitId).autoLayout()};
+                }
                 if (name === "board_add_sticky") {
                     return sdk.board(unitId).addStickyNote({
                         label: String(args.label ?? "메모"),

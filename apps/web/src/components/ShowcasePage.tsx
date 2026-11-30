@@ -72,6 +72,7 @@ export const SHOWCASE_TEMPLATES: ShowcaseTemplate[] = [
 interface ShowcasePageProps {
     onLaunchTemplate: (templateId: TemplateId) => void;
     onOpenDocs: (slug?: string) => void;
+    onOpenPlayground: () => void;
     onOpenChangelog: () => void;
     onNavigateHome: () => void;
     onLaunchEditor: (kind: "doc" | "sheet" | "slide" | "board") => void;
@@ -94,6 +95,7 @@ const CATEGORIES = ["전체", "문서", "시트 & 칸반", "프레젠테이션",
 export default function ShowcasePage({
     onLaunchTemplate,
     onOpenDocs,
+    onOpenPlayground,
     onOpenChangelog,
     onNavigateHome,
     onLaunchEditor,
@@ -114,6 +116,7 @@ export default function ShowcasePage({
                         <button type="button" className="docs-nav-btn" onClick={onNavigateHome}>홈</button>
                         <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>문서</button>
                         <button type="button" className="docs-nav-btn active">템플릿</button>
+                        <button type="button" className="docs-nav-btn" onClick={onOpenPlayground}>플레이그라운드</button>
                         <button type="button" className="docs-nav-btn" onClick={onOpenChangelog}>변경 이력</button>
                         <a href="https://github.com/barocss/office" target="_blank" rel="noreferrer">
                             GitHub <ArrowUpRight size={12} />

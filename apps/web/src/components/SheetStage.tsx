@@ -65,6 +65,7 @@ import {
 } from "@barocss/office-sheet";
 import type {CellCoord, NumberFormatPreset} from "@barocss/office-sheet";
 import {SheetUnit} from "@barocss/office-core";
+import {useUnitPresence} from "../lib/presence.ts";
 
 interface SheetStageProps {
     unit: SheetUnit;
@@ -297,8 +298,12 @@ export function SheetStage({
     const [newRangeName, setNewRangeName] = useState("");
     const [noteEditorOpen, setNoteEditorOpen] = useState(false);
     const [noteDraft, setNoteDraft] = useState("");
+    const {peers: sheetPeers, broadcastCell} = useUnitPresence(unit.id);
 
     const selected = selection.anchor;
+    useEffect(() => {
+        broadcastCell(selected.row, selected.col, `${colIndexToLabel(selected.col)}${selected.row + 1}`);
+    }, [selected.row, selected.col, broadcastCell]);
     const normSel = useMemo(() => normalizeRange(selection), [selection]);
     const sheetMap = useMemo(() => {
         const map: Record<string, SheetUnit> = {};
@@ -851,6 +856,28 @@ export function SheetStage({
         ctx.strokeRect(sx + 1, sy + 1, sw - 2, sh - 2);
         ctx.fillStyle = "#2563eb";
         ctx.fillRect(sx + sw - 5, sy + sh - 5, 7, 7);
+
+        // Remote Collaborator Cell Selections (Multi-Tab Presence)
+        for (const peer of sheetPeers) {
+            if (!peer.cell) continue;
+            const {row: pr, col: pc} = peer.cell;
+            if (pr < 0 || pr >= VISIBLE_ROWS || pc < 0 || pc >= VISIBLE_COLS) continue;
+            const px = colOffsets[pc];
+            const py = rowOffsets[pr];
+            const pw = colWidths[pc];
+            const ph = rowHeights[pr];
+            ctx.strokeStyle = peer.color;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(px + 1, py + 1, pw - 2, ph - 2);
+            ctx.fillStyle = peer.color;
+            ctx.font = "600 10px Inter, sans-serif";
+            const tagW = Math.min(pw, ctx.measureText(peer.name).width + 10);
+            ctx.fillRect(px, Math.max(COL_HEADER_H, py - 15), tagW, 15);
+            ctx.fillStyle = "#ffffff";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(peer.name, px + 5, Math.max(COL_HEADER_H, py - 15) + 7.5, tagW - 6);
+        }
         ctx.strokeStyle = "#ffffff";
         ctx.lineWidth = 1;
         ctx.strokeRect(sx + sw - 5, sy + sh - 5, 7, 7);
@@ -970,7 +997,7 @@ export function SheetStage({
             ctx.lineTo(totalWidth, dividerY);
             ctx.stroke();
         }
-    }, [unit, selection, normSel, selected, version, proposedCells, evaluator, colWidths, rowHeights, colOffsets, rowOffsets, totalWidth, totalHeight, fillTarget, freezeTopRow, freezeFirstCol, scrollTop, scrollLeft, rowFilterText, formulaHighlights, sheetView]);
+    }, [unit, selection, normSel, selected, version, proposedCells, evaluator, colWidths, rowHeights, colOffsets, rowOffsets, totalWidth, totalHeight, fillTarget, freezeTopRow, freezeFirstCol, scrollTop, scrollLeft, rowFilterText, formulaHighlights, sheetView, sheetPeers]);
 
     // ── Cell Mutations & Bulk Formatting ─────────────────────────────────
     const commitCell = useCallback(

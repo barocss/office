@@ -30,6 +30,7 @@ import {
     createTextBoxNode,
     extractSlideDeck,
     slidesToPptxBytes,
+    syncSlideConnectors,
     updateObjectFrame,
     updateShapeStyle,
     updateTextBoxContent,
@@ -771,6 +772,202 @@ export class BoardFacade {
         const dst = slide.objects.find(o => o.id === toId);
         if (!src || !dst) throw new Error(`Board node not found: ${!src ? fromId : toId}`);
         return connectSlideObjects(this.unit, slide.rootIndex, src, dst, stroke);
+    }
+
+    /**
+     * Automatically arranges mindmap trees left-to-right with balanced vertical spacing
+     * and places standalone sticky notes neatly without overlaps.
+     */
+    autoLayout(options: {horizontalGap?: number; verticalGap?: number; startX?: number; startY?: number} = {}): number {
+        const slide = this.ensureCanvasSlide();
+        const hGap = options.horizontalGap ?? 110;
+        const vGap = options.verticalGap ?? 28;
+        const startX = options.startX ?? 80;
+        const startY = options.startY ?? 72;
+
+        const cards = slide.objects.filter(
+            o => o.type === "shape" && o.shapeKind !== "arrow" && o.shapeKind !== "line" && !o.hidden,
+        );
+        if (cards.length === 0) return 0;
+
+        const cardById = new Map(cards.map(c => [c.id, c]));
+        const childrenMap = new Map<string, string[]>();
+        const hasParent = new Set<string>();
+        const connectedIds = new Set<string>();
+
+        for (const obj of slide.objects) {
+            if (obj.type !== "shape" || (obj.shapeKind !== "arrow" && obj.shapeKind !== "line")) continue;
+            if (!obj.fromId || !obj.toId) continue;
+            if (!cardById.has(obj.fromId) || !cardById.has(obj.toId) || obj.fromId === obj.toId) continue;
+            connectedIds.add(obj.fromId);
+            connectedIds.add(obj.toId);
+            hasParent.add(obj.toId);
+            const list = childrenMap.get(obj.fromId) ?? [];
+            if (!list.includes(obj.toId)) list.push(obj.toId);
+            childrenMap.set(obj.fromId, list);
+        }
+
+        const roots = cards.filter(c => connectedIds.has(c.id) && !hasParent.has(c.id));
+        const standalone = cards.filter(c => !connectedIds.has(c.id));
+        const targets = new Map<string, {x: number; y: number}>();
+        const visited = new Set<string>();
+
+        const measureHeight = (id: string, stack = new Set<string>()): number => {
+            if (stack.has(id)) return cardById.get(id)?.frame.height ?? 76;
+            stack.add(id);
+            const card = cardById.get(id);
+            const ownH = card?.frame.height ?? 76;
+            const kids = (childrenMap.get(id) ?? []).filter(k => !stack.has(k));
+            if (kids.length === 0) return ownH;
+            const totalKidsH = kids.reduce((acc, k) => acc + measureHeight(k, new Set(stack)), 0) + vGap * (kids.length - 1);
+            return Math.max(ownH, totalKidsH);
+        };
+
+        const placeSubtree = (id: string, x: number, topY: number) => {
+            if (visited.has(id)) return;
+            visited.add(id);
+            const card = cardById.get(id);
+            if (!card) return;
+            const blockH = measureHeight(id);
+            const y = Math.round(topY + (blockH - card.frame.height) / 2);
+            targets.set(id, {x: Math.round(x), y});
+            const kids = (childrenMap.get(id) ?? []).filter(k => !visited.has(k));
+            let curY = topY;
+            for (const kid of kids) {
+                const kh = measureHeight(kid);
+                placeSubtree(kid, x + card.frame.width + hGap, curY);
+                curY += kh + vGap;
+            }
+        };
+
+        let nextTreeY = startY;
+        for (const root of roots) {
+            const h = measureHeight(root.id);
+            placeSubtree(root.id, startX, nextTreeY);
+            nextTreeY += h + vGap * 2;
+        }
+
+        // Place any cyclic connected nodes not yet visited
+        for (const c of cards) {
+            if (connectedIds.has(c.id) && !visited.has(c.id)) {
+                placeSubtree(c.id, startX, nextTreeY);
+                nextTreeY += c.frame.height + vGap;
+            }
+        }
+
+        // Place standalone sticky notes cleanly below the mindmap tree in a neat row
+        if (standalone.length > 0) {
+            let sx = startX;
+            const sy = Math.max(startY, nextTreeY + 12);
+            for (const st of standalone) {
+                targets.set(st.id, {x: Math.round(sx), y: Math.round(sy)});
+                sx += st.frame.width + 24;
+            }
+        }
+
+        let moved = 0;
+        for (const card of cards) {
+            const pos = targets.get(card.id);
+            if (!pos) continue;
+            if (card.frame.x !== pos.x || card.frame.y !== pos.y) {
+                updateObjectFrame(this.unit, card.path, {x: pos.x, y: pos.y});
+                moved++;
+            }
+        }
+        const latest = extractSlideDeck(this.unit)[0];
+        if (latest) syncSlideConnectors(this.unit, latest);
+        return moved;
+    }
+
+    /**
+     * Exports the entire infinite whiteboard/mindmap (cards + curved Bezier connectors) as a clean standalone SVG.
+     */
+    exportSvg(): string {
+        const slide = this.ensureCanvasSlide();
+        const cards = slide.objects.filter(
+            o => o.type === "shape" && o.shapeKind !== "arrow" && o.shapeKind !== "line" && !o.hidden,
+        );
+        const connectors = slide.objects.filter(
+            o => o.type === "shape" && (o.shapeKind === "arrow" || o.shapeKind === "line") && !o.hidden,
+        );
+        const cardById = new Map(cards.map(c => [c.id, c]));
+
+        let minX = 0;
+        let minY = 0;
+        let maxX = 960;
+        let maxY = 560;
+        if (cards.length > 0) {
+            minX = Math.min(...cards.map(c => c.frame.x)) - 48;
+            minY = Math.min(...cards.map(c => c.frame.y)) - 48;
+            maxX = Math.max(...cards.map(c => c.frame.x + c.frame.width)) + 48;
+            maxY = Math.max(...cards.map(c => c.frame.y + c.frame.height)) + 48;
+        }
+        const width = Math.max(320, Math.round(maxX - minX));
+        const height = Math.max(240, Math.round(maxY - minY));
+
+        const esc = (s: string) =>
+            s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+        const edgeSvg = connectors
+            .map(conn => {
+                const src = conn.fromId ? cardById.get(conn.fromId) : undefined;
+                const dst = conn.toId ? cardById.get(conn.toId) : undefined;
+                if (!src || !dst) return "";
+                const sf = src.frame;
+                const df = dst.frame;
+                const sCx = sf.x + sf.width / 2 - minX;
+                const sCy = sf.y + sf.height / 2 - minY;
+                const dCx = df.x + df.width / 2 - minX;
+                const dCy = df.y + df.height / 2 - minY;
+                const horizontal = Math.abs(dCx - sCx) >= Math.abs(dCy - sCy);
+                const x1 = horizontal ? (dCx >= sCx ? sf.x + sf.width - minX : sf.x - minX) : sCx;
+                const y1 = horizontal ? sCy : dCy >= sCy ? sf.y + sf.height - minY : sf.y - minY;
+                const x2 = horizontal ? (dCx >= sCx ? df.x - minX : df.x + df.width - minX) : dCx;
+                const y2 = horizontal ? dCy : dCy >= sCy ? df.y - minY : df.y + df.height - minY;
+                const dx = Math.max(48, Math.abs(x2 - x1) * 0.45);
+                const dy = Math.max(48, Math.abs(y2 - y1) * 0.45);
+                const d = horizontal
+                    ? `M ${x1} ${y1} C ${x1 + (x2 >= x1 ? dx : -dx)} ${y1}, ${x2 + (x2 >= x1 ? -dx : dx)} ${y2}, ${x2} ${y2}`
+                    : `M ${x1} ${y1} C ${x1} ${y1 + (y2 >= y1 ? dy : -dy)}, ${x2} ${y2 + (y2 >= y1 ? -dy : dy)}, ${x2} ${y2}`;
+                return `<path d="${d}" fill="none" stroke="${esc(conn.stroke || "#4f46e5")}" stroke-width="2.2" stroke-linecap="round" marker-end="url(#b-arr)"/>`;
+            })
+            .join("\n  ");
+
+        const cardSvg = cards
+            .map(c => {
+                const x = c.frame.x - minX;
+                const y = c.frame.y - minY;
+                const rx = (c.radius ?? 12) >= 20 ? 22 : 10;
+                const lines = (c.label || "").split("\n");
+                const lineH = 19;
+                const startTextY = y + c.frame.height / 2 - ((lines.length - 1) * lineH) / 2 + 5;
+                const tspans = lines
+                    .map(
+                        (line, idx) =>
+                            `<tspan x="${x + c.frame.width / 2}" y="${Math.round(startTextY + idx * lineH)}">${esc(line)}</tspan>`,
+                    )
+                    .join("");
+                return `<g>
+    <rect x="${x}" y="${y}" width="${c.frame.width}" height="${c.frame.height}" rx="${rx}" fill="${esc(c.fill || "#fef08a")}" stroke="${esc(c.stroke || "#cbd5e1")}" stroke-width="2"/>
+    <text font-family="Inter, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#09090b" text-anchor="middle">${tspans}</text>
+  </g>`;
+            })
+            .join("\n  ");
+
+        return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  <defs>
+    <pattern id="b-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#d4d4d8"/>
+    </pattern>
+    <marker id="b-arr" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9 z" fill="#6366f1"/>
+    </marker>
+  </defs>
+  <rect width="${width}" height="${height}" fill="#f8fafc"/>
+  <rect width="${width}" height="${height}" fill="url(#b-dots)"/>
+  ${edgeSvg}
+  ${cardSvg}
+</svg>`;
     }
 }
 

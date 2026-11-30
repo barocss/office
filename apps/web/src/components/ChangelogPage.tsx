@@ -3,11 +3,23 @@ import {ArrowUpRight} from "lucide-react";
 interface ChangelogPageProps {
     onOpenDocs: (slug?: string) => void;
     onOpenShowcase: () => void;
+    onOpenPlayground: () => void;
     onNavigateHome: () => void;
     onLaunchEditor: (kind: "doc" | "sheet" | "slide" | "board") => void;
 }
 
 const RELEASES = [
+    {
+        version: "0.6.0",
+        date: "2026-12-01",
+        title: "라이브 SDK 플레이그라운드, 마인드맵 자동 정렬·미니맵·단축키 & 멀티탭 실시간 Presence",
+        items: [
+            "라이브 SDK 플레이그라운드(/playground): 브라우저에서 수식 연동, AI Worktree, 플러그인 API, 마인드맵 자동 생성을 즉시 실행하고 SVG·JSON·Lint 결과 확인",
+            "Boards 프로 업그레이드: Tab(하위 분기) · Enter(형제 노드) · ⌘D(복제) 단축키, 마인드맵 트리 자동 정렬(BoardFacade.autoLayout), SVG 벡터 내보내기, 우하단 인터랙티브 미니맵 추가",
+            "멀티탭 실시간 Presence: 같은 파일을 여러 탭으로 열면 상단 접속자 아바타, Boards 실시간 원격 커서, Sheets 원격 셀 선택 표시가 즉시 동기화",
+            "MCP 29번째 도구 board_auto_layout 추가 (AI 에이전트도 마인드맵 트리를 1클릭 정리 가능)",
+        ],
+    },
     {
         version: "0.5.0",
         date: "2026-12-01",
@@ -77,6 +89,7 @@ function BrandMark() {
 export default function ChangelogPage({
     onOpenDocs,
     onOpenShowcase,
+    onOpenPlayground,
     onNavigateHome,
     onLaunchEditor,
 }: ChangelogPageProps) {
@@ -93,6 +106,7 @@ export default function ChangelogPage({
                         <button type="button" className="docs-nav-btn" onClick={onNavigateHome}>홈</button>
                         <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>문서</button>
                         <button type="button" className="docs-nav-btn" onClick={onOpenShowcase}>템플릿</button>
+                        <button type="button" className="docs-nav-btn" onClick={onOpenPlayground}>플레이그라운드</button>
                         <button type="button" className="docs-nav-btn active">변경 이력</button>
                         <a href="https://github.com/barocss/office" target="_blank" rel="noreferrer">
                             GitHub <ArrowUpRight size={12} />

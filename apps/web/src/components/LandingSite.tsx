@@ -18,6 +18,7 @@ interface LandingSiteProps {
     onLaunchEditor: (kind: EditorKind) => void;
     onOpenDocs: (slug?: string) => void;
     onOpenShowcase: () => void;
+    onOpenPlayground: () => void;
     onOpenChangelog: () => void;
 }
 
@@ -183,7 +184,7 @@ function BrandMark() {
     );
 }
 
-export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase, onOpenChangelog}: LandingSiteProps) {
+export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase, onOpenPlayground, onOpenChangelog}: LandingSiteProps) {
     const [previewTab, setPreviewTab] = useState<PreviewTab>("sync");
     const [activeCodeTab, setActiveCodeTab] = useState("mcp");
     const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -214,7 +215,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                     <a href="#top" className="site-brand">
                         <BrandMark />
                         <span className="site-brand-name">BaroCSS Office</span>
-                        <span className="site-version-pill">0.5.0</span>
+                        <span className="site-version-pill">0.6.0</span>
                     </a>
                     <nav className="site-nav-links" aria-label="사이트 탐색">
                         <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>
@@ -223,8 +224,8 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                         <button type="button" className="docs-nav-btn" onClick={onOpenShowcase}>
                             템플릿
                         </button>
-                        <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("ai/mcp")}>
-                            AI &amp; MCP
+                        <button type="button" className="docs-nav-btn" onClick={onOpenPlayground}>
+                            플레이그라운드
                         </button>
                         <button type="button" className="docs-nav-btn" onClick={onOpenChangelog}>
                             변경 이력
@@ -481,7 +482,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                         <span>문서 · 시트 · 슬라이드 · 보드 통합</span>
                     </div>
                     <div className="site-metric">
-                        <strong>28 MCP Tools</strong>
+                        <strong>29 MCP Tools</strong>
                         <span>Claude · Codex · Cursor 바로 연결</span>
                     </div>
                     <div className="site-metric">
@@ -708,7 +709,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                             >
                                 <div className="site-pkg-row-head">
                                     <code>{pkg.name}</code>
-                                    <span className="site-pkg-ver">0.5.0</span>
+                                    <span className="site-pkg-ver">0.6.0</span>
                                     <ArrowUpRight size={13} className="site-pkg-arrow" />
                                 </div>
                                 <p>{pkg.desc}</p>

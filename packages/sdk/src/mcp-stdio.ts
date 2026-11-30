@@ -279,6 +279,15 @@ const LOCAL_MCP_TOOLS = [
         },
     },
     {
+        name: "board_auto_layout",
+        description: "Automatically arrange a CRDT Board mindmap tree left-to-right with balanced spacing and zero overlaps.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {unitId: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
         name: "office_list_plugins",
         description: "List registered OfficeSDK plugins, custom formulas, lint rules, and custom plugin tools.",
         inputSchema: {type: "object", properties: {}},
@@ -711,6 +720,12 @@ export class OfficeStdioMcpHandler {
                 );
             if (!wtId) this.persist();
             return {unitId, worktreeId: wtId || undefined, path};
+        }
+
+        if (name === "board_auto_layout") {
+            const movedCount = targetSdk.board(unitId).autoLayout();
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, movedCount};
         }
 
         if (name === "office_list_plugins") {
