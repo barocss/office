@@ -1,6 +1,6 @@
 ---
 name: barocss-office
-description: Operate BaroCSS Office (Docs, Sheets, Slides, Boards) via Headless Node.js SDK, Plugin API (office.use), CLI, and 28 MCP tools with CRDT Worktree PR review, cross-unit live bindings, 64 Excel formulas, Data Validation, Named Ranges, and SVG visual verification.
+description: Operate BaroCSS Office (Docs/Wiki, Sheets/Bases, Slides, Boards) via Headless Node.js SDK, Plugin API (office.use), CLI (`office setup --client claude|codex`), and 33 MCP tools + Resources + Prompts.
 ---
 
 # BaroCSS Office — AI Agent Skill

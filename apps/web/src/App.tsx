@@ -498,18 +498,22 @@ function launchOrSeedTemplate(ws: Workspace, templateId: TemplateId): {kind: App
             s.setCell(0, 1, {value: "담당자", bold: true, fill: "#f4f4f5"});
             s.setCell(0, 2, {value: "예상 시간", bold: true, fill: "#f4f4f5", align: "right"});
             s.setCell(0, 3, {value: "진행 상태", bold: true, fill: "#f4f4f5", align: "center"});
-            const rows: Array<[string, string, number, string]> = [
-                ["Docs 슬래시 명령 메뉴 구현", "민수", 6, "완료"],
-                ["Sheets XLOOKUP & SUMPRODUCT", "지연", 8, "완료"],
-                ["MCP Boards 도구 5종 추가", "현우", 5, "진행 중"],
-                ["공식 문서 검색 단축키 연결", "서연", 4, "리뷰"],
-                ["모바일 터치 제스처 폴리싱", "준호", 6, "대기"],
+            s.setCell(0, 4, {value: "시작일", bold: true, fill: "#f4f4f5", align: "center"});
+            s.setCell(0, 5, {value: "마감일", bold: true, fill: "#f4f4f5", align: "center"});
+            const rows: Array<[string, string, number, string, string, string]> = [
+                ["Docs 슬래시 명령 메뉴 구현", "민수", 6, "완료", "2026-12-01", "2026-12-03"],
+                ["Sheets XLOOKUP & SUMPRODUCT", "지연", 8, "완료", "2026-12-02", "2026-12-05"],
+                ["MCP Claude/Codex Resources", "현우", 5, "진행 중", "2026-12-04", "2026-12-08"],
+                ["Bases 타임라인(간트) 뷰", "서연", 6, "리뷰", "2026-12-06", "2026-12-10"],
+                ["Office Wiki 백링크 & 트리", "준호", 6, "대기", "2026-12-09", "2026-12-13"],
             ];
             rows.forEach((r, idx) => {
                 s.setCell(idx + 1, 0, {value: r[0]});
                 s.setCell(idx + 1, 1, {value: r[1]});
                 s.setCell(idx + 1, 2, {value: r[2]});
                 s.setCell(idx + 1, 3, {value: r[3], align: "center", validation: "list:대기|진행 중|리뷰|완료"});
+                s.setCell(idx + 1, 4, {value: r[4], align: "center"});
+                s.setCell(idx + 1, 5, {value: r[5], align: "center"});
             });
         }
         return {kind: "sheet", unitId: id};
@@ -629,9 +633,39 @@ function launchOrSeedTemplate(ws: Workspace, templateId: TemplateId): {kind: App
     return {kind: "board", unitId: id};
 }
 
+function seedWikiPages(ws: Workspace): void {
+    const office = createOffice(ws);
+    if (!ws.getUnitMeta("doc-wiki-home")) {
+        ws.createUnit({id: "doc-wiki-home", kind: "doc", title: "팀 지식베이스 (Wiki)"});
+        office.doc("doc-wiki-home").appendSection({
+            heading: "팀 지식베이스 (Wiki)",
+            level: 1,
+            body: "이 공간은 BaroCSS Office 문서들이 [[위키링크]]로 서로 연결되는 팀 위키 홈입니다. 주요 문서는 [[Q4 제품 전략 보고서]]와 [[API & MCP 운영 가이드]]에서 바로 이동할 수 있습니다.",
+            bullets: [
+                "제품 전략 및 분기 목표: [[Q4 제품 전략 보고서]]",
+                "Claude · Codex · Cursor 연동 가이드: [[API & MCP 운영 가이드]]",
+            ],
+        });
+    }
+    if (!ws.getUnitMeta("doc-wiki-ops")) {
+        ws.createUnit({id: "doc-wiki-ops", kind: "doc", title: "API & MCP 운영 가이드"});
+        office.doc("doc-wiki-ops").appendSection({
+            heading: "API & MCP 운영 가이드",
+            level: 1,
+            body: "상위: [[팀 지식베이스 (Wiki)]]\nClaude Code, Codex, Cursor에서 BaroCSS Office MCP(33 Tools + Resources + Prompts)를 연결하는 팀 표준 절차입니다.",
+            bullets: [
+                "원클릭 설정: npx @barocss/office-sdk setup --client claude --write",
+                "Codex CLI 연결: npx @barocss/office-sdk setup --client codex --write",
+                "AI 초안은 반드시 Worktree(worktree_create)에서 작업 후 검토·병합합니다.",
+            ],
+        });
+    }
+}
+
 function seedOfficeSuite(ws: Workspace): void {
     const doc = ws.createUnit({id: "doc-q4-plan", kind: "doc", title: "Q4 제품 전략 보고서"}) as DocUnit;
     seedDocContent(doc);
+    seedWikiPages(ws);
     const sheet = ws.createUnit({id: "sheet-q4-rev", kind: "sheet", title: "Q4 매출 지표"}) as SheetUnit;
     seedSheetContent(sheet);
     const slide = ws.createUnit({id: "slide-exec", kind: "slide", title: "임원 보고 덱"}) as DocUnit;
@@ -671,12 +705,43 @@ async function connectLiveServerRuntime(): Promise<OfficeRuntime | null> {
             const actor = `web_owner_${Math.random().toString(36).slice(2, 6)}`;
             const ownerWs = new Workspace({actor, hubProvider: new HttpHubProvider("")});
             const doc = ownerWs.createUnit({id: "doc-q4-plan", kind: "doc", title: "Q4 제품 전략 보고서"}) as DocUnit;
+            const wikiHome = ownerWs.createUnit({id: "doc-wiki-home", kind: "doc", title: "팀 지식베이스 (Wiki)"}) as DocUnit;
+            const wikiOps = ownerWs.createUnit({id: "doc-wiki-ops", kind: "doc", title: "API & MCP 운영 가이드"}) as DocUnit;
             const sheet = ownerWs.createUnit({id: "sheet-q4-rev", kind: "sheet", title: "Q4 매출 지표"}) as SheetUnit;
             const slide = ownerWs.createUnit({id: "slide-exec", kind: "slide", title: "임원 보고 덱"}) as DocUnit;
             const board = ownerWs.createUnit({id: "board-strategy", kind: "slide", title: "Q4 전략 마인드맵"}) as DocUnit;
 
-            await Promise.all([doc.waitUntilReady(4000), slide.waitUntilReady(4000), board.waitUntilReady(4000)]);
+            await Promise.all([
+                doc.waitUntilReady(4000),
+                wikiHome.waitUntilReady(4000),
+                wikiOps.waitUntilReady(4000),
+                slide.waitUntilReady(4000),
+                board.waitUntilReady(4000),
+            ]);
             if (isDocEmpty(doc)) seedDocContent(doc);
+            if (isDocEmpty(wikiHome)) {
+                createOffice(ownerWs).doc("doc-wiki-home").appendSection({
+                    heading: "팀 지식베이스 (Wiki)",
+                    level: 1,
+                    body: "이 공간은 BaroCSS Office 문서들이 [[위키링크]]로 서로 연결되는 팀 위키 홈입니다. 주요 문서는 [[Q4 제품 전략 보고서]]와 [[API & MCP 운영 가이드]]에서 바로 이동할 수 있습니다.",
+                    bullets: [
+                        "제품 전략 및 분기 목표: [[Q4 제품 전략 보고서]]",
+                        "Claude · Codex · Cursor 연동 가이드: [[API & MCP 운영 가이드]]",
+                    ],
+                });
+            }
+            if (isDocEmpty(wikiOps)) {
+                createOffice(ownerWs).doc("doc-wiki-ops").appendSection({
+                    heading: "API & MCP 운영 가이드",
+                    level: 1,
+                    body: "상위: [[팀 지식베이스 (Wiki)]]\nClaude Code, Codex, Cursor에서 BaroCSS Office MCP(33 Tools + Resources + Prompts)를 연결하는 팀 표준 절차입니다.",
+                    bullets: [
+                        "원클릭 설정: npx @barocss/office-sdk setup --client claude --write",
+                        "Codex CLI 연결: npx @barocss/office-sdk setup --client codex --write",
+                        "AI 초안은 반드시 Worktree(worktree_create)에서 작업 후 검토·병합합니다.",
+                    ],
+                });
+            }
             if (!(slide.readModel().children ?? []).some(c => c.type === "slide")) seedSlideContent(slide);
             if (!(board.readModel().children ?? []).some(c => c.type === "slide")) seedBoardContent(board);
             seedSheetContent(sheet);
@@ -829,6 +894,60 @@ export function App() {
             return {totalBindings: 0, updatedCount: 0, staleCount: 0, errorCount: 0, bindings: []};
         }
     }, [runtime, tick]);
+
+    const wikiGraph = useMemo(() => {
+        try {
+            return createOffice(runtime.ownerWs).wikiGraph();
+        } catch {
+            return null;
+        }
+    }, [runtime, tick]);
+
+    useEffect(() => {
+        if (siteMode !== "editor" || route.kind !== "doc") return;
+        let docUnit: DocUnit | null = null;
+        try {
+            if (runtime.ownerWs.getUnitMeta(route.unitId)?.kind === "doc") {
+                docUnit = createOffice(runtime.ownerWs).doc(route.unitId).unit;
+            }
+        } catch {
+            docUnit = null;
+        }
+        if (!docUnit) return;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const unsub = docUnit.client.subscribe({
+            update: () => {
+                if (timer) clearTimeout(timer);
+                timer = setTimeout(() => setTick(t => t + 1), 220);
+            },
+        });
+        return () => {
+            if (timer) clearTimeout(timer);
+            unsub();
+        };
+    }, [runtime, siteMode, route.kind, route.unitId]);
+
+    const handleCreateWikiPage = (pageTitle: string, parentTitle?: string) => {
+        const cleanTitle = pageTitle.trim();
+        if (!cleanTitle) return;
+        const slug = cleanTitle
+            .toLowerCase()
+            .replace(/[^a-z0-9가-힣]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 28);
+        const id = `doc-wiki-${slug || Date.now()}`;
+        if (!runtime.ownerWs.getUnitMeta(id)) {
+            runtime.ownerWs.createUnit({id, kind: "doc", title: cleanTitle});
+            const office = createOffice(runtime.ownerWs);
+            office.doc(id).appendSection({
+                heading: cleanTitle,
+                level: 1,
+                body: parentTitle ? `상위: [[${parentTitle}]]\n새 위키 페이지 내용을 작성하세요.` : "새 위키 페이지 내용을 작성하세요.",
+            });
+        }
+        bump();
+        navigateTo("doc", id);
+    };
 
     const handleSyncBindings = () => {
         try {
@@ -1047,7 +1166,8 @@ export function App() {
     const paletteActions = useMemo(() => {
         const items: Array<{id: string; label: string; hint: string; keywords: string; run: () => void}> = [
             {id: "nav-doc", label: "Docs 열기 — Q4 제품 전략 보고서", hint: "/doc/doc-q4-plan", keywords: "docs 문서 워드 word", run: () => navigateTo("doc", "doc-q4-plan")},
-            {id: "nav-sheet", label: "Sheets 열기 — Q4 매출 지표", hint: "/sheet/sheet-q4-rev", keywords: "sheets 시트 엑셀 excel bases kanban", run: () => navigateTo("sheet", "sheet-q4-rev")},
+            {id: "nav-wiki", label: "Wiki 열기 — 팀 지식베이스 (페이지 트리 · 백링크)", hint: "/doc/doc-wiki-home", keywords: "wiki 위키 지식베이스 backlink", run: () => navigateTo("doc", "doc-wiki-home")},
+            {id: "nav-sheet", label: "Sheets 열기 — Q4 매출 지표", hint: "/sheet/sheet-q4-rev", keywords: "sheets 시트 엑셀 excel bases kanban timeline", run: () => navigateTo("sheet", "sheet-q4-rev")},
             {id: "nav-slide", label: "Slides 열기 — 임원 보고 덱", hint: "/slide/slide-exec", keywords: "slides 슬라이드 발표 ppt", run: () => navigateTo("slide", "slide-exec")},
             {id: "nav-board", label: "Boards 열기 — Q4 전략 마인드맵", hint: "/board/board-strategy", keywords: "boards 보드 화이트보드 마인드맵 whiteboard mindmap", run: () => navigateTo("board", "board-strategy")},
             {id: "look-space", label: "AI Space 룩으로 전환", hint: "?look=space", keywords: "space 미니멀 ai claude", run: () => switchLook("space")},
@@ -1466,6 +1586,9 @@ export function App() {
                     title={activeMeta?.title ?? DEFAULT_ROUTES.doc.fileName}
                     pendingProposals={pendingProposals}
                     staleBindingCount={bindingStatus.staleCount}
+                    wikiGraph={wikiGraph}
+                    initialLeftTab={route.unitId.startsWith("doc-wiki") ? "wiki" : "outline"}
+                    onCreateWikiPage={handleCreateWikiPage}
                     onSyncBindings={handleSyncBindings}
                     onInspectBinding={handleInspectBinding}
                     onJumpToUnit={navigateTo}

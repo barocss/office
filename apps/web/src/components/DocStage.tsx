@@ -96,6 +96,7 @@ import type {
     SlashMenuState,
 } from "@barocss/office-doc";
 import type {DocUnit} from "@barocss/office-core";
+import type {WikiGraphReport} from "@barocss/office-sdk";
 
 interface DocStageProps {
     unit: DocUnit;
@@ -103,6 +104,9 @@ interface DocStageProps {
     title: string;
     pendingProposals: EditProposal[];
     staleBindingCount?: number;
+    wikiGraph?: WikiGraphReport | null;
+    initialLeftTab?: "outline" | "wiki";
+    onCreateWikiPage?: (pageTitle: string, parentTitle?: string) => void;
     onSyncBindings?: () => void;
     onInspectBinding?: (sheetId: string, cellRef: string) => {formula: string; value: string; error?: string};
     onJumpToUnit?: (kind: "doc" | "sheet" | "slide", unitId: string) => void;
@@ -150,6 +154,9 @@ export function DocStage({
     title,
     pendingProposals,
     staleBindingCount = 0,
+    wikiGraph = null,
+    initialLeftTab = "outline",
+    onCreateWikiPage,
     onSyncBindings,
     onInspectBinding,
     onJumpToUnit,
@@ -166,7 +173,9 @@ export function DocStage({
     const [layoutMode, setLayoutMode] = useState<DocLayoutMode>(() => (look === "space" ? "continuous" : "paged"));
     const [zoom, setZoom] = useState(1);
     const [stats, setStats] = useState<DocEditorStats | null>(null);
-    const [outlineOpen, setOutlineOpen] = useState(() => look === "classic");
+    const [outlineOpen, setOutlineOpen] = useState(() => look === "classic" || initialLeftTab === "wiki");
+    const [leftTab, setLeftTab] = useState<"outline" | "wiki">(initialLeftTab);
+    const [newWikiTitle, setNewWikiTitle] = useState("");
     const [selectionBubble, setSelectionBubble] = useState<{x: number; y: number} | null>(null);
     const [activeBinding, setActiveBinding] = useState<{
         sheetId: string;
@@ -662,6 +671,15 @@ export function DocStage({
                     onSyncBindings?.();
                 },
             },
+            {
+                id: "wikilink",
+                label: "위키 페이지 링크 ([[팀 지식베이스 (Wiki)]])",
+                keywords: "wiki link 위키 페이지 연결 backlink",
+                icon: ListTree,
+                run: () => {
+                    editorRef.current?.insertText("[[팀 지식베이스 (Wiki)]]");
+                },
+            },
             {id: "image", label: "샘플 다이어그램 이미지", keywords: "image figure 이미지 그림", icon: ImagePlus, run: () => editorRef.current?.insertFigureImage(SAMPLE_DIAGRAM_SVG, "Architecture", "BaroCSS Office 아키텍처 다이어그램")},
             {id: "toc", label: "자동 목차 (TOC)", keywords: "toc 목차 outline", icon: ListTree, run: () => editorRef.current?.insertToc()},
             {id: "equation", label: "수식 블록 (LaTeX)", keywords: "equation math 수식 latex", icon: Sigma, run: () => editorRef.current?.insertEquation("E = mc^2")},
@@ -789,13 +807,36 @@ export function DocStage({
                     <div className="space-toolbar-left">
                         <button
                             type="button"
-                            className={`space-btn ${outlineOpen ? "active" : ""}`}
-                            onClick={() => setOutlineOpen(o => !o)}
+                            className={`space-btn ${outlineOpen && leftTab === "outline" ? "active" : ""}`}
+                            onClick={() => {
+                                if (outlineOpen && leftTab === "outline") setOutlineOpen(false);
+                                else {
+                                    setLeftTab("outline");
+                                    setOutlineOpen(true);
+                                }
+                            }}
                             title="문서 목차 토글"
                         >
                             <PanelLeft size={14} />
                             <span>목차</span>
                         </button>
+                        {wikiGraph && (
+                            <button
+                                type="button"
+                                className={`space-btn ${outlineOpen && leftTab === "wiki" ? "active" : ""}`}
+                                onClick={() => {
+                                    if (outlineOpen && leftTab === "wiki") setOutlineOpen(false);
+                                    else {
+                                        setLeftTab("wiki");
+                                        setOutlineOpen(true);
+                                    }
+                                }}
+                                title="위키 페이지 트리 및 백링크 열기"
+                            >
+                                <ListTree size={14} />
+                                <span>위키</span>
+                            </button>
+                        )}
                         <div className="space-divider" />
                         <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.undo()} title="실행 취소 (⌘Z)">
                             <Undo2 size={14} />
@@ -1494,23 +1535,173 @@ export function DocStage({
             {/* Main Body: Outline TOC | Word Page Canvas | Optional Comments Drawer */}
             <div className="doc-workspace-body">
                 {outlineOpen && (
-                    <aside className="doc-outline-pane no-print" aria-label="문서 개요">
-                        <div className="doc-outline-header">문서 개요</div>
-                        {outline.length === 0 ? (
-                            <div className="doc-outline-empty">H1~H3 제목을 추가하면 목차가 자동으로 구성됩니다.</div>
+                    <aside className="doc-outline-pane no-print" aria-label={leftTab === "wiki" ? "오피스 위키" : "문서 개요"}>
+                        <div className="wiki-left-tabs" role="tablist">
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={leftTab === "outline"}
+                                className={`wiki-left-tab ${leftTab === "outline" ? "active" : ""}`}
+                                onClick={() => setLeftTab("outline")}
+                            >
+                                목차
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={leftTab === "wiki"}
+                                className={`wiki-left-tab ${leftTab === "wiki" ? "active" : ""}`}
+                                onClick={() => setLeftTab("wiki")}
+                            >
+                                위키 {wikiGraph ? `(${wikiGraph.totalPages})` : ""}
+                            </button>
+                        </div>
+
+                        {leftTab === "outline" ? (
+                            outline.length === 0 ? (
+                                <div className="doc-outline-empty">H1~H3 제목을 추가하면 목차가 자동으로 구성됩니다.</div>
+                            ) : (
+                                <nav className="doc-outline-list">
+                                    {outline.map(item => (
+                                        <button
+                                            key={`${item.blockIndex}-${item.text}`}
+                                            type="button"
+                                            className={`doc-outline-item level-${item.level} ${stats?.cursor.blockIndex === item.blockIndex ? "active" : ""}`}
+                                            onClick={() => editorRef.current?.scrollToBlock(item.blockIndex)}
+                                        >
+                                            {item.text}
+                                        </button>
+                                    ))}
+                                </nav>
+                            )
                         ) : (
-                            <nav className="doc-outline-list">
-                                {outline.map(item => (
-                                    <button
-                                        key={`${item.blockIndex}-${item.text}`}
-                                        type="button"
-                                        className={`doc-outline-item level-${item.level} ${stats?.cursor.blockIndex === item.blockIndex ? "active" : ""}`}
-                                        onClick={() => editorRef.current?.scrollToBlock(item.blockIndex)}
-                                    >
-                                        {item.text}
-                                    </button>
-                                ))}
-                            </nav>
+                            <div className="wiki-pane-body">
+                                {onCreateWikiPage && (
+                                    <div className="wiki-create-row">
+                                        <input
+                                            type="text"
+                                            className="wiki-create-input"
+                                            value={newWikiTitle}
+                                            onChange={e => setNewWikiTitle(e.target.value)}
+                                            placeholder="새 위키 페이지 제목..."
+                                            onKeyDown={e => {
+                                                if (e.key === "Enter" && newWikiTitle.trim()) {
+                                                    onCreateWikiPage(newWikiTitle.trim(), title);
+                                                    setNewWikiTitle("");
+                                                }
+                                            }}
+                                        />
+                                        <button
+                                            type="button"
+                                            className="btn-xs"
+                                            onClick={() => {
+                                                if (!newWikiTitle.trim()) return;
+                                                onCreateWikiPage(newWikiTitle.trim(), title);
+                                                setNewWikiTitle("");
+                                            }}
+                                        >
+                                            추가
+                                        </button>
+                                    </div>
+                                )}
+
+                                <div className="wiki-section-label">페이지 트리</div>
+                                <nav className="wiki-tree-list">
+                                    {(() => {
+                                        const pages = wikiGraph?.pages ?? [];
+                                        const roots = pages.filter(p => !p.parentId);
+                                        const byParent = new Map<string, typeof pages>();
+                                        for (const p of pages) {
+                                            if (p.parentId) {
+                                                const arr = byParent.get(p.parentId) ?? [];
+                                                arr.push(p);
+                                                byParent.set(p.parentId, arr);
+                                            }
+                                        }
+                                        const ordered: Array<{page: (typeof pages)[number]; depth: number}> = [];
+                                        const visited = new Set<string>();
+                                        const walk = (p: (typeof pages)[number], depth: number) => {
+                                            if (visited.has(p.unitId)) return;
+                                            visited.add(p.unitId);
+                                            ordered.push({page: p, depth});
+                                            for (const child of byParent.get(p.unitId) ?? []) walk(child, depth + 1);
+                                        };
+                                        for (const r of roots) walk(r, 0);
+                                        for (const p of pages) if (!visited.has(p.unitId)) walk(p, 0);
+
+                                        return ordered.map(({page: wp, depth}) => (
+                                            <button
+                                                key={wp.unitId}
+                                                type="button"
+                                                className={`wiki-tree-item ${wp.unitId === unit.id ? "active" : ""}`}
+                                                style={{paddingLeft: 10 + depth * 14}}
+                                                onClick={() => onJumpToUnit?.("doc", wp.unitId)}
+                                            >
+                                                <span className="wiki-tree-dot">{depth > 0 ? "└" : "•"}</span>
+                                                <span className="wiki-tree-title">{wp.title}</span>
+                                                {wp.backlinks.length > 0 && (
+                                                    <span className="wiki-tree-badge">{wp.backlinks.length}</span>
+                                                )}
+                                            </button>
+                                        ));
+                                    })()}
+                                </nav>
+
+                                {(() => {
+                                    const current = wikiGraph?.pages.find(p => p.unitId === unit.id);
+                                    if (!current) return null;
+                                    return (
+                                        <>
+                                            <div className="wiki-section-label" style={{marginTop: 14}}>
+                                                백링크 ({current.backlinks.length})
+                                            </div>
+                                            {current.backlinks.length === 0 ? (
+                                                <div className="doc-outline-empty" style={{padding: "4px 6px"}}>
+                                                    다른 문서에서 <code>{`[[${current.title}]]`}</code>를 언급하면 이곳에 자동 표시됩니다.
+                                                </div>
+                                            ) : (
+                                                <div className="wiki-backlinks">
+                                                    {current.backlinks.map((bl, idx) => (
+                                                        <button
+                                                            key={`${bl.fromUnitId}-${idx}`}
+                                                            type="button"
+                                                            className="wiki-backlink-card"
+                                                            onClick={() => onJumpToUnit?.("doc", bl.fromUnitId)}
+                                                        >
+                                                            <strong>{bl.fromTitle}</strong>
+                                                            <span>{bl.snippet}</span>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+
+                                            {current.outgoingLinks.length > 0 && (
+                                                <>
+                                                    <div className="wiki-section-label" style={{marginTop: 14}}>
+                                                        연결된 [[링크]] ({current.outgoingLinks.length})
+                                                    </div>
+                                                    <div className="wiki-outlinks">
+                                                        {current.outgoingLinks.map(lk => (
+                                                            <button
+                                                                key={lk.raw}
+                                                                type="button"
+                                                                className={`wiki-outlink-pill ${lk.targetUnitId ? "" : "broken"}`}
+                                                                onClick={() => {
+                                                                    if (lk.targetUnitId) onJumpToUnit?.("doc", lk.targetUnitId);
+                                                                    else onCreateWikiPage?.(lk.raw, current.title);
+                                                                }}
+                                                                title={lk.targetUnitId ? "해당 위키 페이지로 이동" : "없는 페이지 — 클릭해 새로 생성"}
+                                                            >
+                                                                {lk.targetUnitId ? `[[${lk.targetTitle}]]` : `+ [[${lk.raw}]] 생성`}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </>
+                                            )}
+                                        </>
+                                    );
+                                })()}
+                            </div>
                         )}
                     </aside>
                 )}

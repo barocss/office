@@ -29,3 +29,11 @@ export {sheetsToXlsxBytes, xlsxBytesToCellPatches} from "./xlsx.js";
 export type {ParsedXlsxCell, WorkbookSheetExport} from "./xlsx.js";
 export {parseValidationRule, serializeValidationRule, validateCellValue} from "./validation.js";
 export type {SheetValidationRule, ValidationCheckResult} from "./validation.js";
+export {
+    addDaysIso,
+    diffDaysIso,
+    extractBaseDataset,
+    formatIsoDateUtc,
+    parseIsoDateUtc,
+} from "./bases.js";
+export type {BaseColumnDef, BaseDataset, BaseRecord, BaseRecordField} from "./bases.js";

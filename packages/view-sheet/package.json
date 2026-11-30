@@ -1,6 +1,6 @@
 {
   "name": "@barocss/office-sheet",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "exports": {
     ".": {
@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@barocss/doc-sync": "^0.1.0",
-    "@barocss/office-core": "^0.6.0"
+    "@barocss/office-core": "^0.7.0"
   },
   "license": "MIT",
   "description": "Spreadsheet formulas, formatting, and XLSX and CSV import and export.",

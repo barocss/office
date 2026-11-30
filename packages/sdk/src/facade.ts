@@ -11,13 +11,14 @@ import {
     SafeFormulaEvaluator,
     colIndexToLabel,
     computePivotSummary,
+    extractBaseDataset,
     formatCellValue,
     parseCellRef,
     serializeValidationRule,
     sheetToCsv,
     sheetsToXlsxBytes,
 } from "@barocss/office-sheet";
-import type {CustomFormulaFn, EvalValue, PivotSummaryResult, SheetValidationRule} from "@barocss/office-sheet";
+import type {BaseDataset, CustomFormulaFn, EvalValue, PivotSummaryResult, SheetValidationRule} from "@barocss/office-sheet";
 import {
     addChart,
     addShape,
@@ -52,6 +53,8 @@ import type {
 } from "./plugin.js";
 import {renderDocUnitSvg, renderSheetUnitSvg, renderSlideUnitSvg, renderUnitPreview} from "./render.js";
 import type {RenderPreviewOptions, UnitVisualPreview} from "./render.js";
+import {buildWikiGraph} from "./wiki.js";
+import type {WikiGraphReport} from "./wiki.js";
 
 /**
  * High-level semantic Facade for DocOffice Docs units.
@@ -1154,6 +1157,15 @@ export class OfficeSDK {
 
     contextPack(): WorkspaceContextPack {
         return summarizeWorkspace(this.workspace);
+    }
+
+    wikiGraph(): WikiGraphReport {
+        return buildWikiGraph(this.workspace);
+    }
+
+    bases(sheetUnitId: string): BaseDataset {
+        const sheet = this.sheet(sheetUnitId);
+        return extractBaseDataset(sheet.unit, sheet.createEvaluator());
     }
 
     generateDeckFromDoc(options: GenerateDeckFromDocOptions): GenerateDeckResult {

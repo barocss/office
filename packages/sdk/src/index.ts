@@ -27,5 +27,7 @@ export type {
 } from "./plugin.js";
 export {renderDocUnitSvg, renderSheetUnitSvg, renderSlideUnitSvg, renderUnitPreview} from "./render.js";
 export type {RenderPreviewOptions, UnitVisualPreview} from "./render.js";
+export {WIKI_LINK_RE, buildWikiGraph, extractWikiLinks} from "./wiki.js";
+export type {WikiBacklink, WikiGraphReport, WikiLinkRef, WikiPageSummary} from "./wiki.js";
 export {OfficeWorktree, WorktreeConflictError, createOfficeWorktree} from "./worktree.js";
 export type {WorktreeConflict, WorktreeDiffReport, WorktreeMergeOptions, WorktreeUnitDiff} from "./worktree.js";

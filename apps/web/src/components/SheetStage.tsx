@@ -8,6 +8,7 @@ import {
     ArrowUpAZ,
     BarChart3,
     Bold,
+    CalendarRange,
     Check,
     CheckSquare,
     ChevronDown,
@@ -49,8 +50,11 @@ import type {SparseCellPatch, StructuralSheetOp} from "@barocss/doc-sync";
 import type {EditProposal} from "@barocss/office-ai-harness";
 import {
     SafeFormulaEvaluator,
+    addDaysIso,
     colIndexToLabel,
     computePivotSummary,
+    diffDaysIso,
+    extractBaseDataset,
     extractFormulaReferences,
     formatCellValue,
     parseCellRef,
@@ -235,7 +239,9 @@ export function SheetStage({
     const [scrollTop, setScrollTop] = useState(0);
     const [scrollLeft, setScrollLeft] = useState(0);
     const [condThreshold, setCondThreshold] = useState("40000000");
-    const [sheetView, setSheetView] = useState<"grid" | "kanban">("grid");
+    const [sheetView, setSheetView] = useState<"grid" | "kanban" | "timeline">("grid");
+    const [timelineStatusFilter, setTimelineStatusFilter] = useState<string>("");
+    const [drawerRow, setDrawerRow] = useState<number | null>(null);
     const [kanbanGroupCol, setKanbanGroupCol] = useState(3);
     const [dragKanbanRow, setDragKanbanRow] = useState<number | null>(null);
     const [dropdownCell, setDropdownCell] = useState<{row: number; col: number; options: string[]} | null>(null);
@@ -316,6 +322,32 @@ export function SheetStage({
     const evaluator = useMemo(
         () => new SafeFormulaEvaluator(unit, {sheets: sheetMap, namedRanges}),
         [unit, sheetMap, namedRanges, version],
+    );
+    const baseDataset = useMemo(() => extractBaseDataset(unit, evaluator), [unit, evaluator, version]);
+    const activeDrawerRecord = useMemo(
+        () => (drawerRow === null ? null : baseDataset.records.find(r => r.rowIndex === drawerRow) ?? null),
+        [baseDataset, drawerRow],
+    );
+    const handleShiftTimelineRecord = useCallback(
+        (rowIndex: number, deltaDays: number) => {
+            const rec = baseDataset.records.find(r => r.rowIndex === rowIndex);
+            if (!rec) return;
+            const nextStart = addDaysIso(rec.startDate, deltaDays);
+            const nextEnd = addDaysIso(rec.endDate, deltaDays);
+            let sCol = baseDataset.startCol;
+            let eCol = baseDataset.endCol;
+            if (sCol < 0 || eCol < 0) {
+                const nextCol = baseDataset.columns.length;
+                sCol = nextCol;
+                eCol = nextCol + 1;
+                unit.setCell(0, sCol, {value: "시작일", bold: true, fill: "#f4f4f5"});
+                unit.setCell(0, eCol, {value: "마감일", bold: true, fill: "#f4f4f5"});
+            }
+            unit.setCell(rowIndex, sCol, {value: nextStart, formula: ""});
+            unit.setCell(rowIndex, eCol, {value: nextEnd, formula: ""});
+            onSheetMutated?.();
+        },
+        [baseDataset, unit, onSheetMutated],
     );
     const activeTabName = tabs[safeTabIdx]?.name ?? "";
     const activeFormulaExpr = editing ? draft : formulaFocused ? formulaInput : "";
@@ -1999,9 +2031,19 @@ export function SheetStage({
                                 aria-selected={sheetView === "kanban"}
                                 className={`sheet-view-btn ${sheetView === "kanban" ? "active" : ""}`}
                                 onClick={() => setSheetView("kanban")}
-                                title="Univer Bases식 실시간 칸반 보드 뷰"
+                                title="Bases 실시간 칸반 보드 뷰"
                             >
                                 <Kanban size={12} /><span>칸반</span>
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={sheetView === "timeline"}
+                                className={`sheet-view-btn ${sheetView === "timeline" ? "active" : ""}`}
+                                onClick={() => setSheetView("timeline")}
+                                title="Bases 일정 타임라인(간트) 뷰"
+                            >
+                                <CalendarRange size={12} /><span>타임라인</span>
                             </button>
                         </div>
                         <button
@@ -2585,8 +2627,9 @@ export function SheetStage({
                                             {laneCards.map(card => (
                                                 <div
                                                     key={card.row}
-                                                    className="sheet-kanban-card"
+                                                    className={`sheet-kanban-card ${drawerRow === card.row ? "is-active" : ""}`}
                                                     draggable
+                                                    onClick={() => setDrawerRow(card.row)}
                                                     onDragStart={() => setDragKanbanRow(card.row)}
                                                     onDragEnd={() => setDragKanbanRow(null)}
                                                 >
@@ -2603,7 +2646,10 @@ export function SheetStage({
                                                                     key={other}
                                                                     type="button"
                                                                     className="sheet-kanban-move-pill"
-                                                                    onClick={() => handleMoveKanbanCard(card.row, other)}
+                                                                    onClick={e => {
+                                                                        e.stopPropagation();
+                                                                        handleMoveKanbanCard(card.row, other);
+                                                                    }}
                                                                     title={`${other} 단계로 이동`}
                                                                 >
                                                                     → {other}
@@ -2623,6 +2669,116 @@ export function SheetStage({
                                     </div>
                                 );
                             })}
+                        </div>
+                    </div>
+                ) : sheetView === "timeline" ? (
+                    <div className="sheet-timeline-viewport" role="region" aria-label="Bases 타임라인(간트) 뷰">
+                        <div className="sheet-kanban-header">
+                            <div style={{display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap"}}>
+                                <CalendarRange size={15} color="#09090b" />
+                                <strong>Bases 타임라인 (Gantt)</strong>
+                                <span className="sheet-kanban-sub">
+                                    {baseDataset.timelineStart} ~ {baseDataset.timelineEnd} · 항목 {baseDataset.records.length}건
+                                </span>
+                            </div>
+                            <div style={{display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
+                                <button
+                                    type="button"
+                                    className={`btn-xs ${timelineStatusFilter === "" ? "active" : ""}`}
+                                    onClick={() => setTimelineStatusFilter("")}
+                                >
+                                    전체
+                                </button>
+                                {baseDataset.statusOptions.map(st => (
+                                    <button
+                                        key={st}
+                                        type="button"
+                                        className={`btn-xs ${timelineStatusFilter === st ? "active" : ""}`}
+                                        onClick={() => setTimelineStatusFilter(prev => (prev === st ? "" : st))}
+                                    >
+                                        {st}
+                                    </button>
+                                ))}
+                                <button
+                                    type="button"
+                                    className="btn-xs"
+                                    onClick={() => handleAddKanbanCard(baseDataset.statusOptions[0] ?? "진행 중")}
+                                >
+                                    + 새 작업
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="sheet-gantt-table">
+                            <div className="sheet-gantt-head">
+                                <div className="sheet-gantt-task-col">작업 / 담당</div>
+                                <div className="sheet-gantt-days">
+                                    {Array.from({length: Math.min(21, baseDataset.totalDays)}, (_, i) => {
+                                        const d = addDaysIso(baseDataset.timelineStart, i);
+                                        return (
+                                            <div key={d} className="sheet-gantt-day-cell">
+                                                {d.slice(5)}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {baseDataset.records
+                                .filter(r => !timelineStatusFilter || r.status === timelineStatusFilter)
+                                .map(rec => {
+                                    const visibleDays = Math.min(21, baseDataset.totalDays);
+                                    const offsetDays = Math.max(0, diffDaysIso(baseDataset.timelineStart, rec.startDate) - 1);
+                                    const leftPct = Math.min(92, (offsetDays / visibleDays) * 100);
+                                    const widthPct = Math.max(8, Math.min(100 - leftPct, (rec.durationDays / visibleDays) * 100));
+                                    return (
+                                        <div
+                                            key={rec.rowIndex}
+                                            className={`sheet-gantt-row ${drawerRow === rec.rowIndex ? "is-active" : ""}`}
+                                            onClick={() => setDrawerRow(rec.rowIndex)}
+                                        >
+                                            <div className="sheet-gantt-task-col">
+                                                <div className="sheet-gantt-task-title">{rec.title}</div>
+                                                <div className="sheet-gantt-task-meta">
+                                                    <span>{rec.status}</span>
+                                                    {rec.owner && <span>· {rec.owner}</span>}
+                                                    <span>· {rec.durationDays}일</span>
+                                                </div>
+                                            </div>
+                                            <div className="sheet-gantt-track">
+                                                <div
+                                                    className={`sheet-gantt-bar ${rec.status.includes("완료") || rec.status.includes("초과") ? "done" : rec.status.includes("진행") ? "progress" : ""}`}
+                                                    style={{left: `${leftPct}%`, width: `${widthPct}%`}}
+                                                    title={`${rec.title} (${rec.startDate} ~ ${rec.endDate}) — 클릭해 상세 편집`}
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        className="gantt-shift-btn"
+                                                        title="1일 앞당기기"
+                                                        onClick={e => {
+                                                            e.stopPropagation();
+                                                            handleShiftTimelineRecord(rec.rowIndex, -1);
+                                                        }}
+                                                    >
+                                                        ‹
+                                                    </button>
+                                                    <span className="gantt-bar-label">{rec.title}</span>
+                                                    <button
+                                                        type="button"
+                                                        className="gantt-shift-btn"
+                                                        title="1일 미루기"
+                                                        onClick={e => {
+                                                            e.stopPropagation();
+                                                            handleShiftTimelineRecord(rec.rowIndex, 1);
+                                                        }}
+                                                    >
+                                                        ›
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
                         </div>
                     </div>
                 ) : (
@@ -2731,7 +2887,7 @@ export function SheetStage({
                 )}
 
                 {/* Live Interactive SVG Chart Panel */}
-                {chartOpen && (
+                {chartOpen && sheetView === "grid" && (
                     <aside className="sheet-chart-panel no-print">
                         <div className="sheet-chart-header">
                             <span style={{display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: 12, color: "#0f172a"}}>
@@ -2940,6 +3096,114 @@ export function SheetStage({
                         )}
                         <div className="sheet-chart-hint">
                             셀 값을 수정하거나 우하단 파란 핸들을 드래그해 자동 채우기(AutoFill)하면 차트가 즉시 갱신됩니다.
+                        </div>
+                    </aside>
+                )}
+
+                {activeDrawerRecord && sheetView !== "grid" && (
+                    <aside className="bases-record-drawer no-print" aria-label="항목 상세 편집">
+                        <div className="bases-drawer-head">
+                            <div>
+                                <span className="site-mono-tag">ROW {activeDrawerRecord.rowIndex + 1}</span>
+                                <strong>{activeDrawerRecord.title}</strong>
+                            </div>
+                            <button
+                                type="button"
+                                className="tool-btn"
+                                onClick={() => setDrawerRow(null)}
+                                title="상세 닫기"
+                            >
+                                <X size={14} />
+                            </button>
+                        </div>
+                        <div className="bases-drawer-body">
+                            {activeDrawerRecord.fields.map(field => {
+                                const isFormula = Boolean(field.formula);
+                                return (
+                                    <label key={field.col} className="bases-field-row">
+                                        <span className="bases-field-label">
+                                            {field.header}
+                                            <code>{colIndexToLabel(field.col)}{activeDrawerRecord.rowIndex + 1}</code>
+                                        </span>
+                                        {field.validation?.type === "list" ? (
+                                            <select
+                                                className="bases-field-input"
+                                                value={field.formatted}
+                                                onChange={e => {
+                                                    unit.setCell(activeDrawerRecord.rowIndex, field.col, {
+                                                        value: e.target.value,
+                                                        formula: "",
+                                                    });
+                                                    onSheetMutated?.();
+                                                }}
+                                            >
+                                                {field.validation.options.map(opt => (
+                                                    <option key={opt} value={opt}>{opt}</option>
+                                                ))}
+                                            </select>
+                                        ) : (
+                                            <input
+                                                className="bases-field-input"
+                                                type={/^\d{4}-\d{2}-\d{2}$/.test(field.formatted) ? "date" : "text"}
+                                                value={isFormula ? field.formula : field.rawValue === null || field.rawValue === undefined ? "" : String(field.rawValue)}
+                                                onChange={e => {
+                                                    const raw = e.target.value;
+                                                    if (raw.trim().startsWith("=")) {
+                                                        unit.setCell(activeDrawerRecord.rowIndex, field.col, {formula: raw.trim(), value: null});
+                                                    } else {
+                                                        const num = Number(raw);
+                                                        const val = raw.trim() !== "" && !Number.isNaN(num) && !/^\d{4}-\d{2}-\d{2}$/.test(raw) ? num : raw;
+                                                        unit.setCell(activeDrawerRecord.rowIndex, field.col, {value: val, formula: ""});
+                                                    }
+                                                    onSheetMutated?.();
+                                                }}
+                                            />
+                                        )}
+                                    </label>
+                                );
+                            })}
+                            <label className="bases-field-row">
+                                <span className="bases-field-label">상세 메모</span>
+                                <textarea
+                                    rows={3}
+                                    className="bases-field-input"
+                                    value={activeDrawerRecord.note}
+                                    placeholder="이 항목에 대한 컨텍스트나 검토 메모를 입력하세요..."
+                                    onChange={e => {
+                                        unit.setCell(activeDrawerRecord.rowIndex, 0, {note: e.target.value});
+                                        onSheetMutated?.();
+                                    }}
+                                />
+                            </label>
+                        </div>
+                        <div className="bases-drawer-foot">
+                            <button
+                                type="button"
+                                className="btn-xs"
+                                onClick={() => {
+                                    setSelection({
+                                        anchor: {row: activeDrawerRecord.rowIndex, col: 0},
+                                        focus: {row: activeDrawerRecord.rowIndex, col: 0},
+                                    });
+                                    setSheetView("grid");
+                                    setDrawerRow(null);
+                                }}
+                            >
+                                시트 셀에서 보기
+                            </button>
+                            <button
+                                type="button"
+                                className="btn-xs btn-reject"
+                                onClick={() => {
+                                    for (const f of activeDrawerRecord.fields) {
+                                        unit.setCell(activeDrawerRecord.rowIndex, f.col, {value: null, formula: "", note: ""});
+                                    }
+                                    setDrawerRow(null);
+                                    onSheetMutated?.();
+                                }}
+                            >
+                                항목 삭제
+                            </button>
                         </div>
                     </aside>
                 )}

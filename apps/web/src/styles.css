@@ -5312,6 +5312,7 @@ body,
 .site-compare-table td:first-child {
     color: #18181b;
     font-weight: 500;
+    white-space: nowrap;
 }
 
 .site-compare-table th.primary-col {
@@ -6696,4 +6697,427 @@ body,
     .playground-grid {
         grid-template-columns: 1fr;
     }
+}
+
+
+/* ── v0.7.0: Bases Timeline (Gantt), Record Detail Drawer & Office Wiki ── */
+.sheet-kanban-card.is-active {
+    border-color: #09090b;
+    box-shadow: 0 0 0 2px rgba(9, 9, 11, 0.12);
+}
+
+.sheet-timeline-viewport {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    padding: 16px 20px 28px;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.sheet-gantt-table {
+    border: 1px solid #e4e4e7;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #ffffff;
+    min-width: 680px;
+}
+
+.sheet-gantt-head {
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr);
+    background: #fafafa;
+    border-bottom: 1px solid #e4e4e7;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #52525b;
+}
+
+.sheet-gantt-head .sheet-gantt-task-col {
+    padding: 9px 12px;
+    border-right: 1px solid #e4e4e7;
+}
+
+.sheet-gantt-days {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+}
+
+.sheet-gantt-day-cell {
+    padding: 9px 4px;
+    text-align: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    color: #71717a;
+    border-right: 1px solid #f4f4f5;
+}
+
+.sheet-gantt-day-cell:last-child {
+    border-right: none;
+}
+
+.sheet-gantt-row {
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr);
+    border-bottom: 1px solid #f4f4f5;
+    cursor: pointer;
+    transition: background 0.1s ease;
+}
+
+.sheet-gantt-row:last-child {
+    border-bottom: none;
+}
+
+.sheet-gantt-row:hover {
+    background: #fafafa;
+}
+
+.sheet-gantt-row.is-active {
+    background: #f4f4f5;
+}
+
+.sheet-gantt-row .sheet-gantt-task-col {
+    padding: 10px 12px;
+    border-right: 1px solid #e4e4e7;
+    min-width: 0;
+}
+
+.sheet-gantt-task-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #09090b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sheet-gantt-task-meta {
+    display: flex;
+    gap: 5px;
+    margin-top: 2px;
+    font-size: 11px;
+    color: #71717a;
+}
+
+.sheet-gantt-track {
+    position: relative;
+    min-height: 48px;
+    background-image: linear-gradient(to right, #f4f4f5 1px, transparent 1px);
+    background-size: calc(100% / 14) 100%;
+}
+
+.sheet-gantt-bar {
+    position: absolute;
+    top: 9px;
+    height: 30px;
+    border-radius: 6px;
+    background: #18181b;
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 0 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    box-sizing: border-box;
+    min-width: 68px;
+}
+
+.sheet-gantt-bar.done {
+    background: #059669;
+}
+
+.sheet-gantt-bar.progress {
+    background: #2563eb;
+}
+
+.gantt-bar-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    text-align: center;
+}
+
+.gantt-shift-btn {
+    border: none;
+    background: rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.gantt-shift-btn:hover {
+    background: rgba(255, 255, 255, 0.34);
+}
+
+.bases-record-drawer {
+    width: 330px;
+    flex-shrink: 0;
+    border-left: 1px solid #e4e4e7;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.bases-drawer-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid #e4e4e7;
+    background: #fafafa;
+}
+
+.bases-drawer-head > div {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    min-width: 0;
+}
+
+.bases-drawer-head strong {
+    font-size: 14px;
+    color: #09090b;
+    word-break: keep-all;
+}
+
+.bases-drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.bases-field-row {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.bases-field-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #52525b;
+}
+
+.bases-field-label code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    color: #71717a;
+}
+
+.bases-field-input {
+    width: 100%;
+    box-sizing: border-box;
+    border: 1px solid #e4e4e7;
+    border-radius: 6px;
+    padding: 7px 9px;
+    font-size: 12.5px;
+    color: #09090b;
+    background: #ffffff;
+    font-family: inherit;
+}
+
+.bases-field-input:focus {
+    outline: none;
+    border-color: #09090b;
+}
+
+.bases-drawer-foot {
+    padding: 10px 16px;
+    border-top: 1px solid #e4e4e7;
+    background: #fafafa;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+/* Office Wiki Left Pane */
+.wiki-left-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 0 0 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid #e4e4e7;
+}
+
+.wiki-left-tab {
+    border: 1px solid transparent;
+    background: transparent;
+    color: #71717a;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.wiki-left-tab.active {
+    background: #f4f4f5;
+    border-color: #e4e4e7;
+    color: #09090b;
+}
+
+.wiki-pane-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.wiki-create-row {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 6px;
+}
+
+.wiki-create-input {
+    flex: 1;
+    min-width: 0;
+    border: 1px solid #e4e4e7;
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 12px;
+    color: #09090b;
+}
+
+.wiki-section-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: #71717a;
+    letter-spacing: 0.02em;
+    padding: 0 4px;
+}
+
+.wiki-tree-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.wiki-tree-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    color: #3f3f46;
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.wiki-tree-item:hover {
+    background: #f4f4f5;
+    color: #09090b;
+}
+
+.wiki-tree-item.active {
+    background: #09090b;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.wiki-tree-dot {
+    color: #a1a1aa;
+    font-size: 11px;
+    flex-shrink: 0;
+}
+
+.wiki-tree-title {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.wiki-tree-badge {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: rgba(113, 113, 122, 0.16);
+}
+
+.wiki-backlinks {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.wiki-backlink-card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    text-align: left;
+    border: 1px solid #e4e4e7;
+    background: #fafafa;
+    border-radius: 6px;
+    padding: 8px 9px;
+    cursor: pointer;
+}
+
+.wiki-backlink-card:hover {
+    border-color: #09090b;
+    background: #ffffff;
+}
+
+.wiki-backlink-card strong {
+    font-size: 12px;
+    color: #09090b;
+}
+
+.wiki-backlink-card span {
+    font-size: 11px;
+    color: #52525b;
+    line-height: 1.45;
+}
+
+.wiki-outlinks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.wiki-outlink-pill {
+    border: 1px solid #e4e4e7;
+    background: #ffffff;
+    color: #18181b;
+    border-radius: 5px;
+    padding: 3px 7px;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.wiki-outlink-pill:hover {
+    border-color: #09090b;
+    background: #fafafa;
+}
+
+.wiki-outlink-pill.broken {
+    border-style: dashed;
+    color: #71717a;
 }

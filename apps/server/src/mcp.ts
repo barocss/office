@@ -319,6 +319,54 @@ const SEMANTIC_MCP_TOOLS = [
             properties: {worktreeId: {type: "string"}},
         },
     },
+    {
+        name: "wiki_graph",
+        description: "Inspect the Office Wiki knowledge graph: pages, parent hierarchy, outgoing [[wikilinks]], bidirectional backlinks, and broken links.",
+        inputSchema: {type: "object", properties: {worktreeId: {type: "string"}}},
+    },
+    {
+        name: "wiki_create_page",
+        description: "Create a new Wiki page (DocUnit) with optional parent [[wikilink]] hierarchy, body text, and bullet items.",
+        inputSchema: {
+            type: "object",
+            required: ["title"],
+            properties: {
+                unitId: {type: "string"},
+                title: {type: "string"},
+                parentTitle: {type: "string"},
+                body: {type: "string"},
+                bullets: {type: "array", items: {type: "string"}},
+            },
+        },
+    },
+    {
+        name: "bases_list_records",
+        description: "Read a SheetUnit as structured Bases tracker records (Grid, Kanban lanes, Timeline/Gantt start/end dates, owners, and statuses).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {unitId: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "bases_update_record",
+        description: "Update a Bases tracker record by 1-based rowIndex (status, owner, startDate, endDate, title, or note).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "rowIndex"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                rowIndex: {type: "number"},
+                title: {type: "string"},
+                status: {type: "string"},
+                owner: {type: "string"},
+                startDate: {type: "string"},
+                endDate: {type: "string"},
+                note: {type: "string"},
+            },
+        },
+    },
 ];
 
 /**
@@ -682,6 +730,57 @@ export class OfficeMcpBridge {
             return this.discardWorktree(wtId);
         }
 
+        if (name === "wiki_graph") {
+            const wtId = typeof args.worktreeId === "string" && args.worktreeId ? args.worktreeId : "";
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                return wt.sdk.wikiGraph();
+            }
+            const snapWs = this.snapshotServerWorkspace("wiki_graph");
+            try {
+                return createOffice(snapWs).wikiGraph();
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "wiki_create_page") {
+            const title = String(args.title ?? "").trim();
+            if (!title) throw new Error("title is required");
+            const slug = title
+                .toLowerCase()
+                .replace(/[^a-z0-9가-힣]+/g, "-")
+                .replace(/^-|-$/g, "")
+                .slice(0, 32);
+            const newId =
+                typeof args.unitId === "string" && args.unitId.trim()
+                    ? args.unitId.trim()
+                    : `doc-wiki-${slug || Date.now().toString(36)}`;
+            const parentLine =
+                typeof args.parentTitle === "string" && args.parentTitle.trim()
+                    ? `상위: [[${args.parentTitle.trim()}]]`
+                    : "";
+            const bodyParts = [parentLine, typeof args.body === "string" ? args.body : ""].filter(Boolean);
+            const snapWs = this.snapshotServerWorkspace("wiki_create");
+            try {
+                if (!snapWs.getUnitMeta(newId)) {
+                    snapWs.createUnit({id: newId, kind: "doc", title});
+                }
+                const sdk = createOffice(snapWs);
+                sdk.doc(newId).appendSection({
+                    heading: title,
+                    level: 1,
+                    body: bodyParts.join("\n"),
+                    bullets: Array.isArray(args.bullets) ? args.bullets.map(String) : undefined,
+                });
+                const seq = this.commitDocChildrenToHub(newId, sdk.doc(newId).unit.readModel().children ?? [], "antigravity-mcp");
+                return {unitId: newId, title, applied: true, seq, wiki: sdk.wikiGraph()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
         // ── Linter & Visual Preview Tools ────────────────────────────────
         if (name === "office_render_preview") {
             const unitId = String(args.unitId ?? "");
@@ -963,6 +1062,64 @@ export class OfficeMcpBridge {
             try {
                 const sdk = createOffice(snapWs);
                 return {plugins: sdk.listPlugins(), pluginTools: sdk.listPluginTools()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "bases_list_records") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                return {unitId, ...wt.sdk.bases(unitId)};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-bases-read");
+            try {
+                return {unitId, ...createOffice(snapWs).bases(unitId)};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "bases_update_record") {
+            const rowIndex = Math.max(1, Math.floor(Number(args.rowIndex ?? 1)));
+            const applyBasesPatch = (sdk: ReturnType<typeof createOffice>) => {
+                const dataset = sdk.bases(unitId);
+                const sheet = sdk.sheet(unitId);
+                const updatedCols: number[] = [];
+                const setByRole = (role: "title" | "status" | "owner" | "start" | "end", val: unknown) => {
+                    if (val === undefined) return;
+                    const colDef = dataset.columns.find(c => c.role === role);
+                    if (!colDef) return;
+                    sheet.unit.setCell(rowIndex, colDef.col, {value: String(val), formula: ""});
+                    updatedCols.push(colDef.col);
+                };
+                setByRole("title", args.title);
+                setByRole("status", args.status);
+                setByRole("owner", args.owner);
+                setByRole("start", args.startDate);
+                setByRole("end", args.endDate);
+                if (typeof args.note === "string") {
+                    sheet.unit.setCell(rowIndex, 0, {note: args.note});
+                }
+                return {updatedCols, records: sdk.bases(unitId).records};
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const res = applyBasesPatch(wt.sdk);
+                return {worktreeId: wtId, unitId, rowIndex, ...res, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-bases-update");
+            try {
+                const sdk = createOffice(snapWs);
+                const res = applyBasesPatch(sdk);
+                const room = this.sheets.getOrCreate(unitId);
+                const entries = sdk.sheet(unitId).unit.readRange({row: 0, column: 0, rowCount: 200, columnCount: 52, limit: 10_000});
+                const ops = [];
+                for (const e of entries) ops.push(...room.sheet.setCell(e.row, e.column, {...e.cell} as SparseCellPatch));
+                this.sheets.submitOps(unitId, ops);
+                return {unitId, applied: true, rowIndex, ...res};
             } finally {
                 snapWs.dispose({discardHistory: true});
             }

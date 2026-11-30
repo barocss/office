@@ -25,16 +25,13 @@ interface LandingSiteProps {
 const CODE_TABS: Array<{id: string; label: string; code: string}> = [
     {
         id: "mcp",
-        label: "MCP",
-        code: `// .mcp.json — Claude Code · Codex · Cursor 연결
-{
-  "mcpServers": {
-    "barocss-office": {
-      "command": "npx",
-      "args": ["-y", "@barocss/office-sdk", "mcp", "--file", "./workspace.json"]
-    }
-  }
-}`,
+        label: "Claude / Codex",
+        code: `# 1. Claude Code / Codex / Cursor 원클릭 설정 생성
+npx @barocss/office-sdk setup --client claude --write
+npx @barocss/office-sdk setup --client codex --write
+
+# 2. 또는 직접 연결 (33 Tools + Resources + 5 Prompts)
+claude mcp add barocss-office -- npx -y @barocss/office-sdk mcp --file ./workspace.json`,
     },
     {
         id: "sdk",
@@ -215,7 +212,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                     <a href="#top" className="site-brand">
                         <BrandMark />
                         <span className="site-brand-name">BaroCSS Office</span>
-                        <span className="site-version-pill">0.6.0</span>
+                        <span className="site-version-pill">0.7.0</span>
                     </a>
                     <nav className="site-nav-links" aria-label="사이트 탐색">
                         <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>
@@ -482,8 +479,8 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                         <span>문서 · 시트 · 슬라이드 · 보드 통합</span>
                     </div>
                     <div className="site-metric">
-                        <strong>29 MCP Tools</strong>
-                        <span>Claude · Codex · Cursor 바로 연결</span>
+                        <strong>33 MCP Tools</strong>
+                        <span>Claude · Codex Resources &amp; Prompts</span>
                     </div>
                     <div className="site-metric">
                         <strong>DOCX · XLSX · PPTX</strong>
@@ -663,7 +660,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                                 </tr>
                                 <tr>
                                     <td>AI 에이전트 연동</td>
-                                    <td className="primary-col">MCP 28개 도구 기본 제공 (초안 승인 후 반영)</td>
+                                    <td className="primary-col">MCP 33 도구 + Resources + Prompts (Claude/Codex 원클릭)</td>
                                     <td>별도 API 연동 개발 필요</td>
                                     <td>원본 파일 직접 덮어쓰기 위험</td>
                                 </tr>
@@ -675,7 +672,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                                 </tr>
                                 <tr>
                                     <td>시트 데이터 관리</td>
-                                    <td className="primary-col">스프레드시트 ↔ 칸반 보드 즉시 전환</td>
+                                    <td className="primary-col">그리드 ↔ 칸반 ↔ 타임라인(간트) + 상세 드로어</td>
                                     <td>표 화면만 제공</td>
                                     <td>별도 프로젝트 관리 툴 필요</td>
                                 </tr>
@@ -709,7 +706,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                             >
                                 <div className="site-pkg-row-head">
                                     <code>{pkg.name}</code>
-                                    <span className="site-pkg-ver">0.6.0</span>
+                                    <span className="site-pkg-ver">0.7.0</span>
                                     <ArrowUpRight size={13} className="site-pkg-arrow" />
                                 </div>
                                 <p>{pkg.desc}</p>

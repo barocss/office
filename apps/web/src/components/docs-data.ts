@@ -164,6 +164,13 @@ npx @barocss/office-sdk skill install --target claude`,
                 ],
             },
             {
+                id: "office-wiki",
+                heading: "팀 위키 (Wiki), [[위키링크]] & 백링크",
+                paragraphs: [
+                    "문서 본문에 [[페이지 제목]]을 입력하거나 / 메뉴에서 위키 링크를 넣으면 모든 문서가 자동으로 지식 그래프로 연결됩니다. 상단 툴바의 '위키' 버튼을 열면 계층형 페이지 트리, 이 문서를 참조하는 역방향 백링크, 아직 생성되지 않은 깨진 링크 원클릭 생성을 바로 사용할 수 있습니다.",
+                ],
+            },
+            {
                 id: "doc-export",
                 heading: "DOCX · Markdown · HTML 내보내기",
                 code: {
@@ -199,9 +206,9 @@ const docxBytes = doc.exportDocxBytes(); // Uint8Array (.docx)`,
             },
             {
                 id: "validation-and-bases",
-                heading: "데이터 유효성 검사와 Bases 칸반 뷰",
+                heading: "Bases 3종 뷰 (그리드 · 칸반 · 타임라인 간트) & 레코드 상세 드로어",
                 paragraphs: [
-                    "셀에 드롭다운 목록(list), 체크박스(checkbox), 숫자 범위(number) 규칙을 지정할 수 있습니다. 드롭다운이 지정된 시트는 상단 '그리드 | 칸반' 스위치로 즉시 칸반 보드 형태로 전환해 카드를 드래그해 상태를 바꿀 수 있습니다.",
+                    "셀에 드롭다운 목록(list), 체크박스(checkbox), 숫자 범위(number) 규칙을 지정할 수 있습니다. 하나의 시트를 상단 '그리드 | 칸반 | 타임라인' 스위치로 즉시 전환할 수 있으며, 타임라인(간트) 뷰에서 ‹/› 버튼으로 일정을 ±1일 이동하거나 칸반 카드·간트 바를 클릭해 우측 레코드 상세 드로어에서 상태·담당자·시작일·마감일·메모를 실시간 편집할 수 있습니다.",
                 ],
                 code: {
                     title: "sheet-validation.ts",
@@ -284,41 +291,41 @@ const pptxBytes = office.slide("slide-exec").exportPptxBytes();`,
     {
         slug: "ai/mcp",
         group: "AI 에이전트 & MCP",
-        title: "MCP 서버 연동 (28 Tools)",
-        description: "Claude Code, Codex, Cursor에서 28개의 오피스 도구를 MCP로 연결해 사용하는 전체 레퍼런스입니다.",
+        title: "Claude · Codex MCP 연동 (33 Tools)",
+        description: "Claude Code, Claude Desktop, OpenAI Codex, Cursor에서 33개 도구·Resources·Prompts를 1줄로 연결하는 전체 가이드입니다.",
         sections: [
             {
                 id: "mcp-setup",
-                heading: "클라이언트 설정 (.mcp.json)",
+                heading: "1줄 클라이언트 자동 설정 (Claude · Codex · Cursor)",
                 paragraphs: [
-                    "프로젝트 루트의 .mcp.json 또는 에이전트 MCP 설정에 아래 항목을 추가하면 별도 서버 실행 없이 즉시 연결됩니다.",
+                    "setup 명령으로 클라이언트별 공식 설정(.mcp.json 또는 .codex/config.toml)을 바로 생성하거나 출력할 수 있습니다. MCP Resources(office://unit/..., office://wiki/graph, office://bases/...)와 5종 내장 Prompts가 함께 활성화됩니다.",
                 ],
                 code: {
-                    title: ".mcp.json",
-                    lang: "json",
-                    body: `{
-  "mcpServers": {
-    "barocss-office": {
-      "command": "npx",
-      "args": ["-y", "@barocss/office-sdk", "mcp", "--file", "./workspace.json"]
-    }
-  }
-}`,
+                    title: "Terminal",
+                    lang: "bash",
+                    body: `# Claude Code (.mcp.json 생성)
+npx @barocss/office-sdk setup --client claude --write
+
+# OpenAI Codex CLI (.codex/config.toml 생성)
+npx @barocss/office-sdk setup --client codex --write
+
+# Cursor (.cursor/mcp.json 생성)
+npx @barocss/office-sdk setup --client cursor --write`,
                 },
             },
             {
                 id: "mcp-tools",
-                heading: "제공되는 28개 MCP 도구",
+                heading: "제공되는 33개 MCP 도구 · Resources · Prompts",
                 table: {
-                    headers: ["카테고리", "도구 이름", "설명"],
+                    headers: ["카테고리", "도구 / 리소스", "설명"],
                     rows: [
-                        ["탐색 & 플러그인", "office_list_units, office_search, office_context_pack, office_list_plugins", "워크스페이스 파일 목록, 통합 검색, 요약 컨텍스트, 플러그인 목록"],
-                        ["Docs", "doc_read, doc_append_section, doc_insert_table, doc_replace_text", "문서 읽기, 섹션 추가, 표 삽입, 텍스트 일괄 치환"],
-                        ["Sheets", "sheet_read_range, sheet_set_cell, sheet_set_table, sheet_pivot, sheet_set_validation", "범위 계산 읽기, 셀/수식 입력, 표 쓰기, 피벗 집계, 데이터 유효성 설정"],
-                        ["Slides", "slide_list, slide_append, slide_add_table, slide_add_chart, slide_autofix", "슬라이드 목록/추가, 표·차트 삽입, 레이아웃 자동 보정"],
-                        ["Boards", "board_add_sticky, board_add_mindmap_node, board_connect", "스티커 메모 추가, 마인드맵 하위 분기, 자석 연결선 연결"],
-                        ["연동 & 생성", "office_sync_bindings, office_generate_deck_from_doc", "시트→문서/슬라이드 바인딩 동기화, 문서 기반 덱 생성"],
-                        ["검증 & 초안", "office_lint, office_render_preview, worktree_create, worktree_diff, worktree_merge", "구조·수식 검사, SVG 시각 확인, 초안 분기 및 병합"],
+                        ["Wiki & 탐색", "wiki_graph, wiki_create_page, office_list_units, office_search, office_context_pack", "페이지 트리·백링크·깨진 [[링크]] 조회, 새 위키 페이지 생성, 통합 검색"],
+                        ["Bases 트래커", "bases_list_records, bases_update_record", "시트를 칸반/타임라인(간트) 레코드로 조회하고 상태·담당자·일정 직접 수정"],
+                        ["Docs & Sheets", "doc_read, doc_append_section, doc_replace_text, sheet_read_range, sheet_set_range, sheet_set_validation, office_pivot", "문서 편집, 64개 시트 수식, 데이터 유효성 검사, 피벗 집계"],
+                        ["Slides & Boards", "slide_add_table, slide_add_chart, slide_autofix, board_add_sticky, board_add_mindmap_node, board_connect, board_auto_layout", "슬라이드 표·차트, 무한 화이트보드 스티커·마인드맵 자동 정렬"],
+                        ["Worktree & 검증", "worktree_create, worktree_merge, office_sync_bindings, office_lint, office_render_preview, office_list_plugins", "초안 격리 병합, 수치 바인딩 동기화, Lint, SVG 시각 프리뷰"],
+                        ["MCP Resources", "office://workspace/context, office://wiki/graph, office://bases/<id>, office://unit/<id>", "Claude/Cursor 채팅에서 @멘션으로 바로 첨부 가능한 실시간 리소스"],
+                        ["MCP Prompts", "office-weekly-report, office-audit-sheet, office-sprint-plan, office-wiki-organize, office-mindmap-roadmap", "클라이언트 슬래시 메뉴에서 바로 실행하는 5종 정형 워크플로"],
                     ],
                 },
             },
@@ -520,7 +527,7 @@ const office = createOffice(ws).use(financePlugin);`,
     {
         slug: "sdk/packages",
         group: "SDK & 확장",
-        title: "패키지 구성 (v0.5.0)",
+        title: "패키지 구성 (v0.7.0)",
         description: "npm에 배포된 7개 @barocss/office-* 패키지의 역할과 의존 관계를 정리했습니다.",
         sections: [
             {
@@ -529,13 +536,13 @@ const office = createOffice(ws).use(financePlugin);`,
                 table: {
                     headers: ["패키지", "버전", "역할"],
                     rows: [
-                        ["@barocss/office-sdk", "0.5.0", "통합 SDK, Worktree, Plugin API, BoardFacade, Live Binding, Linter, SVG Preview, 28-Tool MCP CLI"],
-                        ["@barocss/office-core", "0.5.0", "Workspace, DocUnit, SheetUnit, HTTP/Local 저장소 동기화"],
-                        ["@barocss/office-schemas", "0.5.0", "Docs, Sheets, Slides 데이터 스키마 정의"],
-                        ["@barocss/office-doc", "0.5.0", "문서 편집 엔진, A4 페이지네이션, 변경 추적, DOCX 입출력"],
-                        ["@barocss/office-sheet", "0.5.0", "수식 엔진(64개 함수), 데이터 유효성, 피벗, XLSX 입출력"],
-                        ["@barocss/office-slide", "0.5.0", "슬라이드 모델, 표/차트/연결선, PPTX 내보내기"],
-                        ["@barocss/office-ai-harness", "0.5.0", "AI 수정 제안 미리보기, 승인 워크플로, LLM Tool Loop"],
+                        ["@barocss/office-sdk", "0.7.0", "통합 SDK, Wiki Graph, Bases, Worktree, Plugin API, BoardFacade, 33-Tool MCP (Resources/Prompts) & setup CLI"],
+                        ["@barocss/office-core", "0.7.0", "Workspace, DocUnit, SheetUnit, HTTP/Local 저장소 동기화"],
+                        ["@barocss/office-schemas", "0.7.0", "Docs, Sheets, Slides 데이터 스키마 정의"],
+                        ["@barocss/office-doc", "0.7.0", "문서 편집 엔진, A4 페이지네이션, 변경 추적, DOCX 입출력"],
+                        ["@barocss/office-sheet", "0.7.0", "수식 엔진(64개 함수), Bases 타임라인/레코드 추출, 데이터 유효성, 피벗, XLSX 입출력"],
+                        ["@barocss/office-slide", "0.7.0", "슬라이드 모델, 표/차트/연결선, PPTX 내보내기"],
+                        ["@barocss/office-ai-harness", "0.7.0", "AI 수정 제안 미리보기, 승인 워크플로, LLM Tool Loop"],
                     ],
                 },
             },

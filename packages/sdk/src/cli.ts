@@ -28,8 +28,10 @@ interface CliFlags {
     lintOverlay: boolean;
     dryRun: boolean;
     force: boolean;
+    write: boolean;
     out?: string;
     target?: string;
+    client?: string;
     positional: string[];
 }
 
@@ -41,8 +43,10 @@ function parseArgs(argv: string[]): CliFlags {
     let lintOverlay = false;
     let dryRun = false;
     let force = false;
+    let write = false;
     let out: string | undefined;
     let target: string | undefined;
+    let client: string | undefined;
     const positional: string[] = [];
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
@@ -60,10 +64,14 @@ function parseArgs(argv: string[]): CliFlags {
             dryRun = true;
         } else if (arg === "--force") {
             force = true;
+        } else if (arg === "--write") {
+            write = true;
         } else if (arg === "--out" && argv[i + 1]) {
             out = argv[++i];
         } else if (arg === "--target" && argv[i + 1]) {
             target = argv[++i];
+        } else if (arg === "--client" && argv[i + 1]) {
+            client = argv[++i];
         } else {
             positional.push(arg);
         }
@@ -76,8 +84,10 @@ function parseArgs(argv: string[]): CliFlags {
         lintOverlay,
         dryRun,
         force,
+        write,
         out,
         target,
+        client,
         positional,
     };
 }
@@ -307,8 +317,76 @@ async function main(): Promise<void> {
         throw new Error("Usage: worktree list | worktree merge <id> [--force] | worktree discard <id>");
     }
 
+    if (cmd === "setup") {
+        const clientKey = (flags.client ?? arg1 ?? "claude").toLowerCase();
+        const wsFile = flags.file ?? "./workspace.json";
+        const mcpArgs = ["-y", "@barocss/office-sdk", "mcp", "--file", wsFile];
+        const jsonConfig = {
+            mcpServers: {
+                "barocss-office": {
+                    command: "npx",
+                    args: mcpArgs,
+                },
+            },
+        };
+        const tomlConfig = [
+            "[mcp_servers.barocss_office]",
+            'command = "npx"',
+            `args = [${mcpArgs.map(a => JSON.stringify(a)).join(", ")}]`,
+        ].join("\n");
+
+        const result: Record<string, unknown> = {
+            client: clientKey,
+            workspaceFile: wsFile,
+            mcpToolsCount: 33,
+            supportsResources: true,
+            supportsPrompts: true,
+            quickCommand:
+                clientKey === "codex"
+                    ? `codex mcp add barocss-office -- npx ${mcpArgs.join(" ")}`
+                    : clientKey === "claude"
+                      ? `claude mcp add barocss-office -- npx ${mcpArgs.join(" ")}`
+                      : `npx ${mcpArgs.join(" ")}`,
+            configFormat: clientKey === "codex" ? "toml" : "json",
+            configPath:
+                clientKey === "codex"
+                    ? ".codex/config.toml"
+                    : clientKey === "cursor"
+                      ? ".cursor/mcp.json"
+                      : clientKey === "antigravity"
+                        ? "~/.gemini/antigravity/mcp_config.json"
+                        : ".mcp.json",
+            config: clientKey === "codex" ? tomlConfig : jsonConfig,
+        };
+
+        if (flags.write) {
+            const targetConfigPath =
+                clientKey === "codex"
+                    ? resolve(".codex/config.toml")
+                    : clientKey === "cursor"
+                      ? resolve(".cursor/mcp.json")
+                      : resolve(".mcp.json");
+            mkdirSync(dirname(targetConfigPath), {recursive: true});
+            if (clientKey === "codex") {
+                writeFileSync(targetConfigPath, `${tomlConfig}\n`, "utf8");
+            } else {
+                writeFileSync(targetConfigPath, `${JSON.stringify(jsonConfig, null, 2)}\n`, "utf8");
+            }
+            result.writtenPath = targetConfigPath;
+        }
+        console.log(JSON.stringify(result, null, 2));
+        return;
+    }
+
     if (cmd === "mcp") {
-        if (!arg1) throw new Error("Usage: mcp <toolName> '<jsonArgs>'");
+        if (!arg1) {
+            const handler = new OfficeStdioMcpHandler({
+                serverUrl: flags.file ? undefined : flags.server,
+                filePath: flags.file,
+            });
+            attachStdioMcpTransport(handler);
+            return;
+        }
         const parsed = arg2 ? (JSON.parse(arg2) as Record<string, unknown>) : {};
         const out = await callMcpTool(server, arg1, parsed);
         console.log(JSON.stringify(out, null, 2));

@@ -10,6 +10,16 @@ interface ChangelogPageProps {
 
 const RELEASES = [
     {
+        version: "0.7.0",
+        date: "2026-12-01",
+        title: "Bases 타임라인(간트) · 항목 상세 드로어, Office Wiki(페이지 트리·백링크) & Claude/Codex 네이티브 MCP",
+        items: [
+            "Bases 프로젝트 트래커 완성: Sheets 상단 '그리드 | 칸반 | 타임라인' 3종 뷰 전환, 간트 일정 막대(-1일/+1일 시프트), 항목 클릭 시 우측 상세 편집 드로어 추가",
+            "Office Wiki: Docs 좌측 패널에 '목차 | 위키' 탭 전환, 계층형 페이지 트리, + 새 페이지 생성, [[위키링크]] 슬래시 삽입 및 실시간 양방향 백링크(Backlinks) 추가",
+            "Claude Code · Codex · Cursor 네이티브 MCP 업그레이드: resources/list·read(office://wiki/graph, office://bases/<id>), prompts/list·get(5종 내장 워크플로), 33개 도구(wiki_graph, wiki_create_page, bases_list_records, bases_update_record) 및 1줄 설정 CLI(office setup --client claude|codex --write)",
+        ],
+    },
+    {
         version: "0.6.0",
         date: "2026-12-01",
         title: "라이브 SDK 플레이그라운드, 마인드맵 자동 정렬·미니맵·단축키 & 멀티탭 실시간 Presence",

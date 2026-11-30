@@ -1,5 +1,19 @@
 # @barocss/office-sheet
 
+## 0.7.0
+
+### Minor Changes
+
+- Release BaroCSS Office 0.7.0:
+  - **Bases Project Tracker**: 3-way view switcher (Grid, Kanban, Timeline/Gantt with +/-1d date shifting & status filters) plus live CRDT Record Detail Drawer in `SheetStage` and `extractBaseDataset` in `@barocss/office-sheet`.
+  - **Office Wiki**: Knowledge graph engine (`buildWikiGraph`), hierarchical page tree, `[[wikilinks]]`, bidirectional backlinks, broken-link 1-click creation, and `/` slash wikilink command.
+  - **Claude / Codex / Cursor First-Class MCP**: Standard MCP `resources` (`office://workspace/context`, `office://wiki/graph`, `office://bases/<id>`, `office://unit/<id>`), 5 built-in `prompts`, 33 tools across Stdio & HTTP MCP, and 1-command `npx @barocss/office-sdk setup --client claude|codex|cursor|antigravity --write` CLI.
+
+### Patch Changes
+
+- Updated dependencies
+  - @barocss/office-core@0.7.0
+
 ## 0.6.0
 
 ### Minor Changes

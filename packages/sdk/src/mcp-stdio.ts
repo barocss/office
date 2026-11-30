@@ -341,6 +341,100 @@ const LOCAL_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "wiki_graph",
+        description: "Inspect the Office Wiki knowledge graph across all Docs units: page hierarchy, [[wikilinks]], bidirectional backlinks, and broken links.",
+        inputSchema: {type: "object", properties: {worktreeId: {type: "string"}}},
+    },
+    {
+        name: "wiki_create_page",
+        description: "Create a new Wiki page (DocUnit) with optional parent [[wikilink]], body markdown, and outgoing [[links]].",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "title"],
+            properties: {
+                unitId: {type: "string"},
+                title: {type: "string"},
+                parentTitle: {type: "string"},
+                body: {type: "string"},
+                bullets: {type: "array", items: {type: "string"}},
+            },
+        },
+    },
+    {
+        name: "bases_list_records",
+        description: "Read a SheetUnit as structured Bases tracker records (Grid, Kanban lanes, Timeline/Gantt start/end dates, owners, and statuses).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {unitId: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "bases_update_record",
+        description: "Update a Bases tracker record by 1-based rowIndex (e.g. change status, owner, startDate, endDate, or note without computing raw cell letters).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "rowIndex"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                rowIndex: {type: "number"},
+                title: {type: "string"},
+                status: {type: "string"},
+                owner: {type: "string"},
+                startDate: {type: "string"},
+                endDate: {type: "string"},
+                note: {type: "string"},
+            },
+        },
+    },
+];
+
+const LOCAL_MCP_PROMPTS: Array<{
+    name: string;
+    description: string;
+    arguments?: Array<{name: string; description: string; required?: boolean}>;
+    render: (args: Record<string, string>) => string;
+}> = [
+    {
+        name: "office-weekly-report",
+        description: "시트 실적을 읽어 주간 임원 보고서(Docs)와 발표 자료(Slides)를 Worktree로 안전하게 생성합니다.",
+        arguments: [{name: "sheetId", description: "원본 매출/지표 시트 ID (예: sheet-q4-rev)", required: false}],
+        render: a =>
+            `Use BaroCSS Office MCP tools to prepare a weekly executive report from sheet "${a.sheetId || "sheet-q4-rev"}":\n` +
+            `1. Call office_context_pack and sheet_read_range to inspect the latest numbers.\n` +
+            `2. Create an isolated worktree via worktree_create.\n` +
+            `3. Append a concise executive summary to the main Doc using {{${a.sheetId || "sheet-q4-rev"}!B5:currency}} live bindings and call office_sync_bindings.\n` +
+            `4. Run office_lint and office_render_preview before calling worktree_merge.`,
+    },
+    {
+        name: "office-audit-sheet",
+        description: "시트의 수식 오류(#REF!/#DIV/0!/#CYCLE!), 데이터 유효성 위반, 누락 헤더를 전수 점검합니다.",
+        arguments: [{name: "unitId", description: "감사할 시트 ID", required: false}],
+        render: a =>
+            `Audit sheet "${a.unitId || "sheet-q4-rev"}" using office_lint and sheet_read_range. Report any formula errors, validation violations, or suspicious outliers, and propose fixes inside a worktree.`,
+    },
+    {
+        name: "office-sprint-plan",
+        description: "Bases 스프린트 트래커 시트를 분석해 상태·일정 충돌을 정리하고 타임라인 일정을 업데이트합니다.",
+        arguments: [{name: "unitId", description: "Bases 트래커 시트 ID", required: false}],
+        render: a =>
+            `Call bases_list_records on "${a.unitId || "sheet-sprint-kanban"}". Summarize items by status (Kanban) and timeline dates (Gantt), flag overloaded owners, and use bases_update_record inside a worktree to rebalance dates.`,
+    },
+    {
+        name: "office-wiki-organize",
+        description: "Wiki 지식 그래프와 백링크를 분석해 깨진 [[위키링크]]를 찾고 허브 인덱스 페이지를 정리합니다.",
+        render: () =>
+            `Call wiki_graph to inspect all Wiki pages, outgoing [[wikilinks]], backlinks, and brokenLinks. Create any missing referenced pages with wiki_create_page and summarize the knowledge tree.`,
+    },
+    {
+        name: "office-mindmap-roadmap",
+        description: "주제를 기반으로 Boards 마인드맵을 생성하고 board_auto_layout으로 깔끔하게 정렬합니다.",
+        arguments: [{name: "topic", description: "마인드맵 중심 주제", required: true}],
+        render: a =>
+            `Create a structured mindmap for "${a.topic || "2026 Product Roadmap"}" using board_add_mindmap_node (branching child nodes via parentId), add 2 summary sticky notes via board_add_sticky, and run board_auto_layout.`,
+    },
 ];
 
 export function loadWorkspaceFromFile(filePath: string): Workspace {
@@ -449,8 +543,139 @@ export class OfficeStdioMcpHandler {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "barocss-office-stdio-mcp", version: "0.2.0"},
-                    capabilities: {tools: {}},
+                    serverInfo: {name: "barocss-office-stdio-mcp", version: "0.7.0"},
+                    capabilities: {tools: {}, resources: {}, prompts: {}},
+                },
+            };
+        }
+        if (req.method === "resources/list") {
+            const ws = this.workspace;
+            const sdk = ws ? createOffice(ws) : null;
+            const resources: Array<{uri: string; name: string; description: string; mimeType: string}> = [
+                {
+                    uri: "office://workspace/context",
+                    name: "Workspace Context Pack",
+                    description: "All Docs, Sheets, Slides, Boards and cross-unit live bindings in one compact summary",
+                    mimeType: "application/json",
+                },
+                {
+                    uri: "office://wiki/graph",
+                    name: "Office Wiki Knowledge Graph",
+                    description: "Page hierarchy, [[wikilinks]], bidirectional backlinks, and broken links",
+                    mimeType: "application/json",
+                },
+            ];
+            for (const u of sdk?.listUnits() ?? []) {
+                resources.push({
+                    uri: `office://unit/${u.id}`,
+                    name: `${u.title || u.id} (.${u.kind})`,
+                    description: `Live CRDT ${u.kind} unit (${u.id})`,
+                    mimeType: u.kind === "doc" ? "text/markdown" : "application/json",
+                });
+                if (u.kind === "sheet") {
+                    resources.push({
+                        uri: `office://bases/${u.id}`,
+                        name: `${u.title || u.id} (Bases Kanban & Timeline)`,
+                        description: `Structured Bases tracker records for sheet ${u.id}`,
+                        mimeType: "application/json",
+                    });
+                }
+            }
+            return {jsonrpc: "2.0", id, result: {resources}};
+        }
+        if (req.method === "resources/read") {
+            const ws = this.workspace;
+            if (!ws) return {jsonrpc: "2.0", id, error: {code: -32603, message: "Workspace not initialized"}};
+            const sdk = createOffice(ws);
+            const uri = String(req.params?.uri ?? "");
+            if (uri === "office://workspace/context") {
+                return {
+                    jsonrpc: "2.0",
+                    id,
+                    result: {
+                        contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.contextPack(), null, 2)}],
+                    },
+                };
+            }
+            if (uri === "office://wiki/graph") {
+                return {
+                    jsonrpc: "2.0",
+                    id,
+                    result: {
+                        contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.wikiGraph(), null, 2)}],
+                    },
+                };
+            }
+            if (uri.startsWith("office://bases/")) {
+                const unitId = decodeURIComponent(uri.slice("office://bases/".length));
+                return {
+                    jsonrpc: "2.0",
+                    id,
+                    result: {
+                        contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.bases(unitId), null, 2)}],
+                    },
+                };
+            }
+            if (uri.startsWith("office://unit/")) {
+                const unitId = decodeURIComponent(uri.slice("office://unit/".length));
+                const meta = ws.getUnitMeta(unitId);
+                if (!meta) return {jsonrpc: "2.0", id, error: {code: -32602, message: `Unit not found: ${unitId}`}};
+                if (meta.kind === "doc") {
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {contents: [{uri, mimeType: "text/markdown", text: sdk.doc(unitId).exportMarkdown()}]},
+                    };
+                }
+                if (meta.kind === "sheet") {
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [
+                                {
+                                    uri,
+                                    mimeType: "application/json",
+                                    text: JSON.stringify(sdk.sheet(unitId).readRangeEvaluated("A1:H25"), null, 2),
+                                },
+                            ],
+                        },
+                    };
+                }
+                return {
+                    jsonrpc: "2.0",
+                    id,
+                    result: {
+                        contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.slide(unitId).listSlides(), null, 2)}],
+                    },
+                };
+            }
+            return {jsonrpc: "2.0", id, error: {code: -32602, message: `Unknown resource URI: ${uri}`}};
+        }
+        if (req.method === "prompts/list") {
+            return {
+                jsonrpc: "2.0",
+                id,
+                result: {
+                    prompts: LOCAL_MCP_PROMPTS.map(p => ({
+                        name: p.name,
+                        description: p.description,
+                        arguments: p.arguments ?? [],
+                    })),
+                },
+            };
+        }
+        if (req.method === "prompts/get") {
+            const pName = String(req.params?.name ?? "");
+            const pArgs = (req.params?.arguments ?? {}) as Record<string, string>;
+            const found = LOCAL_MCP_PROMPTS.find(p => p.name === pName);
+            if (!found) return {jsonrpc: "2.0", id, error: {code: -32602, message: `Unknown prompt: ${pName}`}};
+            return {
+                jsonrpc: "2.0",
+                id,
+                result: {
+                    description: found.description,
+                    messages: [{role: "user", content: {type: "text", text: found.render(pArgs)}}],
                 },
             };
         }
@@ -765,6 +990,56 @@ export class OfficeStdioMcpHandler {
             const fixes = targetSdk.slide(unitId).autoFixLayout(slideIndex);
             if (!wtId) this.persist();
             return {unitId, worktreeId: wtId || undefined, fixes};
+        }
+
+        if (name === "wiki_graph") {
+            return targetSdk.wikiGraph();
+        }
+
+        if (name === "wiki_create_page") {
+            const targetId = String(args.unitId ?? `doc-wiki-${Date.now()}`);
+            const title = String(args.title ?? targetId);
+            if (!targetSdk.workspace.getUnitMeta(targetId)) {
+                targetSdk.workspace.createUnit({id: targetId, kind: "doc", title});
+            }
+            const parentLine = typeof args.parentTitle === "string" && args.parentTitle.trim() ? `상위: [[${args.parentTitle.trim()}]]` : "";
+            const bodyParts = [parentLine, typeof args.body === "string" ? args.body : ""].filter(Boolean).join("\n");
+            targetSdk.doc(targetId).appendSection({
+                heading: title,
+                level: 1,
+                body: bodyParts || undefined,
+                bullets: Array.isArray(args.bullets) ? args.bullets.map(String) : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId: targetId, title, wikiGraph: targetSdk.wikiGraph()};
+        }
+
+        if (name === "bases_list_records") {
+            return {unitId, ...targetSdk.bases(unitId)};
+        }
+
+        if (name === "bases_update_record") {
+            const rowIndex = Math.max(1, Math.floor(Number(args.rowIndex ?? 1)));
+            const dataset = targetSdk.bases(unitId);
+            const sheet = targetSdk.sheet(unitId);
+            const updatedCols: number[] = [];
+            const setByRole = (role: "title" | "status" | "owner" | "start" | "end", val: unknown) => {
+                if (val === undefined) return;
+                const colDef = dataset.columns.find(c => c.role === role);
+                if (!colDef) return;
+                sheet.unit.setCell(rowIndex, colDef.col, {value: String(val), formula: ""});
+                updatedCols.push(colDef.col);
+            };
+            setByRole("title", args.title);
+            setByRole("status", args.status);
+            setByRole("owner", args.owner);
+            setByRole("start", args.startDate);
+            setByRole("end", args.endDate);
+            if (typeof args.note === "string") {
+                sheet.unit.setCell(rowIndex, 0, {note: args.note});
+            }
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, rowIndex, updatedCols, records: targetSdk.bases(unitId).records};
         }
 
         throw new Error(`Unknown MCP tool: ${name}`);
