@@ -1,6 +1,6 @@
 {
   "name": "@barocss/office-sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -17,11 +17,11 @@
   },
   "dependencies": {
     "@barocss/doc-sync": "^0.1.0",
-    "@barocss/office-schemas": "^0.1.0",
-    "@barocss/office-doc": "^0.1.0",
-    "@barocss/office-sheet": "^0.1.0",
-    "@barocss/office-slide": "^0.1.0",
-    "@barocss/office-core": "^0.1.0"
+    "@barocss/office-schemas": "^0.1.1",
+    "@barocss/office-doc": "^0.1.1",
+    "@barocss/office-sheet": "^0.1.1",
+    "@barocss/office-slide": "^0.1.1",
+    "@barocss/office-core": "^0.1.1"
   },
   "license": "MIT",
   "description": "Office SDK, document linting, isolated worktrees, SVG previews, and CLI.",

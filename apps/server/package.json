@@ -9,9 +9,9 @@
   },
   "dependencies": {
     "@barocss/doc-sync": "^0.1.0",
-    "@barocss/office-ai-harness": "^0.1.0",
-    "@barocss/office-schemas": "^0.1.0",
-    "@barocss/office-sdk": "^0.1.0",
-    "@barocss/office-core": "^0.1.0"
+    "@barocss/office-ai-harness": "^0.1.1",
+    "@barocss/office-schemas": "^0.1.1",
+    "@barocss/office-sdk": "^0.1.1",
+    "@barocss/office-core": "^0.1.1"
   }
 }

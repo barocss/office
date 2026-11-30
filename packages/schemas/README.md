@@ -12,7 +12,7 @@ Use Node.js 22.18 or later. This package uses ES modules.
 npm install @barocss/office-schemas
 ```
 
-The initial 0.1.0 release is being prepared. Installation requires the Office packages and `@barocss/doc-sync` to be published.
+This package and its dependencies are available on npm.
 
 ## Use
 

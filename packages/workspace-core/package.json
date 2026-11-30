@@ -1,6 +1,6 @@
 {
   "name": "@barocss/office-core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "exports": {
     ".": {
@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@barocss/doc-sync": "^0.1.0",
-    "@barocss/office-schemas": "^0.1.0"
+    "@barocss/office-schemas": "^0.1.1"
   },
   "license": "MIT",
   "description": "Office workspaces, document units, and local and sync transports.",
