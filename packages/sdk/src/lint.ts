@@ -1,6 +1,7 @@
 import type {DocUnit, SheetUnit} from "@barocss/office-core";
 import {extractNodeText, extractOutline} from "@barocss/office-doc";
 import {SafeFormulaEvaluator, colIndexToLabel, parseValidationRule, validateCellValue} from "@barocss/office-sheet";
+import type {FormulaEvaluatorOptions} from "@barocss/office-sheet";
 import {extractSlideDeck} from "@barocss/office-slide";
 import type {SlideObjectView} from "@barocss/office-slide";
 
@@ -121,9 +122,14 @@ export function lintDocUnit(unit: DocUnit): UnitLintReport {
  * Formula & data integrity linter for DocOffice Sheets units.
  * Evaluates all populated cells and catches #DIV/0!, #REF!, #CYCLE!, #NAME?, #VALUE!, #ERROR!.
  */
-export function lintSheetUnit(unit: SheetUnit, maxRows = 200, maxCols = 52): UnitLintReport {
+export function lintSheetUnit(
+    unit: SheetUnit,
+    maxRows = 200,
+    maxCols = 52,
+    evaluatorOptions?: FormulaEvaluatorOptions,
+): UnitLintReport {
     const entries = unit.readRange({row: 0, column: 0, rowCount: maxRows, columnCount: maxCols, limit: 10_000});
-    const evaluator = new SafeFormulaEvaluator(unit);
+    const evaluator = new SafeFormulaEvaluator(unit, evaluatorOptions);
     const issues: LintIssue[] = [];
 
     const headerCols = new Set<number>();

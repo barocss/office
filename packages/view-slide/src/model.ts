@@ -319,8 +319,11 @@ export function createTextBoxNode(options: {
 export function createShapeNode(options: {
     kind: SlideShapeKind;
     frame: Partial<SlideFrame>;
+    label?: string;
     fill?: string;
     stroke?: string;
+    strokeWidth?: number;
+    shadow?: boolean;
     opacity?: number;
     radius?: number;
 }): NodeJSON {
@@ -337,8 +340,11 @@ export function createShapeNode(options: {
         attrs: {
             kind: options.kind,
             frame,
+            label: options.label ?? "",
             fill: options.fill ?? "#eff6ff",
             stroke: options.stroke ?? "#2563eb",
+            strokeWidth: options.strokeWidth ?? 2,
+            shadow: options.shadow ?? false,
             opacity: options.opacity ?? 100,
             radius: options.radius ?? 12,
         },
@@ -407,7 +413,17 @@ export function addTextBox(
 export function addShape(
     unit: DocUnit,
     slideRootIndex: number,
-    options: {kind: SlideShapeKind; frame: Partial<SlideFrame>; fill?: string; stroke?: string; opacity?: number; radius?: number},
+    options: {
+        kind: SlideShapeKind;
+        frame: Partial<SlideFrame>;
+        label?: string;
+        fill?: string;
+        stroke?: string;
+        strokeWidth?: number;
+        shadow?: boolean;
+        opacity?: number;
+        radius?: number;
+    },
 ): number[] {
     const idx = slideInsertIndex(unit, slideRootIndex);
     unit.edit([{op: "insert", at: [slideRootIndex, idx], content: [createShapeNode(options)]}]);

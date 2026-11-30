@@ -10,6 +10,7 @@ export {
 } from "./formula.js";
 export type {
     CellCoord,
+    CustomFormulaFn,
     EvalValue,
     FormulaEvaluatorOptions,
     FormulaReferenceHighlight,

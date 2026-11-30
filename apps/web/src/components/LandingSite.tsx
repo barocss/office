@@ -17,11 +17,12 @@ import {
     ShieldCheck,
     Sparkles,
     Terminal,
+    Workflow,
     Zap,
 } from "lucide-react";
 
 interface LandingSiteProps {
-    onLaunchEditor: (kind: "doc" | "sheet" | "slide") => void;
+    onLaunchEditor: (kind: "doc" | "sheet" | "slide" | "board") => void;
 }
 
 const CODE_TABS: Array<{id: string; label: string; lang: string; code: string}> = [
@@ -75,6 +76,26 @@ wt.sdk.slide("slide-exec").autoFixLayout();
 // 구조/수식/레이아웃 Lint + 3-Way 충돌 검사 후 안전하게 머지
 const diff = wt.diff();
 const report = wt.merge(); // 충돌 시 WorktreeConflictError로 안전 차단`,
+    },
+    {
+        id: "plugin",
+        label: "Plugin API (office.use)",
+        lang: "typescript",
+        code: `import { createOffice } from "@barocss/office-sdk";
+
+const office = createOffice(ws).use({
+  name: "finance-compliance-pack",
+  // 1. 커스텀 스프레드시트 수식 등록 (=MARGIN(B2, C2))
+  formulas: {
+    MARGIN: ([rev, cost]) => Math.round(((Number(rev) - Number(cost)) / Number(rev)) * 1000) / 10,
+  },
+  // 2. 조직 전용 자동 Lint 규칙 추가
+  lintRules: [({ kind, unitId, office }) => {
+    if (kind === "doc" && office.doc(unitId).readText().includes("SECRET-KEY"))
+      return [{ unitId, kind, severity: "error", code: "SECRET_LEAK", message: "민감 키 노출", location: "doc" }];
+    return [];
+  }],
+});`,
     },
     {
         id: "binding",
@@ -164,8 +185,8 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                             <span>실시간 협업하는</span> 차세대 오피스
                         </h1>
                         <p className="site-hero-sub">
-                            Docs · Sheets · Slides를 단일 <code>@barocss/doc-sync</code> CRDT 위에 구축했습니다.
-                            37KB 초경량 쉘, Git식 Worktree PR, 교차 문서 라이브 바인딩, 23개 MCP 도구로
+                            Docs · Sheets (+Bases) · Slides · Boards를 단일 <code>@barocss/doc-sync</code> CRDT 위에 구축했습니다.
+                            초경량 쉘, Git식 Worktree PR, 플러그인 훅(<code>office.use</code>), 23개 MCP 도구로
                             Claude Code·Codex·Cursor와 즉시 연결하세요.
                         </p>
 
@@ -174,10 +195,13 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                                 <FileText size={16} /> Docs 바로 열기 <ArrowRight size={15} />
                             </button>
                             <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("sheet")}>
-                                <FileSpreadsheet size={16} color="#059669" /> Sheets 체험
+                                <FileSpreadsheet size={16} color="#059669" /> Sheets
                             </button>
                             <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("slide")}>
-                                <Presentation size={16} color="#d97706" /> Slides 체험
+                                <Presentation size={16} color="#d97706" /> Slides
+                            </button>
+                            <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("board")}>
+                                <Workflow size={16} color="#7c3aed" /> Boards
                             </button>
                         </div>
 
@@ -337,6 +361,20 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                             </ul>
                             <button type="button" className="site-card-cta amber" onClick={() => onLaunchEditor("slide")}>
                                 Slides 에디터 체험하기 <ArrowRight size={14} />
+                            </button>
+                        </article>
+
+                        <article className="site-editor-card">
+                            <div className="site-editor-icon violet"><Workflow size={20} /></div>
+                            <h3>Boards · Infinite Whiteboard</h3>
+                            <p>Univer Boards / FigJam 스타일의 무한 캔버스 화이트보드 &amp; 실시간 CRDT 마인드맵.</p>
+                            <ul>
+                                <li><Check size={13} /><span>무한 팬/줌 도트 그리드 &amp; 빈 공간 더블클릭 즉시 스티커 메모 생성</span></li>
+                                <li><Check size={13} /><span>1클릭 <strong>하위 노드 분기</strong> &amp; 실시간 자석 베지어 곡선 연결선</span></li>
+                                <li><Check size={13} /><span><code>doc-sync</code> 실시간 협업·Undo/Redo·헤드리스 SVG 프리뷰 완벽 연동</span></li>
+                            </ul>
+                            <button type="button" className="site-card-cta violet" onClick={() => onLaunchEditor("board")}>
+                                Boards 화이트보드 체험하기 <ArrowRight size={14} />
                             </button>
                         </article>
                     </div>

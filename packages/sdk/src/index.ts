@@ -17,6 +17,14 @@ export type {
 } from "./intelligence.js";
 export {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
 export type {LintIssue, LintSeverity, UnitLintReport, WorkspaceLintReport} from "./lint.js";
+export type {
+    OfficePlugin,
+    OfficePluginLintContext,
+    OfficePluginLintRule,
+    OfficePluginSummary,
+    OfficePluginTool,
+    OfficePluginToolDescriptor,
+} from "./plugin.js";
 export {renderDocUnitSvg, renderSheetUnitSvg, renderSlideUnitSvg, renderUnitPreview} from "./render.js";
 export type {RenderPreviewOptions, UnitVisualPreview} from "./render.js";
 export {OfficeWorktree, WorktreeConflictError, createOfficeWorktree} from "./worktree.js";

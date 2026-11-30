@@ -1,6 +1,6 @@
 {
   "name": "@barocss/office-slide",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "exports": {
     ".": {
@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@barocss/doc-sync": "^0.1.0",
-    "@barocss/office-core": "^0.3.0"
+    "@barocss/office-core": "^0.4.0"
   },
   "license": "MIT",
   "description": "Slide document model, templates, alignment, and PPTX export.",

@@ -4858,7 +4858,7 @@ body,
 /* 3 Editor Cards */
 .site-editor-cards {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 20px;
 }
 
@@ -4891,6 +4891,7 @@ body,
 .site-editor-icon.blue { background: #eff6ff; color: #2563eb; }
 .site-editor-icon.green { background: #ecfdf5; color: #059669; }
 .site-editor-icon.amber { background: #fef3c7; color: #d97706; }
+.site-editor-icon.violet { background: #f5f3ff; color: #7c3aed; }
 
 .site-editor-card h3 {
     margin: 0;
@@ -4950,6 +4951,8 @@ body,
 .site-card-cta.green:hover { background: #d1fae5; }
 .site-card-cta.amber { background: #fef3c7; color: #b45309; border-color: #fde68a; }
 .site-card-cta.amber:hover { background: #fde68a; }
+.site-card-cta.violet { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+.site-card-cta.violet:hover { background: #ede9fe; }
 
 /* AI Agent Harness Grid */
 .site-harness-grid {
@@ -5460,4 +5463,273 @@ body,
     border-color: #4f46e5;
     color: #4338ca;
     background: #eef2ff;
+}
+
+/* ── Univer Boards-style CRDT Infinite Whiteboard & Mindmap (/board/:id) ── */
+.board-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #f8fafc;
+}
+
+.board-floating-bar {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 10px;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(12px);
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.1), 0 1px 3px rgba(15, 23, 42, 0.05);
+    white-space: nowrap;
+}
+
+.board-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 11px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    color: #334155;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.board-tool-btn:hover:not(:disabled) {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+.board-tool-btn.primary {
+    background: #4f46e5;
+    color: #ffffff;
+}
+
+.board-tool-btn.primary:hover {
+    background: #4338ca;
+    color: #ffffff;
+}
+
+.board-tool-btn.active {
+    background: #eef2ff;
+    border-color: #818cf8;
+    color: #4338ca;
+}
+
+.board-tool-btn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+.board-icon-btn {
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: #475569;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+}
+
+.board-icon-btn:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+.board-zoom-label {
+    border: none;
+    background: transparent;
+    color: #334155;
+    font-size: 11.5px;
+    font-weight: 700;
+    min-width: 44px;
+    padding: 0 4px;
+    cursor: pointer;
+}
+
+.board-bar-sep {
+    width: 1px;
+    height: 18px;
+    background: #e2e8f0;
+    margin: 0 3px;
+}
+
+.board-viewport {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    cursor: grab;
+    user-select: none;
+    background-color: #f8fafc;
+    background-image: radial-gradient(#cbd5e1 1.25px, transparent 1.25px);
+}
+
+.board-viewport:active {
+    cursor: grabbing;
+}
+
+.board-viewport.is-connecting {
+    cursor: crosshair;
+}
+
+.board-world {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+}
+
+.board-world-svg {
+    position: absolute;
+    pointer-events: none;
+    overflow: visible;
+}
+
+.board-card {
+    position: absolute;
+    box-sizing: border-box;
+    border: 2px solid #cbd5e1;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: grab;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05);
+    transition: box-shadow 0.14s ease;
+}
+
+.board-card:hover {
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+.board-card.is-selected {
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.22), 0 14px 30px rgba(15, 23, 42, 0.14);
+}
+
+.board-card.is-connect-src {
+    box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.34);
+}
+
+.board-card.is-sticky {
+    align-items: flex-start;
+    justify-content: flex-start;
+}
+
+.board-card-text {
+    width: 100%;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: #0f172a;
+    white-space: pre-wrap;
+    word-break: keep-all;
+    text-align: center;
+}
+
+.board-card.is-sticky .board-card-text {
+    text-align: left;
+    font-weight: 500;
+}
+
+.board-card-editor {
+    width: 100%;
+    height: 100%;
+    border: none;
+    outline: none;
+    resize: none;
+    background: transparent;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: #0f172a;
+}
+
+.board-card-minibar {
+    position: absolute;
+    left: 50%;
+    top: -42px;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 999px;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.14);
+    white-space: nowrap;
+}
+
+.board-color-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    border: 1.5px solid #94a3b8;
+    padding: 0;
+    cursor: pointer;
+}
+
+.board-color-dot:hover {
+    transform: scale(1.15);
+}
+
+.board-minibar-sep {
+    width: 1px;
+    height: 14px;
+    background: #e2e8f0;
+}
+
+.board-minibar-btn {
+    width: 24px;
+    height: 24px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: #334155;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+}
+
+.board-minibar-btn:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+.board-minibar-btn.danger:hover {
+    background: #fee2e2;
+    color: #dc2626;
+}
+
+.board-resize-handle {
+    position: absolute;
+    right: -5px;
+    bottom: -5px;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    background: #4f46e5;
+    border: 2px solid #ffffff;
+    cursor: nwse-resize;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
 }

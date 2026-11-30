@@ -18,13 +18,14 @@ import {
     Sheet,
     Sparkles,
     Wand2,
+    Workflow,
     X,
 } from "lucide-react";
 import {AIWorkspaceHarness} from "@barocss/office-ai-harness";
 import type {EditProposal} from "@barocss/office-ai-harness";
 import {createOffice} from "@barocss/office-sdk";
 import type {UnitLintReport, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
-import {appendSlide, createShapeNode, createTextBoxNode} from "@barocss/office-slide";
+import {appendSlide, connectSlideObjects, createShapeNode, createTextBoxNode, extractSlideDeck} from "@barocss/office-slide";
 import {
     BrowserLocalStorageAdapter,
     DocUnit,
@@ -37,13 +38,32 @@ import {
 const DocStage = lazy(() => import("./components/DocStage.tsx"));
 const SheetStage = lazy(() => import("./components/SheetStage.tsx"));
 const SlideStage = lazy(() => import("./components/SlideStage.tsx"));
+const BoardStage = lazy(() => import("./components/BoardStage.tsx"));
 const LandingSite = lazy(() => import("./components/LandingSite.tsx"));
 
-function isLandingPath(pathname: string): boolean {
-    return pathname === "/" || pathname === "" || pathname === "/index.html";
+const BASE_PATH = (
+    ((import.meta as unknown as {env?: {BASE_URL?: string}}).env?.BASE_URL ?? "/")
+).replace(/\/+$/, "");
+
+function stripBase(pathname: string): string {
+    if (BASE_PATH && pathname.startsWith(BASE_PATH)) {
+        const rest = pathname.slice(BASE_PATH.length);
+        return rest.startsWith("/") ? rest : `/${rest}`;
+    }
+    return pathname || "/";
 }
 
-type AppKind = "doc" | "sheet" | "slide";
+function withBase(path: string): string {
+    const clean = path.startsWith("/") ? path : `/${path}`;
+    return BASE_PATH ? `${BASE_PATH}${clean}` : clean;
+}
+
+function isLandingPath(pathname: string): boolean {
+    const p = stripBase(pathname);
+    return p === "/" || p === "" || p === "/index.html";
+}
+
+type AppKind = "doc" | "sheet" | "slide" | "board";
 type SessionMode = "sync" | "local";
 export type OfficeLook = "space" | "classic";
 
@@ -72,10 +92,16 @@ const DEFAULT_ROUTES: Record<AppKind, {unitId: string; label: string; fileName: 
     doc: {unitId: "doc-q4-plan", label: "Docs", fileName: "Q4 제품 전략 보고서", color: "#2563eb"},
     sheet: {unitId: "sheet-q4-rev", label: "Sheets", fileName: "Q4 매출 지표", color: "#059669"},
     slide: {unitId: "slide-exec", label: "Slides", fileName: "임원 보고 덱", color: "#d97706"},
+    board: {unitId: "board-strategy", label: "Boards", fileName: "Q4 전략 마인드맵", color: "#7c3aed"},
 };
 
+function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" {
+    return kind === "board" ? "slide" : kind;
+}
+
 function parseRoute(pathname: string): RouteState {
-    const m = /^\/(doc|sheet|slide)(?:\/([^/]+))?/.exec(pathname);
+    const clean = stripBase(pathname);
+    const m = /^\/(doc|sheet|slide|board)(?:\/([^/]+))?/.exec(clean);
     if (m) {
         const kind = m[1] as AppKind;
         return {kind, unitId: m[2] ? decodeURIComponent(m[2]) : DEFAULT_ROUTES[kind].unitId};
@@ -307,6 +333,95 @@ function seedSlideContent(slide: DocUnit): void {
     });
 }
 
+function seedBoardContent(board: DocUnit): void {
+    appendSlide(board, {
+        title: "Q4 전략 마인드맵",
+        background: "#f8fafc",
+        notes: "CRDT 무한 화이트보드 및 마인드맵",
+        objects: [
+            createShapeNode({
+                kind: "rectangle",
+                label: "BaroCSS Office 2026\nAI-Native CRDT Suite",
+                frame: {x: 80, y: 230, width: 250, height: 96, z: 10},
+                fill: "#eef2ff",
+                stroke: "#4f46e5",
+                strokeWidth: 2,
+                radius: 24,
+                shadow: true,
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                label: "Docs · Native DOM\nA4 & Track Changes",
+                frame: {x: 450, y: 60, width: 230, height: 78, z: 11},
+                fill: "#eff6ff",
+                stroke: "#2563eb",
+                strokeWidth: 2,
+                radius: 24,
+                shadow: true,
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                label: "Sheets · Canvas & Bases\n수식 · 검증 · 칸반 뷰",
+                frame: {x: 450, y: 185, width: 230, height: 78, z: 12},
+                fill: "#ecfdf5",
+                stroke: "#059669",
+                strokeWidth: 2,
+                radius: 24,
+                shadow: true,
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                label: "Slides · Design Canvas\n표 · SVG 차트 · PPTX",
+                frame: {x: 450, y: 310, width: 230, height: 78, z: 13},
+                fill: "#fffbeb",
+                stroke: "#d97706",
+                strokeWidth: 2,
+                radius: 24,
+                shadow: true,
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                label: "AI Harness & Plugins\n23 MCP Tools · office.use()",
+                frame: {x: 450, y: 435, width: 230, height: 78, z: 14},
+                fill: "#f5f3ff",
+                stroke: "#7c3aed",
+                strokeWidth: 2,
+                radius: 24,
+                shadow: true,
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                label: "💡 Q4 목표\nGitHub Pages 공식 라이브\n+ Univer 1.0 패리티 달성",
+                frame: {x: 80, y: 420, width: 250, height: 120, z: 15},
+                fill: "#fef08a",
+                stroke: "#eab308",
+                strokeWidth: 2,
+                radius: 10,
+                shadow: true,
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                label: "🎯 핵심 강점\n단일 doc-sync CRDT SSOT\n+ 크로스 유닛 라이브 바인딩",
+                frame: {x: 80, y: 46, width: 250, height: 120, z: 16},
+                fill: "#dbeafe",
+                stroke: "#3b82f6",
+                strokeWidth: 2,
+                radius: 10,
+                shadow: true,
+            }),
+        ],
+    });
+    const deck = extractSlideDeck(board);
+    const slide = deck[0];
+    if (slide && slide.objects.length >= 5) {
+        const rootObj = slide.objects[0];
+        const colors = ["#2563eb", "#059669", "#d97706", "#7c3aed"];
+        for (let i = 1; i <= 4; i++) {
+            connectSlideObjects(board, slide.rootIndex, rootObj, slide.objects[i], colors[i - 1]);
+        }
+    }
+}
+
 function seedOfficeSuite(ws: Workspace): void {
     const doc = ws.createUnit({id: "doc-q4-plan", kind: "doc", title: "Q4 제품 전략 보고서"}) as DocUnit;
     seedDocContent(doc);
@@ -314,6 +429,8 @@ function seedOfficeSuite(ws: Workspace): void {
     seedSheetContent(sheet);
     const slide = ws.createUnit({id: "slide-exec", kind: "slide", title: "임원 보고 덱"}) as DocUnit;
     seedSlideContent(slide);
+    const board = ws.createUnit({id: "board-strategy", kind: "slide", title: "Q4 전략 마인드맵"}) as DocUnit;
+    seedBoardContent(board);
 }
 
 function createOfficeRuntime(mode: SessionMode): OfficeRuntime {
@@ -349,10 +466,12 @@ async function connectLiveServerRuntime(): Promise<OfficeRuntime | null> {
             const doc = ownerWs.createUnit({id: "doc-q4-plan", kind: "doc", title: "Q4 제품 전략 보고서"}) as DocUnit;
             const sheet = ownerWs.createUnit({id: "sheet-q4-rev", kind: "sheet", title: "Q4 매출 지표"}) as SheetUnit;
             const slide = ownerWs.createUnit({id: "slide-exec", kind: "slide", title: "임원 보고 덱"}) as DocUnit;
+            const board = ownerWs.createUnit({id: "board-strategy", kind: "slide", title: "Q4 전략 마인드맵"}) as DocUnit;
 
-            await Promise.all([doc.waitUntilReady(4000), slide.waitUntilReady(4000)]);
+            await Promise.all([doc.waitUntilReady(4000), slide.waitUntilReady(4000), board.waitUntilReady(4000)]);
             if (isDocEmpty(doc)) seedDocContent(doc);
             if (!(slide.readModel().children ?? []).some(c => c.type === "slide")) seedSlideContent(slide);
+            if (!(board.readModel().children ?? []).some(c => c.type === "slide")) seedBoardContent(board);
             seedSheetContent(sheet);
 
             const harness = new AIWorkspaceHarness({workspace: ownerWs, autonomy: "proposal"});
@@ -485,12 +604,13 @@ export function App() {
     };
 
     const activeLint: UnitLintReport | null = useMemo(() => {
+        if (route.kind === "board") return null;
         try {
             return createOffice(runtime.ownerWs).lintUnit(route.unitId);
         } catch {
             return null;
         }
-    }, [runtime, route.unitId, tick]);
+    }, [runtime, route.kind, route.unitId, tick]);
 
     const bindingStatus = useMemo(() => {
         try {
@@ -583,7 +703,7 @@ export function App() {
     // Keep browser URL in sync with current independent file route (preserving ?look=)
     useEffect(() => {
         if (showLanding) return;
-        const expectedPath = `/${route.kind}/${encodeURIComponent(route.unitId)}`;
+        const expectedPath = withBase(`/${route.kind}/${encodeURIComponent(route.unitId)}`);
         const qs = window.location.search;
         if (window.location.pathname !== expectedPath) {
             window.history.replaceState(null, "", `${expectedPath}${qs}`);
@@ -601,7 +721,7 @@ export function App() {
     }, []);
 
     const navigateTo = (kind: AppKind, unitId = DEFAULT_ROUTES[kind].unitId) => {
-        const target = `/${kind}/${encodeURIComponent(unitId)}?look=${look}`;
+        const target = `${withBase(`/${kind}/${encodeURIComponent(unitId)}`)}?look=${look}`;
         window.history.pushState(null, "", target);
         setShowLanding(false);
         setRoute({kind, unitId});
@@ -610,7 +730,7 @@ export function App() {
     };
 
     const navigateToHome = () => {
-        window.history.pushState(null, "", "/");
+        window.history.pushState(null, "", withBase("/"));
         setShowLanding(true);
         setLauncherOpen(false);
     };
@@ -621,11 +741,15 @@ export function App() {
     );
     const activeUnit = useMemo(() => {
         if (!runtime.ownerWs.getUnitMeta(route.unitId)) {
-            return runtime.ownerWs.createUnit({
+            const created = runtime.ownerWs.createUnit({
                 id: route.unitId,
-                kind: route.kind,
+                kind: unitKindForApp(route.kind),
                 title: DEFAULT_ROUTES[route.kind].fileName,
             });
+            if (route.kind === "board" && created instanceof DocUnit) {
+                seedBoardContent(created);
+            }
+            return created;
         }
         return runtime.ownerWs.openUnit(route.unitId);
     }, [runtime, route.unitId, route.kind, tick]);
@@ -668,13 +792,21 @@ export function App() {
     };
 
     const appColor = DEFAULT_ROUTES[route.kind].color;
-    const AppIcon = route.kind === "doc" ? FileText : route.kind === "sheet" ? Sheet : Presentation;
+    const AppIcon =
+        route.kind === "doc"
+            ? FileText
+            : route.kind === "sheet"
+              ? Sheet
+              : route.kind === "board"
+                ? Workflow
+                : Presentation;
 
     const paletteActions = useMemo(() => {
         const items: Array<{id: string; label: string; hint: string; keywords: string; run: () => void}> = [
             {id: "nav-doc", label: "Docs 열기 — Q4 제품 전략 보고서", hint: "/doc/doc-q4-plan", keywords: "docs 문서 워드 word", run: () => navigateTo("doc", "doc-q4-plan")},
-            {id: "nav-sheet", label: "Sheets 열기 — Q4 매출 지표", hint: "/sheet/sheet-q4-rev", keywords: "sheets 시트 엑셀 excel", run: () => navigateTo("sheet", "sheet-q4-rev")},
+            {id: "nav-sheet", label: "Sheets 열기 — Q4 매출 지표", hint: "/sheet/sheet-q4-rev", keywords: "sheets 시트 엑셀 excel bases kanban", run: () => navigateTo("sheet", "sheet-q4-rev")},
             {id: "nav-slide", label: "Slides 열기 — 임원 보고 덱", hint: "/slide/slide-exec", keywords: "slides 슬라이드 발표 ppt", run: () => navigateTo("slide", "slide-exec")},
+            {id: "nav-board", label: "Boards 열기 — Q4 전략 마인드맵", hint: "/board/board-strategy", keywords: "boards 보드 화이트보드 마인드맵 whiteboard mindmap", run: () => navigateTo("board", "board-strategy")},
             {id: "look-space", label: "AI Space 룩으로 전환", hint: "?look=space", keywords: "space 미니멀 ai claude", run: () => switchLook("space")},
             {id: "look-classic", label: "Classic Office 룩으로 전환", hint: "?look=classic", keywords: "classic 전통 리본 office", run: () => switchLook("classic")},
             {id: "sync-bindings", label: "시트 데이터 바인딩 동기화 (Sheets → Docs/Slides)", hint: `${bindingStatus.totalBindings}개 연동`, keywords: "binding sync 시트 연동 동기화 kpi", run: handleSyncBindings},
@@ -739,10 +871,11 @@ export function App() {
                             <div className="launcher-backdrop" onClick={() => setLauncherOpen(false)} />
                             <div className="launcher-popover" role="menu">
                                 <div className="launcher-heading">독립 오피스 파일 열기</div>
-                                {(["doc", "sheet", "slide"] as AppKind[]).map(k => {
+                                {(["doc", "sheet", "slide", "board"] as AppKind[]).map(k => {
                                     const item = DEFAULT_ROUTES[k];
-                                    const Icon = k === "doc" ? FileText : k === "sheet" ? Sheet : Presentation;
-                                    const href = `/${k}/${encodeURIComponent(item.unitId)}?look=${look}`;
+                                    const Icon =
+                                        k === "doc" ? FileText : k === "sheet" ? Sheet : k === "board" ? Workflow : Presentation;
+                                    const href = `${withBase(`/${k}/${encodeURIComponent(item.unitId)}`)}?look=${look}`;
                                     return (
                                         <div key={k} className={`launcher-row ${route.kind === k ? "active" : ""}`}>
                                             <button
@@ -980,7 +1113,14 @@ export function App() {
             )}
 
             <Suspense fallback={<div className="stage-loading">에디터 모듈을 불러오는 중...</div>}>
-            {route.kind === "slide" && activeUnit instanceof DocUnit ? (
+            {route.kind === "board" && activeUnit instanceof DocUnit ? (
+                <BoardStage
+                    key={`board-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    unit={activeUnit}
+                    look={look}
+                    onBoardMutated={bump}
+                />
+            ) : route.kind === "slide" && activeUnit instanceof DocUnit ? (
                 <SlideStage
                     key={`slide-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     unit={activeUnit}

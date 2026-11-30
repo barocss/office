@@ -17,7 +17,7 @@ import {
     sheetToCsv,
     sheetsToXlsxBytes,
 } from "@barocss/office-sheet";
-import type {EvalValue, PivotSummaryResult, SheetValidationRule} from "@barocss/office-sheet";
+import type {CustomFormulaFn, EvalValue, PivotSummaryResult, SheetValidationRule} from "@barocss/office-sheet";
 import {
     addChart,
     addShape,
@@ -40,7 +40,14 @@ import type {BindingSyncReport} from "./binding.js";
 import {generateDeckFromDoc, searchWorkspace, summarizeWorkspace} from "./intelligence.js";
 import type {GenerateDeckFromDocOptions, GenerateDeckResult, WorkspaceContextPack, WorkspaceSearchResult} from "./intelligence.js";
 import {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
-import type {UnitLintReport, WorkspaceLintReport} from "./lint.js";
+import type {LintIssue, UnitLintReport, WorkspaceLintReport} from "./lint.js";
+import type {
+    OfficePlugin,
+    OfficePluginLintRule,
+    OfficePluginSummary,
+    OfficePluginTool,
+    OfficePluginToolDescriptor,
+} from "./plugin.js";
 import {renderDocUnitSvg, renderSheetUnitSvg, renderSlideUnitSvg, renderUnitPreview} from "./render.js";
 import type {RenderPreviewOptions, UnitVisualPreview} from "./render.js";
 
@@ -272,11 +279,17 @@ export class SheetRangeFacade {
 export class SheetFacade {
     readonly unit: SheetUnit;
     private readonly sheets?: Record<string, SheetUnit>;
+    private readonly customFunctions?: Record<string, CustomFormulaFn>;
     private readonly namedRanges: Record<string, string> = {};
 
-    constructor(unit: SheetUnit, sheets?: Record<string, SheetUnit>) {
+    constructor(
+        unit: SheetUnit,
+        sheets?: Record<string, SheetUnit>,
+        customFunctions?: Record<string, CustomFormulaFn>,
+    ) {
         this.unit = unit;
         this.sheets = sheets;
+        this.customFunctions = customFunctions;
     }
 
     get id(): string {
@@ -301,7 +314,11 @@ export class SheetFacade {
     }
 
     createEvaluator(): SafeFormulaEvaluator {
-        return new SafeFormulaEvaluator(this.unit, {sheets: this.sheets, namedRanges: this.namedRanges});
+        return new SafeFormulaEvaluator(this.unit, {
+            sheets: this.sheets,
+            namedRanges: this.namedRanges,
+            customFunctions: this.customFunctions,
+        });
     }
 
     setCell(ref: string, valueOrFormula: string | number | boolean | null, style: SparseCellPatch = {}): this {
@@ -647,9 +664,83 @@ export class SlideFacade {
  */
 export class OfficeSDK {
     readonly workspace: Workspace;
+    private readonly plugins = new Map<string, OfficePlugin>();
+    private readonly customFormulas: Record<string, CustomFormulaFn> = {};
+    private readonly pluginLintRules: OfficePluginLintRule[] = [];
+    private readonly pluginTools = new Map<string, {plugin: string; tool: OfficePluginTool}>();
 
     constructor(workspace: Workspace) {
         this.workspace = workspace;
+    }
+
+    /**
+     * Registers an extension plugin (custom formulas, lint rules, domain tools, and setup hook).
+     * Re-registering the same plugin name is a safe no-op.
+     */
+    use(plugin: OfficePlugin): this {
+        if (!plugin.name.trim()) throw new Error("Plugin name must be non-empty");
+        if (this.plugins.has(plugin.name)) return this;
+        this.plugins.set(plugin.name, plugin);
+
+        if (plugin.formulas) {
+            for (const [fnName, fn] of Object.entries(plugin.formulas)) {
+                this.customFormulas[fnName.trim().toUpperCase()] = fn;
+            }
+        }
+        if (plugin.lintRules?.length) {
+            this.pluginLintRules.push(...plugin.lintRules);
+        }
+        if (plugin.tools?.length) {
+            for (const tool of plugin.tools) {
+                this.pluginTools.set(tool.name, {plugin: plugin.name, tool});
+            }
+        }
+        plugin.setup?.(this);
+        return this;
+    }
+
+    listPlugins(): OfficePluginSummary[] {
+        return [...this.plugins.values()].map(p => ({
+            name: p.name,
+            version: p.version ?? "1.0.0",
+            description: p.description ?? "",
+            formulaCount: p.formulas ? Object.keys(p.formulas).length : 0,
+            lintRuleCount: p.lintRules?.length ?? 0,
+            toolCount: p.tools?.length ?? 0,
+        }));
+    }
+
+    getCustomFormulas(): Record<string, CustomFormulaFn> {
+        return {...this.customFormulas};
+    }
+
+    listPluginTools(): OfficePluginToolDescriptor[] {
+        return [...this.pluginTools.values()].map(({plugin, tool}) => ({
+            name: tool.name,
+            description: tool.description,
+            inputSchema: tool.inputSchema,
+            plugin,
+        }));
+    }
+
+    async invokePluginTool(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
+        const entry = this.pluginTools.get(name);
+        if (!entry) throw new Error(`Unknown plugin tool: ${name}`);
+        return await entry.tool.execute(args, this);
+    }
+
+    private collectSheetUnitsMap(): Record<string, SheetUnit> {
+        const sheets: Record<string, SheetUnit> = {};
+        for (const meta of this.workspace.listUnits()) {
+            if (meta.kind === "sheet") {
+                const s = this.workspace.openUnit(meta.id);
+                if (s instanceof SheetUnit) {
+                    sheets[meta.id] = s;
+                    if (meta.title) sheets[meta.title] = s;
+                }
+            }
+        }
+        return sheets;
     }
 
     listUnits() {
@@ -669,17 +760,7 @@ export class OfficeSDK {
         if (!(u instanceof SheetUnit)) {
             throw new Error(`Unit ${unitId} is not a SheetUnit`);
         }
-        const sheets: Record<string, SheetUnit> = {};
-        for (const meta of this.workspace.listUnits()) {
-            if (meta.kind === "sheet") {
-                const s = this.workspace.openUnit(meta.id);
-                if (s instanceof SheetUnit) {
-                    sheets[meta.id] = s;
-                    if (meta.title) sheets[meta.title] = s;
-                }
-            }
-        }
-        return new SheetFacade(u, sheets);
+        return new SheetFacade(u, this.collectSheetUnitsMap(), this.customFormulas);
     }
 
     slide(unitId: string): SlideFacade {
@@ -692,9 +773,33 @@ export class OfficeSDK {
 
     lintUnit(unitId: string): UnitLintReport {
         const u = this.workspace.openUnit(unitId);
-        if (u instanceof SheetUnit) return lintSheetUnit(u);
-        if (u.kind === "slide") return lintSlideUnit(u);
-        return lintDocUnit(u);
+        const base: UnitLintReport =
+            u instanceof SheetUnit
+                ? lintSheetUnit(u, 200, 52, {
+                      sheets: this.collectSheetUnitsMap(),
+                      customFunctions: this.customFormulas,
+                  })
+                : u.kind === "slide"
+                  ? lintSlideUnit(u)
+                  : lintDocUnit(u);
+
+        if (this.pluginLintRules.length === 0) return base;
+        const extraIssues: LintIssue[] = [];
+        for (const rule of this.pluginLintRules) {
+            const found = rule({unit: u, unitId: u.id, kind: base.kind, office: this});
+            if (Array.isArray(found) && found.length > 0) extraIssues.push(...found);
+        }
+        if (extraIssues.length === 0) return base;
+        const issues = [...base.issues, ...extraIssues];
+        const errorCount = issues.filter(i => i.severity === "error").length;
+        const warningCount = issues.filter(i => i.severity === "warning").length;
+        return {
+            ...base,
+            ok: errorCount === 0,
+            errorCount,
+            warningCount,
+            issues,
+        };
     }
 
     lintAll(): WorkspaceLintReport {

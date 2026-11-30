@@ -314,11 +314,15 @@ function toNumber(v: EvalValue): number {
     return n;
 }
 
+export type CustomFormulaFn = (args: EvalValue[]) => EvalValue;
+
 export interface FormulaEvaluatorOptions {
     /** Map of sheet display names or IDs to SheetUnit instances for cross-sheet formulas (e.g. `Sheet2!B2`, `'피벗 요약'!C5`). */
     sheets?: Record<string, SheetUnit>;
     /** Optional named ranges map (case-insensitive, e.g. `{ Q4_REVENUE: "B2:B4", TAX_RATE: "E1" }`). */
     namedRanges?: Record<string, string>;
+    /** Optional custom formula functions registered by SDK plugins (case-insensitive, e.g. `{ MARGIN: ([rev, cost]) => ... }`). */
+    customFunctions?: Record<string, CustomFormulaFn>;
     /** Internal shared cycle-detection set across linked evaluators. */
     sharedVisiting?: Set<string>;
     /** Internal shared child evaluator cache across linked sheets. */
@@ -390,6 +394,7 @@ export class SafeFormulaEvaluator {
     private readonly unit: SheetUnit;
     private readonly sheets: Record<string, SheetUnit>;
     private readonly namedRanges: Record<string, string>;
+    private readonly customFunctions: Record<string, CustomFormulaFn>;
     private readonly cache = new Map<string, EvalValue>();
     private readonly visiting: Set<string>;
     private readonly evaluators: Map<SheetUnit, SafeFormulaEvaluator>;
@@ -401,6 +406,12 @@ export class SafeFormulaEvaluator {
         if (options.namedRanges) {
             for (const [k, v] of Object.entries(options.namedRanges)) {
                 this.namedRanges[k.trim().toUpperCase()] = v.trim();
+            }
+        }
+        this.customFunctions = {};
+        if (options.customFunctions) {
+            for (const [k, fn] of Object.entries(options.customFunctions)) {
+                this.customFunctions[k.trim().toUpperCase()] = fn;
             }
         }
         this.visiting = options.sharedVisiting ?? new Set<string>();
@@ -428,6 +439,7 @@ export class SafeFormulaEvaluator {
         if (!child) {
             child = new SafeFormulaEvaluator(target, {
                 sheets: this.sheets,
+                customFunctions: this.customFunctions,
                 sharedVisiting: this.visiting,
                 sharedEvaluators: this.evaluators,
             });
@@ -828,8 +840,20 @@ export class SafeFormulaEvaluator {
                         const chartType = node.args[1] && String(this.evalNode(node.args[1]) ?? "").toLowerCase() === "bar" ? "bar" : "line";
                         return `__SPARKLINE__:${chartType}:${nums.join(",")}`;
                     }
-                    default:
+                    default: {
+                        const custom = this.customFunctions[node.fn];
+                        if (custom) {
+                            const evaluatedArgs = this.collectAllValues(node.args);
+                            try {
+                                const res = custom(evaluatedArgs);
+                                return res ?? null;
+                            } catch (err) {
+                                if (err instanceof FormulaError) throw err;
+                                throw new FormulaError("#VALUE!");
+                            }
+                        }
                         throw new FormulaError("#NAME?");
+                    }
                 }
             }
         }

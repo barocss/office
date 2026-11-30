@@ -1,5 +1,20 @@
 # @barocss/office-slide
 
+## 0.4.0
+
+### Minor Changes
+
+- Univer 1.0 Next Wave (`0.4.0`):
+  
+  - **OfficeSDK Plugin / Extension Hooks API (`office.use(plugin)`)**: register custom spreadsheet formula functions (`SafeFormulaEvaluator` `customFunctions` support), custom domain lint rules, custom AI/MCP tools (`listPluginTools()` / `invokePluginTool()`), and lifecycle `setup` hooks.
+  - **Univer Boards-style CRDT Infinite Whiteboard & Mindmap (`/board/:id`)**: full-bleed infinite dot-grid canvas with sticky notes, mindmap nodes, collision-aware child branching, live curved Bezier magnetic connectors, resize/recolor mini-bar, and full CRDT undo/redo.
+  - **Official Site GitHub Pages Deployment Workflow**: added `.github/workflows/deploy-site.yml` with `VITE_BASE_PATH` SPA routing (`404.html` fallback) and updated Landing Site showcasing all 4 editors (`Docs`, `Sheets (+Bases)`, `Slides`, `Boards`) and `office.use(plugin)`.
+
+### Patch Changes
+
+- Updated dependencies
+  - @barocss/office-core@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes
