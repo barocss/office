@@ -1,6 +1,6 @@
-import {AIWorkspaceHarness} from "@doc-office/ai-harness";
-import type {EditProposal} from "@doc-office/ai-harness";
-import {extractNodeText} from "@doc-office/view-doc";
+import {AIWorkspaceHarness} from "@barocss/office-ai-harness";
+import type {EditProposal} from "@barocss/office-ai-harness";
+import {extractNodeText} from "@barocss/office-doc";
 
 export interface AgentTraceEntry {
     id: string;

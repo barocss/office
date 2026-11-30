@@ -6,8 +6,8 @@ import {
     moveCursorHorizontal,
     moveCursorVertical,
     paginateBlocks,
-} from "@doc-office/view-doc";
-import {DocUnit, Workspace} from "@doc-office/workspace-core";
+} from "@barocss/office-doc";
+import {DocUnit, Workspace} from "@barocss/office-core";
 
 test("cursor navigation and multi-block range text extraction work on doc-sync models", () => {
     const ws = new Workspace({actor: "nav-user"});

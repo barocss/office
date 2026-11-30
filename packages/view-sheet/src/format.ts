@@ -1,4 +1,4 @@
-import type {SheetUnit} from "@doc-office/workspace-core";
+import type {SheetUnit} from "@barocss/office-core";
 import {colIndexToLabel, colLabelToIndex} from "./formula.js";
 import type {EvalValue} from "./formula.js";
 

@@ -1,25 +1,52 @@
 {
-  "name": "@doc-office/sdk",
+  "name": "@barocss/office-sdk",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     }
   },
   "scripts": {
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "prepack": "node ../../scripts/build-packages.mjs sdk"
   },
   "dependencies": {
-    "@barocss/doc-sync": "file:../../../doc-sync/packages/doc-sync",
-    "@doc-office/schemas": "*",
-    "@doc-office/view-doc": "*",
-    "@doc-office/view-sheet": "*",
-    "@doc-office/view-slide": "*",
-    "@doc-office/workspace-core": "*"
+    "@barocss/doc-sync": "^0.1.0",
+    "@barocss/office-schemas": "^0.1.0",
+    "@barocss/office-doc": "^0.1.0",
+    "@barocss/office-sheet": "^0.1.0",
+    "@barocss/office-slide": "^0.1.0",
+    "@barocss/office-core": "^0.1.0"
+  },
+  "license": "MIT",
+  "description": "Office SDK, document linting, isolated worktrees, SVG previews, and CLI.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/barocss/office.git",
+    "directory": "packages/sdk"
+  },
+  "homepage": "https://github.com/barocss/office#readme",
+  "bugs": {
+    "url": "https://github.com/barocss/office/issues"
+  },
+  "bin": {
+    "office": "./dist/cli.js"
   }
 }

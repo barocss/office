@@ -1,6 +1,6 @@
 import type {ModelPath} from "@barocss/doc-sync";
 import type {BotActivity, BotCharacter, BotExpression} from "@barocss/doc-sync/sync";
-import type {DocUnit} from "@doc-office/workspace-core";
+import type {DocUnit} from "@barocss/office-core";
 
 export interface AgentProfile {
     name: string;

@@ -14,7 +14,7 @@ import {
     WORKSPACE_META_SCHEMA_VERSION,
     schemaVersionForUnitKind,
     treeSchemaForUnitKind,
-} from "@doc-office/schemas";
+} from "@barocss/office-schemas";
 
 test("all office schemas pass doc-sync validation and have deterministic versions", () => {
     checkSchema(OFFICE_DOC_SCHEMA);

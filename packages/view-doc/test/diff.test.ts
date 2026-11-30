@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {computeProposalDiff, diffInlineText} from "@doc-office/view-doc";
-import {DocUnit, Workspace} from "@doc-office/workspace-core";
+import {computeProposalDiff, diffInlineText} from "@barocss/office-doc";
+import {DocUnit, Workspace} from "@barocss/office-core";
 
 test("diffInlineText highlights minimal changed span", () => {
     const segs = diffInlineText("Hello world!", "Hello AI world!");

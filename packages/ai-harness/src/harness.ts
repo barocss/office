@@ -6,14 +6,14 @@ import type {
     SparseRange,
     SparseRangeEntry,
 } from "@barocss/doc-sync";
-import type {OfficeUnitMeta} from "@doc-office/schemas";
-import {DocUnit, SheetUnit} from "@doc-office/workspace-core";
+import type {OfficeUnitMeta} from "@barocss/office-schemas";
+import {DocUnit, SheetUnit} from "@barocss/office-core";
 import type {
     PreviewEditsResult,
     SheetCellPreview,
     UnitRevisionBase,
     Workspace,
-} from "@doc-office/workspace-core";
+} from "@barocss/office-core";
 import {AgentPresenceController} from "./presence.js";
 import type {AgentProfile} from "./presence.js";
 import {ProposalManager} from "./proposal.js";

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {StructuralSheet} from "@barocss/doc-sync";
 import type {StructuralSheetOp} from "@barocss/doc-sync";
-import {OFFICE_SHEET_SCHEMA} from "@doc-office/schemas";
+import {OFFICE_SHEET_SCHEMA} from "@barocss/office-schemas";
 
 export interface SheetRoom {
     readonly id: string;

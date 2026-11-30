@@ -2,6 +2,36 @@
 
 다른 AI/개발자가 바로 이어받을 수 있도록 현재 상태·결정사항·남은 작업을 정리한 문서입니다.
 
+## 이어받은 작업 현황 (2026-11-30)
+
+이 절은 아래 최초 인계 기록보다 우선한다. npm 공개 여부는 레지스트리에서 다시 확인한다.
+
+- Office의 7개 공개 이름을 확정해 적용했다: `@barocss/office-schemas`, `office-core`, `office-ai-harness`, `office-doc`, `office-sheet`, `office-slide`, `office-sdk` (모두 `@barocss/` 스코프).
+- 모든 공개 패키지는 `0.1.0`, MIT, ESM, `dist` JavaScript·타입 선언·README·LICENSE·CHANGELOG를 포함한다. 앱 2개는 private이다. SDK bin은 `office`다.
+- Office 소스·테스트 import와 내부 의존성을 새 이름으로 바꿨다. 내부 패키지와 doc-sync 의존성은 `^0.1.0`이다. `file:` 의존성을 제거했다.
+- Changesets와 `.github/workflows/npm-release.yml`, `npm-oidc-preflight.yml`, `scripts/check-package-artifacts.mjs`를 추가했다. 발행은 수동 `publish=true` 및 main에서만 실행된다. 검증한 tarball 자체를 발행한다. OIDC 발급 검사는 npm 측 Trusted Publisher 설정 완료를 뜻하지 않는다.
+- 패키지 prepack은 대상과 내부 의존성을 순서대로 다시 빌드한다. 포함되지 않은 src를 가리키던 declaration map은 제거했다. JavaScript map은 소스를 내장한다.
+- doc-sync의 `check:release`는 현재 공개 버전 기준 리허설로 수정했다. 격리 복사본에서 Slate만 다음 patch로 변경하며, 원본 manifest·lock과 앱 private/version을 유지하는지 검사한다.
+
+검증:
+- Office: 패키지 빌드, 루트 타입 검사, 웹 TSX 타입 검사, 테스트 23개, 웹 빌드, README 예제 7개 통과. 웹의 기존 약 904KB 청크 경고는 남아 있다.
+- Office tarball: 7개 실제 npm pack, 저장소 밖 설치, 공개 API 편집·lint·SVG·worktree 격리/병합, CLI, strict NodeNext 타입 검사 통과. Node 24.22.1과 Node 22.19.0 소비자를 확인했다. 보고서: `output/package-artifacts/report.json`.
+- doc-sync: 타입 검사, 전체 테스트(2,503 통과 / 2 건너뜀 / 실패 0), tarball 소비자 12/12, 릴리스 리허설 통과. 로그: `../doc-sync/output/release-preparation/logs/`.
+- Office workflow YAML·shell 구문 통과. 모의 명령으로 발행 순서, 패키지 필터, 잘못된 필터 거부, E401 중단, 기존 버전 skip을 확인했다. 실제 발행은 이 모의 검사에 포함되지 않는다.
+- 기본 PATH의 Node 18/npm은 사용할 수 없다. `export PATH=/Users/user/.nvm/versions/node/v24.22.1/bin:$PATH`를 먼저 실행한다.
+
+공개 설치 전 주의:
+- 최초 Office lock은 미발행 doc-sync의 실제 tarball integrity와 예정된 npm URL로 생성했다. 실제 발행 후 공개 registry integrity 일치를 확인했고, 새 캐시를 사용한 Office 루트 `npm ci`도 통과했다. npm 기본 정책이 일부 설치 스크립트를 차단한 점은 `output/package-artifacts/root-public-ci.json`에 기록했다.
+- 사용한 코어 tarball은 `/tmp/barocss-doc-sync-0.1.0.tgz`와 `../doc-sync/output/binding-packages/barocss-doc-sync-0.1.0.tgz`이며 바이트가 같다. 실제 발행 후 registry integrity와 lock을 비교한다.
+- npm 로그인과 발행 추가 인증은 사용자가 완료했다. doc-sync 10개와 Office 7개의 원본 검증 tarball 발행 명령이 모두 성공했다. 정확한 공개 `0.1.0` 버전과 registry integrity를 17개 모두 확인했다. npm이 처음 반환하는 `0.0.0-stage`는 실제 발행 완료로 간주하지 않는다.
+- doc-sync 코어는 인증 없음·새 캐시·저장소 밖 공개 설치를 확인했고, root 및 공개 subpath 9개 import와 LocalClient edit/undo/redo도 통과했다. 보고서: `../doc-sync/output/release-preparation/public-core-install.json`. 전체 doc-sync와 Office 공개 소비자 설치는 일반 packument 경로의 음성 캐시 전파를 기다리며 검증 중이다.
+- Trusted Publisher 17개 연결과 `npm publish` 권한은 사용자가 승인했다. 저장 완료: doc-sync, doc-sync-prosemirror, doc-sync-slate, doc-sync-lexical, doc-sync-presence-ui, doc-sync-tiptap, doc-sync-presence-react. 다음은 doc-sync-presence-vue의 2FA 화면이다. 나머지 10개 연결은 저장 전이다.
+- 새 Trusted Publisher는 **저장 후 2일 안에 첫 CI 발행이 필요**하다. 현재 연결은 Pending validation이며, 이미 발행한 0.1.0을 다시 발행할 수 없다. 다음 실제 변경 릴리스에서 검증한다. 만료 후에는 연결을 다시 생성해야 한다. 설정 검증만을 위한 무의미한 patch 버전은 만들지 않았다.
+- 발행 없는 doc-sync GitHub 검증은 성공했다: https://github.com/barocss/doc-sync/actions/runs/46385587827.
+- doc-sync 릴리스 리허설 수정은 `codex/npm-release-preparation-20261130`에 push했고, draft PR은 https://github.com/barocss/doc-sync/pull/36 이다. Office는 같은 이름의 작업 브랜치를 사용한다. main에 아직 합치지 않았다.
+
+작업 기록: `.dev/plans/npm-release-20261130/brief.md`. 모바일 화면 검사는 실행하지 않았다.
+
 ## 1. 프로젝트 요약
 
 - **DocOffice (`barocss/office`)**: `@barocss/doc-sync` CRDT 위에 만든 AI-First 오피스 스위트 (Docs / Sheets / Slides).

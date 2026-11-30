@@ -1,20 +1,46 @@
 {
-  "name": "@doc-office/ai-harness",
+  "name": "@barocss/office-ai-harness",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     }
   },
   "scripts": {
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "prepack": "node ../../scripts/build-packages.mjs ai-harness"
   },
   "dependencies": {
-    "@barocss/doc-sync": "file:../../../doc-sync/packages/doc-sync",
-    "@doc-office/schemas": "*",
-    "@doc-office/workspace-core": "*"
+    "@barocss/doc-sync": "^0.1.0",
+    "@barocss/office-schemas": "^0.1.0",
+    "@barocss/office-core": "^0.1.0"
+  },
+  "license": "MIT",
+  "description": "Office edit proposals, bounded reads, previews, and AI tool execution.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/barocss/office.git",
+    "directory": "packages/ai-harness"
+  },
+  "homepage": "https://github.com/barocss/office#readme",
+  "bugs": {
+    "url": "https://github.com/barocss/office/issues"
   }
 }

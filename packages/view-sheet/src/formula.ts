@@ -1,4 +1,4 @@
-import type {SheetUnit} from "@doc-office/workspace-core";
+import type {SheetUnit} from "@barocss/office-core";
 
 export type EvalValue = number | string | boolean | null;
 

@@ -1,19 +1,45 @@
 {
-  "name": "@doc-office/workspace-core",
+  "name": "@barocss/office-core",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     }
   },
   "scripts": {
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "prepack": "node ../../scripts/build-packages.mjs workspace-core"
   },
   "dependencies": {
-    "@barocss/doc-sync": "file:../../../doc-sync/packages/doc-sync",
-    "@doc-office/schemas": "*"
+    "@barocss/doc-sync": "^0.1.0",
+    "@barocss/office-schemas": "^0.1.0"
+  },
+  "license": "MIT",
+  "description": "Office workspaces, document units, and local and sync transports.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/barocss/office.git",
+    "directory": "packages/workspace-core"
+  },
+  "homepage": "https://github.com/barocss/office#readme",
+  "bugs": {
+    "url": "https://github.com/barocss/office/issues"
   }
 }

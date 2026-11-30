@@ -10,8 +10,8 @@ import {
     sheetsToXlsxBytes,
     shiftFormulaReferences,
     xlsxBytesToCellPatches,
-} from "@doc-office/view-sheet";
-import {SheetUnit, Workspace} from "@doc-office/workspace-core";
+} from "@barocss/office-sheet";
+import {SheetUnit, Workspace} from "@barocss/office-core";
 
 test("SafeFormulaEvaluator computes SUM, AVERAGE, MAX, MIN, COUNT, IF, and arithmetic safely", () => {
     const ws = new Workspace({actor: "sheet-tester"});

@@ -6,7 +6,7 @@ import {
     extractNodeText,
     extractOutline,
     findTextMatches,
-} from "@doc-office/view-doc";
+} from "@barocss/office-doc";
 import {
     SafeFormulaEvaluator,
     colIndexToLabel,
@@ -14,8 +14,8 @@ import {
     parseCellRef,
     sheetToCsv,
     sheetsToXlsxBytes,
-} from "@doc-office/view-sheet";
-import type {EvalValue} from "@doc-office/view-sheet";
+} from "@barocss/office-sheet";
+import type {EvalValue} from "@barocss/office-sheet";
 import {
     addShape,
     addTextBox,
@@ -28,9 +28,9 @@ import {
     updateObjectFrame,
     updateShapeStyle,
     updateTextBoxContent,
-} from "@doc-office/view-slide";
-import type {SlideTemplateId, SlideView} from "@doc-office/view-slide";
-import {DocUnit, SheetUnit, Workspace} from "@doc-office/workspace-core";
+} from "@barocss/office-slide";
+import type {SlideTemplateId, SlideView} from "@barocss/office-slide";
+import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
 import type {UnitLintReport, WorkspaceLintReport} from "./lint.js";
 import {renderDocUnitSvg, renderSheetUnitSvg, renderSlideUnitSvg, renderUnitPreview} from "./render.js";

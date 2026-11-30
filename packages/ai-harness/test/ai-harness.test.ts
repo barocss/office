@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {AI_TOOL_DEFINITIONS, AIWorkspaceHarness} from "@doc-office/ai-harness";
-import {DocUnit, InMemoryHubRegistry, SheetUnit, Workspace} from "@doc-office/workspace-core";
+import {AI_TOOL_DEFINITIONS, AIWorkspaceHarness} from "@barocss/office-ai-harness";
+import {DocUnit, InMemoryHubRegistry, SheetUnit, Workspace} from "@barocss/office-core";
 
 const flush = () => new Promise<void>(resolve => setTimeout(resolve, 10));
 

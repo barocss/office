@@ -17,11 +17,11 @@ import {
     Wand2,
     X,
 } from "lucide-react";
-import {AIWorkspaceHarness} from "@doc-office/ai-harness";
-import type {EditProposal} from "@doc-office/ai-harness";
-import {createOffice} from "@doc-office/sdk";
-import type {UnitLintReport, UnitVisualPreview, WorktreeDiffReport} from "@doc-office/sdk";
-import {appendSlide, createShapeNode, createTextBoxNode} from "@doc-office/view-slide";
+import {AIWorkspaceHarness} from "@barocss/office-ai-harness";
+import type {EditProposal} from "@barocss/office-ai-harness";
+import {createOffice} from "@barocss/office-sdk";
+import type {UnitLintReport, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
+import {appendSlide, createShapeNode, createTextBoxNode} from "@barocss/office-slide";
 import {
     BrowserLocalStorageAdapter,
     DocUnit,
@@ -29,7 +29,7 @@ import {
     InMemoryHubRegistry,
     SheetUnit,
     Workspace,
-} from "@doc-office/workspace-core";
+} from "@barocss/office-core";
 import {DocStage} from "./components/DocStage.tsx";
 import {SheetStage} from "./components/SheetStage.tsx";
 import {SlideStage} from "./components/SlideStage.tsx";

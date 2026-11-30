@@ -1,8 +1,8 @@
 import type {NodeJSON} from "@barocss/doc-sync";
-import {computeProposalDiff} from "@doc-office/view-doc";
-import {SafeFormulaEvaluator, colIndexToLabel} from "@doc-office/view-sheet";
-import {extractSlideDeck} from "@doc-office/view-slide";
-import {DocUnit, SheetUnit, Workspace} from "@doc-office/workspace-core";
+import {computeProposalDiff} from "@barocss/office-doc";
+import {SafeFormulaEvaluator, colIndexToLabel} from "@barocss/office-sheet";
+import {extractSlideDeck} from "@barocss/office-slide";
+import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import {OfficeSDK} from "./facade.js";
 import type {WorkspaceLintReport} from "./lint.js";
 

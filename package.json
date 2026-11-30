@@ -28,11 +28,17 @@
     "pretest": "npm run build",
     "pretypecheck": "npm run build",
     "predev:web": "npm run build",
-    "prebuild:web": "npm run build"
+    "prebuild:web": "npm run build",
+    "changeset": "changeset",
+    "release:status": "changeset status",
+    "release:version": "changeset version",
+    "check:packages": "npm run build && node scripts/check-package-artifacts.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
     "esbuild": "^0.28.2",
-    "typescript": "^5.8.3"
-  }
+    "typescript": "^5.8.3",
+    "@changesets/cli": "3.0.3"
+  },
+  "license": "MIT"
 }

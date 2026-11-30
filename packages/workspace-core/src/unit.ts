@@ -28,8 +28,8 @@ import {
     OFFICE_SHEET_SCHEMA_VERSION,
     schemaVersionForUnitKind,
     treeSchemaForUnitKind,
-} from "@doc-office/schemas";
-import type {OfficeUnitKind} from "@doc-office/schemas";
+} from "@barocss/office-schemas";
+import type {OfficeUnitKind} from "@barocss/office-schemas";
 
 export interface UnitRevisionBase {
     unitId: string;

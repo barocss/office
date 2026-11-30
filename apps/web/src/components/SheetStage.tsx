@@ -33,7 +33,7 @@ import {
     X,
 } from "lucide-react";
 import type {SparseCellPatch, StructuralSheetOp} from "@barocss/doc-sync";
-import type {EditProposal} from "@doc-office/ai-harness";
+import type {EditProposal} from "@barocss/office-ai-harness";
 import {
     SafeFormulaEvaluator,
     colIndexToLabel,
@@ -43,9 +43,9 @@ import {
     sheetsToXlsxBytes,
     shiftFormulaReferences,
     xlsxBytesToCellPatches,
-} from "@doc-office/view-sheet";
-import type {CellCoord, NumberFormatPreset} from "@doc-office/view-sheet";
-import {SheetUnit} from "@doc-office/workspace-core";
+} from "@barocss/office-sheet";
+import type {CellCoord, NumberFormatPreset} from "@barocss/office-sheet";
+import {SheetUnit} from "@barocss/office-core";
 
 interface SheetStageProps {
     unit: SheetUnit;

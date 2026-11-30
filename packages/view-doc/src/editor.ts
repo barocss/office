@@ -1,5 +1,5 @@
 import type {EditOp, Marks, ModelPath, NodeJSON, Run} from "@barocss/doc-sync";
-import type {DocUnit} from "@doc-office/workspace-core";
+import type {DocUnit} from "@barocss/office-core";
 import {extractNodeText} from "./diff.js";
 import {documentToDocxBytes, docxBytesToDocumentNodes} from "./docx.js";
 import {extractOutline, findTextMatches, markdownToDocumentNodes} from "./export.js";

@@ -1,11 +1,11 @@
 import type {NodeJSON} from "@barocss/doc-sync";
-import {extractNodeText} from "@doc-office/view-doc";
-import {SafeFormulaEvaluator, colIndexToLabel, formatCellValue} from "@doc-office/view-sheet";
-import type {NumberFormatPreset} from "@doc-office/view-sheet";
-import {extractSlideDeck} from "@doc-office/view-slide";
-import type {SlideObjectView} from "@doc-office/view-slide";
-import {DocUnit, SheetUnit} from "@doc-office/workspace-core";
-import type {Workspace} from "@doc-office/workspace-core";
+import {extractNodeText} from "@barocss/office-doc";
+import {SafeFormulaEvaluator, colIndexToLabel, formatCellValue} from "@barocss/office-sheet";
+import type {NumberFormatPreset} from "@barocss/office-sheet";
+import {extractSlideDeck} from "@barocss/office-slide";
+import type {SlideObjectView} from "@barocss/office-slide";
+import {DocUnit, SheetUnit} from "@barocss/office-core";
+import type {Workspace} from "@barocss/office-core";
 import {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
 import type {UnitLintReport} from "./lint.js";
 

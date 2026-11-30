@@ -1,5 +1,5 @@
 import type {SparseCellPatch} from "@barocss/doc-sync";
-import type {SheetUnit} from "@doc-office/workspace-core";
+import type {SheetUnit} from "@barocss/office-core";
 import {colIndexToLabel, parseCellRef} from "./formula.js";
 
 // ── Minimal Pure-TS ZIP (STORE write + STORE/DEFLATE-RAW read) ───────────
