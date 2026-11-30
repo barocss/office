@@ -15,11 +15,26 @@ export type SlideAlignMode = "left" | "center" | "right" | "top" | "middle" | "b
 export type SlideTransitionKind = "none" | "fade" | "slide" | "zoom";
 export type SlideTemplateId = "blank" | "title" | "two-column" | "comparison" | "kpi";
 
+export type SlideChartKind = "bar" | "line" | "pie";
+
+export interface SlideChartDatum {
+    label: string;
+    value: number;
+}
+
+export interface SpacingGuide {
+    axis: "x" | "y";
+    from: number;
+    to: number;
+    cross: number;
+    dist: number;
+}
+
 export interface SlideObjectView {
     /** Stable model path inside the DocUnit root (e.g. [slideChildIdx, objChildIdx]). */
     path: number[];
     id: string;
-    type: "text-box" | "shape" | "image" | "chart";
+    type: "text-box" | "shape" | "image" | "chart" | "table";
     frame: SlideFrame;
     text?: string;
     label?: string;
@@ -35,10 +50,18 @@ export interface SlideObjectView {
     opacity?: number;
     radius?: number;
     groupId?: string;
+    fromId?: string;
+    toId?: string;
     locked?: boolean;
     hidden?: boolean;
     src?: string;
     alt?: string;
+    chartKind?: SlideChartKind;
+    chartTitle?: string;
+    chartData?: SlideChartDatum[];
+    accentColor?: string;
+    tableRows?: string[][];
+    headerFill?: string;
 }
 
 export interface SlideView {
@@ -62,6 +85,7 @@ export interface SnapResult {
     y: number;
     guidesX: number[];
     guidesY: number[];
+    spacings: SpacingGuide[];
 }
 
 function readNodeText(node: NodeJSON | undefined): string {
@@ -131,9 +155,51 @@ export function extractSlideDeck(unit: DocUnit): SlideView[] {
                 child.type === "text-box" ||
                 child.type === "shape" ||
                 child.type === "image" ||
-                child.type === "chart"
+                child.type === "chart" ||
+                child.type === "table"
             ) {
                 const path = [rootIdx, objIdx];
+                let chartData: SlideChartDatum[] | undefined;
+                if (child.type === "chart") {
+                    try {
+                        const parsed = typeof child.attrs?.dataJson === "string" && child.attrs.dataJson
+                            ? JSON.parse(child.attrs.dataJson)
+                            : null;
+                        if (Array.isArray(parsed)) {
+                            chartData = parsed
+                                .filter((d): d is SlideChartDatum => Boolean(d && typeof d.label === "string" && typeof d.value === "number"));
+                        }
+                    } catch {
+                        chartData = undefined;
+                    }
+                    if (!chartData || chartData.length === 0) {
+                        chartData = [
+                            {label: "Docs", value: 48},
+                            {label: "Sheets", value: 35},
+                            {label: "Sync", value: 62},
+                        ];
+                    }
+                }
+                let tableRows: string[][] | undefined;
+                if (child.type === "table") {
+                    try {
+                        const parsed = typeof child.attrs?.rowsJson === "string" && child.attrs.rowsJson
+                            ? JSON.parse(child.attrs.rowsJson)
+                            : null;
+                        if (Array.isArray(parsed)) {
+                            tableRows = parsed.map(r => (Array.isArray(r) ? r.map(c => String(c ?? "")) : []));
+                        }
+                    } catch {
+                        tableRows = undefined;
+                    }
+                    if (!tableRows || tableRows.length === 0) {
+                        tableRows = [
+                            ["항목", "Q3", "Q4"],
+                            ["Docs", "42M", "48M"],
+                            ["Sheets", "30M", "35M"],
+                        ];
+                    }
+                }
                 objects.push({
                     path,
                     id: path.join("."),
@@ -156,10 +222,18 @@ export function extractSlideDeck(unit: DocUnit): SlideView[] {
                     opacity: typeof child.attrs?.opacity === "number" ? child.attrs.opacity : 100,
                     radius: typeof child.attrs?.radius === "number" ? child.attrs.radius : 12,
                     groupId: typeof child.attrs?.groupId === "string" ? child.attrs.groupId : "",
+                    fromId: typeof child.attrs?.fromId === "string" ? child.attrs.fromId : "",
+                    toId: typeof child.attrs?.toId === "string" ? child.attrs.toId : "",
                     locked: child.attrs?.locked === true,
                     hidden: child.attrs?.hidden === true,
                     src: typeof child.attrs?.src === "string" ? child.attrs.src : undefined,
                     alt: typeof child.attrs?.alt === "string" ? child.attrs.alt : undefined,
+                    chartKind: child.type === "chart" ? ((child.attrs?.kind as SlideChartKind) ?? "bar") : undefined,
+                    chartTitle: child.type === "chart" && typeof child.attrs?.title === "string" ? child.attrs.title : undefined,
+                    chartData,
+                    accentColor: typeof child.attrs?.accentColor === "string" ? child.attrs.accentColor : undefined,
+                    tableRows,
+                    headerFill: typeof child.attrs?.headerFill === "string" ? child.attrs.headerFill : undefined,
                 });
             }
         }
@@ -770,10 +844,294 @@ export function snapFrameToGuides(
         }
     }
 
+    const spacings: SpacingGuide[] = [];
+    const finalX = Math.round(snappedX);
+    const finalY = Math.round(snappedY);
+
+    // Figma-style equal-spacing horizontal & vertical gap detection between siblings
+    const horizSiblings = siblings
+        .filter(s => s.frame.y < finalY + moving.height && s.frame.y + s.frame.height > finalY)
+        .sort((a, b) => a.frame.x - b.frame.x);
+    let leftNeighbor: SlideObjectView | null = null;
+    let rightNeighbor: SlideObjectView | null = null;
+    for (const s of horizSiblings) {
+        if (s.frame.x + s.frame.width <= finalX + threshold) leftNeighbor = s;
+        else if (!rightNeighbor && s.frame.x >= finalX + moving.width - threshold) rightNeighbor = s;
+    }
+    if (leftNeighbor && rightNeighbor) {
+        const leftEdge = leftNeighbor.frame.x + leftNeighbor.frame.width;
+        const rightEdge = rightNeighbor.frame.x;
+        const available = rightEdge - leftEdge - moving.width;
+        if (available >= 8) {
+            const idealX = leftEdge + available / 2;
+            if (Math.abs(finalX - idealX) <= threshold) {
+                snappedX = idealX;
+                const gap = Math.round(available / 2);
+                const cross = Math.round(finalY + moving.height / 2);
+                spacings.push(
+                    {axis: "x", from: leftEdge, to: Math.round(idealX), cross, dist: gap},
+                    {axis: "x", from: Math.round(idealX + moving.width), to: rightEdge, cross, dist: gap},
+                );
+            }
+        }
+    }
+
+    const vertSiblings = siblings
+        .filter(s => s.frame.x < finalX + moving.width && s.frame.x + s.frame.width > finalX)
+        .sort((a, b) => a.frame.y - b.frame.y);
+    let topNeighbor: SlideObjectView | null = null;
+    let bottomNeighbor: SlideObjectView | null = null;
+    for (const s of vertSiblings) {
+        if (s.frame.y + s.frame.height <= finalY + threshold) topNeighbor = s;
+        else if (!bottomNeighbor && s.frame.y >= finalY + moving.height - threshold) bottomNeighbor = s;
+    }
+    if (topNeighbor && bottomNeighbor) {
+        const topEdge = topNeighbor.frame.y + topNeighbor.frame.height;
+        const bottomEdge = bottomNeighbor.frame.y;
+        const available = bottomEdge - topEdge - moving.height;
+        if (available >= 8) {
+            const idealY = topEdge + available / 2;
+            if (Math.abs(finalY - idealY) <= threshold) {
+                snappedY = idealY;
+                const gap = Math.round(available / 2);
+                const cross = Math.round(finalX + moving.width / 2);
+                spacings.push(
+                    {axis: "y", from: topEdge, to: Math.round(idealY), cross, dist: gap},
+                    {axis: "y", from: Math.round(idealY + moving.height), to: bottomEdge, cross, dist: gap},
+                );
+            }
+        }
+    }
+
     return {
         x: Math.round(snappedX),
         y: Math.round(snappedY),
         guidesX: bestDx <= threshold ? guidesX : [],
         guidesY: bestDy <= threshold ? guidesY : [],
+        spacings,
     };
+}
+
+/**
+ * Computes an arrow connector frame spanning cleanly between the outer borders of two slide shapes.
+ */
+export function computeConnectorFrame(from: SlideFrame, to: SlideFrame, z = 4): SlideFrame {
+    const ax = from.x + from.width / 2;
+    const ay = from.y + from.height / 2;
+    const bx = to.x + to.width / 2;
+    const by = to.y + to.height / 2;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dist = Math.hypot(dx, dy) || 1;
+    const ux = dx / dist;
+    const uy = dy / dist;
+
+    // Intersect ray with rectangle half-extents + 6px breathing gap
+    const padA = Math.min(Math.abs(from.width / 2 / (ux || 1e-6)), Math.abs(from.height / 2 / (uy || 1e-6))) + 6;
+    const padB = Math.min(Math.abs(to.width / 2 / (ux || 1e-6)), Math.abs(to.height / 2 / (uy || 1e-6))) + 6;
+    const sx = ax + ux * Math.min(padA, dist * 0.42);
+    const sy = ay + uy * Math.min(padA, dist * 0.42);
+    const ex = bx - ux * Math.min(padB, dist * 0.42);
+    const ey = by - uy * Math.min(padB, dist * 0.42);
+
+    const len = Math.max(24, Math.round(Math.hypot(ex - sx, ey - sy)));
+    const midX = (sx + ex) / 2;
+    const midY = (sy + ey) / 2;
+    const h = 36;
+    const rotation = Math.round((Math.atan2(ey - sy, ex - sx) * 180) / Math.PI);
+
+    return {
+        x: Math.round(midX - len / 2),
+        y: Math.round(midY - h / 2),
+        width: len,
+        height: h,
+        rotation,
+        z,
+    };
+}
+
+/**
+ * Inserts a smart arrow connector linking two slide objects (`fromObj.id` -> `toObj.id`).
+ */
+export function connectSlideObjects(
+    unit: DocUnit,
+    slideRootIndex: number,
+    fromObj: SlideObjectView,
+    toObj: SlideObjectView,
+    stroke = "#4f46e5",
+): number[] {
+    const frame = computeConnectorFrame(fromObj.frame, toObj.frame, Math.max(fromObj.frame.z, toObj.frame.z) + 1);
+    const idx = slideInsertIndex(unit, slideRootIndex);
+    unit.edit([
+        {
+            op: "insert",
+            at: [slideRootIndex, idx],
+            content: [
+                {
+                    type: "shape",
+                    attrs: {
+                        kind: "arrow",
+                        frame,
+                        fill: stroke,
+                        stroke,
+                        strokeWidth: 3,
+                        fromId: fromObj.id,
+                        toId: toObj.id,
+                    },
+                },
+            ],
+        },
+    ]);
+    return [slideRootIndex, idx];
+}
+
+/**
+ * Recomputes CRDT frames of all smart connectors on a slide after connected objects move or resize.
+ */
+export function syncSlideConnectors(unit: DocUnit, slide: SlideView): number {
+    const byId = new Map(slide.objects.map(o => [o.id, o]));
+    let updated = 0;
+    for (const obj of slide.objects) {
+        if (obj.type !== "shape" || !obj.fromId || !obj.toId) continue;
+        const a = byId.get(obj.fromId);
+        const b = byId.get(obj.toId);
+        if (!a || !b) continue;
+        const nextFrame = computeConnectorFrame(a.frame, b.frame, obj.frame.z);
+        if (
+            nextFrame.x !== obj.frame.x ||
+            nextFrame.y !== obj.frame.y ||
+            nextFrame.width !== obj.frame.width ||
+            nextFrame.rotation !== obj.frame.rotation
+        ) {
+            updateObjectFrame(unit, obj.path, nextFrame);
+            updated++;
+        }
+    }
+    return updated;
+}
+
+/**
+ * Inserts a native live Chart object (bar / line / pie) onto a slide.
+ */
+export function addChart(
+    unit: DocUnit,
+    slideRootIndex: number,
+    options: {
+        kind?: SlideChartKind;
+        title?: string;
+        data?: SlideChartDatum[];
+        accentColor?: string;
+        frame?: Partial<SlideFrame>;
+    } = {},
+): number[] {
+    const idx = slideInsertIndex(unit, slideRootIndex);
+    const data = options.data ?? [
+        {label: "Docs", value: 48},
+        {label: "Sheets", value: 35},
+        {label: "Sync", value: 62},
+    ];
+    const frame: SlideFrame = {
+        x: options.frame?.x ?? 180,
+        y: options.frame?.y ?? 210,
+        width: options.frame?.width ?? 460,
+        height: options.frame?.height ?? 280,
+        rotation: options.frame?.rotation ?? 0,
+        z: options.frame?.z ?? idx + 4,
+    };
+    unit.edit([
+        {
+            op: "insert",
+            at: [slideRootIndex, idx],
+            content: [
+                {
+                    type: "chart",
+                    attrs: {
+                        kind: options.kind ?? "bar",
+                        title: options.title ?? "Q4 제품별 매출 (백만원)",
+                        dataJson: JSON.stringify(data),
+                        accentColor: options.accentColor ?? "#2563eb",
+                        frame,
+                        shadow: true,
+                    },
+                },
+            ],
+        },
+    ]);
+    return [slideRootIndex, idx];
+}
+
+export function updateSlideChart(
+    unit: DocUnit,
+    path: number[],
+    patch: {kind?: SlideChartKind; title?: string; data?: SlideChartDatum[]; accentColor?: string},
+): void {
+    const attrs: Record<string, unknown> = {};
+    if (patch.kind !== undefined) attrs.kind = patch.kind;
+    if (patch.title !== undefined) attrs.title = patch.title;
+    if (patch.data !== undefined) attrs.dataJson = JSON.stringify(patch.data);
+    if (patch.accentColor !== undefined) attrs.accentColor = patch.accentColor;
+    if (Object.keys(attrs).length === 0) return;
+    unit.edit([{op: "update", at: path, attrs}]);
+}
+
+/**
+ * Inserts a native inline-editable Data Table object onto a slide.
+ */
+export function addTable(
+    unit: DocUnit,
+    slideRootIndex: number,
+    options: {
+        rows?: string[][];
+        headerFill?: string;
+        accentColor?: string;
+        frame?: Partial<SlideFrame>;
+    } = {},
+): number[] {
+    const idx = slideInsertIndex(unit, slideRootIndex);
+    const rows = options.rows ?? [
+        ["제품군", "Q3 실적", "Q4 목표", "상태"],
+        ["Docs Word", "₩42M", "₩48M", "초과 달성"],
+        ["Sheets Canvas", "₩30M", "₩35M", "진행 중"],
+        ["Enterprise Sync", "₩51M", "₩62M", "초과 달성"],
+    ];
+    const frame: SlideFrame = {
+        x: options.frame?.x ?? 160,
+        y: options.frame?.y ?? 220,
+        width: options.frame?.width ?? 620,
+        height: options.frame?.height ?? 240,
+        rotation: options.frame?.rotation ?? 0,
+        z: options.frame?.z ?? idx + 4,
+    };
+    unit.edit([
+        {
+            op: "insert",
+            at: [slideRootIndex, idx],
+            content: [
+                {
+                    type: "table",
+                    attrs: {
+                        rowsJson: JSON.stringify(rows),
+                        headerFill: options.headerFill ?? "#eff6ff",
+                        accentColor: options.accentColor ?? "#1d4ed8",
+                        frame,
+                        shadow: true,
+                    },
+                },
+            ],
+        },
+    ]);
+    return [slideRootIndex, idx];
+}
+
+export function updateSlideTable(
+    unit: DocUnit,
+    path: number[],
+    patch: {rows?: string[][]; headerFill?: string; accentColor?: string},
+): void {
+    const attrs: Record<string, unknown> = {};
+    if (patch.rows !== undefined) attrs.rowsJson = JSON.stringify(patch.rows);
+    if (patch.headerFill !== undefined) attrs.headerFill = patch.headerFill;
+    if (patch.accentColor !== undefined) attrs.accentColor = patch.accentColor;
+    if (Object.keys(attrs).length === 0) return;
+    unit.edit([{op: "update", at: path, attrs}]);
 }

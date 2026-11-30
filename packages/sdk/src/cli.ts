@@ -1,53 +1,78 @@
 #!/usr/bin/env node
 /**
- * DocOffice Headless Agent CLI
- * Talk directly to a running DocOffice MCP/Sync server from any terminal or AI coding agent.
+ * @barocss/office-sdk Headless Agent CLI & Stdio MCP Server
  *
  * Usage:
- *   node packages/sdk/dist/cli.js list [--server http://127.0.0.1:5420]
- *   node packages/sdk/dist/cli.js read <unitId> [--server URL]
- *   node packages/sdk/dist/cli.js lint [unitId] [--server URL]
- *   node packages/sdk/dist/cli.js preview <unitId> [--worktree <id>] [--slide <idx>] [--lint-overlay] [--out <file.svg>]
- *   node packages/sdk/dist/cli.js worktree list|merge <id>|discard <id> [--server URL]
- *   node packages/sdk/dist/cli.js mcp <toolName> '<jsonArgs>' [--server URL]
+ *   office list [--server http://127.0.0.1:5420]
+ *   office read <unitId> [--server URL]
+ *   office lint [unitId] [--worktree <id>] [--server URL]
+ *   office sync-bindings [unitId] [--dry-run] [--worktree <id>] [--server URL]
+ *   office preview <unitId> [--worktree <id>] [--slide <idx>] [--lint-overlay] [--out <file.svg>]
+ *   office worktree list|merge <id> [--force]|discard <id> [--server URL]
+ *   office mcp <toolName> '<jsonArgs>' [--server URL]
+ *   office mcp-stdio [--server URL | --file ./workspace.json]
+ *   office init <workspace.json>
  */
 
 import {mkdirSync, writeFileSync} from "node:fs";
 import {dirname, resolve} from "node:path";
+import {OfficeStdioMcpHandler, attachStdioMcpTransport, loadWorkspaceFromFile, saveWorkspaceToFile} from "./mcp-stdio.js";
 
 interface CliFlags {
-    server: string;
+    server?: string;
+    file?: string;
     worktree?: string;
     slide?: number;
     lintOverlay: boolean;
+    dryRun: boolean;
+    force: boolean;
     out?: string;
     positional: string[];
 }
 
 function parseArgs(argv: string[]): CliFlags {
-    let server = process.env.DOC_OFFICE_SERVER ?? "http://127.0.0.1:5420";
+    let server: string | undefined = process.env.DOC_OFFICE_SERVER;
+    let file: string | undefined;
     let worktree: string | undefined;
     let slide: number | undefined;
     let lintOverlay = false;
+    let dryRun = false;
+    let force = false;
     let out: string | undefined;
     const positional: string[] = [];
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         if (arg === "--server" && argv[i + 1]) {
             server = argv[++i];
+        } else if (arg === "--file" && argv[i + 1]) {
+            file = argv[++i];
         } else if (arg === "--worktree" && argv[i + 1]) {
             worktree = argv[++i];
         } else if (arg === "--slide" && argv[i + 1]) {
             slide = Number.parseInt(argv[++i], 10) || 0;
         } else if (arg === "--lint-overlay") {
             lintOverlay = true;
+        } else if (arg === "--dry-run") {
+            dryRun = true;
+        } else if (arg === "--force") {
+            force = true;
         } else if (arg === "--out" && argv[i + 1]) {
             out = argv[++i];
         } else {
             positional.push(arg);
         }
     }
-    return {server: server.replace(/\/$/, ""), worktree, slide, lintOverlay, out, positional};
+    return {
+        server: server?.replace(/\/$/, ""),
+        file,
+        worktree,
+        slide,
+        lintOverlay,
+        dryRun,
+        force,
+        out,
+        positional,
+    };
 }
 
 async function callMcpTool(server: string, name: string, args: Record<string, unknown>): Promise<unknown> {
@@ -74,23 +99,30 @@ async function callMcpTool(server: string, name: string, args: Record<string, un
 
 async function main(): Promise<void> {
     const flags = parseArgs(process.argv.slice(2));
-    const {server, positional} = flags;
-    const [cmd, arg1, arg2] = positional;
+    const server = flags.server ?? "http://127.0.0.1:5420";
+    const [cmd, arg1, arg2] = flags.positional;
 
     if (!cmd || cmd === "help" || cmd === "--help") {
         console.log(
             [
-                "DocOffice Headless Agent CLI",
+                "@barocss/office-sdk — Headless AI Agent CLI & Stdio MCP Server",
                 "  list                                 List docs, sheets, and slides on the sync server",
+                "  search <query>                       Semantic search across Docs, Sheets, and Slides",
+                "  context                              Dump token-efficient AI Context Pack for the workspace",
+                "  doc-to-deck <docId> <slideId>        Auto-generate a Lint-verified Slide Deck from a Doc",
                 "  read <unitId>                        Read structured slice of a doc, sheet, or slide",
                 "  lint [unitId]                        Run Doc/Sheet/Slide Layout & Formula Linter",
+                "  sync-bindings [unitId] [--dry-run]   Sync live {{sheet!Cell}} bindings across Docs & Slides",
                 "  preview <unitId> [options]           Render headless SVG visual preview (Docs/Sheets/Slides)",
                 "  worktree list                        List pending AI Worktree drafts",
-                "  worktree merge <id>                  Merge a Worktree draft into live workspace",
+                "  worktree merge <id> [--force]        Merge a Worktree draft into live workspace",
                 "  worktree discard <id>                Discard a Worktree draft",
                 "  mcp <tool> '<json>'                  Call any DocOffice semantic MCP tool directly",
+                "  mcp-stdio [--server URL|--file PATH] Start a standard stdio MCP server (Claude/Codex/Cursor)",
+                "  init <workspace.json>                Initialize a portable standalone JSON workspace",
                 "Options:",
                 "  --server <url>                       Sync/MCP server URL (default: http://127.0.0.1:5420)",
+                "  --file <path.json>                   Standalone local workspace JSON for zero-server mcp-stdio",
                 "  --worktree <id>                      Target an isolated Worktree draft",
                 "  --slide <index>                      0-based slide index for Slides preview",
                 "  --lint-overlay                       Draw Lint bounding boxes & badges onto SVG preview",
@@ -100,8 +132,51 @@ async function main(): Promise<void> {
         return;
     }
 
+    if (cmd === "init") {
+        const target = arg1 || "office-workspace.json";
+        const ws = loadWorkspaceFromFile(target);
+        saveWorkspaceToFile(ws, target);
+        ws.dispose({discardHistory: true});
+        console.log(JSON.stringify({initialized: true, file: resolve(target)}, null, 2));
+        return;
+    }
+
+    if (cmd === "mcp-stdio") {
+        const handler = flags.file
+            ? new OfficeStdioMcpHandler({filePath: flags.file})
+            : new OfficeStdioMcpHandler({serverUrl: server});
+        attachStdioMcpTransport(handler, process.stdin, process.stdout);
+        return;
+    }
+
     if (cmd === "list") {
         const out = await callMcpTool(server, "workspace_list", {});
+        console.log(JSON.stringify(out, null, 2));
+        return;
+    }
+
+    if (cmd === "search") {
+        if (!arg1) throw new Error("Usage: search <query>");
+        const args: Record<string, unknown> = {query: arg1};
+        if (flags.worktree) args.worktreeId = flags.worktree;
+        const out = await callMcpTool(server, "office_search", args);
+        console.log(JSON.stringify(out, null, 2));
+        return;
+    }
+
+    if (cmd === "context") {
+        const args: Record<string, unknown> = {};
+        if (flags.worktree) args.worktreeId = flags.worktree;
+        const out = await callMcpTool(server, "office_context_pack", args);
+        console.log(JSON.stringify(out, null, 2));
+        return;
+    }
+
+    if (cmd === "doc-to-deck") {
+        if (!arg1 || !arg2) throw new Error("Usage: doc-to-deck <docUnitId> <slideUnitId>");
+        const args: Record<string, unknown> = {docUnitId: arg1, slideUnitId: arg2};
+        if (flags.worktree) args.worktreeId = flags.worktree;
+        const out = await callMcpTool(server, "slide_generate_from_doc", args);
         console.log(JSON.stringify(out, null, 2));
         return;
     }
@@ -120,6 +195,15 @@ async function main(): Promise<void> {
         const out = (await callMcpTool(server, "office_lint", args)) as {ok?: boolean};
         console.log(JSON.stringify(out, null, 2));
         if (out && out.ok === false) process.exitCode = 1;
+        return;
+    }
+
+    if (cmd === "sync-bindings") {
+        const args: Record<string, unknown> = {dryRun: flags.dryRun};
+        if (arg1) args.unitId = arg1;
+        if (flags.worktree) args.worktreeId = flags.worktree;
+        const out = await callMcpTool(server, "office_sync_bindings", args);
+        console.log(JSON.stringify(out, null, 2));
         return;
     }
 
@@ -175,7 +259,7 @@ async function main(): Promise<void> {
             return;
         }
         if (arg1 === "merge" && arg2) {
-            const out = await callMcpTool(server, "worktree_merge", {worktreeId: arg2});
+            const out = await callMcpTool(server, "worktree_merge", {worktreeId: arg2, force: flags.force});
             console.log(JSON.stringify(out, null, 2));
             return;
         }
@@ -184,7 +268,7 @@ async function main(): Promise<void> {
             console.log(JSON.stringify(out, null, 2));
             return;
         }
-        throw new Error("Usage: worktree list | worktree merge <id> | worktree discard <id>");
+        throw new Error("Usage: worktree list | worktree merge <id> [--force] | worktree discard <id>");
     }
 
     if (cmd === "mcp") {
@@ -199,6 +283,6 @@ async function main(): Promise<void> {
 }
 
 main().catch(err => {
-    console.error(`[doc-office-cli] ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`[barocss-office-cli] ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
 });

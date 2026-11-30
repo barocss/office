@@ -14,7 +14,7 @@ const frameAttr = (): AttrSpec => ({
     },
 });
 
-const slideObjects = ["paragraph", "text-box", "shape", "image", "chart", "object-group"];
+const slideObjects = ["paragraph", "text-box", "shape", "image", "chart", "table", "object-group"];
 
 /**
  * Structured presentation schema (DOM/SVG Phase 1, PixiJS-upgradable Phase 2).
@@ -64,6 +64,8 @@ export const OFFICE_SLIDE_SCHEMA: DocumentSchema = {
                 textAlign: {default: "left", values: ["left", "center", "right"]},
                 textColor: {default: "", pattern: "^(#[0-9a-fA-F]{6})?$"},
                 groupId: {default: ""},
+                fromId: {default: ""},
+                toId: {default: ""},
                 locked: {default: false, values: [false, true]},
                 hidden: {default: false, values: [false, true]},
                 shadow: {default: false, values: [false, true]},
@@ -83,6 +85,8 @@ export const OFFICE_SLIDE_SCHEMA: DocumentSchema = {
                 opacity: {default: 100, min: 10, max: 100},
                 radius: {default: 12, min: 0, max: 120},
                 groupId: {default: ""},
+                fromId: {default: ""},
+                toId: {default: ""},
                 locked: {default: false, values: [false, true]},
                 hidden: {default: false, values: [false, true]},
             },
@@ -94,6 +98,8 @@ export const OFFICE_SLIDE_SCHEMA: DocumentSchema = {
                 alt: {default: ""},
                 frame: frameAttr(),
                 groupId: {default: ""},
+                fromId: {default: ""},
+                toId: {default: ""},
                 locked: {default: false, values: [false, true]},
                 hidden: {default: false, values: [false, true]},
                 shadow: {default: false, values: [false, true]},
@@ -103,9 +109,29 @@ export const OFFICE_SLIDE_SCHEMA: DocumentSchema = {
             shape: "atom",
             attrs: {
                 kind: {default: "bar", values: ["bar", "line", "pie"]},
+                title: {default: ""},
+                dataJson: {default: ""},
+                accentColor: {default: "#2563eb", pattern: "^#[0-9a-fA-F]{6}$"},
                 sourceUnitId: {default: ""},
                 sourceRange: {default: ""},
                 frame: frameAttr(),
+                groupId: {default: ""},
+                locked: {default: false, values: [false, true]},
+                hidden: {default: false, values: [false, true]},
+                shadow: {default: false, values: [false, true]},
+            },
+        },
+        table: {
+            shape: "atom",
+            attrs: {
+                rowsJson: {default: ""},
+                headerFill: {default: "#eff6ff", pattern: "^#[0-9a-fA-F]{6}$"},
+                accentColor: {default: "#1d4ed8", pattern: "^#[0-9a-fA-F]{6}$"},
+                frame: frameAttr(),
+                groupId: {default: ""},
+                locked: {default: false, values: [false, true]},
+                hidden: {default: false, values: [false, true]},
+                shadow: {default: false, values: [false, true]},
             },
         },
         "object-group": {

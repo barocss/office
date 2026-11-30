@@ -1,5 +1,15 @@
 import type {EditOp, Marks, ModelPath, NodeJSON, Run} from "@barocss/doc-sync";
 import type {DocUnit} from "@barocss/office-core";
+import {
+    buildConvertBlockTypeEdits,
+    buildDeleteBlockEdits,
+    buildDuplicateBlockEdits,
+    buildMoveBlockEdits,
+    buildResolveSuggestionSpanEdits,
+    findContiguousLinkSpan,
+    findContiguousSuggestionSpan,
+} from "./block-ops.js";
+import type {LinkSpanInfo, SuggestionSpanInfo} from "./block-ops.js";
 import {extractNodeText} from "./diff.js";
 import {documentToDocxBytes, docxBytesToDocumentNodes} from "./docx.js";
 import {extractOutline, findTextMatches, markdownToDocumentNodes} from "./export.js";
@@ -125,12 +135,25 @@ function marksAtNode(node: NodeJSON | null, offset: number): Marks {
     if (!node?.runs?.length) return {};
     let pos = 0;
     const probe = Math.max(0, offset - 1);
-    for (const run of node.runs) {
-        const len = "text" in run ? run.text.length : 1;
-        if (probe >= pos && probe < pos + len) {
-            return "text" in run && run.marks ? {...run.marks} : {};
+    const flat: Array<{len: number; marks: Marks}> = [];
+    const visit = (runs: NonNullable<NodeJSON["runs"]>, inherited: Marks = {}) => {
+        for (const run of runs) {
+            if ("text" in run) {
+                flat.push({len: run.text.length, marks: {...inherited, ...(run.marks ?? {})}});
+            } else if (run.type === "link" && Array.isArray(run.runs)) {
+                const url = typeof run.attrs?.url === "string" ? run.attrs.url : "";
+                visit(run.runs, {...inherited, ...(url ? {link: url} : {})});
+            } else {
+                flat.push({len: 1, marks: {}});
+            }
         }
-        pos += len;
+    };
+    visit(node.runs);
+    for (const seg of flat) {
+        if (probe >= pos && probe < pos + seg.len) {
+            return {...seg.marks};
+        }
+        pos += seg.len;
     }
     return {};
 }
@@ -293,6 +316,12 @@ export class NativeDocEditor {
         startX: number;
         startWidths: number[];
         currentWidths: number[];
+    } | null = null;
+    private resizingFigure: {
+        blockIndex: number;
+        startX: number;
+        startWidth: number;
+        currentWidth: number;
     } | null = null;
     private anchorKey: string | null = null;
     private focusKey: string | null = null;
@@ -879,6 +908,10 @@ export class NativeDocEditor {
         if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
             const delta = e.key === "ArrowUp" ? -1 : 1;
+            if (e.altKey && !mod && this.editMode === "editing") {
+                this.moveActiveBlock(delta);
+                return;
+            }
             const next = moveCursorVertical(model, this.focusCursor, delta);
             if (e.shiftKey) this.setSelection(this.cursor, next);
             else this.setSelection(next);
@@ -1094,6 +1127,57 @@ export class NativeDocEditor {
             this.updateFigureImageWidth(blockIndex, width);
             return;
         }
+        if (target?.dataset.figureDrag !== undefined) {
+            e.preventDefault();
+            e.stopPropagation();
+            const blockIndex = Number(target.dataset.figureDrag ?? "0");
+            const figEl = target.closest<HTMLElement>("[data-figure-block]");
+            const imgEl = figEl?.querySelector<HTMLImageElement>(".doc-figure-img");
+            const startWidth = Math.round(imgEl?.getBoundingClientRect().width || 440);
+            this.selectedFigureIndex = blockIndex;
+            this.resizingFigure = {
+                blockIndex,
+                startX: e.clientX,
+                startWidth,
+                currentWidth: startWidth,
+            };
+            return;
+        }
+        if (target?.dataset.tableAddRow !== undefined) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.appendTableRow(Number(target.dataset.tableAddRow));
+            return;
+        }
+        if (target?.dataset.tableAddCol !== undefined) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.appendTableColumn(Number(target.dataset.tableAddCol));
+            return;
+        }
+        if (target?.dataset.codeCopyBlock !== undefined) {
+            e.preventDefault();
+            e.stopPropagation();
+            const idx = Number(target.dataset.codeCopyBlock);
+            const node = this.unit.readModel().children?.[idx];
+            const text = node ? extractNodeText(node) : "";
+            if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(text);
+            }
+            const orig = target.textContent ?? "복사";
+            target.textContent = "복사됨 ✓";
+            target.classList.add("copied");
+            window.setTimeout(() => {
+                if (target.isConnected) {
+                    target.textContent = orig;
+                    target.classList.remove("copied");
+                }
+            }, 1400);
+            return;
+        }
+        if (target?.closest("[data-code-lang-select]")) {
+            return; // Let native select dropdown open cleanly
+        }
         if (target?.dataset.figureDelete !== undefined) {
             e.preventDefault();
             const blockIndex = Number(target.dataset.figureDelete);
@@ -1169,6 +1253,19 @@ export class NativeDocEditor {
     };
 
     private handlePointerMove = (e: PointerEvent): void => {
+        if (this.resizingFigure) {
+            const dx = e.clientX - this.resizingFigure.startX;
+            const nextWidth = Math.max(120, Math.min(680, Math.round(this.resizingFigure.startWidth + dx)));
+            this.resizingFigure.currentWidth = nextWidth;
+            const figEl = this.surface.querySelector<HTMLElement>(
+                `[data-figure-block="${this.resizingFigure.blockIndex}"]`,
+            );
+            const imgEl = figEl?.querySelector<HTMLImageElement>(".doc-figure-img");
+            if (imgEl) imgEl.style.width = `${nextWidth}px`;
+            const pill = figEl?.querySelector<HTMLElement>(".doc-figure-size-pill");
+            if (pill) pill.textContent = `${nextWidth}px`;
+            return;
+        }
         if (this.resizingCol) {
             const dx = e.clientX - this.resizingCol.startX;
             const idx = this.resizingCol.colIndex;
@@ -1189,6 +1286,12 @@ export class NativeDocEditor {
     };
 
     private handlePointerUp = (): void => {
+        if (this.resizingFigure) {
+            const {blockIndex, currentWidth} = this.resizingFigure;
+            this.resizingFigure = null;
+            this.updateFigureImageWidth(blockIndex, currentWidth);
+            return;
+        }
         if (this.resizingCol) {
             const {tableIndex, currentWidths} = this.resizingCol;
             this.resizingCol = null;
@@ -1472,6 +1575,128 @@ export class NativeDocEditor {
             this.render();
         }
         this.focus();
+    }
+
+    /**
+     * Moves any top-level block from `fromIndex` to `toIndex` in CRDT document order.
+     */
+    moveBlock(fromIndex: number, toIndex: number): boolean {
+        if (this.editMode !== "editing") return false;
+        const model = this.unit.readModel();
+        const edits = buildMoveBlockEdits(model, fromIndex, toIndex);
+        if (edits.length === 0) return false;
+        this.unit.edit(edits);
+        const clampedTo = Math.max(0, Math.min((model.children?.length ?? 1) - 1, toIndex));
+        this.setSelection({blockIndex: clampedTo, offset: 0});
+        return true;
+    }
+
+    /**
+     * Moves the active top-level block up (-1) or down (+1) in CRDT document order (Alt+ArrowUp / Alt+ArrowDown).
+     */
+    moveActiveBlock(delta: -1 | 1): boolean {
+        if (this.editMode !== "editing" || this.isNestedActive()) return false;
+        const idx = this.cursor.blockIndex;
+        const prevOff = this.cursor.offset;
+        const ok = this.moveBlock(idx, idx + delta);
+        if (ok) this.setSelection({blockIndex: idx + delta, offset: prevOff});
+        return ok;
+    }
+
+    duplicateBlock(blockIndex: number): boolean {
+        if (this.editMode !== "editing") return false;
+        const model = this.unit.readModel();
+        const edits = buildDuplicateBlockEdits(model, blockIndex);
+        if (edits.length === 0) return false;
+        this.unit.edit(edits);
+        this.setSelection({blockIndex: blockIndex + 1, offset: 0});
+        this.focus();
+        return true;
+    }
+
+    deleteBlock(blockIndex: number): boolean {
+        if (this.editMode !== "editing") return false;
+        const model = this.unit.readModel();
+        const edits = buildDeleteBlockEdits(model, blockIndex);
+        if (edits.length === 0) return false;
+        this.unit.edit(edits);
+        const nextIdx = Math.max(0, Math.min(blockIndex, (model.children?.length ?? 1) - 2));
+        this.setSelection({blockIndex: nextIdx, offset: 0});
+        this.focus();
+        return true;
+    }
+
+    insertBlockBelow(blockIndex: number, type = "paragraph"): number {
+        const model = this.unit.readModel();
+        const insertAt = Math.max(0, Math.min(model.children?.length ?? 0, blockIndex + 1));
+        const node: NodeJSON = type === "code-block"
+            ? {type: "code-block", attrs: {language: "typescript"}, runs: []}
+            : {type, runs: []};
+        this.unit.edit([{op: "insert", at: [insertAt], content: [node]}]);
+        this.setSelection({blockIndex: insertAt, offset: 0});
+        this.focus();
+        return insertAt;
+    }
+
+    convertBlockType(blockIndex: number, targetType: string): boolean {
+        if (this.editMode === "viewing") return false;
+        const model = this.unit.readModel();
+        const edits = buildConvertBlockTypeEdits(model, blockIndex, targetType);
+        if (edits.length === 0) return false;
+        this.unit.edit(edits);
+        if (targetType === "callout" || targetType === "toggle") {
+            const afterModel = this.unit.readModel();
+            const actualIdx = afterModel.children?.[blockIndex]?.type === targetType
+                ? blockIndex
+                : (afterModel.children?.[blockIndex + 1]?.type === targetType ? blockIndex + 1 : blockIndex);
+            this.setNestedCaret([actualIdx, 0], 0);
+        } else {
+            this.setSelection({blockIndex, offset: 0});
+        }
+        this.focus();
+        return true;
+    }
+
+    getBlockType(blockIndex: number): string {
+        return this.unit.readModel().children?.[blockIndex]?.type ?? "paragraph";
+    }
+
+    setCodeBlockLanguage(blockIndex: number, language: string): void {
+        const model = this.unit.readModel();
+        const node = model.children?.[blockIndex];
+        if (node?.type !== "code-block") return;
+        this.unit.edit([{op: "update", at: [blockIndex], attrs: {language: language || "text"}}]);
+        this.render();
+    }
+
+    getSuggestionSpanAt(nodePath: number[], offset: number): SuggestionSpanInfo | null {
+        const node = nodeAtPath(this.unit.readModel(), nodePath);
+        return findContiguousSuggestionSpan(node, offset);
+    }
+
+    resolveSuggestionAt(nodePath: number[], offset: number, decision: "accept" | "reject"): boolean {
+        const model = this.unit.readModel();
+        const res = buildResolveSuggestionSpanEdits(model, nodePath, offset, decision);
+        if (!res || res.edits.length === 0) return false;
+        this.unit.edit(res.edits);
+        this.resolveAnchorsToCursor();
+        this.render();
+        this.focus();
+        return true;
+    }
+
+    getLinkSpanAt(nodePath: number[], offset: number): LinkSpanInfo | null {
+        const node = nodeAtPath(this.unit.readModel(), nodePath);
+        return findContiguousLinkSpan(node, offset);
+    }
+
+    updateLinkSpan(nodePath: number[], start: number, end: number, nextUrl: string): boolean {
+        if (this.editMode === "viewing" || end <= start) return false;
+        this.unit.edit([{op: "update", at: [...nodePath, start], length: end - start, attrs: {link: nextUrl.trim()}}]);
+        this.resolveAnchorsToCursor();
+        this.render();
+        this.focus();
+        return true;
     }
 
     /**
@@ -1845,6 +2070,41 @@ export class NativeDocEditor {
         this.render();
     }
 
+    appendTableRow(tableIndex: number): void {
+        const model = this.unit.readModel();
+        const tableNode = model.children?.[tableIndex];
+        if (tableNode?.type !== "table") return;
+        const rows = tableNode.children?.length ?? 0;
+        const cols = Math.max(1, tableNode.children?.[0]?.children?.length ?? 1);
+        const newRow: NodeJSON = {
+            type: "row",
+            children: Array.from({length: cols}, () => makeEmptyCell("")),
+        };
+        this.unit.edit([{op: "insert", at: [tableIndex, rows], content: [newRow]}]);
+        this.setNestedCaret([tableIndex, rows, 0, 0, 0], 0);
+        this.focus();
+    }
+
+    appendTableColumn(tableIndex: number): void {
+        const model = this.unit.readModel();
+        const tableNode = model.children?.[tableIndex];
+        if (tableNode?.type !== "table") return;
+        const rows = tableNode.children?.length ?? 0;
+        const cols = tableNode.children?.[0]?.children?.length ?? 0;
+        if (rows === 0) return;
+        const edits: EditOp[] = [];
+        for (let r = 0; r < rows; r++) {
+            edits.push({
+                op: "insert",
+                at: [tableIndex, r, cols],
+                content: [makeEmptyCell(r === 0 ? `열 ${cols + 1}` : "")],
+            });
+        }
+        this.unit.edit(edits);
+        this.setNestedCaret([tableIndex, 0, cols, 0, 0], 0);
+        this.focus();
+    }
+
     deleteActiveTable(): void {
         const model = this.unit.readModel();
         const tbl = this.getTableContext(model);
@@ -2000,21 +2260,28 @@ export class NativeDocEditor {
             | {kind: "mention"; mentionKind: string; label: string}
         > = [];
         if (node.runs?.length) {
-            for (const run of node.runs) {
-                if ("text" in run) runs.push({kind: "text", text: run.text, marks: run.marks ?? {}});
-                else if (run.type === "footnote") {
-                    runs.push({
-                        kind: "footnote",
-                        content: typeof run.attrs?.content === "string" ? run.attrs.content : "",
-                    });
-                } else if (run.type === "mention") {
-                    runs.push({
-                        kind: "mention",
-                        mentionKind: typeof run.attrs?.kind === "string" ? run.attrs.kind : "user",
-                        label: typeof run.attrs?.label === "string" ? run.attrs.label : "mention",
-                    });
+            const pushRuns = (list: NonNullable<NodeJSON["runs"]>, inherited: Marks = {}) => {
+                for (const run of list) {
+                    if ("text" in run) {
+                        runs.push({kind: "text", text: run.text, marks: {...inherited, ...(run.marks ?? {})}});
+                    } else if (run.type === "link" && Array.isArray(run.runs)) {
+                        const url = typeof run.attrs?.url === "string" ? run.attrs.url : "";
+                        pushRuns(run.runs, {...inherited, ...(url ? {link: url} : {})});
+                    } else if (run.type === "footnote") {
+                        runs.push({
+                            kind: "footnote",
+                            content: typeof run.attrs?.content === "string" ? run.attrs.content : "",
+                        });
+                    } else if (run.type === "mention") {
+                        runs.push({
+                            kind: "mention",
+                            mentionKind: typeof run.attrs?.kind === "string" ? run.attrs.kind : "user",
+                            label: typeof run.attrs?.label === "string" ? run.attrs.label : "mention",
+                        });
+                    }
                 }
-            }
+            };
+            pushRuns(node.runs);
         } else if (fullText.length > 0) {
             runs.push({kind: "text", text: fullText, marks: {}});
         }
@@ -2095,6 +2362,19 @@ export class NativeDocEditor {
             const runStart = offset;
             const runEnd = offset + run.text.length;
             const cuts = new Set<number>([runStart, runEnd]);
+            const bindingSpans: Array<{start: number; end: number; ref: string; display: string}> = [];
+            if (run.text.includes("{{")) {
+                const re = /\{\{([a-zA-Z0-9._-]+)!([A-Za-z]{1,3}\d{1,5})(?::([a-zA-Z]+))?(?:\s*=>\s*([^}]*))?\}\}/g;
+                for (const m of run.text.matchAll(re)) {
+                    const s = runStart + (m.index ?? 0);
+                    const ePos = s + m[0].length;
+                    const ref = `${m[1]}!${m[2].toUpperCase()}`;
+                    const display = m[4]?.trim() || ref;
+                    bindingSpans.push({start: s, end: ePos, ref, display});
+                    cuts.add(s);
+                    cuts.add(ePos);
+                }
+            }
             if (hasCaret && caretOff >= runStart && caretOff <= runEnd) cuts.add(caretOff);
             if (selStart >= runStart && selStart <= runEnd) cuts.add(selStart);
             if (selEnd >= runStart && selEnd <= runEnd) cuts.add(selEnd);
@@ -2119,6 +2399,23 @@ export class NativeDocEditor {
                 if (nextPos <= pos) continue;
 
                 const sliceText = run.text.slice(pos - runStart, nextPos - runStart);
+                const bindingHit = bindingSpans.find(b => b.start === pos && b.end === nextPos);
+                const caretInsideBinding = hasCaret && caretOff > pos && caretOff < nextPos;
+                if (bindingHit && !caretInsideBinding) {
+                    const chip = document.createElement("span");
+                    chip.className = "doc-binding-chip";
+                    chip.dataset.nodePath = encoded;
+                    chip.dataset.runStart = String(pos);
+                    chip.dataset.runEnd = String(nextPos);
+                    chip.dataset.bindingRef = bindingHit.ref;
+                    chip.title = `실시간 시트 바인딩: ${bindingHit.ref}`;
+                    chip.textContent = bindingHit.display;
+                    if (selStart >= 0 && pos >= selStart && nextPos <= selEnd) {
+                        chip.classList.add("doc-selected");
+                    }
+                    el.appendChild(chip);
+                    continue;
+                }
                 const linkUrl = typeof run.marks.link === "string" && run.marks.link ? run.marks.link : null;
                 const span = document.createElement(linkUrl ? "a" : "span");
                 if (linkUrl && span instanceof HTMLAnchorElement) {
@@ -2140,11 +2437,13 @@ export class NativeDocEditor {
                 if (run.marks.subscript) span.classList.add("mark-sub");
                 if (run.marks.suggestion === "insert") {
                     span.classList.add("mark-sug-insert");
-                    span.title = "제안된 삽입 (Track Changes)";
+                    span.dataset.suggestion = "insert";
+                    span.title = "제안된 삽입 (클릭하여 수락/거절)";
                 }
                 if (run.marks.suggestion === "delete") {
                     span.classList.add("mark-sug-delete");
-                    span.title = "제안된 삭제 (Track Changes)";
+                    span.dataset.suggestion = "delete";
+                    span.title = "제안된 삭제 (클릭하여 수락/거절)";
                 }
                 if (typeof run.marks.color === "string" && run.marks.color) {
                     span.style.color = run.marks.color;
@@ -2274,11 +2573,31 @@ export class NativeDocEditor {
                 tbody.appendChild(tr);
             });
             table.appendChild(tbody);
-            wrap.appendChild(table);
+            const gridRow = document.createElement("div");
+            gridRow.className = "doc-table-grid-row";
+            gridRow.appendChild(table);
+
+            const addColBtn = document.createElement("button");
+            addColBtn.type = "button";
+            addColBtn.className = "doc-table-edge-add-col no-print";
+            addColBtn.dataset.tableAddCol = String(blockIndex);
+            addColBtn.title = "오른쪽에 열 추가";
+            addColBtn.textContent = "+";
+            gridRow.appendChild(addColBtn);
+
+            wrap.appendChild(gridRow);
+
+            const addRowBtn = document.createElement("button");
+            addRowBtn.type = "button";
+            addRowBtn.className = "doc-table-edge-add-row no-print";
+            addRowBtn.dataset.tableAddRow = String(blockIndex);
+            addRowBtn.title = "아래에 행 추가";
+            addRowBtn.textContent = "+ 행 추가";
+            wrap.appendChild(addRowBtn);
             return wrap;
         }
 
-        // 4. Figure (Image + Editable Caption)
+        // 4. Figure (Image + Drag Resize Handle + Editable Caption)
         if (node.type === "figure") {
             const fig = document.createElement("figure");
             fig.className = `doc-blk doc-figure ${this.selectedFigureIndex === blockIndex ? "selected" : ""}`;
@@ -2291,13 +2610,31 @@ export class NativeDocEditor {
             const alt = imgRun && "attrs" in imgRun && typeof imgRun.attrs?.alt === "string" ? imgRun.attrs.alt : "image";
             const width = imgRun && "attrs" in imgRun && typeof imgRun.attrs?.width === "number" ? imgRun.attrs.width : 440;
 
+            const mediaWrap = document.createElement("div");
+            mediaWrap.className = "doc-figure-media";
+
             const img = document.createElement("img");
             img.src = src;
             img.alt = alt;
             img.className = "doc-figure-img";
             img.style.width = `${width}px`;
             img.style.maxWidth = "100%";
-            fig.appendChild(img);
+            mediaWrap.appendChild(img);
+
+            const dragHandle = document.createElement("span");
+            dragHandle.className = "doc-figure-drag-handle no-print";
+            dragHandle.dataset.figureDrag = String(blockIndex);
+            dragHandle.title = "드래그하여 이미지 크기 조절";
+            mediaWrap.appendChild(dragHandle);
+
+            if (this.selectedFigureIndex === blockIndex) {
+                const sizePill = document.createElement("span");
+                sizePill.className = "doc-figure-size-pill no-print";
+                sizePill.textContent = `${width}px`;
+                mediaWrap.appendChild(sizePill);
+            }
+
+            fig.appendChild(mediaWrap);
 
             if (this.selectedFigureIndex === blockIndex) {
                 const bar = document.createElement("div");
@@ -2425,7 +2762,80 @@ export class NativeDocEditor {
             return box;
         }
 
-        // 5. Standard text / heading / quote / code / task blocks
+        // 8b. Code Block with Language Selector & 1-Click Copy Header
+        if (node.type === "code-block") {
+            const wrap = document.createElement("div");
+            wrap.className = "doc-blk doc-code-wrap";
+            wrap.dataset.blockIndex = String(blockIndex);
+
+            const lang = typeof node.attrs?.language === "string" && node.attrs.language ? node.attrs.language : "text";
+            const header = document.createElement("div");
+            header.className = "doc-code-header no-print";
+
+            const langSelect = document.createElement("select");
+            langSelect.className = "doc-code-lang-select";
+            langSelect.dataset.codeLangSelect = String(blockIndex);
+            langSelect.title = "코드 언어 선택";
+            for (const optLang of ["text", "typescript", "javascript", "python", "json", "sql", "bash", "html", "css"]) {
+                const opt = document.createElement("option");
+                opt.value = optLang;
+                opt.textContent = optLang;
+                if (optLang === lang) opt.selected = true;
+                langSelect.appendChild(opt);
+            }
+            langSelect.addEventListener("change", () => {
+                this.setCodeBlockLanguage(blockIndex, langSelect.value);
+            });
+            header.appendChild(langSelect);
+
+            const copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "doc-code-copy-btn";
+            copyBtn.dataset.codeCopyBlock = String(blockIndex);
+            copyBtn.textContent = "복사";
+            header.appendChild(copyBtn);
+
+            wrap.appendChild(header);
+
+            const pre = document.createElement("pre");
+            const nodePath = [blockIndex];
+            pre.className = "doc-blk-code-block";
+            pre.dataset.nodePath = encodePath(nodePath);
+
+            const fullText = extractNodeText(node);
+            const selStart = selRange
+                ? blockIndex < selRange.start.blockIndex || blockIndex > selRange.end.blockIndex
+                    ? -1
+                    : blockIndex === selRange.start.blockIndex
+                        ? selRange.start.offset
+                        : 0
+                : -1;
+            const selEnd = selRange
+                ? blockIndex < selRange.start.blockIndex || blockIndex > selRange.end.blockIndex
+                    ? -1
+                    : blockIndex === selRange.end.blockIndex
+                        ? selRange.end.offset
+                        : fullText.length
+                : -1;
+            const blockMatches = this.findMatches
+                .map((m, idx) => ({m, idx}))
+                .filter(({m}) => m.blockIndex === blockIndex)
+                .map(({m, idx}) => ({start: m.start, end: m.end, isActive: idx === this.activeFindIndex}));
+
+            this.renderTextContent(
+                pre,
+                node,
+                nodePath,
+                selStart,
+                selEnd,
+                remoteCarets.get(blockIndex) ?? [],
+                blockMatches,
+            );
+            wrap.appendChild(pre);
+            return wrap;
+        }
+
+        // 9. Standard text / heading / quote / task blocks
         const tag = BLOCK_TAGS[node.type] ?? "div";
         const el = document.createElement(tag);
         const nodePath = [blockIndex];

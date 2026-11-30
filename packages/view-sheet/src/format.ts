@@ -1,5 +1,5 @@
 import type {SheetUnit} from "@barocss/office-core";
-import {colIndexToLabel, colLabelToIndex} from "./formula.js";
+import {colIndexToLabel, colLabelToIndex, parseSparklineValue} from "./formula.js";
 import type {EvalValue} from "./formula.js";
 
 export type NumberFormatPreset = "" | "number" | "integer" | "currency" | "usd" | "percent";
@@ -10,7 +10,11 @@ export type NumberFormatPreset = "" | "number" | "integer" | "currency" | "usd" 
 export function formatCellValue(value: EvalValue, numberFormat?: string): string {
     if (value === null || value === undefined || value === "") return "";
     if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
-    if (typeof value === "string") return value;
+    if (typeof value === "string") {
+        const spark = parseSparklineValue(value);
+        if (spark) return `Sparkline (${spark.type}, ${spark.values.length}pts)`;
+        return value;
+    }
 
     const fmt = (numberFormat ?? "").toLowerCase().trim();
     if (fmt === "currency" || fmt === "krw") {

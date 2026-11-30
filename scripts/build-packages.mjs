@@ -55,6 +55,20 @@ for (const name of packages.filter(name => selected.has(name))) {
         fs.chmodSync(path.join(dist, "cli.js"), 0o755);
     }
 
+    const stdioEntry = path.join(dir, "src", "mcp-stdio.ts");
+    if (fs.existsSync(stdioEntry)) {
+        await build({
+            entryPoints: [stdioEntry],
+            outfile: path.join(dist, "mcp-stdio.js"),
+            bundle: true,
+            format: "esm",
+            platform: "node",
+            target: "es2023",
+            sourcemap: true,
+            packages: "external",
+        });
+    }
+
     execFileSync(
         path.join(root, "node_modules", ".bin", "tsc"),
         ["-p", path.join(dir, "tsconfig.build.json")],

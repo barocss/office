@@ -12,11 +12,13 @@ import {
     AlignStartVertical,
     AlignVerticalDistributeCenter,
     ArrowRight,
+    BarChart3,
     BringToFront,
     ChevronLeft,
     ChevronRight,
     Circle,
     Copy,
+    Database,
     Diamond,
     Download,
     Eye,
@@ -25,17 +27,27 @@ import {
     Group,
     ImagePlus,
     Layers,
+    LayoutGrid,
     LayoutTemplate,
+    Link2,
     Lock,
     Minus,
+    Palette,
+    Pause,
+    PieChart,
     Play,
     Plus,
     Redo2,
+    RotateCcw,
     RotateCw,
     SendToBack,
     SlidersHorizontal,
+    Sparkles,
     Square,
+    Table2,
+    Timer,
     Trash2,
+    TrendingUp,
     Triangle,
     Type,
     Undo2,
@@ -49,13 +61,17 @@ import {
 import type {NodeJSON} from "@barocss/doc-sync";
 import {
     SLIDE_LAYOUT_TEMPLATES,
+    addChart,
     addImage,
     addShape,
+    addTable,
     addTextBox,
     alignObjects,
     appendSlideFromTemplate,
     bringToFront,
     cloneSlideObjectNodes,
+    computeConnectorFrame,
+    connectSlideObjects,
     deleteSlide,
     deleteSlideObjects,
     duplicateSlide,
@@ -67,30 +83,38 @@ import {
     sendToBack,
     slidesToPptxBytes,
     snapFrameToGuides,
+    syncSlideConnectors,
     ungroupSlideObjects,
     updateObjectFrame,
     updateObjectMeta,
     updateShapeStyle,
     updateSlideBackground,
+    updateSlideChart,
     updateSlideNotes,
+    updateSlideTable,
     updateSlideTransition,
     updateTextBoxContent,
     updateTextBoxStyle,
 } from "@barocss/office-slide";
 import type {
     SlideAlignMode,
+    SlideChartKind,
     SlideFrame,
     SlideObjectView,
     SlideShapeKind,
     SlideTemplateId,
     SlideTransitionKind,
     SlideView,
+    SpacingGuide,
 } from "@barocss/office-slide";
 import type {DocUnit} from "@barocss/office-core";
+import {formatBindingDisplay} from "@barocss/office-sdk";
 
 interface SlideStageProps {
     unit: DocUnit;
     look?: "space" | "classic";
+    onSyncBindings?: () => void;
+    onGenerateFromDoc?: () => void;
 }
 
 type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
@@ -131,6 +155,75 @@ type DragState =
 const SWATCHES = ["#ffffff", "#f8fafc", "#eff6ff", "#ecfdf5", "#fef3c7", "#fce7f3", "#ede9fe", "#1e293b"];
 const STROKE_SWATCHES = ["#2563eb", "#059669", "#d97706", "#db2777", "#7c3aed", "#0f172a", "#94a3b8"];
 const TEXT_SWATCHES = ["", "#0f172a", "#ffffff", "#2563eb", "#059669", "#d97706", "#dc2626", "#7c3aed"];
+
+interface SlideThemeSpec {
+    id: string;
+    name: string;
+    desc: string;
+    background: string;
+    textColor: string;
+    cards: Array<{fill: string; stroke: string}>;
+}
+
+const SLIDE_THEMES: SlideThemeSpec[] = [
+    {
+        id: "clean-paper",
+        name: "Clean Paper",
+        desc: "밝고 정갈한 화이트 덱",
+        background: "#ffffff",
+        textColor: "#0f172a",
+        cards: [
+            {fill: "#eff6ff", stroke: "#2563eb"},
+            {fill: "#ecfdf5", stroke: "#059669"},
+            {fill: "#ede9fe", stroke: "#7c3aed"},
+        ],
+    },
+    {
+        id: "executive-navy",
+        name: "Executive Navy",
+        desc: "임원 보고용 다크 네이비",
+        background: "#0f172a",
+        textColor: "#f8fafc",
+        cards: [
+            {fill: "#1e293b", stroke: "#38bdf8"},
+            {fill: "#1e293b", stroke: "#34d399"},
+            {fill: "#1e293b", stroke: "#a78bfa"},
+        ],
+    },
+    {
+        id: "warm-editorial",
+        name: "Warm Editorial",
+        desc: "차분한 아이보리 & 앰버",
+        background: "#faf7f2",
+        textColor: "#1c1917",
+        cards: [
+            {fill: "#fef3c7", stroke: "#d97706"},
+            {fill: "#ffedd5", stroke: "#ea580c"},
+            {fill: "#f5f5f4", stroke: "#78716c"},
+        ],
+    },
+    {
+        id: "tech-violet",
+        name: "Tech Violet",
+        desc: "AI 프로덕트 피치 덱",
+        background: "#f5f3ff",
+        textColor: "#1e1b4b",
+        cards: [
+            {fill: "#ffffff", stroke: "#6366f1"},
+            {fill: "#eef2ff", stroke: "#4f46e5"},
+            {fill: "#fdf4ff", stroke: "#a855f7"},
+        ],
+    },
+];
+
+function isDarkHex(hex: string): boolean {
+    const clean = hex.replace("#", "");
+    if (clean.length !== 6) return false;
+    const r = Number.parseInt(clean.slice(0, 2), 16);
+    const g = Number.parseInt(clean.slice(2, 4), 16);
+    const b = Number.parseInt(clean.slice(4, 6), 16);
+    return (r * 299 + g * 587 + b * 114) / 1000 < 128;
+}
 
 const SAMPLE_SLIDE_IMG = `data:image/svg+xml;utf8,${encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="280" viewBox="0 0 520 280">
@@ -213,20 +306,181 @@ function renderShapeSvg(obj: SlideObjectView) {
     );
 }
 
-function renderObjectBody(obj: SlideObjectView, slideBg: string) {
+const SLIDE_CHART_PALETTE = ["#2563eb", "#059669", "#4f46e5", "#d97706", "#0891b2", "#db2777"];
+
+function renderSlideChartBody(obj: SlideObjectView) {
+    const data = obj.chartData && obj.chartData.length > 0 ? obj.chartData : [{label: "A", value: 40}, {label: "B", value: 65}];
+    const kind = obj.chartKind ?? "bar";
+    const accent = obj.accentColor || "#2563eb";
+    const maxVal = Math.max(1, ...data.map(d => Math.abs(d.value)));
+    const total = data.reduce((s, d) => s + Math.max(0, d.value), 0) || 1;
+
+    return (
+        <div
+            className="slide-chart-card"
+            style={{boxShadow: obj.shadow ? "0 10px 26px rgba(15,23,42,0.12)" : undefined}}
+        >
+            <div className="slide-chart-card-title">{obj.chartTitle || "차트"}</div>
+            {kind === "bar" && (
+                <svg className="slide-chart-svg" viewBox="0 0 360 180" preserveAspectRatio="xMidYMid meet">
+                    {data.map((d, idx) => {
+                        const slotW = 320 / data.length;
+                        const barW = Math.min(54, Math.max(18, slotW * 0.56));
+                        const bh = Math.max(8, (Math.abs(d.value) / maxVal) * 118);
+                        const bx = 20 + idx * slotW + (slotW - barW) / 2;
+                        const by = 144 - bh;
+                        const fill = idx === 0 ? accent : SLIDE_CHART_PALETTE[idx % SLIDE_CHART_PALETTE.length];
+                        return (
+                            <g key={`${d.label}-${idx}`}>
+                                <rect x={bx} y={by} width={barW} height={bh} rx={6} fill={fill} opacity={0.92} />
+                                <text x={bx + barW / 2} y={by - 6} textAnchor="middle" fontSize="11" fontWeight="700" fill="#1e293b">
+                                    {d.value}
+                                </text>
+                                <text x={bx + barW / 2} y={164} textAnchor="middle" fontSize="11" fontWeight="600" fill="#475569">
+                                    {d.label.slice(0, 10)}
+                                </text>
+                            </g>
+                        );
+                    })}
+                    <line x1={16} y1={145} x2={344} y2={145} stroke="#cbd5e1" strokeWidth="1.5" />
+                </svg>
+            )}
+            {kind === "line" && (
+                <svg className="slide-chart-svg" viewBox="0 0 360 180" preserveAspectRatio="xMidYMid meet">
+                    {(() => {
+                        const pts = data.map((d, idx) => ({
+                            x: data.length === 1 ? 180 : 34 + (idx / (data.length - 1)) * 292,
+                            y: 140 - (Math.abs(d.value) / maxVal) * 108,
+                            ...d,
+                        }));
+                        const poly = pts.map(p => `${p.x},${p.y}`).join(" ");
+                        const area = `M ${pts[0].x} 144 ` + pts.map(p => `L ${p.x} ${p.y}`).join(" ") + ` L ${pts[pts.length - 1].x} 144 Z`;
+                        return (
+                            <>
+                                <path d={area} fill={accent} opacity={0.14} />
+                                <polyline points={poly} fill="none" stroke={accent} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+                                {pts.map((p, idx) => (
+                                    <g key={`${p.label}-${idx}`}>
+                                        <circle cx={p.x} cy={p.y} r="5" fill="#ffffff" stroke={accent} strokeWidth="2.5" />
+                                        <text x={p.x} y={p.y - 10} textAnchor="middle" fontSize="11" fontWeight="700" fill="#1e293b">{p.value}</text>
+                                        <text x={p.x} y={164} textAnchor="middle" fontSize="11" fontWeight="600" fill="#475569">{p.label.slice(0, 10)}</text>
+                                    </g>
+                                ))}
+                                <line x1={16} y1={145} x2={344} y2={145} stroke="#cbd5e1" strokeWidth="1.5" />
+                            </>
+                        );
+                    })()}
+                </svg>
+            )}
+            {kind === "pie" && (
+                <div className="slide-chart-donut-wrap">
+                    <svg viewBox="0 0 140 140" width="136" height="136">
+                        {(() => {
+                            const r = 48;
+                            const circ = 2 * Math.PI * r;
+                            let acc = 0;
+                            return data.map((d, idx) => {
+                                const frac = Math.max(0, d.value) / total;
+                                const dash = frac * circ;
+                                const offset = -acc * circ;
+                                acc += frac;
+                                return (
+                                    <circle
+                                        key={`${d.label}-${idx}`}
+                                        cx={70}
+                                        cy={70}
+                                        r={r}
+                                        fill="none"
+                                        stroke={idx === 0 ? accent : SLIDE_CHART_PALETTE[idx % SLIDE_CHART_PALETTE.length]}
+                                        strokeWidth={22}
+                                        strokeDasharray={`${dash} ${circ - dash}`}
+                                        strokeDashoffset={offset}
+                                        transform="rotate(-90 70 70)"
+                                    />
+                                );
+                            });
+                        })()}
+                        <text x={70} y={74} textAnchor="middle" fontSize="14" fontWeight="800" fill="#0f172a">{total}</text>
+                    </svg>
+                    <div className="slide-chart-legend">
+                        {data.map((d, idx) => (
+                            <div key={`${d.label}-${idx}`} className="slide-chart-legend-row">
+                                <span
+                                    className="slide-chart-dot"
+                                    style={{background: idx === 0 ? accent : SLIDE_CHART_PALETTE[idx % SLIDE_CHART_PALETTE.length]}}
+                                />
+                                <span>{d.label}</span>
+                                <strong>{d.value}</strong>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
+
+function renderObjectBody(
+    obj: SlideObjectView,
+    slideBg: string,
+    opts?: {interactive?: boolean; onEditTableCell?: (r: number, c: number, val: string) => void},
+) {
     if (obj.type === "shape") {
-        const darkFill = obj.fill === "#1e293b" || obj.fill === "#2563eb";
+        const darkFill = isDarkHex(obj.fill ?? "#eff6ff");
+        const displayLabel = obj.label ? formatBindingDisplay(obj.label) : "";
         return (
             <div style={{position: "relative", width: "100%", height: "100%"}}>
                 {renderShapeSvg(obj)}
-                {obj.label && obj.shapeKind !== "line" && obj.shapeKind !== "arrow" && (
+                {displayLabel && obj.shapeKind !== "line" && obj.shapeKind !== "arrow" && (
                     <div
                         className="slide-shape-label"
-                        style={{color: darkFill ? "#ffffff" : "#0f172a"}}
+                        style={{color: darkFill ? "#f8fafc" : "#0f172a"}}
                     >
-                        {obj.label}
+                        {displayLabel}
                     </div>
                 )}
+            </div>
+        );
+    }
+    if (obj.type === "chart") {
+        return renderSlideChartBody(obj);
+    }
+    if (obj.type === "table") {
+        const rows = obj.tableRows && obj.tableRows.length > 0 ? obj.tableRows : [["항목", "값"]];
+        const headerFill = obj.headerFill || "#eff6ff";
+        return (
+            <div
+                className="slide-table-card"
+                style={{boxShadow: obj.shadow ? "0 10px 26px rgba(15,23,42,0.12)" : undefined}}
+            >
+                <table className="slide-data-table">
+                    <tbody>
+                        {rows.map((row, rIdx) => (
+                            <tr key={rIdx}>
+                                {row.map((cell, cIdx) => {
+                                    const Tag = rIdx === 0 ? "th" : "td";
+                                    return (
+                                        <Tag
+                                            key={cIdx}
+                                            style={rIdx === 0 ? {background: headerFill, color: obj.accentColor || "#1e3a8a"} : undefined}
+                                        >
+                                            {opts?.interactive && opts.onEditTableCell ? (
+                                                <input
+                                                    className="slide-table-cell-input"
+                                                    value={cell}
+                                                    onPointerDown={e => e.stopPropagation()}
+                                                    onChange={e => opts.onEditTableCell?.(rIdx, cIdx, e.target.value)}
+                                                />
+                                            ) : (
+                                                <span>{formatBindingDisplay(cell)}</span>
+                                            )}
+                                        </Tag>
+                                    );
+                                })}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
             </div>
         );
     }
@@ -250,7 +504,8 @@ function renderObjectBody(obj: SlideObjectView, slideBg: string) {
     }
     const isHeadingSize = obj.frame.y < 180 && obj.frame.width > 500;
     const fontSize = obj.fontSize ?? (isHeadingSize ? 40 : 22);
-    const color = obj.textColor || (slideBg === "#1e293b" ? "#f8fafc" : "#0f172a");
+    const color = obj.textColor || (isDarkHex(slideBg) ? "#f8fafc" : "#0f172a");
+    const displayText = obj.text ? formatBindingDisplay(obj.text) : "";
     return (
         <div
             className="slide-textbox-render"
@@ -261,7 +516,7 @@ function renderObjectBody(obj: SlideObjectView, slideBg: string) {
                 color,
             }}
         >
-            {obj.text || "더블클릭하여 텍스트 입력"}
+            {displayText || "더블클릭하여 텍스트 입력"}
         </div>
     );
 }
@@ -269,6 +524,8 @@ function renderObjectBody(obj: SlideObjectView, slideBg: string) {
 function objectDisplayName(obj: SlideObjectView): string {
     if (obj.type === "text-box") return (obj.text || "텍스트 상자").split("\n")[0].slice(0, 18);
     if (obj.type === "image") return obj.alt || "이미지";
+    if (obj.type === "chart") return obj.chartTitle || `차트 (${obj.chartKind ?? "bar"})`;
+    if (obj.type === "table") return `표 (${obj.tableRows?.length ?? 0}×${obj.tableRows?.[0]?.length ?? 0})`;
     if (obj.label) return obj.label.split("\n")[0].slice(0, 18);
     return `도형 (${obj.shapeKind ?? "rect"})`;
 }
@@ -281,7 +538,7 @@ function objectDisplayName(obj: SlideObjectView): string {
  * - Right-click Context Menu on canvas
  * - Stroke width, dashed borders, drop shadow, slide transitions, and native .pptx export
  */
-export function SlideStage({unit, look = "classic"}: SlideStageProps) {
+export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFromDoc}: SlideStageProps) {
     const [tick, setTick] = useState(0);
     const [activeSlideIdx, setActiveSlideIdx] = useState(0);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -290,8 +547,9 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
     const [zoom, setZoom] = useState(0.66);
     const [liveFrames, setLiveFrames] = useState<Record<string, SlideFrame>>({});
     const [marquee, setMarquee] = useState<{x: number; y: number; w: number; h: number} | null>(null);
-    const [guides, setGuides] = useState<{x: number[]; y: number[]}>({x: [], y: []});
-    const [openPopover, setOpenPopover] = useState<"image" | "template" | null>(null);
+    const [guides, setGuides] = useState<{x: number[]; y: number[]; spacings: SpacingGuide[]}>({x: [], y: [], spacings: []});
+    const [dragHud, setDragHud] = useState<{x: number; y: number; text: string} | null>(null);
+    const [openPopover, setOpenPopover] = useState<"image" | "template" | "theme" | null>(null);
     const [inspectorTab, setInspectorTab] = useState<"props" | "layers">("props");
     const [spaceInspectorPinned, setSpaceInspectorPinned] = useState(false);
     const [contextMenu, setContextMenu] = useState<{x: number; y: number} | null>(null);
@@ -299,6 +557,9 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
     const [imageUrl, setImageUrl] = useState("");
     const [presenting, setPresenting] = useState(false);
     const [presentNotesOpen, setPresentNotesOpen] = useState(false);
+    const [presentGridOpen, setPresentGridOpen] = useState(false);
+    const [presentSeconds, setPresentSeconds] = useState(0);
+    const [presentTimerRunning, setPresentTimerRunning] = useState(true);
     const [viewportSize, setViewportSize] = useState(() => ({
         w: typeof window !== "undefined" ? window.innerWidth : 1280,
         h: typeof window !== "undefined" ? window.innerHeight : 720,
@@ -317,11 +578,22 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
     }, [unit]);
 
     useEffect(() => {
-        if (!presenting) return;
+        if (!presenting) {
+            setPresentGridOpen(false);
+            setPresentSeconds(0);
+            setPresentTimerRunning(true);
+            return;
+        }
         const onResize = () => setViewportSize({w: window.innerWidth, h: window.innerHeight});
         window.addEventListener("resize", onResize);
         return () => window.removeEventListener("resize", onResize);
     }, [presenting]);
+
+    useEffect(() => {
+        if (!presenting || !presentTimerRunning) return;
+        const id = window.setInterval(() => setPresentSeconds(s => s + 1), 1000);
+        return () => window.clearInterval(id);
+    }, [presenting, presentTimerRunning]);
 
     const deck: SlideView[] = useMemo(() => extractSlideDeck(unit), [unit, tick]);
     const safeSlideIdx = Math.min(activeSlideIdx, Math.max(0, deck.length - 1));
@@ -335,7 +607,18 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
 
     const primaryObj = selectedObjects[0] ?? null;
     const hasGroupedSelection = selectedObjects.some(o => Boolean(o.groupId));
-    const effectiveFrame = (obj: SlideObjectView): SlideFrame => liveFrames[obj.id] ?? obj.frame;
+    const effectiveFrame = (obj: SlideObjectView): SlideFrame => {
+        if (obj.type === "shape" && obj.fromId && obj.toId && currentSlide) {
+            const fromObj = currentSlide.objects.find(o => o.id === obj.fromId);
+            const toObj = currentSlide.objects.find(o => o.id === obj.toId);
+            if (fromObj && toObj) {
+                const a = liveFrames[fromObj.id] ?? fromObj.frame;
+                const b = liveFrames[toObj.id] ?? toObj.frame;
+                return computeConnectorFrame(a, b, obj.frame.z);
+            }
+        }
+        return liveFrames[obj.id] ?? obj.frame;
+    };
 
     const expandWithGroup = (obj: SlideObjectView, slide: SlideView): string[] => {
         if (!obj.groupId) return [obj.id];
@@ -463,7 +746,12 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
                 const snapped = snapFrameToGuides(raw, siblings, currentSlide.canvas.width, currentSlide.canvas.height, 8);
                 const snapDx = snapped.x - primary.startFrame.x;
                 const snapDy = snapped.y - primary.startFrame.y;
-                setGuides({x: snapped.guidesX, y: snapped.guidesY});
+                setGuides({x: snapped.guidesX, y: snapped.guidesY, spacings: snapped.spacings});
+                setDragHud({
+                    x: Math.round(snapped.x + primary.startFrame.width / 2),
+                    y: Math.max(12, Math.round(snapped.y - 30)),
+                    text: `X: ${Math.round(snapped.x)}, Y: ${Math.round(snapped.y)}`,
+                });
 
                 const nextMap: Record<string, SlideFrame> = {};
                 for (const it of drag.items) {
@@ -481,6 +769,11 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
             if (drag.mode === "rotate") {
                 const angle = Math.atan2(e.clientY - drag.centerClientY, e.clientX - drag.centerClientX) * (180 / Math.PI) + 90;
                 const snapped = e.shiftKey ? Math.round(angle / 15) * 15 : Math.round(angle);
+                setDragHud({
+                    x: Math.round(s.x + s.width / 2),
+                    y: Math.max(12, Math.round(s.y - 44)),
+                    text: `${snapped}°`,
+                });
                 setLiveFrames({[drag.objectId]: {...s, rotation: snapped}});
                 return;
             }
@@ -500,6 +793,11 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
                     y = s.y + (s.height - nextH);
                     height = nextH;
                 }
+                setDragHud({
+                    x: Math.round(x + width / 2),
+                    y: Math.max(12, Math.round(y - 30)),
+                    text: `${Math.round(width)} × ${Math.round(height)}`,
+                });
                 setLiveFrames({
                     [drag.objectId]: {...s, x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height)},
                 });
@@ -510,7 +808,8 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
             const drag = dragRef.current;
             if (!drag) return;
             dragRef.current = null;
-            setGuides({x: [], y: []});
+            setGuides({x: [], y: [], spacings: []});
+            setDragHud(null);
             setMarquee(null);
             if (drag.mode === "marquee") return;
 
@@ -521,10 +820,19 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
                         const f = prev[it.id];
                         if (f) { updateObjectFrame(unit, it.path, f); changed = true; }
                     }
-                    if (changed) bump();
+                    if (changed) {
+                        const refreshed = extractSlideDeck(unit)[safeSlideIdx];
+                        if (refreshed) syncSlideConnectors(unit, refreshed);
+                        bump();
+                    }
                 } else {
                     const f = prev[drag.objectId];
-                    if (f) { updateObjectFrame(unit, drag.objectPath, f); bump(); }
+                    if (f) {
+                        updateObjectFrame(unit, drag.objectPath, f);
+                        const refreshed = extractSlideDeck(unit)[safeSlideIdx];
+                        if (refreshed) syncSlideConnectors(unit, refreshed);
+                        bump();
+                    }
                 }
                 return {};
             });
@@ -618,6 +926,44 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
         dragRef.current = {mode: "marquee", startX: (e.clientX - rect.left) / zoom, startY: (e.clientY - rect.top) / zoom};
     };
 
+    const handleInsertLiveKpiCard = () => {
+        if (!currentSlide) return;
+        const offset = (currentSlide.objects.length % 4) * 28;
+        const path = addShape(unit, currentSlide.rootIndex, {
+            kind: "rectangle",
+            frame: {x: 160 + offset, y: 220 + offset, width: 320, height: 190, z: currentSlide.objects.length + 6},
+            fill: "#eef2ff",
+            stroke: "#4f46e5",
+            radius: 14,
+        });
+        updateShapeStyle(unit, path, {label: "{{sheet-q4-rev!B5:currency}}\nQ4 실시간 총 매출"});
+        setSelectedIds([path.join(".")]);
+        onSyncBindings?.();
+        bump();
+    };
+
+    const handleInsertTable = () => {
+        if (!currentSlide) return;
+        const offset = (currentSlide.objects.length % 4) * 24;
+        const path = addTable(unit, currentSlide.rootIndex, {
+            frame: {x: 140 + offset, y: 220 + offset, width: 580, height: 230, z: currentSlide.objects.length + 8},
+        });
+        setSelectedIds([path.join(".")]);
+        bump();
+    };
+
+    const handleInsertChart = (kind: SlideChartKind = "bar") => {
+        if (!currentSlide) return;
+        const offset = (currentSlide.objects.length % 4) * 24;
+        const path = addChart(unit, currentSlide.rootIndex, {
+            kind,
+            title: "Q4 제품별 매출 (백만원)",
+            frame: {x: 680 + offset, y: 210 + offset, width: 460, height: 270, z: currentSlide.objects.length + 8},
+        });
+        setSelectedIds([path.join(".")]);
+        bump();
+    };
+
     const handleInsertTextBox = () => {
         if (!currentSlide) return;
         const offset = (currentSlide.objects.length % 5) * 28;
@@ -685,6 +1031,25 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
         appendSlideFromTemplate(unit, template, deck.length + 1);
         setActiveSlideIdx(deck.length);
         setSelectedIds([]);
+        setOpenPopover(null);
+        bump();
+    };
+
+    const handleApplyTheme = (theme: SlideThemeSpec, applyAll = false) => {
+        const targets = applyAll ? deck : currentSlide ? [currentSlide] : [];
+        for (const slide of targets) {
+            updateSlideBackground(unit, slide.rootIndex, theme.background);
+            let cardIdx = 0;
+            for (const obj of slide.objects) {
+                if (obj.type === "text-box") {
+                    updateTextBoxStyle(unit, obj.path, {textColor: theme.textColor});
+                } else if (obj.type === "shape" && obj.shapeKind !== "line" && obj.shapeKind !== "arrow") {
+                    const card = theme.cards[cardIdx % theme.cards.length];
+                    updateShapeStyle(unit, obj.path, {fill: card.fill, stroke: card.stroke});
+                    cardIdx++;
+                }
+            }
+        }
         setOpenPopover(null);
         bump();
     };
@@ -1058,7 +1423,16 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
                                                     onPointerDown={e => e.stopPropagation()}
                                                 />
                                             ) : (
-                                                renderObjectBody(obj, currentSlide.canvas.background)
+                                                renderObjectBody(obj, currentSlide.canvas.background, {
+                                                    interactive: isSingleSelected && !obj.locked,
+                                                    onEditTableCell: (r, c, val) => {
+                                                        const nextRows = (obj.tableRows ?? []).map((row, rIdx) =>
+                                                            rIdx === r ? row.map((cell, cIdx) => (cIdx === c ? val : cell)) : row,
+                                                        );
+                                                        updateSlideTable(unit, obj.path, {rows: nextRows});
+                                                        bump();
+                                                    },
+                                                })
                                             )}
 
                                             {isSingleSelected && !isEditing && !obj.locked && (
@@ -1078,6 +1452,30 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
                                 {marquee && <div className="slide-marquee-box" style={{left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h}} />}
                                 {guides.x.map((gx, i) => <div key={`gx-${i}`} className="slide-guide-v" style={{left: gx}} />)}
                                 {guides.y.map((gy, i) => <div key={`gy-${i}`} className="slide-guide-h" style={{top: gy}} />)}
+                                {guides.spacings.map((sp, i) =>
+                                    sp.axis === "x" ? (
+                                        <div
+                                            key={`sp-x-${i}`}
+                                            className="slide-spacing-guide horiz"
+                                            style={{left: sp.from, top: sp.cross, width: Math.max(1, sp.to - sp.from)}}
+                                        >
+                                            <span className="slide-spacing-pill">{sp.dist}px</span>
+                                        </div>
+                                    ) : (
+                                        <div
+                                            key={`sp-y-${i}`}
+                                            className="slide-spacing-guide vert"
+                                            style={{left: sp.cross, top: sp.from, height: Math.max(1, sp.to - sp.from)}}
+                                        >
+                                            <span className="slide-spacing-pill">{sp.dist}px</span>
+                                        </div>
+                                    ),
+                                )}
+                                {dragHud && (
+                                    <div className="slide-drag-hud" style={{left: dragHud.x, top: dragHud.y}}>
+                                        {dragHud.text}
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -1114,6 +1512,63 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
                                             <span style={{fontSize: 11, color: "#64748b"}}>{tpl.desc}</span>
                                         </button>
                                     ))}
+                                    {onGenerateFromDoc && (
+                                        <>
+                                            <div style={{borderTop: "1px solid #e2e8f0", margin: "6px 0"}} />
+                                            <button
+                                                type="button"
+                                                className="popover-menu-btn"
+                                                style={{display: "flex", alignItems: "center", gap: 6, color: "#4338ca", fontWeight: 700}}
+                                                onClick={() => {
+                                                    setOpenPopover(null);
+                                                    onGenerateFromDoc();
+                                                }}
+                                            >
+                                                <Sparkles size={13} /> 문서(Docs)에서 슬라이드 자동 생성
+                                            </button>
+                                        </>
+                                    )}
+                                </div>
+                            )}
+                            <button
+                                type="button"
+                                className={`space-btn ${openPopover === "theme" ? "active" : ""}`}
+                                onClick={() => setOpenPopover(p => (p === "theme" ? null : "theme"))}
+                                title="1클릭 디자인 테마 적용"
+                            >
+                                <Palette size={13} /><span>테마</span>
+                            </button>
+                            {openPopover === "theme" && (
+                                <div className="ribbon-popover dock-popover-up" style={{left: 130, width: 264}}>
+                                    <div className="popover-label">슬라이드 디자인 테마</div>
+                                    {SLIDE_THEMES.map(theme => (
+                                        <div key={theme.id} className="theme-option-row">
+                                            <button
+                                                type="button"
+                                                className="theme-option-main"
+                                                onClick={() => handleApplyTheme(theme, false)}
+                                            >
+                                                <span
+                                                    className="theme-swatch-preview"
+                                                    style={{background: theme.background, borderColor: theme.cards[0].stroke}}
+                                                >
+                                                    <span style={{background: theme.cards[0].stroke}} />
+                                                </span>
+                                                <div style={{textAlign: "left"}}>
+                                                    <div style={{fontWeight: 700, fontSize: 12}}>{theme.name}</div>
+                                                    <div style={{fontSize: 10.5, color: "#64748b"}}>{theme.desc}</div>
+                                                </div>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="btn-xs"
+                                                title="모든 슬라이드에 일괄 적용"
+                                                onClick={() => handleApplyTheme(theme, true)}
+                                            >
+                                                전체
+                                            </button>
+                                        </div>
+                                    ))}
                                 </div>
                             )}
                             <div className="space-divider" />
@@ -1121,6 +1576,23 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
                             <button type="button" className="space-icon-btn" onClick={() => handleInsertShape("rectangle")} title="사각형 추가"><Square size={14} /></button>
                             <button type="button" className="space-icon-btn" onClick={() => handleInsertShape("ellipse")} title="원형 추가"><Circle size={14} /></button>
                             <button type="button" className="space-icon-btn" onClick={() => handleInsertShape("arrow")} title="화살표 추가"><ArrowRight size={14} /></button>
+                            {selectedObjects.length === 2 && (
+                                <button
+                                    type="button"
+                                    className="space-btn active"
+                                    onClick={() => {
+                                        const path = connectSlideObjects(unit, currentSlide.rootIndex, selectedObjects[0], selectedObjects[1]);
+                                        setSelectedIds([path.join(".")]);
+                                        bump();
+                                    }}
+                                    title="선택한 2개 도형을 스마트 연결선으로 연결 (드래그 시 자동 추종)"
+                                >
+                                    <Link2 size={13} /><span>연결</span>
+                                </button>
+                            )}
+                            <button type="button" className="space-icon-btn" onClick={handleInsertLiveKpiCard} title="실시간 시트 연동 KPI 카드 추가"><Database size={14} /></button>
+                            <button type="button" className="space-icon-btn" onClick={handleInsertTable} title="데이터 표 추가"><Table2 size={14} /></button>
+                            <button type="button" className="space-icon-btn" onClick={() => handleInsertChart("bar")} title="실시간 차트 추가"><BarChart3 size={14} /></button>
                             <button type="button" className="space-icon-btn" onClick={() => handleInsertImage(SAMPLE_SLIDE_IMG, "DocOffice Banner")} title="배너 이미지 추가"><ImagePlus size={14} /></button>
                             <div className="space-divider" />
                             <button
@@ -1172,6 +1644,20 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
                         <button type="button" className={`insp-tab-btn ${inspectorTab === "layers" ? "active" : ""}`} onClick={() => setInspectorTab("layers")}>
                             <Layers size={12} /> 레이어 ({currentSlide.objects.length})
                         </button>
+                        {look === "space" && (
+                            <button
+                                type="button"
+                                className="layer-icon-btn"
+                                style={{marginLeft: "auto"}}
+                                title="속성 패널 닫기"
+                                onClick={() => {
+                                    setSpaceInspectorPinned(false);
+                                    setSelectedIds([]);
+                                }}
+                            >
+                                <X size={13} />
+                            </button>
+                        )}
                     </div>
 
                     {inspectorTab === "layers" ? (
@@ -1218,6 +1704,20 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
                                 <button type="button" className="btn-xs" style={{flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4}} onClick={() => { groupSlideObjects(unit, selectedObjects); bump(); }}>
                                     <Group size={12} /> 그룹화 (⌘G)
                                 </button>
+                                {selectedObjects.length === 2 && (
+                                    <button
+                                        type="button"
+                                        className="btn-xs btn-accept"
+                                        style={{flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4}}
+                                        onClick={() => {
+                                            const path = connectSlideObjects(unit, currentSlide.rootIndex, selectedObjects[0], selectedObjects[1]);
+                                            setSelectedIds([path.join(".")]);
+                                            bump();
+                                        }}
+                                    >
+                                        <Link2 size={12} /> 연결선
+                                    </button>
+                                )}
                                 {hasGroupedSelection && (
                                     <button type="button" className="btn-xs" style={{flex: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 4}} onClick={() => { ungroupSlideObjects(unit, selectedObjects); bump(); }}>
                                         <Ungroup size={12} /> 해제
@@ -1246,7 +1746,16 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
                     ) : primaryObj && activeFrame ? (
                         <>
                             <div className="insp-title">
-                                {primaryObj.type === "shape" ? `도형 (${primaryObj.shapeKind})` : primaryObj.type === "image" ? "이미지" : "텍스트 상자"} 속성
+                                {primaryObj.type === "shape"
+                                    ? `도형 (${primaryObj.shapeKind})`
+                                    : primaryObj.type === "image"
+                                      ? "이미지"
+                                      : primaryObj.type === "chart"
+                                        ? "차트"
+                                        : primaryObj.type === "table"
+                                          ? "데이터 표"
+                                          : "텍스트 상자"}{" "}
+                                속성
                             </div>
 
                             <div className="insp-subtitle" style={{marginTop: 0}}>캔버스 정렬</div>
@@ -1315,6 +1824,143 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
                                     <div className="swatch-row">
                                         {TEXT_SWATCHES.map(c => (
                                             <button key={c || "auto"} type="button" className={`swatch ${primaryObj.textColor === c ? "active" : ""}`} style={{background: c || "#ffffff"}} title={c || "자동"} onClick={() => { updateTextBoxStyle(unit, primaryObj.path, {textColor: c}); bump(); }} />
+                                        ))}
+                                    </div>
+                                </>
+                            )}
+
+                            {primaryObj.type === "table" && (
+                                <>
+                                    <div className="insp-subtitle">표 구조 편집 ({primaryObj.tableRows?.length ?? 0}행 × {primaryObj.tableRows?.[0]?.length ?? 0}열)</div>
+                                    <div style={{display: "flex", gap: 6}}>
+                                        <button
+                                            type="button"
+                                            className="btn-xs"
+                                            style={{flex: 1}}
+                                            onClick={() => {
+                                                const rows = primaryObj.tableRows ?? [["항목", "값"]];
+                                                const cols = rows[0]?.length ?? 2;
+                                                updateSlideTable(unit, primaryObj.path, {rows: [...rows, Array.from({length: cols}, () => "")]});
+                                                bump();
+                                            }}
+                                        >
+                                            + 행 추가
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn-xs"
+                                            style={{flex: 1}}
+                                            onClick={() => {
+                                                const rows = primaryObj.tableRows ?? [["항목", "값"]];
+                                                updateSlideTable(unit, primaryObj.path, {
+                                                    rows: rows.map((r, i) => [...r, i === 0 ? `열 ${r.length + 1}` : ""]),
+                                                });
+                                                bump();
+                                            }}
+                                        >
+                                            + 열 추가
+                                        </button>
+                                    </div>
+                                    <div className="insp-subtitle">헤더 배경 색상</div>
+                                    <div className="swatch-row">
+                                        {SWATCHES.map(c => (
+                                            <button key={c} type="button" className={`swatch ${primaryObj.headerFill === c ? "active" : ""}`} style={{background: c}} onClick={() => { updateSlideTable(unit, primaryObj.path, {headerFill: c}); bump(); }} />
+                                        ))}
+                                    </div>
+                                    <div style={{fontSize: 11, color: "#64748b", marginTop: 6}}>
+                                        팁: 표가 선택된 상태에서 셀을 클릭해 바로 내용을 편집할 수 있습니다.
+                                    </div>
+                                </>
+                            )}
+
+                            {primaryObj.type === "chart" && (
+                                <>
+                                    <div className="insp-subtitle">차트 유형</div>
+                                    <div className="chart-type-tabs">
+                                        {(
+                                            [
+                                                {kind: "bar", label: "막대", icon: BarChart3},
+                                                {kind: "line", label: "선", icon: TrendingUp},
+                                                {kind: "pie", label: "도넛", icon: PieChart},
+                                            ] as const
+                                        ).map(item => {
+                                            const Icon = item.icon;
+                                            return (
+                                                <button
+                                                    key={item.kind}
+                                                    type="button"
+                                                    className={`chart-type-btn ${primaryObj.chartKind === item.kind ? "active" : ""}`}
+                                                    onClick={() => {
+                                                        updateSlideChart(unit, primaryObj.path, {kind: item.kind});
+                                                        bump();
+                                                    }}
+                                                >
+                                                    <Icon size={12} /> {item.label}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    <div className="insp-subtitle">차트 제목</div>
+                                    <input
+                                        className="popover-input"
+                                        style={{width: "100%"}}
+                                        value={primaryObj.chartTitle ?? ""}
+                                        onChange={e => {
+                                            updateSlideChart(unit, primaryObj.path, {title: e.target.value});
+                                            bump();
+                                        }}
+                                    />
+                                    <div className="insp-subtitle">강조 색상</div>
+                                    <div className="swatch-row">
+                                        {STROKE_SWATCHES.map(c => (
+                                            <button key={c} type="button" className={`swatch ${primaryObj.accentColor === c ? "active" : ""}`} style={{background: c}} onClick={() => { updateSlideChart(unit, primaryObj.path, {accentColor: c}); bump(); }} />
+                                        ))}
+                                    </div>
+                                    <div className="insp-subtitle" style={{display: "flex", justifyContent: "space-between", alignItems: "center"}}>
+                                        <span>데이터 항목</span>
+                                        <button
+                                            type="button"
+                                            className="btn-xs"
+                                            onClick={() => {
+                                                const cur = primaryObj.chartData ?? [];
+                                                updateSlideChart(unit, primaryObj.path, {
+                                                    data: [...cur, {label: `항목 ${cur.length + 1}`, value: 30}],
+                                                });
+                                                bump();
+                                            }}
+                                        >
+                                            + 항목
+                                        </button>
+                                    </div>
+                                    <div className="slide-chart-data-rows">
+                                        {(primaryObj.chartData ?? []).map((d, idx) => (
+                                            <div key={idx} className="slide-chart-data-row">
+                                                <input
+                                                    className="popover-input"
+                                                    style={{flex: 1, minWidth: 0}}
+                                                    value={d.label}
+                                                    onChange={e => {
+                                                        const next = (primaryObj.chartData ?? []).map((it, i) =>
+                                                            i === idx ? {...it, label: e.target.value} : it,
+                                                        );
+                                                        updateSlideChart(unit, primaryObj.path, {data: next});
+                                                        bump();
+                                                    }}
+                                                />
+                                                <input
+                                                    type="number"
+                                                    className="popover-input"
+                                                    style={{width: 64}}
+                                                    value={d.value}
+                                                    onChange={e => {
+                                                        const next = (primaryObj.chartData ?? []).map((it, i) =>
+                                                            i === idx ? {...it, value: Number(e.target.value) || 0} : it,
+                                                        );
+                                                        updateSlideChart(unit, primaryObj.path, {data: next});
+                                                        bump();
+                                                    }}
+                                                />
+                                            </div>
                                         ))}
                                     </div>
                                 </>
@@ -1412,6 +2058,12 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
             {/* Full-Screen Presentation Mode Overlay with Slide Transitions */}
             {presenting && (
                 <div className="present-overlay" role="dialog" aria-label="프레젠테이션 모드">
+                    <div className="present-progress-track" aria-hidden="true">
+                        <div
+                            className="present-progress-fill"
+                            style={{width: `${Math.round((currentSlide.slideNumber / Math.max(1, deck.length)) * 100)}%`}}
+                        />
+                    </div>
                     <div className="present-stage">
                         <div
                             key={`${currentSlide.rootIndex}-${currentSlide.transition}`}
@@ -1453,8 +2105,43 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
 
                     {presentNotesOpen && (
                         <div className="present-notes-drawer">
-                            <strong>발표자 노트 ({currentSlide.slideNumber}/{deck.length}):</strong>{" "}
-                            {currentSlide.notes || "등록된 발표자 노트가 없습니다."}
+                            <div style={{flex: 1}}>
+                                <strong>발표자 노트 ({currentSlide.slideNumber}/{deck.length}):</strong>{" "}
+                                {currentSlide.notes || "등록된 발표자 노트가 없습니다."}
+                            </div>
+                            {deck[safeSlideIdx + 1] && (
+                                <span className="present-next-pill">
+                                    다음 #{deck[safeSlideIdx + 1].slideNumber}: {deck[safeSlideIdx + 1].title || "슬라이드"}
+                                </span>
+                            )}
+                        </div>
+                    )}
+
+                    {presentGridOpen && (
+                        <div className="present-grid-overlay" onClick={() => setPresentGridOpen(false)}>
+                            <div className="present-grid-modal" onClick={e => e.stopPropagation()}>
+                                <div className="present-grid-title">슬라이드 빠른 이동 ({deck.length}장)</div>
+                                <div className="present-grid-cards">
+                                    {deck.map((s, idx) => (
+                                        <button
+                                            key={s.rootIndex}
+                                            type="button"
+                                            className={`present-grid-card ${idx === safeSlideIdx ? "active" : ""}`}
+                                            onClick={() => {
+                                                setActiveSlideIdx(idx);
+                                                setPresentGridOpen(false);
+                                            }}
+                                        >
+                                            <div className="present-grid-preview" style={{background: s.canvas.background}}>
+                                                <span style={{color: isDarkHex(s.canvas.background) ? "#f8fafc" : "#0f172a", fontWeight: 700, fontSize: 12}}>
+                                                    {s.title || `슬라이드 ${s.slideNumber}`}
+                                                </span>
+                                            </div>
+                                            <span className="present-grid-num">#{s.slideNumber} · 오브젝트 {s.objects.length}개</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
                         </div>
                     )}
 
@@ -1463,6 +2150,21 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
                         <span className="present-counter">{currentSlide.slideNumber} / {deck.length}</span>
                         <button type="button" className="present-hud-btn" disabled={safeSlideIdx >= deck.length - 1} onClick={() => setActiveSlideIdx(i => Math.min(deck.length - 1, i + 1))} title="다음 슬라이드 (→ / Space)"><ChevronRight size={16} /></button>
                         <span className="present-hud-sep" />
+                        <span className="present-timer" title="발표 경과 시간">
+                            <Timer size={13} />
+                            <span>
+                                {String(Math.floor(presentSeconds / 60)).padStart(2, "0")}:
+                                {String(presentSeconds % 60).padStart(2, "0")}
+                            </span>
+                        </span>
+                        <button type="button" className="present-hud-btn" onClick={() => setPresentTimerRunning(r => !r)} title={presentTimerRunning ? "타이머 일시정지" : "타이머 재개"}>
+                            {presentTimerRunning ? <Pause size={13} /> : <Play size={13} />}
+                        </button>
+                        <button type="button" className="present-hud-btn" onClick={() => setPresentSeconds(0)} title="타이머 초기화">
+                            <RotateCcw size={13} />
+                        </button>
+                        <span className="present-hud-sep" />
+                        <button type="button" className={`present-hud-btn ${presentGridOpen ? "active" : ""}`} onClick={() => setPresentGridOpen(o => !o)} title="전체 슬라이드 그리드 점프"><LayoutGrid size={14} /> 목차</button>
                         <button type="button" className={`present-hud-btn ${presentNotesOpen ? "active" : ""}`} onClick={() => setPresentNotesOpen(o => !o)} title="발표자 노트 보기 (N)"><FileText size={14} /> 노트</button>
                         <button type="button" className="present-hud-btn exit" onClick={() => setPresenting(false)} title="프레젠테이션 종료 (ESC)"><X size={14} /> 종료</button>
                     </div>
@@ -1471,3 +2173,5 @@ export function SlideStage({unit, look = "classic"}: SlideStageProps) {
         </div>
     );
 }
+
+export default SlideStage;

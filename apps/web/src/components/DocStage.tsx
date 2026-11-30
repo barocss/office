@@ -4,6 +4,8 @@ import {
     AlignJustify,
     AlignLeft,
     AlignRight,
+    ArrowDown,
+    ArrowUp,
     Asterisk,
     AtSign,
     Bold,
@@ -16,10 +18,14 @@ import {
     ChevronUp,
     Code,
     Columns3,
+    Copy,
+    Database,
     Download,
+    ExternalLink,
     Eye,
     FilePlus2,
     GitCompareArrows,
+    GripVertical,
     Heading1,
     Heading2,
     Heading3,
@@ -46,6 +52,7 @@ import {
     Printer,
     Quote,
     Redo2,
+    RefreshCw,
     RemoveFormatting,
     Rows3,
     ScrollText,
@@ -62,6 +69,7 @@ import {
     Trash2,
     Underline,
     Undo2,
+    Unlink,
     Upload,
     X,
     ZoomIn,
@@ -94,6 +102,10 @@ interface DocStageProps {
     look?: "space" | "classic";
     title: string;
     pendingProposals: EditProposal[];
+    staleBindingCount?: number;
+    onSyncBindings?: () => void;
+    onInspectBinding?: (sheetId: string, cellRef: string) => {formula: string; value: string; error?: string};
+    onJumpToUnit?: (kind: "doc" | "sheet" | "slide", unitId: string) => void;
     onApproveProposal: (id: string) => void;
     onRejectProposal: (id: string) => void;
 }
@@ -137,6 +149,10 @@ export function DocStage({
     look = "classic",
     title,
     pendingProposals,
+    staleBindingCount = 0,
+    onSyncBindings,
+    onInspectBinding,
+    onJumpToUnit,
     onApproveProposal,
     onRejectProposal,
 }: DocStageProps) {
@@ -151,11 +167,382 @@ export function DocStage({
     const [zoom, setZoom] = useState(1);
     const [stats, setStats] = useState<DocEditorStats | null>(null);
     const [outlineOpen, setOutlineOpen] = useState(() => look === "classic");
+    const [selectionBubble, setSelectionBubble] = useState<{x: number; y: number} | null>(null);
+    const [activeBinding, setActiveBinding] = useState<{
+        sheetId: string;
+        cellRef: string;
+        formula: string;
+        value: string;
+        x: number;
+        y: number;
+    } | null>(null);
+    const [activeLink, setActiveLink] = useState<{
+        nodePath: number[];
+        start: number;
+        end: number;
+        url: string;
+        draftUrl: string;
+        x: number;
+        y: number;
+    } | null>(null);
+    const [activeSuggestion, setActiveSuggestion] = useState<{
+        nodePath: number[];
+        offset: number;
+        kind: "insert" | "delete";
+        text: string;
+        x: number;
+        y: number;
+    } | null>(null);
+    const [bubbleLinkMode, setBubbleLinkMode] = useState(false);
+    const [bubbleLinkUrl, setBubbleLinkUrl] = useState("");
+    const [hoveredBlock, setHoveredBlock] = useState<{
+        index: number;
+        top: number;
+        left: number;
+        type: string;
+    } | null>(null);
+    const [blockMenu, setBlockMenu] = useState<{
+        index: number;
+        type: string;
+        x: number;
+        y: number;
+    } | null>(null);
+    const [blockDrag, setBlockDrag] = useState<{
+        fromIndex: number;
+        targetIndex: number;
+        lineY: number;
+        lineLeft: number;
+        lineWidth: number;
+    } | null>(null);
+    const blockMenuOpenRef = useRef(false);
+    blockMenuOpenRef.current = blockMenu !== null;
+
+    useEffect(() => {
+        const container = mountRef.current;
+        if (!container) return;
+        const parseNodePath = (raw?: string): number[] | null => {
+            if (!raw) return null;
+            const parts = raw.split(".").map(Number);
+            return parts.every(n => Number.isInteger(n) && n >= 0) ? parts : null;
+        };
+        const onPointerDownCapture = (ev: PointerEvent) => {
+            const target = ev.target as HTMLElement | null;
+            // 1. Live Sheet Binding Chip
+            const chip = target?.closest?.(".doc-binding-chip") as HTMLElement | null;
+            if (chip) {
+                if (ev.altKey) return; // Alt+click edits raw {{...}} token
+                ev.preventDefault();
+                ev.stopPropagation();
+                setActiveLink(null);
+                setActiveSuggestion(null);
+                setBlockMenu(null);
+                const ref = chip.dataset.bindingRef ?? "";
+                const [sheetId, cellRef] = ref.split("!");
+                if (!sheetId || !cellRef) return;
+                const rect = chip.getBoundingClientRect();
+                const info = onInspectBinding?.(sheetId, cellRef) ?? {formula: "", value: chip.textContent ?? ""};
+                setActiveBinding({
+                    sheetId,
+                    cellRef,
+                    formula: info.formula,
+                    value: info.value,
+                    x: Math.max(24, Math.min(window.innerWidth - 310, rect.left)),
+                    y: Math.min(window.innerHeight - 160, rect.bottom + 8),
+                });
+                return;
+            }
+            // 2. Per-hunk Track Changes Suggestion Span
+            const sugEl = target?.closest?.("[data-suggestion]") as HTMLElement | null;
+            if (sugEl && !ev.altKey) {
+                const nodePath = parseNodePath(sugEl.dataset.nodePath);
+                const runStart = Number(sugEl.dataset.runStart ?? "0");
+                if (nodePath) {
+                    const span = editorRef.current?.getSuggestionSpanAt(nodePath, runStart);
+                    if (span) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        setActiveBinding(null);
+                        setActiveLink(null);
+                        setBlockMenu(null);
+                        const rect = sugEl.getBoundingClientRect();
+                        setActiveSuggestion({
+                            nodePath,
+                            offset: span.start,
+                            kind: span.kind,
+                            text: span.text,
+                            x: Math.max(24, Math.min(window.innerWidth - 300, rect.left)),
+                            y: Math.min(window.innerHeight - 150, rect.bottom + 8),
+                        });
+                        return;
+                    }
+                }
+            }
+            // 3. Inline Hyperlink Popover (Cmd/Ctrl+click still opens URL directly)
+            const linkEl = target?.closest?.("a.doc-link") as HTMLAnchorElement | null;
+            if (linkEl && !(ev.metaKey || ev.ctrlKey) && !ev.altKey) {
+                const nodePath = parseNodePath(linkEl.dataset.nodePath);
+                const runStart = Number(linkEl.dataset.runStart ?? "0");
+                if (nodePath) {
+                    const span = editorRef.current?.getLinkSpanAt(nodePath, runStart);
+                    if (span) {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        setActiveBinding(null);
+                        setActiveSuggestion(null);
+                        setBlockMenu(null);
+                        const rect = linkEl.getBoundingClientRect();
+                        setActiveLink({
+                            nodePath,
+                            start: span.start,
+                            end: span.end,
+                            url: span.url,
+                            draftUrl: span.url,
+                            x: Math.max(24, Math.min(window.innerWidth - 340, rect.left)),
+                            y: Math.min(window.innerHeight - 150, rect.bottom + 8),
+                        });
+                        return;
+                    }
+                }
+            }
+            setActiveBinding(null);
+            setActiveLink(null);
+            setActiveSuggestion(null);
+            setBlockMenu(null);
+        };
+        container.addEventListener("pointerdown", onPointerDownCapture, true);
+        return () => container.removeEventListener("pointerdown", onPointerDownCapture, true);
+    }, [onInspectBinding]);
+
+    // Hover tracking for Notion-style left Block Gutter Handle (+ / ⋮⋮)
+    useEffect(() => {
+        const container = mountRef.current;
+        if (!container) return;
+        const onPointerMove = (ev: PointerEvent) => {
+            if (blockMenuOpenRef.current) return;
+            const target = ev.target as HTMLElement | null;
+            if (target?.closest?.(".doc-block-gutter")) return;
+            const blocks = Array.from(container.querySelectorAll<HTMLElement>(".doc-blk[data-block-index]"));
+            if (blocks.length === 0) return;
+            let matched: HTMLElement | null = null;
+            for (const blk of blocks) {
+                const r = blk.getBoundingClientRect();
+                if (ev.clientY >= r.top - 4 && ev.clientY <= r.bottom + 4 && ev.clientX >= r.left - 56 && ev.clientX <= r.right + 24) {
+                    matched = blk;
+                    break;
+                }
+            }
+            if (!matched) {
+                setHoveredBlock(null);
+                return;
+            }
+            const idx = Number(matched.dataset.blockIndex ?? "-1");
+            if (!Number.isInteger(idx) || idx < 0) return;
+            const rect = matched.getBoundingClientRect();
+            const blkType = editorRef.current?.getBlockType(idx) ?? "paragraph";
+            setHoveredBlock(prev => {
+                if (prev && prev.index === idx && Math.abs(prev.top - rect.top) < 2 && Math.abs(prev.left - rect.left) < 2) {
+                    return prev;
+                }
+                return {
+                    index: idx,
+                    top: Math.max(54, rect.top + 2),
+                    left: Math.max(8, rect.left - 44),
+                    type: blkType,
+                };
+            });
+        };
+        const onScroll = () => {
+            if (!blockMenuOpenRef.current) setHoveredBlock(null);
+        };
+        window.addEventListener("pointermove", onPointerMove, {passive: true});
+        window.addEventListener("scroll", onScroll, true);
+        return () => {
+            window.removeEventListener("pointermove", onPointerMove);
+            window.removeEventListener("scroll", onScroll, true);
+        };
+    }, []);
+
+    // Drag-to-reorder OR click-to-open-menu on the Block Gutter Grip Handle (⋮⋮)
+    const startBlockHandlePointerDown = (ev: React.PointerEvent<HTMLButtonElement>, blockIndex: number, blockType: string) => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const startY = ev.clientY;
+        const startX = ev.clientX;
+        const handleRect = ev.currentTarget.getBoundingClientRect();
+        let didDrag = false;
+        let latestTarget = blockIndex;
+
+        const computeDrop = (clientY: number) => {
+            const container = mountRef.current;
+            if (!container) return null;
+            const blocks = Array.from(container.querySelectorAll<HTMLElement>(".doc-blk[data-block-index]"));
+            if (blocks.length === 0) return null;
+            let chosenIdx = blocks.length - 1;
+            let lineY = blocks[blocks.length - 1].getBoundingClientRect().bottom + 2;
+            const firstRect = blocks[0].getBoundingClientRect();
+            let lineLeft = firstRect.left;
+            let lineWidth = firstRect.width;
+
+            for (const blk of blocks) {
+                const idx = Number(blk.dataset.blockIndex ?? "0");
+                const r = blk.getBoundingClientRect();
+                const mid = (r.top + r.bottom) / 2;
+                if (clientY < mid) {
+                    chosenIdx = idx > blockIndex ? idx - 1 : idx;
+                    lineY = r.top - 2;
+                    lineLeft = r.left;
+                    lineWidth = r.width;
+                    return {targetIndex: Math.max(0, Math.min(blocks.length - 1, chosenIdx)), lineY, lineLeft, lineWidth};
+                }
+            }
+            const last = blocks[blocks.length - 1].getBoundingClientRect();
+            return {
+                targetIndex: blocks.length - 1,
+                lineY: last.bottom + 2,
+                lineLeft: last.left,
+                lineWidth: last.width,
+            };
+        };
+
+        const onMove = (moveEv: PointerEvent) => {
+            if (!didDrag && Math.hypot(moveEv.clientY - startY, moveEv.clientX - startX) > 5) {
+                didDrag = true;
+                setBlockMenu(null);
+            }
+            if (!didDrag) return;
+            const drop = computeDrop(moveEv.clientY);
+            if (drop) {
+                latestTarget = drop.targetIndex;
+                setBlockDrag({
+                    fromIndex: blockIndex,
+                    targetIndex: drop.targetIndex,
+                    lineY: drop.lineY,
+                    lineLeft: drop.lineLeft,
+                    lineWidth: drop.lineWidth,
+                });
+            }
+        };
+
+        const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+            setBlockDrag(null);
+            if (didDrag) {
+                if (latestTarget !== blockIndex) {
+                    editorRef.current?.moveBlock(blockIndex, latestTarget);
+                }
+                setHoveredBlock(null);
+            } else {
+                setBlockMenu(prev =>
+                    prev && prev.index === blockIndex
+                        ? null
+                        : {
+                            index: blockIndex,
+                            type: blockType,
+                            x: Math.max(16, Math.min(window.innerWidth - 230, handleRect.right + 6)),
+                            y: Math.max(58, Math.min(window.innerHeight - 310, handleRect.top)),
+                        },
+                );
+            }
+        };
+
+        window.addEventListener("pointermove", onMove);
+        window.addEventListener("pointerup", onUp);
+    };
 
     useEffect(() => {
         setLayoutMode(look === "space" ? "continuous" : "paged");
         setOutlineOpen(look === "classic");
     }, [look]);
+
+    // Track CRDT (.doc-selected) and DOM text selections inside the Doc editor for the Floating Selection Bubble Toolbar
+    useEffect(() => {
+        const updateBubble = () => {
+            const container = mountRef.current;
+            if (!container) {
+                setSelectionBubble(null);
+                return;
+            }
+            // Primary: NativeDocEditor custom CRDT selection spans (.doc-selected)
+            const selectedSpans = Array.from(container.querySelectorAll<HTMLElement>(".doc-selected"));
+            if (selectedSpans.length > 0 && stats && !stats.selectionCollapsed) {
+                let minLeft = Infinity;
+                let maxRight = -Infinity;
+                let minTop = Infinity;
+                for (const el of selectedSpans) {
+                    const r = el.getBoundingClientRect();
+                    if (r.width === 0 && r.height === 0) continue;
+                    if (r.left < minLeft) minLeft = r.left;
+                    if (r.right > maxRight) maxRight = r.right;
+                    if (r.top < minTop) minTop = r.top;
+                }
+                if (Number.isFinite(minLeft) && Number.isFinite(minTop)) {
+                    setSelectionBubble({
+                        x: Math.max(140, Math.min(window.innerWidth - 160, (minLeft + maxRight) / 2)),
+                        y: Math.max(54, minTop - 10),
+                    });
+                    return;
+                }
+            }
+            // Fallback: native browser DOM selection (e.g. inside nested callout/table cells)
+            const sel = window.getSelection();
+            if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+                setSelectionBubble(null);
+                return;
+            }
+            const range = sel.getRangeAt(0);
+            if (!container.contains(range.commonAncestorContainer) || !sel.toString().trim()) {
+                setSelectionBubble(null);
+                return;
+            }
+            const rect = range.getBoundingClientRect();
+            if (rect.width < 2 && rect.height < 2) {
+                setSelectionBubble(null);
+                return;
+            }
+            setSelectionBubble({
+                x: Math.max(140, Math.min(window.innerWidth - 160, rect.left + rect.width / 2)),
+                y: Math.max(54, rect.top - 10),
+            });
+        };
+        const raf = requestAnimationFrame(updateBubble);
+        document.addEventListener("selectionchange", updateBubble);
+        window.addEventListener("scroll", updateBubble, true);
+        return () => {
+            cancelAnimationFrame(raf);
+            document.removeEventListener("selectionchange", updateBubble);
+            window.removeEventListener("scroll", updateBubble, true);
+        };
+    }, [stats]);
+
+    const handleInsertLiveSheetBinding = () => {
+        const idx = unit.readModel().children?.length ?? 0;
+        unit.edit([
+            {
+                op: "insert",
+                at: [idx],
+                content: [
+                    {
+                        type: "callout",
+                        attrs: {tone: "ai", icon: "sparkle"},
+                        children: [
+                            {
+                                type: "paragraph",
+                                runs: [
+                                    {
+                                        text: "실시간 시트 KPI 연동 · Q4 총 매출: {{sheet-q4-rev!B5:currency}} (평균: {{sheet-q4-rev!B6:currency}})",
+                                        marks: {},
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ]);
+        onSyncBindings?.();
+    };
     const [commentsOpen, setCommentsOpen] = useState(false);
     const [commentDraft, setCommentDraft] = useState("");
     const [findOpen, setFindOpen] = useState(false);
@@ -407,6 +794,14 @@ export function DocStage({
                         <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.insertCallout("ai")} title="AI 콜아웃 삽입">
                             <Sparkles size={14} />
                         </button>
+                        <button type="button" className="space-btn" onClick={handleInsertLiveSheetBinding} title="실시간 Sheets 셀 값 KPI 블록 삽입 ({{sheet-q4-rev!B5}})">
+                            <Database size={13} /><span>시트 연동</span>
+                        </button>
+                        {staleBindingCount > 0 && onSyncBindings && (
+                            <button type="button" className="space-btn active" onClick={onSyncBindings} title="변경된 Sheets 값으로 문서 내 바인딩 동기화">
+                                <RefreshCw size={12} /><span>동기화 ({staleBindingCount})</span>
+                            </button>
+                        )}
                     </div>
 
                     <div className="space-toolbar-right" style={{position: "relative"}}>
@@ -1164,6 +1559,361 @@ export function DocStage({
                 )}
             </div>
 
+            {/* Notion-style Block Gutter Handle (+ insert below & ⋮⋮ drag/action menu) */}
+            {hoveredBlock && editMode === "editing" && (
+                <div
+                    className="doc-block-gutter no-print"
+                    style={{left: hoveredBlock.left, top: hoveredBlock.top}}
+                    onMouseDown={e => e.preventDefault()}
+                >
+                    <button
+                        type="button"
+                        className="doc-gutter-btn"
+                        title="아래에 새 블록 추가"
+                        aria-label="아래에 새 블록 추가"
+                        onClick={() => {
+                            editorRef.current?.insertBlockBelow(hoveredBlock.index);
+                            setBlockMenu(null);
+                        }}
+                    >
+                        <Plus size={13} />
+                    </button>
+                    <button
+                        type="button"
+                        className="doc-gutter-btn doc-gutter-grip"
+                        title="드래그하여 순서 변경 · 클릭하여 블록 메뉴 열기"
+                        aria-label="블록 메뉴 및 순서 변경"
+                        onPointerDown={e => startBlockHandlePointerDown(e, hoveredBlock.index, hoveredBlock.type)}
+                    >
+                        <GripVertical size={13} />
+                    </button>
+                </div>
+            )}
+
+            {/* Drag-to-Reorder Drop Indicator Line */}
+            {blockDrag && (
+                <div
+                    className="doc-drop-indicator no-print"
+                    style={{left: blockDrag.lineLeft, top: blockDrag.lineY, width: blockDrag.lineWidth}}
+                />
+            )}
+
+            {/* Block Action Menu Popover */}
+            {blockMenu && (
+                <div
+                    className="doc-block-menu no-print"
+                    style={{left: blockMenu.x, top: blockMenu.y}}
+                    role="menu"
+                    aria-label="블록 작업 메뉴"
+                    onMouseDown={e => e.preventDefault()}
+                >
+                    <div className="popover-label">블록 전환</div>
+                    <div className="doc-block-turn-grid">
+                        {[
+                            {type: "paragraph", label: "본문", icon: Pilcrow},
+                            {type: "heading1", label: "제목 1", icon: Heading1},
+                            {type: "heading2", label: "제목 2", icon: Heading2},
+                            {type: "heading3", label: "제목 3", icon: Heading3},
+                            {type: "task", label: "할 일", icon: ListTodo},
+                            {type: "quote", label: "인용", icon: Quote},
+                            {type: "code-block", label: "코드", icon: SquareCode},
+                            {type: "callout", label: "콜아웃", icon: Sparkles},
+                        ].map(item => {
+                            const Icon = item.icon;
+                            return (
+                                <button
+                                    key={item.type}
+                                    type="button"
+                                    className={`doc-block-turn-btn ${blockMenu.type === item.type ? "active" : ""}`}
+                                    onClick={() => {
+                                        editorRef.current?.convertBlockType(blockMenu.index, item.type);
+                                        setBlockMenu(null);
+                                    }}
+                                >
+                                    <Icon size={12} /> {item.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <div className="doc-block-menu-sep" />
+                    <button
+                        type="button"
+                        className="doc-block-menu-item"
+                        onClick={() => {
+                            editorRef.current?.moveBlock(blockMenu.index, blockMenu.index - 1);
+                            setBlockMenu(null);
+                        }}
+                    >
+                        <ArrowUp size={13} /> 위로 이동
+                    </button>
+                    <button
+                        type="button"
+                        className="doc-block-menu-item"
+                        onClick={() => {
+                            editorRef.current?.moveBlock(blockMenu.index, blockMenu.index + 1);
+                            setBlockMenu(null);
+                        }}
+                    >
+                        <ArrowDown size={13} /> 아래로 이동
+                    </button>
+                    <button
+                        type="button"
+                        className="doc-block-menu-item"
+                        onClick={() => {
+                            editorRef.current?.duplicateBlock(blockMenu.index);
+                            setBlockMenu(null);
+                        }}
+                    >
+                        <Copy size={13} /> 블록 복제
+                    </button>
+                    <button
+                        type="button"
+                        className="doc-block-menu-item danger"
+                        onClick={() => {
+                            editorRef.current?.deleteBlock(blockMenu.index);
+                            setBlockMenu(null);
+                            setHoveredBlock(null);
+                        }}
+                    >
+                        <Trash2 size={13} /> 블록 삭제
+                    </button>
+                </div>
+            )}
+
+            {/* Inline Hyperlink Click-to-Inspect / Edit Popover */}
+            {activeLink && (
+                <div
+                    className="doc-link-popover no-print"
+                    style={{left: activeLink.x, top: activeLink.y}}
+                    role="dialog"
+                    aria-label="하이퍼링크 편집"
+                >
+                    <div className="binding-insp-head">
+                        <span style={{display: "inline-flex", alignItems: "center", gap: 5, fontWeight: 700, fontSize: 12, color: "#1d4ed8"}}>
+                            <Link2 size={13} /> 링크 편집
+                        </span>
+                        <div style={{display: "inline-flex", alignItems: "center", gap: 4}}>
+                            <a
+                                href={activeLink.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="tool-btn"
+                                style={{padding: 3, color: "#2563eb"}}
+                                title="새 탭에서 열기"
+                            >
+                                <ExternalLink size={12} />
+                            </a>
+                            <button type="button" className="tool-btn" style={{padding: 2}} onClick={() => setActiveLink(null)}>
+                                <X size={13} />
+                            </button>
+                        </div>
+                    </div>
+                    <form
+                        className="doc-link-form"
+                        onSubmit={e => {
+                            e.preventDefault();
+                            editorRef.current?.updateLinkSpan(activeLink.nodePath, activeLink.start, activeLink.end, activeLink.draftUrl);
+                            setActiveLink(null);
+                        }}
+                    >
+                        <input
+                            className="doc-link-input"
+                            value={activeLink.draftUrl}
+                            onChange={e => setActiveLink(prev => (prev ? {...prev, draftUrl: e.target.value} : null))}
+                            placeholder="https://example.com"
+                            autoFocus
+                        />
+                        <div className="binding-insp-actions">
+                            <button
+                                type="button"
+                                className="btn-xs"
+                                style={{display: "inline-flex", alignItems: "center", gap: 4, color: "#dc2626"}}
+                                onClick={() => {
+                                    editorRef.current?.updateLinkSpan(activeLink.nodePath, activeLink.start, activeLink.end, "");
+                                    setActiveLink(null);
+                                }}
+                            >
+                                <Unlink size={11} /> 링크 해제
+                            </button>
+                            <button type="submit" className="btn-xs btn-accept">
+                                저장
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
+
+            {/* Per-Hunk Track Changes Accept / Reject Popover */}
+            {activeSuggestion && (
+                <div
+                    className="doc-suggestion-popover no-print"
+                    style={{left: activeSuggestion.x, top: activeSuggestion.y}}
+                    role="dialog"
+                    aria-label="제안 변경 검토"
+                >
+                    <div className="binding-insp-head">
+                        <span
+                            className={`doc-sug-badge ${activeSuggestion.kind}`}
+                        >
+                            {activeSuggestion.kind === "insert" ? "제안된 삽입" : "제안된 삭제"}
+                        </span>
+                        <button type="button" className="tool-btn" style={{padding: 2}} onClick={() => setActiveSuggestion(null)}>
+                            <X size={13} />
+                        </button>
+                    </div>
+                    <div className="doc-sug-quote">“{activeSuggestion.text.slice(0, 80)}”</div>
+                    <div className="binding-insp-actions">
+                        <button
+                            type="button"
+                            className="btn-xs"
+                            style={{display: "inline-flex", alignItems: "center", gap: 4, color: "#dc2626"}}
+                            onClick={() => {
+                                editorRef.current?.resolveSuggestionAt(activeSuggestion.nodePath, activeSuggestion.offset, "reject");
+                                setActiveSuggestion(null);
+                            }}
+                        >
+                            <X size={11} /> 거절
+                        </button>
+                        <button
+                            type="button"
+                            className="btn-xs btn-accept"
+                            style={{display: "inline-flex", alignItems: "center", gap: 4}}
+                            onClick={() => {
+                                editorRef.current?.resolveSuggestionAt(activeSuggestion.nodePath, activeSuggestion.offset, "accept");
+                                setActiveSuggestion(null);
+                            }}
+                        >
+                            <Check size={11} /> 수락
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* Live Binding Click-to-Inspect Popover */}
+            {activeBinding && (
+                <div
+                    className="binding-inspector-popover no-print"
+                    style={{left: activeBinding.x, top: activeBinding.y}}
+                    role="dialog"
+                    aria-label="실시간 시트 바인딩 정보"
+                >
+                    <div className="binding-insp-head">
+                        <span style={{display: "inline-flex", alignItems: "center", gap: 5, fontWeight: 700, fontSize: 12, color: "#3730a3"}}>
+                            <Database size={13} /> {activeBinding.sheetId}!{activeBinding.cellRef}
+                        </span>
+                        <button type="button" className="tool-btn" style={{padding: 2}} onClick={() => setActiveBinding(null)}><X size={13} /></button>
+                    </div>
+                    <div className="binding-insp-val">{activeBinding.value}</div>
+                    {activeBinding.formula && (
+                        <div className="binding-insp-formula">수식: <code>{activeBinding.formula}</code></div>
+                    )}
+                    <div className="binding-insp-actions">
+                        {onSyncBindings && (
+                            <button
+                                type="button"
+                                className="btn-xs"
+                                style={{display: "inline-flex", alignItems: "center", gap: 4}}
+                                onClick={() => {
+                                    onSyncBindings();
+                                    setActiveBinding(null);
+                                }}
+                            >
+                                <RefreshCw size={11} /> 재동기화
+                            </button>
+                        )}
+                        {onJumpToUnit && (
+                            <button
+                                type="button"
+                                className="btn-xs btn-accept"
+                                style={{display: "inline-flex", alignItems: "center", gap: 4}}
+                                onClick={() => {
+                                    setActiveBinding(null);
+                                    onJumpToUnit("sheet", activeBinding.sheetId);
+                                }}
+                            >
+                                시트로 이동 ↗
+                            </button>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* Floating Selection Bubble Toolbar (AI Space / Modern Editorial UX) */}
+            {selectionBubble && !slashMenu && (
+                <div
+                    className="doc-selection-bubble no-print"
+                    style={{left: selectionBubble.x, top: selectionBubble.y}}
+                    role="toolbar"
+                    aria-label="선택 텍스트 빠른 서식"
+                    onMouseDown={e => {
+                        if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
+                    }}
+                >
+                    {bubbleLinkMode ? (
+                        <form
+                            style={{display: "inline-flex", alignItems: "center", gap: 4}}
+                            onSubmit={e => {
+                                e.preventDefault();
+                                const url = bubbleLinkUrl.trim();
+                                if (url) {
+                                    editorRef.current?.setMarkValue("link", /^https?:\/\//i.test(url) ? url : `https://${url}`);
+                                }
+                                setBubbleLinkMode(false);
+                                setBubbleLinkUrl("");
+                            }}
+                        >
+                            <input
+                                className="bubble-link-input"
+                                value={bubbleLinkUrl}
+                                onChange={e => setBubbleLinkUrl(e.target.value)}
+                                placeholder="https://..."
+                                autoFocus
+                            />
+                            <button type="submit" className="bubble-btn active" title="링크 적용"><Check size={13} /></button>
+                            <button type="button" className="bubble-btn" onClick={() => setBubbleLinkMode(false)} title="취소"><X size={13} /></button>
+                        </form>
+                    ) : (
+                        <>
+                            <button type="button" className={`bubble-btn ${activeMarks.bold ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("bold")} title="굵게 (⌘B)"><Bold size={13} /></button>
+                            <button type="button" className={`bubble-btn ${activeMarks.italic ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("italic")} title="기울임 (⌘I)"><Italic size={13} /></button>
+                            <button type="button" className={`bubble-btn ${activeMarks.underline ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("underline")} title="밑줄 (⌘U)"><Underline size={13} /></button>
+                            <button type="button" className={`bubble-btn ${activeMarks.code ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("code")} title="코드 (⌘E)"><Code size={13} /></button>
+                            <button
+                                type="button"
+                                className={`bubble-btn ${activeMarks.highlight ? "active" : ""}`}
+                                onClick={() => editorRef.current?.setMarkValue("highlight", activeMarks.highlight ? "" : "#fef08a")}
+                                title="형광펜 강조"
+                            >
+                                <Highlighter size={13} />
+                            </button>
+                            <button
+                                type="button"
+                                className={`bubble-btn ${activeMarks.link ? "active" : ""}`}
+                                onClick={() => {
+                                    setBubbleLinkUrl(typeof activeMarks.link === "string" ? activeMarks.link : "https://");
+                                    setBubbleLinkMode(true);
+                                }}
+                                title="링크 추가/편집"
+                            >
+                                <Link2 size={13} />
+                            </button>
+                            <span className="bubble-sep" />
+                            <button
+                                type="button"
+                                className="bubble-btn"
+                                onClick={() => {
+                                    setCommentsOpen(true);
+                                    setSelectionBubble(null);
+                                }}
+                                title="선택 위치에 코멘트 추가"
+                            >
+                                <MessageSquarePlus size={13} />
+                            </button>
+                        </>
+                    )}
+                </div>
+            )}
+
             {/* Slash (/) Command Floating Popover */}
             {slashMenu && slashItems.length > 0 && (
                 <div
@@ -1207,3 +1957,5 @@ export function DocStage({
         </div>
     );
 }
+
+export default DocStage;

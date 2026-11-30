@@ -1,5 +1,21 @@
 # @barocss/office-sheet
 
+## 0.2.0
+
+### Minor Changes
+
+- Major evolution across Docs, Sheets, Slides, Headless SDK, and AI Agent Harness:
+  
+  - **Docs (`@barocss/office-doc`)**: Notion-style block gutter handles (`+`/`⋮⋮`), drag-to-reorder & block conversion CRDT ops, table edge quick-add row/column, native `doc-sync` link span flattening + inline link popover, code block language selector & 1-click copy header, image corner drag resize, live binding click-to-inspect popover, and per-hunk Track Changes accept/reject.
+  - **Sheets (`@barocss/office-sheet`)**: Cross-sheet formula references (`'Sheet Name'!B2:B4`) with cross-sheet cycle detection, `SPARKLINE(range, "line"|"bar")`, 11 new Excel/business functions (`SUMIFS`, `AVERAGEIF`, `INDEX`/`MATCH`, `PMT`, `NPV`, `LEFT`/`RIGHT`/`MID`/`TRIM`/`MOD`), Pivot Summary engine + UI, formula reference extractor + point-and-click formula builder, threshold conditional formatting (`gt:`/`lt:`), and dual row/column freeze panes.
+  - **Slides (`@barocss/office-slide`)**: Native inline-editable Data Table (`table`) + OpenXML `<a:tbl>` PPTX export, native live SVG Chart (`bar`/`line`/`pie`), magnetic smart shape connectors (`fromId`/`toId`), Figma-style equal-spacing distance guides (`spacings`), live drag geometry HUD, and Presentation Mode progress bar + speaker notes next-slide preview.
+  - **SDK & AI Agent Harness (`@barocss/office-sdk`)**: Cross-Unit Live Data Binding (`{{sheetId!CellRef:format}}`), Worktree 3-way conflict detection, unified cross-unit search & `contextPack`, Doc-to-Deck synthesis, isomorphic Stdio MCP server (`@barocss/office-sdk/stdio`), and 23 MCP tools (`office_pivot`, `office_batch`, `slide_add_table`, `slide_add_chart`, etc.).
+
+### Patch Changes
+
+- Updated dependencies
+  - @barocss/office-core@0.2.0
+
 ## 0.1.1
 
 ### Patch Changes

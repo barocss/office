@@ -4,9 +4,17 @@ export {
     colIndexToLabel,
     colLabelToIndex,
     evaluateSheetCell,
+    extractFormulaReferences,
     parseCellRef,
+    parseSparklineValue,
 } from "./formula.js";
-export type {CellCoord, EvalValue} from "./formula.js";
+export type {
+    CellCoord,
+    EvalValue,
+    FormulaEvaluatorOptions,
+    FormulaReferenceHighlight,
+    SparklineData,
+} from "./formula.js";
 export {
     formatCellValue,
     parseDelimitedGrid,
@@ -14,5 +22,7 @@ export {
     shiftFormulaReferences,
 } from "./format.js";
 export type {NumberFormatPreset} from "./format.js";
+export {computePivotSummary} from "./pivot.js";
+export type {PivotGroupRow, PivotSummaryResult} from "./pivot.js";
 export {sheetsToXlsxBytes, xlsxBytesToCellPatches} from "./xlsx.js";
 export type {ParsedXlsxCell, WorkbookSheetExport} from "./xlsx.js";

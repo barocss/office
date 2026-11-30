@@ -116,11 +116,13 @@ export async function startOfficeServer(
         if (wtActionMatch && req.method === "POST") {
             const wtId = decodeURIComponent(wtActionMatch[1]);
             const action = wtActionMatch[2];
+            const force = url.searchParams.get("force") === "1" || url.searchParams.get("force") === "true";
             try {
-                const result = action === "merge" ? mcp.mergeWorktree(wtId) : mcp.discardWorktree(wtId);
+                const result = action === "merge" ? mcp.mergeWorktree(wtId, {force}) : mcp.discardWorktree(wtId);
                 sendJson(res, 200, result);
             } catch (error) {
-                sendJson(res, 404, {error: error instanceof Error ? error.message : String(error)});
+                const msg = error instanceof Error ? error.message : String(error);
+                sendJson(res, msg.includes("conflict") ? 409 : 404, {error: msg});
             }
             return;
         }

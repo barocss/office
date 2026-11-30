@@ -118,6 +118,44 @@ function serializeSlideObjectXml(obj: SlideObjectView, shapeId: number): string 
 </p:sp>`;
     }
 
+    if (obj.type === "table" && obj.tableRows && obj.tableRows.length > 0) {
+        const rows = obj.tableRows;
+        const colCount = Math.max(1, ...rows.map(r => r.length));
+        const colW = Math.max(95250, Math.round(cx / colCount));
+        const rowH = Math.max(95250, Math.round(cy / rows.length));
+        const headerFill = hexClean(obj.headerFill, "EFF6FF");
+        const gridCols = Array.from({length: colCount}, () => `<a:gridCol w="${colW}"/>`).join("");
+        const trXml = rows
+            .map((row, rIdx) => {
+                const cells = Array.from({length: colCount}, (_, cIdx) => {
+                    const txt = escapeXml(row[cIdx] ?? "");
+                    const fillXml = rIdx === 0 ? `<a:solidFill><a:srgbClr val="${headerFill}"/></a:solidFill>` : `<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>`;
+                    const bAttr = rIdx === 0 ? ' b="1"' : "";
+                    return `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="ko-KR" sz="1400"${bAttr}/><a:t>${txt}</a:t></a:r></a:p></a:txBody><a:tcPr>${fillXml}</a:tcPr></a:tc>`;
+                }).join("");
+                return `<a:tr h="${rowH}">${cells}</a:tr>`;
+            })
+            .join("");
+        return `<p:graphicFrame>
+  <p:nvGraphicFramePr><p:cNvPr id="${shapeId}" name="Table ${shapeId}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>
+  <p:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></p:xfrm>
+  <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr firstRow="1" bandRow="1"/><a:tblGrid>${gridCols}</a:tblGrid>${trXml}</a:tbl></a:graphicData></a:graphic>
+</p:graphicFrame>`;
+    }
+
+    if (obj.type === "chart") {
+        const title = obj.chartTitle || "Chart";
+        const dataLines = (obj.chartData ?? []).map(d => `${d.label}: ${d.value}`);
+        const paras = [title, ...dataLines]
+            .map((line, idx) => `<a:p><a:r><a:rPr lang="ko-KR" sz="${idx === 0 ? 1800 : 1400}"${idx === 0 ? ' b="1"' : ""}/><a:t>${escapeXml(line)}</a:t></a:r></a:p>`)
+            .join("");
+        return `<p:sp>
+  <p:nvSpPr><p:cNvPr id="${shapeId}" name="Chart ${shapeId}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+  <p:spPr>${xfrm}<a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="F8FAFC"/></a:solidFill><a:ln w="19050"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:ln></p:spPr>
+  <p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>${paras}</p:txBody>
+</p:sp>`;
+    }
+
     const rawText = obj.type === "image" ? `[Image: ${obj.alt || "Image"}]` : (obj.text ?? "");
     const fontSizePt = Math.round((obj.fontSize ?? (obj.frame.y < 180 && obj.frame.width > 500 ? 32 : 18)) * 100);
     const algn = obj.textAlign === "center" ? "ctr" : obj.textAlign === "right" ? "r" : "l";

@@ -26,6 +26,9 @@ export function extractNodeText(node: NodeJSON): string {
     if (node.runs) {
         for (const run of node.runs) {
             if ("text" in run) parts.push(run.text);
+            else if ("runs" in run && Array.isArray(run.runs)) {
+                parts.push(extractNodeText(run as NodeJSON));
+            }
         }
     }
     if (node.children) {

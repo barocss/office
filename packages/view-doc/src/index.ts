@@ -37,6 +37,16 @@ export {
 export type {TextCursor, TextRange} from "./selection.js";
 export {documentToDocxBytes, docxBytesToDocumentNodes} from "./docx.js";
 export {formatLatexDisplay, htmlToDocumentNodes} from "./rich-paste.js";
+export {
+    buildConvertBlockTypeEdits,
+    buildDeleteBlockEdits,
+    buildDuplicateBlockEdits,
+    buildMoveBlockEdits,
+    buildResolveSuggestionSpanEdits,
+    findContiguousLinkSpan,
+    findContiguousSuggestionSpan,
+} from "./block-ops.js";
+export type {LinkSpanInfo, SuggestionSpanInfo} from "./block-ops.js";
 export {NativeDocEditor} from "./editor.js";
 export type {
     DocComment,

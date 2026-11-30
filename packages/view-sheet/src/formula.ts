@@ -45,12 +45,14 @@ export function cellKey(row: number, col: number): string {
 type Token =
     | {type: "number"; value: number}
     | {type: "string"; value: string}
+    | {type: "quotedIdent"; value: string}
     | {type: "ident"; value: string}
     | {type: "op"; value: string}
     | {type: "lparen"}
     | {type: "rparen"}
     | {type: "comma"}
-    | {type: "colon"};
+    | {type: "colon"}
+    | {type: "bang"};
 
 function tokenize(expr: string): Token[] {
     const tokens: Token[] = [];
@@ -65,6 +67,26 @@ function tokenize(expr: string): Token[] {
         if (ch === ")") { tokens.push({type: "rparen"}); i++; continue; }
         if (ch === ",") { tokens.push({type: "comma"}); i++; continue; }
         if (ch === ":") { tokens.push({type: "colon"}); i++; continue; }
+        if (ch === "!") { tokens.push({type: "bang"}); i++; continue; }
+        if (ch === "'") {
+            let s = "";
+            i++;
+            while (i < expr.length) {
+                if (expr[i] === "'") {
+                    if (expr[i + 1] === "'") {
+                        s += "'";
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
+                s += expr[i++];
+            }
+            if (expr[i] !== "'") throw new FormulaError("#ERROR!");
+            i++;
+            tokens.push({type: "quotedIdent", value: s});
+            continue;
+        }
         if (ch === '"') {
             let s = "";
             i++;
@@ -86,7 +108,14 @@ function tokenize(expr: string): Token[] {
         }
         if (/[A-Za-z_$]/.test(ch)) {
             let id = "";
-            while (i < expr.length && /[A-Za-z0-9_$]/.test(expr[i])) id += expr[i++];
+            while (i < expr.length && /[A-Za-z0-9_$-]/.test(expr[i])) {
+                // Stop before '-' unless it's part of a sheet id before '!'
+                if (expr[i] === "-") {
+                    const rest = expr.slice(i);
+                    if (!/^-[A-Za-z0-9_-]+!/.test(rest)) break;
+                }
+                id += expr[i++];
+            }
             tokens.push({type: "ident", value: id});
             continue;
         }
@@ -116,8 +145,8 @@ class FormulaError extends Error {
 
 type AstNode =
     | {kind: "lit"; value: EvalValue}
-    | {kind: "ref"; coord: CellCoord}
-    | {kind: "range"; start: CellCoord; end: CellCoord}
+    | {kind: "ref"; sheet?: string; coord: CellCoord}
+    | {kind: "range"; sheet?: string; start: CellCoord; end: CellCoord}
     | {kind: "unary"; op: "-" | "+"; arg: AstNode}
     | {kind: "binary"; op: string; left: AstNode; right: AstNode}
     | {kind: "call"; fn: string; args: AstNode[]};
@@ -202,7 +231,16 @@ class Parser {
             if (this.next()?.type !== "rparen") throw new FormulaError("#ERROR!");
             return inner;
         }
+        if (t.type === "quotedIdent") {
+            if (this.peek()?.type !== "bang") throw new FormulaError("#NAME?");
+            this.next(); // consume '!'
+            return this.parseRefOrRange(t.value);
+        }
         if (t.type === "ident") {
+            if (this.peek()?.type === "bang") {
+                this.next(); // consume '!'
+                return this.parseRefOrRange(t.value);
+            }
             const upper = t.value.toUpperCase();
             if (upper === "TRUE") return {kind: "lit", value: true};
             if (upper === "FALSE") return {kind: "lit", value: false};
@@ -240,6 +278,22 @@ class Parser {
         }
         throw new FormulaError("#ERROR!");
     }
+
+    private parseRefOrRange(sheet: string): AstNode {
+        const refTok = this.next();
+        if (!refTok || refTok.type !== "ident") throw new FormulaError("#REF!");
+        const start = parseCellRef(refTok.value);
+        if (!start) throw new FormulaError("#REF!");
+        if (this.peek()?.type === "colon") {
+            this.next();
+            const endTok = this.next();
+            if (!endTok || endTok.type !== "ident") throw new FormulaError("#REF!");
+            const end = parseCellRef(endTok.value);
+            if (!end) throw new FormulaError("#REF!");
+            return {kind: "range", sheet, start, end};
+        }
+        return {kind: "ref", sheet, coord: start};
+    }
 }
 
 function toNumber(v: EvalValue): number {
@@ -251,29 +305,130 @@ function toNumber(v: EvalValue): number {
     return n;
 }
 
+export interface FormulaEvaluatorOptions {
+    /** Map of sheet display names or IDs to SheetUnit instances for cross-sheet formulas (e.g. `Sheet2!B2`, `'피벗 요약'!C5`). */
+    sheets?: Record<string, SheetUnit>;
+    /** Internal shared cycle-detection set across linked evaluators. */
+    sharedVisiting?: Set<string>;
+    /** Internal shared child evaluator cache across linked sheets. */
+    sharedEvaluators?: Map<SheetUnit, SafeFormulaEvaluator>;
+}
+
+export interface SparklineData {
+    type: "line" | "bar";
+    values: number[];
+}
+
+export function parseSparklineValue(val: EvalValue): SparklineData | null {
+    if (typeof val !== "string" || !val.startsWith("__SPARKLINE__:")) return null;
+    const parts = val.split(":");
+    if (parts.length < 3) return null;
+    const type: "line" | "bar" = parts[1] === "bar" ? "bar" : "line";
+    const values = parts[2]
+        .split(",")
+        .map(s => Number(s))
+        .filter(n => Number.isFinite(n));
+    return values.length > 0 ? {type, values} : null;
+}
+
+const REF_HIGHLIGHT_PALETTE = ["#2563eb", "#d97706", "#7c3aed", "#059669", "#db2777", "#0891b2"];
+
+export interface FormulaReferenceHighlight {
+    ref: string;
+    sheet?: string;
+    start: CellCoord;
+    end: CellCoord;
+    color: string;
+}
+
+/**
+ * Extracts all cell and range references from a formula string for Excel-style colored grid highlights.
+ */
+export function extractFormulaReferences(formula: string): FormulaReferenceHighlight[] {
+    const trimmed = formula.trim();
+    if (!trimmed.startsWith("=")) return [];
+    const body = trimmed.slice(1);
+    const out: FormulaReferenceHighlight[] = [];
+    const re = /(?:(?:'([^']+)'|([A-Za-z0-9_-]+))!)?(\$?[A-Za-z]{1,3}\$?[1-9]\d*)(?::(\$?[A-Za-z]{1,3}\$?[1-9]\d*))?/g;
+    let idx = 0;
+    for (const m of body.matchAll(re)) {
+        const after = body[(m.index ?? 0) + m[0].length];
+        if (after === "(" && !m[1] && !m[2] && !m[4]) continue;
+        const start = parseCellRef(m[3]);
+        if (!start) continue;
+        const end = m[4] ? parseCellRef(m[4]) : start;
+        if (!end) continue;
+        out.push({
+            ref: m[0],
+            sheet: m[1] || m[2] || undefined,
+            start: {row: Math.min(start.row, end.row), col: Math.min(start.col, end.col)},
+            end: {row: Math.max(start.row, end.row), col: Math.max(start.col, end.col)},
+            color: REF_HIGHLIGHT_PALETTE[idx % REF_HIGHLIGHT_PALETTE.length],
+        });
+        idx++;
+    }
+    return out;
+}
+
 /**
  * Safe, deterministic AST-based spreadsheet formula evaluator over SheetUnit (NO eval()).
- * Supports SUM, AVERAGE, MIN, MAX, COUNT, IF, arithmetic, comparisons, ranges, and cycle detection.
+ * Supports SUM, AVERAGE, MIN, MAX, COUNT, IF, SUMIFS, INDEX/MATCH, PMT, NPV, SPARKLINE,
+ * cross-sheet references (`Sheet2!A1`, `'매출'!B2:B5`), and cycle detection.
  */
 export class SafeFormulaEvaluator {
     private readonly unit: SheetUnit;
+    private readonly sheets: Record<string, SheetUnit>;
     private readonly cache = new Map<string, EvalValue>();
-    private readonly visiting = new Set<string>();
+    private readonly visiting: Set<string>;
+    private readonly evaluators: Map<SheetUnit, SafeFormulaEvaluator>;
 
-    constructor(unit: SheetUnit) {
+    constructor(unit: SheetUnit, options: FormulaEvaluatorOptions = {}) {
         this.unit = unit;
+        this.sheets = options.sheets ?? {};
+        this.visiting = options.sharedVisiting ?? new Set<string>();
+        this.evaluators = options.sharedEvaluators ?? new Map<SheetUnit, SafeFormulaEvaluator>();
+        this.evaluators.set(unit, this);
+    }
+
+    private resolveSheetUnit(sheetName?: string): SheetUnit | null {
+        if (!sheetName) return this.unit;
+        const exact = this.sheets[sheetName];
+        if (exact) return exact;
+        const lower = sheetName.toLowerCase();
+        if (this.unit.id.toLowerCase() === lower) return this.unit;
+        for (const [key, u] of Object.entries(this.sheets)) {
+            if (key.toLowerCase() === lower || u.id.toLowerCase() === lower) return u;
+        }
+        return null;
+    }
+
+    private evaluateTargetCell(sheetName: string | undefined, row: number, col: number): EvalValue {
+        const target = this.resolveSheetUnit(sheetName);
+        if (!target) return "#REF!";
+        if (target === this.unit) return this.evaluateCell(row, col);
+        let child = this.evaluators.get(target);
+        if (!child) {
+            child = new SafeFormulaEvaluator(target, {
+                sheets: this.sheets,
+                sharedVisiting: this.visiting,
+                sharedEvaluators: this.evaluators,
+            });
+            this.evaluators.set(target, child);
+        }
+        return child.evaluateCell(row, col);
     }
 
     evaluateCell(row: number, col: number): EvalValue {
         const key = cellKey(row, col);
+        const visitKey = `${this.unit.id}:${key}`;
         if (this.cache.has(key)) return this.cache.get(key)!;
-        if (this.visiting.has(key)) return "#CYCLE!";
+        if (this.visiting.has(visitKey)) return "#CYCLE!";
 
         if (row < 0 || col < 0 || row >= this.unit.rows || col >= this.unit.columns) {
             return "#REF!";
         }
 
-        this.visiting.add(key);
+        this.visiting.add(visitKey);
         try {
             const cell = this.unit.getCell(row, col);
             const rawFormula = typeof cell.formula === "string" ? cell.formula.trim() : "";
@@ -290,7 +445,7 @@ export class SafeFormulaEvaluator {
             this.cache.set(key, result);
             return result;
         } finally {
-            this.visiting.delete(key);
+            this.visiting.delete(visitKey);
         }
     }
 
@@ -315,7 +470,7 @@ export class SafeFormulaEvaluator {
                 if ((r1 - r0 + 1) * (c1 - c0 + 1) > 10_000) throw new FormulaError("#REF!");
                 for (let r = r0; r <= r1; r++) {
                     for (let c = c0; c <= c1; c++) {
-                        vals.push(this.evaluateCell(r, c));
+                        vals.push(this.evaluateTargetCell(arg.sheet, r, c));
                     }
                 }
             } else {
@@ -360,7 +515,7 @@ export class SafeFormulaEvaluator {
                 if ((r1 - r0 + 1) * (c1 - c0 + 1) > 10_000) throw new FormulaError("#REF!");
                 for (let r = r0; r <= r1; r++) {
                     for (let c = c0; c <= c1; c++) {
-                        const v = this.evaluateCell(r, c);
+                        const v = this.evaluateTargetCell(arg.sheet, r, c);
                         if (typeof v === "string" && v.startsWith("#")) throw new FormulaError(v as "#ERROR!");
                         if (typeof v === "number") nums.push(v);
                     }
@@ -379,7 +534,7 @@ export class SafeFormulaEvaluator {
             case "lit":
                 return node.value;
             case "ref": {
-                const v = this.evaluateCell(node.coord.row, node.coord.col);
+                const v = this.evaluateTargetCell(node.sheet, node.coord.row, node.coord.col);
                 if (typeof v === "string" && v.startsWith("#")) throw new FormulaError(v as "#ERROR!");
                 return v;
             }
@@ -536,12 +691,124 @@ export class SafeFormulaEvaluator {
                         const c1 = Math.max(range.start.col, range.end.col);
                         if (colIdx < 1 || c0 + colIdx - 1 > c1) throw new FormulaError("#REF!");
                         for (let r = r0; r <= r1; r++) {
-                            const keyVal = this.evaluateCell(r, c0);
+                            const keyVal = this.evaluateTargetCell(range.sheet, r, c0);
                             if (String(keyVal ?? "").toLowerCase() === String(lookup ?? "").toLowerCase()) {
-                                return this.evaluateCell(r, c0 + colIdx - 1);
+                                return this.evaluateTargetCell(range.sheet, r, c0 + colIdx - 1);
                             }
                         }
                         throw new FormulaError("#VALUE!");
+                    }
+                    case "SUMIFS": {
+                        if (node.args.length < 3 || (node.args.length - 1) % 2 !== 0) throw new FormulaError("#ERROR!");
+                        const sumVals = this.collectAllValues([node.args[0]]);
+                        const pairs: Array<{vals: EvalValue[]; crit: EvalValue}> = [];
+                        for (let p = 1; p < node.args.length; p += 2) {
+                            pairs.push({
+                                vals: this.collectAllValues([node.args[p]]),
+                                crit: this.evalNode(node.args[p + 1]),
+                            });
+                        }
+                        let total = 0;
+                        for (let i = 0; i < sumVals.length; i++) {
+                            if (typeof sumVals[i] !== "number") continue;
+                            if (pairs.every(pr => this.matchesCriteria(pr.vals[i] ?? null, pr.crit))) {
+                                total += sumVals[i] as number;
+                            }
+                        }
+                        return total;
+                    }
+                    case "AVERAGEIF": {
+                        if (node.args.length < 2) throw new FormulaError("#ERROR!");
+                        const condVals = this.collectAllValues([node.args[0]]);
+                        const criteria = this.evalNode(node.args[1]);
+                        const avgVals = node.args[2] ? this.collectAllValues([node.args[2]]) : condVals;
+                        let total = 0;
+                        let cnt = 0;
+                        for (let i = 0; i < condVals.length; i++) {
+                            if (this.matchesCriteria(condVals[i], criteria) && typeof avgVals[i] === "number") {
+                                total += avgVals[i] as number;
+                                cnt++;
+                            }
+                        }
+                        if (cnt === 0) throw new FormulaError("#DIV/0!");
+                        return total / cnt;
+                    }
+                    case "INDEX": {
+                        if (node.args.length < 2 || node.args[0].kind !== "range") throw new FormulaError("#ERROR!");
+                        const range = node.args[0];
+                        const rowIdx = Math.floor(toNumber(this.evalNode(node.args[1])));
+                        const colIdx = node.args[2] ? Math.floor(toNumber(this.evalNode(node.args[2]))) : 1;
+                        const r0 = Math.min(range.start.row, range.end.row);
+                        const r1 = Math.max(range.start.row, range.end.row);
+                        const c0 = Math.min(range.start.col, range.end.col);
+                        const c1 = Math.max(range.start.col, range.end.col);
+                        if (rowIdx < 1 || r0 + rowIdx - 1 > r1 || colIdx < 1 || c0 + colIdx - 1 > c1) {
+                            throw new FormulaError("#REF!");
+                        }
+                        return this.evaluateTargetCell(range.sheet, r0 + rowIdx - 1, c0 + colIdx - 1);
+                    }
+                    case "MATCH": {
+                        if (node.args.length < 2) throw new FormulaError("#ERROR!");
+                        const lookup = this.evalNode(node.args[0]);
+                        const vals = this.collectAllValues([node.args[1]]);
+                        for (let i = 0; i < vals.length; i++) {
+                            if (String(vals[i] ?? "").toLowerCase() === String(lookup ?? "").toLowerCase()) {
+                                return i + 1;
+                            }
+                        }
+                        throw new FormulaError("#VALUE!");
+                    }
+                    case "PMT": {
+                        if (node.args.length < 3) throw new FormulaError("#ERROR!");
+                        const rate = toNumber(this.evalNode(node.args[0]));
+                        const nper = toNumber(this.evalNode(node.args[1]));
+                        const pv = toNumber(this.evalNode(node.args[2]));
+                        if (nper <= 0) throw new FormulaError("#VALUE!");
+                        if (rate === 0) return -(pv / nper);
+                        const factor = Math.pow(1 + rate, nper);
+                        return -(pv * rate * factor) / (factor - 1);
+                    }
+                    case "NPV": {
+                        if (node.args.length < 2) throw new FormulaError("#ERROR!");
+                        const rate = toNumber(this.evalNode(node.args[0]));
+                        const cashflows = this.collectNumericValues(node.args.slice(1));
+                        return cashflows.reduce((acc, cf, i) => acc + cf / Math.pow(1 + rate, i + 1), 0);
+                    }
+                    case "LEFT": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        const s = String(this.evalNode(node.args[0]) ?? "");
+                        const n = node.args[1] ? Math.max(0, Math.floor(toNumber(this.evalNode(node.args[1])))) : 1;
+                        return s.slice(0, n);
+                    }
+                    case "RIGHT": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        const s = String(this.evalNode(node.args[0]) ?? "");
+                        const n = node.args[1] ? Math.max(0, Math.floor(toNumber(this.evalNode(node.args[1])))) : 1;
+                        return n === 0 ? "" : s.slice(-n);
+                    }
+                    case "MID": {
+                        if (node.args.length < 3) throw new FormulaError("#ERROR!");
+                        const s = String(this.evalNode(node.args[0]) ?? "");
+                        const start = Math.max(1, Math.floor(toNumber(this.evalNode(node.args[1]))));
+                        const count = Math.max(0, Math.floor(toNumber(this.evalNode(node.args[2]))));
+                        return s.slice(start - 1, start - 1 + count);
+                    }
+                    case "TRIM":
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        return String(this.evalNode(node.args[0]) ?? "").trim().replace(/\s+/g, " ");
+                    case "MOD": {
+                        if (node.args.length < 2) throw new FormulaError("#ERROR!");
+                        const a = toNumber(this.evalNode(node.args[0]));
+                        const b = toNumber(this.evalNode(node.args[1]));
+                        if (b === 0) throw new FormulaError("#DIV/0!");
+                        return a % b;
+                    }
+                    case "SPARKLINE": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        const nums = this.collectNumericValues([node.args[0]]);
+                        if (nums.length === 0) return "";
+                        const chartType = node.args[1] && String(this.evalNode(node.args[1]) ?? "").toLowerCase() === "bar" ? "bar" : "line";
+                        return `__SPARKLINE__:${chartType}:${nums.join(",")}`;
                     }
                     default:
                         throw new FormulaError("#NAME?");

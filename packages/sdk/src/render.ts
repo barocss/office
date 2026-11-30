@@ -6,6 +6,7 @@ import {extractSlideDeck} from "@barocss/office-slide";
 import type {SlideObjectView} from "@barocss/office-slide";
 import {DocUnit, SheetUnit} from "@barocss/office-core";
 import type {Workspace} from "@barocss/office-core";
+import {formatBindingDisplay} from "./binding.js";
 import {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
 import type {UnitLintReport} from "./lint.js";
 
@@ -144,7 +145,7 @@ function renderSlideObjectToSvg(obj: SlideObjectView): string {
                 break;
         }
 
-        const label = obj.label?.trim();
+        const label = obj.label ? formatBindingDisplay(obj.label.trim()) : "";
         if (label) {
             const fs = obj.fontSize ?? 18;
             const lines = wrapTextLines(label, w - 24, fs, 6);
@@ -158,7 +159,7 @@ function renderSlideObjectToSvg(obj: SlideObjectView): string {
             });
         }
     } else if (obj.type === "text-box") {
-        const text = obj.text ?? "";
+        const text = formatBindingDisplay(obj.text ?? "");
         const isHero = y < 180 && w > 500;
         const fs = obj.fontSize ?? (isHero ? 36 : 20);
         const weight = isHero ? 700 : 500;
@@ -432,7 +433,7 @@ export function renderDocUnitSvg(unit: DocUnit, options: RenderPreviewOptions = 
 
     for (const node of children) {
         if (cursorY > 1060) break;
-        const text = extractNodeText(node).trim();
+        const text = formatBindingDisplay(extractNodeText(node).trim());
 
         if (node.type === "heading1" || node.type === "heading2" || node.type === "heading3") {
             headingCount++;

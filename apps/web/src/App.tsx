@@ -1,8 +1,9 @@
-import {useEffect, useMemo, useState} from "react";
+import {Suspense, lazy, useEffect, useMemo, useRef, useState} from "react";
 import {
     AlertTriangle,
     Check,
     CheckCircle2,
+    Command,
     Download,
     ExternalLink,
     Eye,
@@ -11,7 +12,9 @@ import {
     LayoutGrid,
     LayoutPanelTop,
     Presentation,
+    RefreshCw,
     Save,
+    Search,
     Sheet,
     Sparkles,
     Wand2,
@@ -30,9 +33,15 @@ import {
     SheetUnit,
     Workspace,
 } from "@barocss/office-core";
-import {DocStage} from "./components/DocStage.tsx";
-import {SheetStage} from "./components/SheetStage.tsx";
-import {SlideStage} from "./components/SlideStage.tsx";
+
+const DocStage = lazy(() => import("./components/DocStage.tsx"));
+const SheetStage = lazy(() => import("./components/SheetStage.tsx"));
+const SlideStage = lazy(() => import("./components/SlideStage.tsx"));
+const LandingSite = lazy(() => import("./components/LandingSite.tsx"));
+
+function isLandingPath(pathname: string): boolean {
+    return pathname === "/" || pathname === "" || pathname === "/index.html";
+}
 
 type AppKind = "doc" | "sheet" | "slide";
 type SessionMode = "sync" | "local";
@@ -329,16 +338,19 @@ async function connectLiveServerRuntime(): Promise<OfficeRuntime | null> {
     if (liveConnectPromise) return liveConnectPromise;
     liveConnectPromise = (async () => {
         try {
-            const res = await fetch("/api/health", {signal: AbortSignal.timeout(1500)});
-            if (!res.ok) return null;
+            const res = await fetch("/api/health", {signal: AbortSignal.timeout(4000)});
+            if (!res.ok) {
+                liveConnectPromise = null;
+                return null;
+            }
             const storage = new BrowserLocalStorageAdapter("doc-office-v3:");
-            const actor = `web-owner-${Math.random().toString(36).slice(2, 6)}`;
+            const actor = `web_owner_${Math.random().toString(36).slice(2, 6)}`;
             const ownerWs = new Workspace({actor, hubProvider: new HttpHubProvider("")});
             const doc = ownerWs.createUnit({id: "doc-q4-plan", kind: "doc", title: "Q4 제품 전략 보고서"}) as DocUnit;
             const sheet = ownerWs.createUnit({id: "sheet-q4-rev", kind: "sheet", title: "Q4 매출 지표"}) as SheetUnit;
             const slide = ownerWs.createUnit({id: "slide-exec", kind: "slide", title: "임원 보고 덱"}) as DocUnit;
 
-            await Promise.all([doc.waitUntilReady(3000), slide.waitUntilReady(3000)]);
+            await Promise.all([doc.waitUntilReady(4000), slide.waitUntilReady(4000)]);
             if (isDocEmpty(doc)) seedDocContent(doc);
             if (!(slide.readModel().children ?? []).some(c => c.type === "slide")) seedSlideContent(slide);
             seedSheetContent(sheet);
@@ -354,6 +366,7 @@ async function connectLiveServerRuntime(): Promise<OfficeRuntime | null> {
 }
 
 export function App() {
+    const [showLanding, setShowLanding] = useState<boolean>(() => isLandingPath(window.location.pathname));
     const [route, setRoute] = useState<RouteState>(() => parseRoute(window.location.pathname));
     const [look, setLook] = useState<OfficeLook>(() => parseInitialLook());
     const [mode, setMode] = useState<SessionMode>("sync");
@@ -363,9 +376,34 @@ export function App() {
     const [previewOpen, setPreviewOpen] = useState(false);
     const [previewLintOverlay, setPreviewLintOverlay] = useState(true);
     const [previewSlideIdx, setPreviewSlideIdx] = useState(0);
+    const [cmdkOpen, setCmdkOpen] = useState(false);
+    const [cmdkQuery, setCmdkQuery] = useState("");
+    const [cmdkIdx, setCmdkIdx] = useState(0);
+    const cmdkInputRef = useRef<HTMLInputElement | null>(null);
     const [worktrees, setWorktrees] = useState<WorktreeDiffReport[]>([]);
     const [tick, setTick] = useState(0);
     const [notice, setNotice] = useState("");
+
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+                e.preventDefault();
+                setCmdkOpen(o => {
+                    const next = !o;
+                    if (next) {
+                        setCmdkQuery("");
+                        setCmdkIdx(0);
+                        setTimeout(() => cmdkInputRef.current?.focus(), 0);
+                    }
+                    return next;
+                });
+            } else if (e.key === "Escape" && cmdkOpen) {
+                setCmdkOpen(false);
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [cmdkOpen]);
 
     const switchLook = (next: OfficeLook) => {
         setLook(next);
@@ -454,6 +492,57 @@ export function App() {
         }
     }, [runtime, route.unitId, tick]);
 
+    const bindingStatus = useMemo(() => {
+        try {
+            return createOffice(runtime.ownerWs).listBindings();
+        } catch {
+            return {totalBindings: 0, updatedCount: 0, staleCount: 0, errorCount: 0, bindings: []};
+        }
+    }, [runtime, tick]);
+
+    const handleSyncBindings = () => {
+        try {
+            const report = createOffice(runtime.ownerWs).syncBindings();
+            setNotice(
+                report.updatedCount > 0
+                    ? `시트 바인딩 ${report.updatedCount}건 실시간 동기화 완료`
+                    : report.totalBindings > 0
+                      ? "모든 시트 바인딩이 최신 상태입니다."
+                      : "동기화할 {{sheet!Cell}} 바인딩이 없습니다.",
+            );
+            bump();
+        } catch {
+            // Ignore
+        }
+    };
+
+    const handleInspectBinding = (sheetId: string, cellRef: string): {formula: string; value: string; error?: string} => {
+        try {
+            const sheet = createOffice(runtime.ownerWs).sheet(sheetId);
+            const grid = sheet.readRangeEvaluated(cellRef);
+            const cell = grid[0]?.[0];
+            return {formula: cell?.formula ?? "", value: cell?.formatted ?? ""};
+        } catch (err) {
+            return {formula: "", value: "#REF!", error: err instanceof Error ? err.message : String(err)};
+        }
+    };
+
+    const handleGenerateDeckFromDoc = () => {
+        try {
+            const res = createOffice(runtime.ownerWs).generateDeckFromDoc({
+                docUnitId: "doc-q4-plan",
+                slideUnitId: "slide-exec",
+                replace: false,
+                theme: "clean-paper",
+            });
+            navigateTo("slide", "slide-exec");
+            setNotice(`문서에서 슬라이드 ${res.slidesGenerated}장 자동 생성 완료 (총 ${res.totalSlides}장)`);
+            bump();
+        } catch {
+            // Ignore
+        }
+    };
+
     const activePreview: UnitVisualPreview | null = useMemo(() => {
         if (!previewOpen) return null;
         try {
@@ -493,15 +582,20 @@ export function App() {
 
     // Keep browser URL in sync with current independent file route (preserving ?look=)
     useEffect(() => {
+        if (showLanding) return;
         const expectedPath = `/${route.kind}/${encodeURIComponent(route.unitId)}`;
         const qs = window.location.search;
         if (window.location.pathname !== expectedPath) {
             window.history.replaceState(null, "", `${expectedPath}${qs}`);
         }
-    }, [route]);
+    }, [route, showLanding]);
 
     useEffect(() => {
-        const onPop = () => setRoute(parseRoute(window.location.pathname));
+        const onPop = () => {
+            const landing = isLandingPath(window.location.pathname);
+            setShowLanding(landing);
+            if (!landing) setRoute(parseRoute(window.location.pathname));
+        };
         window.addEventListener("popstate", onPop);
         return () => window.removeEventListener("popstate", onPop);
     }, []);
@@ -509,8 +603,15 @@ export function App() {
     const navigateTo = (kind: AppKind, unitId = DEFAULT_ROUTES[kind].unitId) => {
         const target = `/${kind}/${encodeURIComponent(unitId)}?look=${look}`;
         window.history.pushState(null, "", target);
+        setShowLanding(false);
         setRoute({kind, unitId});
         setPreviewSlideIdx(0);
+        setLauncherOpen(false);
+    };
+
+    const navigateToHome = () => {
+        window.history.pushState(null, "", "/");
+        setShowLanding(true);
         setLauncherOpen(false);
     };
 
@@ -568,6 +669,48 @@ export function App() {
 
     const appColor = DEFAULT_ROUTES[route.kind].color;
     const AppIcon = route.kind === "doc" ? FileText : route.kind === "sheet" ? Sheet : Presentation;
+
+    const paletteActions = useMemo(() => {
+        const items: Array<{id: string; label: string; hint: string; keywords: string; run: () => void}> = [
+            {id: "nav-doc", label: "Docs 열기 — Q4 제품 전략 보고서", hint: "/doc/doc-q4-plan", keywords: "docs 문서 워드 word", run: () => navigateTo("doc", "doc-q4-plan")},
+            {id: "nav-sheet", label: "Sheets 열기 — Q4 매출 지표", hint: "/sheet/sheet-q4-rev", keywords: "sheets 시트 엑셀 excel", run: () => navigateTo("sheet", "sheet-q4-rev")},
+            {id: "nav-slide", label: "Slides 열기 — 임원 보고 덱", hint: "/slide/slide-exec", keywords: "slides 슬라이드 발표 ppt", run: () => navigateTo("slide", "slide-exec")},
+            {id: "look-space", label: "AI Space 룩으로 전환", hint: "?look=space", keywords: "space 미니멀 ai claude", run: () => switchLook("space")},
+            {id: "look-classic", label: "Classic Office 룩으로 전환", hint: "?look=classic", keywords: "classic 전통 리본 office", run: () => switchLook("classic")},
+            {id: "sync-bindings", label: "시트 데이터 바인딩 동기화 (Sheets → Docs/Slides)", hint: `${bindingStatus.totalBindings}개 연동`, keywords: "binding sync 시트 연동 동기화 kpi", run: handleSyncBindings},
+            {id: "doc-to-deck", label: "문서에서 슬라이드 덱 자동 생성 (Docs → Slides)", hint: "AI Harness", keywords: "deck slide generate 문서 슬라이드 생성 자동", run: handleGenerateDeckFromDoc},
+            {id: "open-svg", label: "AI Visual Feedback — SVG 프리뷰 열기", hint: "Headless SVG", keywords: "svg preview 미리보기 visual", run: () => setPreviewOpen(true)},
+            {id: "open-lint", label: "Office Harness Lint 진단 보기", hint: activeLint?.ok ? "Lint OK" : `${activeLint?.issues.length ?? 0}건`, keywords: "lint 진단 검사 오류", run: () => setLintOpen(true)},
+            ...(route.kind === "slide"
+                ? [{id: "autofix-slide", label: "슬라이드 레이아웃 자동 수정 (Auto-Fix)", hint: "Slides", keywords: "autofix 자동 수정 겹침 정렬", run: handleAutoFixLint}]
+                : []),
+            {id: "toggle-mode", label: mode === "sync" ? "단독 Local 모드로 전환" : "Live Sync 모드로 전환", hint: mode, keywords: "sync local 오프라인 서버", run: toggleMode},
+        ];
+        const q = cmdkQuery.trim().toLowerCase();
+        if (!q) return items;
+        const matchedCommands = items.filter(it => `${it.label} ${it.hint} ${it.keywords}`.toLowerCase().includes(q));
+        try {
+            const searchRes = createOffice(runtime.ownerWs).search(q, 5);
+            const searchItems = searchRes.hits.map((hit, idx) => ({
+                id: `search-${hit.unitId}-${idx}`,
+                label: `[${hit.kind.toUpperCase()}] ${hit.snippet}`,
+                hint: `${hit.unitId} · ${hit.location}`,
+                keywords: "",
+                run: () => navigateTo(hit.kind, hit.unitId),
+            }));
+            return [...matchedCommands, ...searchItems];
+        } catch {
+            return matchedCommands;
+        }
+    }, [cmdkQuery, bindingStatus.totalBindings, activeLint, route.kind, mode, look, runtime, tick]);
+
+    if (showLanding) {
+        return (
+            <Suspense fallback={<div className="stage-loading">BaroCSS Office 로딩 중...</div>}>
+                <LandingSite onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)} />
+            </Suspense>
+        );
+    }
 
     return (
         <div className={`office-shell look-${look}`} data-look={look}>
@@ -628,6 +771,21 @@ export function App() {
                                         </div>
                                     );
                                 })}
+                                <div style={{borderTop: "1px solid #e2e8f0", margin: "6px 0"}} />
+                                <button
+                                    type="button"
+                                    className="launcher-item-main"
+                                    style={{width: "100%", padding: "6px 8px", borderRadius: 8}}
+                                    onClick={navigateToHome}
+                                >
+                                    <span className="app-badge" style={{background: "#0f172a"}}>
+                                        <Sparkles size={12} />
+                                    </span>
+                                    <div style={{textAlign: "left"}}>
+                                        <div style={{fontWeight: 700, fontSize: 12}}>BaroCSS Office 홈</div>
+                                        <div style={{fontSize: 11, color: "#64748b"}}>제품 소개 · SDK · MCP 가이드</div>
+                                    </div>
+                                </button>
                             </div>
                         </>
                     )}
@@ -661,6 +819,31 @@ export function App() {
 
                 <div className="topbar-right" style={{position: "relative"}}>
                     {notice && <span style={{fontSize: 11, color: "#059669", fontWeight: 600}}>{notice}</span>}
+                    {bindingStatus.staleCount > 0 && (
+                        <button
+                            type="button"
+                            className="preview-pill active"
+                            onClick={handleSyncBindings}
+                            title="Sheets 값이 변경되었습니다. 클릭해 Docs/Slides 바인딩을 즉시 동기화합니다."
+                        >
+                            <RefreshCw size={12} />
+                            <span>시트 동기화 ({bindingStatus.staleCount})</span>
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        className="preview-pill cmdk-trigger-pill"
+                        onClick={() => {
+                            setCmdkOpen(true);
+                            setCmdkQuery("");
+                            setCmdkIdx(0);
+                            setTimeout(() => cmdkInputRef.current?.focus(), 0);
+                        }}
+                        title="빠른 명령 팔레트 열기 (⌘K)"
+                    >
+                        <Command size={12} />
+                        <span>K</span>
+                    </button>
                     <button
                         type="button"
                         className={`preview-pill ${previewOpen ? "active" : ""}`}
@@ -796,11 +979,14 @@ export function App() {
                 </div>
             )}
 
+            <Suspense fallback={<div className="stage-loading">에디터 모듈을 불러오는 중...</div>}>
             {route.kind === "slide" && activeUnit instanceof DocUnit ? (
                 <SlideStage
                     key={`slide-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     unit={activeUnit}
                     look={look}
+                    onSyncBindings={handleSyncBindings}
+                    onGenerateFromDoc={handleGenerateDeckFromDoc}
                 />
             ) : route.kind === "sheet" && activeUnit instanceof SheetUnit ? (
                 <SheetStage
@@ -821,10 +1007,75 @@ export function App() {
                     look={look}
                     title={activeMeta?.title ?? DEFAULT_ROUTES.doc.fileName}
                     pendingProposals={pendingProposals}
+                    staleBindingCount={bindingStatus.staleCount}
+                    onSyncBindings={handleSyncBindings}
+                    onInspectBinding={handleInspectBinding}
+                    onJumpToUnit={navigateTo}
                     onApproveProposal={handleApprove}
                     onRejectProposal={handleReject}
                 />
             ) : null}
+            </Suspense>
+
+            {/* Universal ⌘K Command Palette */}
+            {cmdkOpen && (
+                <div className="cmdk-backdrop no-print" onClick={() => setCmdkOpen(false)}>
+                    <div className="cmdk-modal" role="dialog" aria-label="빠른 명령 팔레트" onClick={e => e.stopPropagation()}>
+                        <div className="cmdk-input-row">
+                            <Search size={15} color="#64748b" />
+                            <input
+                                ref={cmdkInputRef}
+                                className="cmdk-input"
+                                value={cmdkQuery}
+                                onChange={e => {
+                                    setCmdkQuery(e.target.value);
+                                    setCmdkIdx(0);
+                                }}
+                                onKeyDown={e => {
+                                    if (e.key === "ArrowDown" && paletteActions.length > 0) {
+                                        e.preventDefault();
+                                        setCmdkIdx(i => (i + 1) % paletteActions.length);
+                                    } else if (e.key === "ArrowUp" && paletteActions.length > 0) {
+                                        e.preventDefault();
+                                        setCmdkIdx(i => (i - 1 + paletteActions.length) % paletteActions.length);
+                                    } else if (e.key === "Enter" && paletteActions.length > 0) {
+                                        e.preventDefault();
+                                        const chosen = paletteActions[cmdkIdx % paletteActions.length];
+                                        setCmdkOpen(false);
+                                        chosen.run();
+                                    } else if (e.key === "Escape") {
+                                        setCmdkOpen(false);
+                                    }
+                                }}
+                                placeholder="파일 전환, 룩 변경, 시트 바인딩 동기화, Lint, SVG 프리뷰..."
+                            />
+                            <kbd className="cmdk-kbd">ESC</kbd>
+                        </div>
+                        <div className="cmdk-list" role="listbox">
+                            {paletteActions.length === 0 ? (
+                                <div className="cmdk-empty">일치하는 명령이 없습니다.</div>
+                            ) : (
+                                paletteActions.map((item, idx) => (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        role="option"
+                                        aria-selected={idx === cmdkIdx % paletteActions.length}
+                                        className={`cmdk-item ${idx === cmdkIdx % paletteActions.length ? "active" : ""}`}
+                                        onClick={() => {
+                                            setCmdkOpen(false);
+                                            item.run();
+                                        }}
+                                    >
+                                        <span className="cmdk-item-label">{item.label}</span>
+                                        <span className="cmdk-item-hint">{item.hint}</span>
+                                    </button>
+                                ))
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Headless Visual Feedback SVG Preview Modal (Same SVG produced by MCP/CLI office_render_preview) */}
             {previewOpen && activePreview && (

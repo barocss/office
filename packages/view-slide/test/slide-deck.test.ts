@@ -7,6 +7,7 @@ import {
     alignObjects,
     appendSlide,
     bringToFront,
+    connectSlideObjects,
     deleteSlideObject,
     deleteSlideObjects,
     duplicateSlide,
@@ -14,6 +15,7 @@ import {
     extractSlideDeck,
     sendToBack,
     snapFrameToGuides,
+    syncSlideConnectors,
     updateObjectFrame,
     updateShapeStyle,
     updateTextBoxContent,
@@ -148,5 +150,33 @@ test("Slides v2: diamond/triangle shapes, opacity/radius, image, typography, mul
     assert.equal(extractSlideDeck(unit)[1].objects.length, 4);
 
     assert.ok(p3.length === 2);
+    ws.dispose();
+});
+
+test("Slides v4: Smart Connectors link two shapes and dynamically follow moved endpoints", () => {
+    const ws = new Workspace({actor: "slide_v4"});
+    const unit = ws.createUnit({id: "slide-v4", kind: "slide", title: "Connectors"}) as DocUnit;
+    const s0 = appendSlide(unit, {title: "Flow", background: "#ffffff"});
+
+    addShape(unit, s0, {kind: "rectangle", frame: {x: 100, y: 200, width: 160, height: 100, z: 2}});
+    addShape(unit, s0, {kind: "rectangle", frame: {x: 500, y: 200, width: 160, height: 100, z: 2}});
+
+    let slide = extractSlideDeck(unit)[0];
+    const [a, b] = slide.objects;
+    connectSlideObjects(unit, s0, a, b);
+
+    slide = extractSlideDeck(unit)[0];
+    const conn = slide.objects.find(o => o.fromId === a.id && o.toId === b.id)!;
+    assert(conn, "Smart connector should be created");
+    assert.equal(conn.frame.rotation, 0);
+
+    // Move target shape B downward -> syncSlideConnectors must update connector angle > 0!
+    updateObjectFrame(unit, b.path, {y: 450});
+    const updatedCount = syncSlideConnectors(unit, extractSlideDeck(unit)[0]);
+    assert.equal(updatedCount, 1);
+
+    const movedConn = extractSlideDeck(unit)[0].objects.find(o => o.fromId === a.id && o.toId === b.id)!;
+    assert(movedConn.frame.rotation > 20, `Expected positive diagonal rotation, got ${movedConn.frame.rotation}`);
+
     ws.dispose();
 });

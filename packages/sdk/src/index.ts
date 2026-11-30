@@ -1,7 +1,23 @@
+export {
+    BINDING_TOKEN_RE,
+    formatBindingDisplay,
+    listCrossUnitBindings,
+    resolveSheetBinding,
+    syncCrossUnitBindings,
+} from "./binding.js";
+export type {BindingSyncReport, LiveBindingEntry} from "./binding.js";
 export {DocFacade, OfficeSDK, SheetFacade, SlideFacade, createOffice} from "./facade.js";
+export {generateDeckFromDoc, searchWorkspace, summarizeWorkspace} from "./intelligence.js";
+export type {
+    GenerateDeckFromDocOptions,
+    GenerateDeckResult,
+    WorkspaceContextPack,
+    WorkspaceSearchHit,
+    WorkspaceSearchResult,
+} from "./intelligence.js";
 export {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
 export type {LintIssue, LintSeverity, UnitLintReport, WorkspaceLintReport} from "./lint.js";
 export {renderDocUnitSvg, renderSheetUnitSvg, renderSlideUnitSvg, renderUnitPreview} from "./render.js";
 export type {RenderPreviewOptions, UnitVisualPreview} from "./render.js";
-export {OfficeWorktree, createOfficeWorktree} from "./worktree.js";
-export type {WorktreeDiffReport, WorktreeUnitDiff} from "./worktree.js";
+export {OfficeWorktree, WorktreeConflictError, createOfficeWorktree} from "./worktree.js";
+export type {WorktreeConflict, WorktreeDiffReport, WorktreeMergeOptions, WorktreeUnitDiff} from "./worktree.js";

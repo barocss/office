@@ -3,6 +3,7 @@ import test from "node:test";
 import {
     SafeFormulaEvaluator,
     colIndexToLabel,
+    computePivotSummary,
     formatCellValue,
     parseCellRef,
     parseDelimitedGrid,
@@ -132,6 +133,51 @@ test("Sheets v3: XLSX multi-sheet OpenXML round-trip (formulas + merged cells) a
     assert.equal(reSheet.getCell(1, 1).value, 50000);
     assert.equal(reSheet.getCell(2, 1).formula, "=SUM(B2:B2)");
     assert.equal(new SafeFormulaEvaluator(reSheet).evaluateCell(2, 1), 50000);
+
+    ws.dispose();
+});
+
+test("Sheets v4: SUMIFS, AVERAGEIF, INDEX/MATCH, PMT, NPV, LEFT/RIGHT/MID/TRIM/MOD", () => {
+    const ws = new Workspace({actor: "sheet_v4"});
+    const sheet = ws.createUnit({id: "sheet-v4", kind: "sheet", title: "Finance"}) as SheetUnit;
+
+    sheet.setCell(0, 0, {value: "Region"});
+    sheet.setCell(0, 1, {value: "Tier"});
+    sheet.setCell(0, 2, {value: "Sales"});
+
+    sheet.setCell(1, 0, {value: "APAC"});
+    sheet.setCell(1, 1, {value: "Pro"});
+    sheet.setCell(1, 2, {value: 1000});
+
+    sheet.setCell(2, 0, {value: "APAC"});
+    sheet.setCell(2, 1, {value: "Free"});
+    sheet.setCell(2, 2, {value: 300});
+
+    sheet.setCell(3, 0, {value: "EMEA"});
+    sheet.setCell(3, 1, {value: "Pro"});
+    sheet.setCell(3, 2, {value: 800});
+
+    sheet.setCell(4, 0, {formula: '=SUMIFS(C2:C4, A2:A4, "APAC", B2:B4, "Pro")'});
+    sheet.setCell(4, 1, {formula: '=AVERAGEIF(B2:B4, "Pro", C2:C4)'});
+    sheet.setCell(4, 2, {formula: '=INDEX(C2:C4, MATCH("EMEA", A2:A4))'});
+    sheet.setCell(5, 0, {formula: "=ROUND(PMT(0.05/12, 12, 12000), 2)"});
+    sheet.setCell(5, 1, {formula: "=ROUND(NPV(0.1, 110, 121), 2)"});
+    sheet.setCell(5, 2, {formula: '=TRIM("  Hello   World  ") & "|" & LEFT("DocOffice", 3) & "|" & RIGHT("DocOffice", 6) & "|" & MID("DocOffice", 4, 3) & "|" & MOD(10, 3)'});
+
+    const ev = new SafeFormulaEvaluator(sheet);
+    assert.equal(ev.evaluateCell(4, 0), 1000);
+    assert.equal(ev.evaluateCell(4, 1), 900);
+    assert.equal(ev.evaluateCell(4, 2), 800);
+    assert.equal(ev.evaluateCell(5, 0), -1027.29);
+    assert.equal(ev.evaluateCell(5, 1), 200);
+    assert.equal(ev.evaluateCell(5, 2), "Hello World|Doc|Office|Off|1");
+
+    const pivot = computePivotSummary(sheet, {groupByCol: 0, valueCol: 2, startRow: 1, endRow: 3});
+    assert.equal(pivot.groups.length, 2);
+    assert.equal(pivot.groups[0].groupKey, "APAC");
+    assert.equal(pivot.groups[0].sum, 1300);
+    assert.equal(pivot.groups[0].count, 2);
+    assert.equal(pivot.grandTotal, 2100);
 
     ws.dispose();
 });

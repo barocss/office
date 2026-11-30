@@ -93,6 +93,46 @@ const SEMANTIC_MCP_TOOLS = [
         },
     },
     {
+        name: "slide_add_table",
+        description: "Insert a native editable Data Table object onto a slide (live or inside a worktree).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "rows"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                slideIndex: {type: "number"},
+                rows: {type: "array"},
+                headerFill: {type: "string"},
+                x: {type: "number"},
+                y: {type: "number"},
+                width: {type: "number"},
+                height: {type: "number"},
+            },
+        },
+    },
+    {
+        name: "slide_add_chart",
+        description: "Insert a native live Chart (bar/line/pie) object onto a slide (live or inside a worktree).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "data"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                slideIndex: {type: "number"},
+                kind: {type: "string", enum: ["bar", "line", "pie"]},
+                title: {type: "string"},
+                data: {type: "array"},
+                accentColor: {type: "string"},
+                x: {type: "number"},
+                y: {type: "number"},
+                width: {type: "number"},
+                height: {type: "number"},
+            },
+        },
+    },
+    {
         name: "worktree_create",
         description: "Create an isolated AI Worktree draft cloning all live Docs, Sheets, and Slides for safe PR-style review.",
         inputSchema: {
@@ -107,12 +147,86 @@ const SEMANTIC_MCP_TOOLS = [
         inputSchema: {type: "object", properties: {}},
     },
     {
+        name: "office_sync_bindings",
+        description:
+            "Synchronize all live cross-unit {{sheetId!CellRef}} data bindings in Docs and Slides from live evaluated Sheet formula values (works live or inside a worktree).",
+        inputSchema: {
+            type: "object",
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                dryRun: {type: "boolean"},
+            },
+        },
+    },
+    {
+        name: "office_search",
+        description: "Unified semantic search across all Docs, Sheets (formulas + evaluated values), and Slides (text, labels, notes).",
+        inputSchema: {
+            type: "object",
+            required: ["query"],
+            properties: {query: {type: "string"}, limit: {type: "number"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "office_context_pack",
+        description: "Generate a token-efficient structured AI Context Pack summarizing every Doc, Sheet, Slide, binding, and lint state.",
+        inputSchema: {type: "object", properties: {worktreeId: {type: "string"}}},
+    },
+    {
+        name: "slide_generate_from_doc",
+        description: "Automatically synthesize a clean, Lint-verified executive Slide Deck from a Docs unit (preserving live Sheet KPI bindings).",
+        inputSchema: {
+            type: "object",
+            required: ["docUnitId", "slideUnitId"],
+            properties: {
+                docUnitId: {type: "string"},
+                slideUnitId: {type: "string"},
+                worktreeId: {type: "string"},
+                replace: {type: "boolean"},
+                theme: {type: "string", enum: ["clean-paper", "executive-navy", "warm-editorial", "tech-violet"]},
+            },
+        },
+    },
+    {
+        name: "office_pivot",
+        description: "Compute a live Pivot Summary (group-by SUM/AVERAGE/COUNT/MIN/MAX) over a Sheet unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "groupByCol", "valueCol"],
+            properties: {
+                unitId: {type: "string"},
+                groupByCol: {type: "number"},
+                valueCol: {type: "number"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "office_batch",
+        description: "Execute a multi-step AI Office macro pipeline in a single round-trip (array of {tool, arguments} steps).",
+        inputSchema: {
+            type: "object",
+            required: ["steps"],
+            properties: {
+                steps: {
+                    type: "array",
+                    items: {
+                        type: "object",
+                        required: ["tool"],
+                        properties: {tool: {type: "string"}, arguments: {type: "object"}},
+                    },
+                },
+            },
+        },
+    },
+    {
         name: "worktree_merge",
-        description: "Merge a reviewed Worktree draft into live SSE-synced Docs, Sheets, and Slides.",
+        description: "Merge a reviewed Worktree draft into live SSE-synced Docs, Sheets, and Slides (checks 3-way conflicts unless force=true).",
         inputSchema: {
             type: "object",
             required: ["worktreeId"],
-            properties: {worktreeId: {type: "string"}},
+            properties: {worktreeId: {type: "string"}, force: {type: "boolean"}},
         },
     },
     {
@@ -202,9 +316,22 @@ export class OfficeMcpBridge {
         }
     }
 
-    mergeWorktree(worktreeId: string): {mergedUnits: string[]; worktreeId: string} {
+    mergeWorktree(worktreeId: string, options: {force?: boolean} = {}): {mergedUnits: string[]; worktreeId: string} {
         const wt = this.worktrees.get(worktreeId);
         if (!wt) throw new Error(`Worktree not found: ${worktreeId}`);
+
+        const liveSnap = this.snapshotServerWorkspace("merge-check");
+        try {
+            const conflicts = wt.detectConflicts(liveSnap);
+            if (conflicts.length > 0 && !options.force) {
+                throw new Error(
+                    `Worktree conflict detected on ${conflicts.map(c => c.unitId).join(", ")} (pass force=true to override)`,
+                );
+            }
+        } finally {
+            liveSnap.dispose({discardHistory: true});
+        }
+
         const report = wt.diff();
         const mergedUnits: string[] = [];
 
@@ -212,7 +339,9 @@ export class OfficeMcpBridge {
             const shadowUnit = wt.shadowWorkspace.openUnit(uDiff.unitId);
             if (shadowUnit instanceof SheetUnit) {
                 const room = this.sheets.getOrCreate(uDiff.unitId);
-                const entries = shadowUnit.readRange({row: 0, column: 0, rowCount: 200, columnCount: 52, limit: 10_000});
+                const rowCount = Math.max(200, shadowUnit.rows);
+                const columnCount = Math.max(52, shadowUnit.columns);
+                const entries = shadowUnit.readRange({row: 0, column: 0, rowCount, columnCount, limit: 50_000});
                 const ops = [];
                 for (const e of entries) {
                     ops.push(...room.sheet.setCell(e.row, e.column, {...e.cell}));
@@ -336,7 +465,134 @@ export class OfficeMcpBridge {
         if (name === "worktree_merge") {
             const wtId = String(args.worktreeId ?? "");
             if (!wtId) throw new Error("worktreeId is required");
-            return this.mergeWorktree(wtId);
+            return this.mergeWorktree(wtId, {force: Boolean(args.force)});
+        }
+
+        if (name === "office_sync_bindings") {
+            const wtId = typeof args.worktreeId === "string" && args.worktreeId ? args.worktreeId : "";
+            const targetUnitId = typeof args.unitId === "string" && args.unitId ? args.unitId : undefined;
+            const dryRun = Boolean(args.dryRun);
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                return dryRun ? wt.sdk.listBindings(targetUnitId) : wt.sdk.syncBindings(targetUnitId);
+            }
+            const snapWs = this.snapshotServerWorkspace("binding_sync");
+            try {
+                const sdk = createOffice(snapWs);
+                const report = dryRun ? sdk.listBindings(targetUnitId) : sdk.syncBindings(targetUnitId);
+                if (!dryRun && report.updatedCount > 0) {
+                    const touched = new Set(report.bindings.filter(b => b.stale).map(b => b.targetUnitId));
+                    for (const uid of touched) {
+                        const u = snapWs.openUnit(uid);
+                        if (u instanceof DocUnit) {
+                            this.commitDocChildrenToHub(uid, u.readModel().children ?? [], "binding_sync");
+                        }
+                    }
+                }
+                return report;
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "office_search") {
+            const query = String(args.query ?? "");
+            const limit = typeof args.limit === "number" ? args.limit : 30;
+            const wtId = typeof args.worktreeId === "string" && args.worktreeId ? args.worktreeId : "";
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                return wt.sdk.search(query, limit);
+            }
+            const snapWs = this.snapshotServerWorkspace("search_runner");
+            try {
+                return createOffice(snapWs).search(query, limit);
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "office_context_pack") {
+            const wtId = typeof args.worktreeId === "string" && args.worktreeId ? args.worktreeId : "";
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                return wt.sdk.contextPack();
+            }
+            const snapWs = this.snapshotServerWorkspace("ctx_runner");
+            try {
+                return createOffice(snapWs).contextPack();
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "office_pivot") {
+            const unitId = String(args.unitId ?? "");
+            const groupByCol = Number(args.groupByCol ?? 0);
+            const valueCol = Number(args.valueCol ?? 1);
+            if (!unitId) throw new Error("unitId is required");
+            const wtId = typeof args.worktreeId === "string" && args.worktreeId ? args.worktreeId : "";
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                return wt.sdk.sheet(unitId).pivot(groupByCol, valueCol);
+            }
+            const snapWs = this.snapshotServerWorkspace("pivot_runner");
+            try {
+                return createOffice(snapWs).sheet(unitId).pivot(groupByCol, valueCol);
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "office_batch") {
+            const steps = Array.isArray(args.steps)
+                ? (args.steps as Array<{tool: string; arguments?: Record<string, unknown>}>)
+                : [];
+            if (steps.length === 0 || steps.length > 20) {
+                throw new Error("steps must contain between 1 and 20 actions");
+            }
+            const results: Array<{index: number; tool: string; result: unknown}> = [];
+            for (let i = 0; i < steps.length; i++) {
+                const step = steps[i];
+                if (!step.tool || step.tool === "office_batch") {
+                    throw new Error(`Invalid batch step tool at index ${i}: ${String(step.tool)}`);
+                }
+                results.push({index: i, tool: step.tool, result: this.executeTool(step.tool, step.arguments ?? {})});
+            }
+            return {executed: results.length, results};
+        }
+
+        if (name === "slide_generate_from_doc") {
+            const docUnitId = String(args.docUnitId ?? "");
+            const slideUnitId = String(args.slideUnitId ?? "");
+            if (!docUnitId || !slideUnitId) throw new Error("docUnitId and slideUnitId are required");
+            const replace = Boolean(args.replace);
+            const theme = typeof args.theme === "string"
+                ? (args.theme as "clean-paper" | "executive-navy" | "warm-editorial" | "tech-violet")
+                : "clean-paper";
+            const wtId = typeof args.worktreeId === "string" && args.worktreeId ? args.worktreeId : "";
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const res = wt.sdk.generateDeckFromDoc({docUnitId, slideUnitId, replace, theme});
+                return {worktreeId: wtId, ...res, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("deck_gen");
+            try {
+                const sdk = createOffice(snapWs);
+                const res = sdk.generateDeckFromDoc({docUnitId, slideUnitId, replace, theme});
+                const seq = this.commitDocChildrenToHub(
+                    slideUnitId,
+                    sdk.slide(slideUnitId).unit.readModel().children ?? [],
+                    "deck_gen",
+                );
+                return {...res, applied: true, seq};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
         }
 
         if (name === "worktree_discard") {
@@ -467,6 +723,72 @@ export class OfficeMcpBridge {
                 sdk.slide(unitId).autoFixLayout();
                 const seq = this.commitDocChildrenToHub(unitId, sdk.slide(unitId).unit.readModel().children ?? [], "antigravity-mcp");
                 return {unitId, applied: true, seq, lint: sdk.slide(unitId).lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "slide_add_table") {
+            const slideIndex = Number(args.slideIndex ?? 0);
+            const rows = Array.isArray(args.rows)
+                ? (args.rows as unknown[]).map(r => (Array.isArray(r) ? r.map(c => String(c ?? "")) : []))
+                : [];
+            const opts = {
+                rows,
+                headerFill: typeof args.headerFill === "string" ? args.headerFill : undefined,
+                x: typeof args.x === "number" ? args.x : undefined,
+                y: typeof args.y === "number" ? args.y : undefined,
+                width: typeof args.width === "number" ? args.width : undefined,
+                height: typeof args.height === "number" ? args.height : undefined,
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const path = wt.sdk.slide(unitId).addTable(slideIndex, opts);
+                return {worktreeId: wtId, unitId, path, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-slide-table");
+            try {
+                const sdk = createOffice(snapWs);
+                const path = sdk.slide(unitId).addTable(slideIndex, opts);
+                const seq = this.commitDocChildrenToHub(unitId, sdk.slide(unitId).unit.readModel().children ?? [], "antigravity-mcp");
+                return {unitId, applied: true, seq, path};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "slide_add_chart") {
+            const slideIndex = Number(args.slideIndex ?? 0);
+            const kind = (args.kind === "line" || args.kind === "pie" ? args.kind : "bar") as "bar" | "line" | "pie";
+            const data = Array.isArray(args.data)
+                ? (args.data as Array<{label?: unknown; value?: unknown}>).map(d => ({
+                      label: String(d?.label ?? ""),
+                      value: Number(d?.value ?? 0) || 0,
+                  }))
+                : [];
+            const opts = {
+                kind,
+                title: typeof args.title === "string" ? args.title : undefined,
+                data,
+                accentColor: typeof args.accentColor === "string" ? args.accentColor : undefined,
+                x: typeof args.x === "number" ? args.x : undefined,
+                y: typeof args.y === "number" ? args.y : undefined,
+                width: typeof args.width === "number" ? args.width : undefined,
+                height: typeof args.height === "number" ? args.height : undefined,
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const path = wt.sdk.slide(unitId).addChart(slideIndex, opts);
+                return {worktreeId: wtId, unitId, path, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-slide-chart");
+            try {
+                const sdk = createOffice(snapWs);
+                const path = sdk.slide(unitId).addChart(slideIndex, opts);
+                const seq = this.commitDocChildrenToHub(unitId, sdk.slide(unitId).unit.readModel().children ?? [], "antigravity-mcp");
+                return {unitId, applied: true, seq, path};
             } finally {
                 snapWs.dispose({discardHistory: true});
             }

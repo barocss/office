@@ -10,14 +10,17 @@ import {
 import {
     SafeFormulaEvaluator,
     colIndexToLabel,
+    computePivotSummary,
     formatCellValue,
     parseCellRef,
     sheetToCsv,
     sheetsToXlsxBytes,
 } from "@barocss/office-sheet";
-import type {EvalValue} from "@barocss/office-sheet";
+import type {EvalValue, PivotSummaryResult} from "@barocss/office-sheet";
 import {
+    addChart,
     addShape,
+    addTable,
     addTextBox,
     appendSlide,
     appendSlideFromTemplate,
@@ -29,8 +32,12 @@ import {
     updateShapeStyle,
     updateTextBoxContent,
 } from "@barocss/office-slide";
-import type {SlideTemplateId, SlideView} from "@barocss/office-slide";
+import type {SlideChartDatum, SlideChartKind, SlideTemplateId, SlideView} from "@barocss/office-slide";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
+import {listCrossUnitBindings, syncCrossUnitBindings} from "./binding.js";
+import type {BindingSyncReport} from "./binding.js";
+import {generateDeckFromDoc, searchWorkspace, summarizeWorkspace} from "./intelligence.js";
+import type {GenerateDeckFromDocOptions, GenerateDeckResult, WorkspaceContextPack, WorkspaceSearchResult} from "./intelligence.js";
 import {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
 import type {UnitLintReport, WorkspaceLintReport} from "./lint.js";
 import {renderDocUnitSvg, renderSheetUnitSvg, renderSlideUnitSvg, renderUnitPreview} from "./render.js";
@@ -166,9 +173,11 @@ export class DocFacade {
  */
 export class SheetFacade {
     readonly unit: SheetUnit;
+    private readonly sheets?: Record<string, SheetUnit>;
 
-    constructor(unit: SheetUnit) {
+    constructor(unit: SheetUnit, sheets?: Record<string, SheetUnit>) {
         this.unit = unit;
+        this.sheets = sheets;
     }
 
     get id(): string {
@@ -189,7 +198,7 @@ export class SheetFacade {
     evaluateCell(ref: string): EvalValue {
         const coord = parseCellRef(ref);
         if (!coord) throw new Error(`Invalid cell reference: ${ref}`);
-        return new SafeFormulaEvaluator(this.unit).evaluateCell(coord.row, coord.col);
+        return new SafeFormulaEvaluator(this.unit, {sheets: this.sheets}).evaluateCell(coord.row, coord.col);
     }
 
     setTable(
@@ -230,7 +239,7 @@ export class SheetFacade {
         const r1 = Math.max(s.row, e.row);
         const c0 = Math.min(s.col, e.col);
         const c1 = Math.max(s.col, e.col);
-        const ev = new SafeFormulaEvaluator(this.unit);
+        const ev = new SafeFormulaEvaluator(this.unit, {sheets: this.sheets});
         const grid: Array<Array<{ref: string; value: EvalValue; formatted: string; formula: string}>> = [];
         for (let r = r0; r <= r1; r++) {
             const rowOut: Array<{ref: string; value: EvalValue; formatted: string; formula: string}> = [];
@@ -260,6 +269,10 @@ export class SheetFacade {
 
     lint(): UnitLintReport {
         return lintSheetUnit(this.unit);
+    }
+
+    pivot(groupByCol: number, valueCol: number): PivotSummaryResult {
+        return computePivotSummary(this.unit, {groupByCol, valueCol});
     }
 }
 
@@ -356,6 +369,56 @@ export class SlideFacade {
         return addTextBox(this.unit, slide.rootIndex, {
             text,
             frame: {x: frame.x, y: frame.y, width: frame.width ?? 480, height: frame.height ?? 90, z: slide.objects.length + 10},
+        });
+    }
+
+    addTable(
+        slideIndex: number,
+        options: {rows: string[][]; headerFill?: string; accentColor?: string; x?: number; y?: number; width?: number; height?: number},
+    ): number[] {
+        const slide = this.listSlides()[slideIndex];
+        if (!slide) throw new Error(`Slide index out of range: ${slideIndex}`);
+        return addTable(this.unit, slide.rootIndex, {
+            rows: options.rows,
+            headerFill: options.headerFill,
+            accentColor: options.accentColor,
+            frame: {
+                x: options.x ?? 120,
+                y: options.y ?? 220,
+                width: options.width ?? 560,
+                height: options.height ?? 240,
+                z: slide.objects.length + 6,
+            },
+        });
+    }
+
+    addChart(
+        slideIndex: number,
+        options: {
+            kind?: SlideChartKind;
+            title?: string;
+            data: SlideChartDatum[];
+            accentColor?: string;
+            x?: number;
+            y?: number;
+            width?: number;
+            height?: number;
+        },
+    ): number[] {
+        const slide = this.listSlides()[slideIndex];
+        if (!slide) throw new Error(`Slide index out of range: ${slideIndex}`);
+        return addChart(this.unit, slide.rootIndex, {
+            kind: options.kind ?? "bar",
+            title: options.title,
+            data: options.data,
+            accentColor: options.accentColor,
+            frame: {
+                x: options.x ?? 720,
+                y: options.y ?? 210,
+                width: options.width ?? 460,
+                height: options.height ?? 270,
+                z: slide.objects.length + 6,
+            },
         });
     }
 
@@ -486,7 +549,17 @@ export class OfficeSDK {
         if (!(u instanceof SheetUnit)) {
             throw new Error(`Unit ${unitId} is not a SheetUnit`);
         }
-        return new SheetFacade(u);
+        const sheets: Record<string, SheetUnit> = {};
+        for (const meta of this.workspace.listUnits()) {
+            if (meta.kind === "sheet") {
+                const s = this.workspace.openUnit(meta.id);
+                if (s instanceof SheetUnit) {
+                    sheets[meta.id] = s;
+                    if (meta.title) sheets[meta.title] = s;
+                }
+            }
+        }
+        return new SheetFacade(u, sheets);
     }
 
     slide(unitId: string): SlideFacade {
@@ -520,6 +593,32 @@ export class OfficeSDK {
 
     renderPreview(unitId: string, options: RenderPreviewOptions = {}): UnitVisualPreview {
         return renderUnitPreview(this.workspace, unitId, options);
+    }
+
+    listBindings(targetUnitId?: string): BindingSyncReport {
+        return listCrossUnitBindings(this.workspace, targetUnitId);
+    }
+
+    syncBindings(targetUnitId?: string): BindingSyncReport {
+        return syncCrossUnitBindings(this.workspace, targetUnitId);
+    }
+
+    search(query: string, limit = 30): WorkspaceSearchResult {
+        return searchWorkspace(this.workspace, query, limit);
+    }
+
+    contextPack(): WorkspaceContextPack {
+        return summarizeWorkspace(this.workspace);
+    }
+
+    generateDeckFromDoc(options: GenerateDeckFromDocOptions): GenerateDeckResult {
+        const res = generateDeckFromDoc(this.workspace, options);
+        this.slide(options.slideUnitId).autoFixLayout();
+        this.syncBindings(options.slideUnitId);
+        return {
+            ...res,
+            lintOk: this.slide(options.slideUnitId).lint().ok,
+        };
     }
 }
 
