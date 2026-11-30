@@ -22,7 +22,7 @@ const CODE_TABS: Array<{id: string; label: string; code: string}> = [
     {
         id: "mcp",
         label: "MCP",
-        code: `// .mcp.json — Claude Code · Codex · Cursor 연동
+        code: `// .mcp.json — Claude Code · Codex · Cursor 연결
 {
   "mcpServers": {
     "barocss-office": {
@@ -54,22 +54,22 @@ office.syncBindings();`,
     },
     {
         id: "worktree",
-        label: "Worktree PR",
+        label: "AI 초안 검토",
         code: `import { createOfficeWorktree } from "@barocss/office-sdk";
 
-// 원본 문서를 건드리지 않고 Docs · Sheets · Slides를 격리 분기
-const wt = createOfficeWorktree(ws, { title: "Q4 실적 반영" });
-wt.sdk.sheet("sheet-q4-rev").setCell("B2", 58_000_000);
-wt.sdk.syncBindings();
-wt.sdk.slide("slide-exec").autoFixLayout();
+// 원본 문서를 건드리지 않고 별도 초안 공간에서 수정
+const draft = createOfficeWorktree(ws, { title: "Q4 실적 반영" });
+draft.sdk.sheet("sheet-q4-rev").setCell("B2", 58_000_000);
+draft.sdk.syncBindings();
+draft.sdk.slide("slide-exec").autoFixLayout();
 
-// Lint + 3-Way 충돌 검사 통과 시에만 안전하게 머지
-const diff = wt.diff();
-wt.merge();`,
+// 수식·레이아웃 검사 통과 후 승인 시에만 원본 반영
+const diff = draft.diff();
+draft.merge();`,
     },
     {
         id: "plugin",
-        label: "Plugin API",
+        label: "플러그인 확장",
         code: `import { createOffice } from "@barocss/office-sdk";
 
 const office = createOffice(ws).use({
@@ -88,33 +88,33 @@ const office = createOffice(ws).use({
     },
     {
         id: "binding",
-        label: "Live Binding",
-        code: `# Sheets (Single Source of Truth)
+        label: "자동 수치 연동",
+        code: `# Sheets (원본 데이터)
 sheet-q4-rev!B5  =SUM(B2:B4)  ->  ₩145,000,000
 
-# Docs (인라인 바인딩 칩으로 자동 렌더링)
+# Docs (시트 수치가 바뀌면 자동 갱신)
 실시간 Q4 총 매출: {{sheet-q4-rev!B5:currency => ₩145,000,000}}
 
-# Slides (KPI 카드 · 헤드리스 SVG 프리뷰 자동 동기화)
+# Slides (발표 자료 KPI 카드 자동 반영)
 {{sheet-q4-rev!B5:currency}} / Q4 목표 초과 달성`,
     },
 ];
 
 const PACKAGES = [
-    {name: "@barocss/office-sdk", desc: "Isomorphic SDK, Worktree, Plugin API, Live Binding, Linter, SVG Preview & Stdio MCP"},
-    {name: "@barocss/office-core", desc: "Unified Workspace, DocUnit, SheetUnit & CRDT Sync Providers"},
-    {name: "@barocss/office-schemas", desc: "Deterministic doc-sync CRDT Schemas for Docs, Sheets & Slides"},
-    {name: "@barocss/office-doc", desc: "Native DOM Word Engine, A4 Pagination, Track Changes & DOCX"},
-    {name: "@barocss/office-sheet", desc: "Safe AST Formula Engine (33+ fns), Cross-Sheet Refs, Validation, Pivot & XLSX"},
-    {name: "@barocss/office-slide", desc: "Absolute-Coordinate Canvas Model, Smart Connectors, Charts, Tables & PPTX"},
-    {name: "@barocss/office-ai-harness", desc: "AI Proposal Diff Preview, Human Undo Isolation & LLM Tool Loop"},
+    {name: "@barocss/office-sdk", desc: "문서·시트·슬라이드 통합 SDK, 초안 병합, 플러그인 확장, MCP CLI"},
+    {name: "@barocss/office-core", desc: "실시간 동기화 워크스페이스 및 로컬/서버 저장소 어댑터"},
+    {name: "@barocss/office-schemas", desc: "문서·시트·슬라이드 공통 데이터 스키마"},
+    {name: "@barocss/office-doc", desc: "문서 편집기, A4 페이지 분할, 변경 추적, DOCX 입출력"},
+    {name: "@barocss/office-sheet", desc: "수식 계산(33+ 함수), 입력 검증, 피벗 요약, XLSX 입출력"},
+    {name: "@barocss/office-slide", desc: "슬라이드 편집, 표·차트·연결선, PPTX 내보내기"},
+    {name: "@barocss/office-ai-harness", desc: "AI 수정 제안 미리보기, 승인 워크플로, LLM 도구 실행"},
 ];
 
 const EDITOR_SPECS: Array<{
     id: EditorKind;
     index: string;
     name: string;
-    engine: string;
+    role: string;
     summary: string;
     points: string[];
 }> = [
@@ -122,48 +122,48 @@ const EDITOR_SPECS: Array<{
         id: "doc",
         index: "01",
         name: "Docs",
-        engine: "Native DOM · A4 Pagination",
-        summary: "ProseMirror와 contenteditable 없이 doc-sync CRDT 위에 직접 구현한 워드 엔진.",
+        role: "문서 작성",
+        summary: "보고서·기획서·회의록을 워드처럼 작성하고 변경 이력을 검토할 수 있습니다.",
         points: [
-            "블록 거터 핸들(+ / ⋮⋮) 및 드래그 순서 재정렬",
-            "Track Changes 건별 수락/거절 · 인라인 링크 팝오버",
-            "표 엣지 빠른 행/열 추가 · 코드 복사 헤더 · DOCX 입출력",
+            "드래그로 문단 순서 변경 · 표 행/열 빠른 편집",
+            "변경 추적(Track Changes) 항목별 수락 및 거절",
+            "A4 페이지 인쇄 · DOCX / Markdown / HTML 내보내기",
         ],
     },
     {
         id: "sheet",
         index: "02",
         name: "Sheets & Bases",
-        engine: "Canvas 2D · Safe AST Formula",
-        summary: "eval() 없는 안전 AST 수식 엔진과 실시간 그리드↔칸반 뷰를 결합한 스프레드시트.",
+        role: "스프레드시트 & 칸반",
+        summary: "수식 계산과 데이터 검증은 물론, 같은 시트를 칸반 보드로 전환해 관리할 수 있습니다.",
         points: [
-            "클릭/드래그 수식 빌더 · Named Ranges · 6색 참조 박스",
-            "Bases 실시간 그리드↔칸반 뷰 · 드롭다운/체크박스 유효성 검사",
-            "다중 시트 교차 수식 · SPARKLINE() · 피벗 요약 · XLSX",
+            "셀 클릭으로 수식 입력 · 범위 이름 지정 · 시트 간 참조",
+            "드롭다운/체크박스 입력 검증 · 그리드↔칸반 실시간 전환",
+            "스파크라인 · 피벗 요약 · CSV / XLSX 가져오기 및 내보내기",
         ],
     },
     {
         id: "slide",
         index: "03",
         name: "Slides",
-        engine: "Design Canvas · SVG & PPTX",
-        summary: "1280×720 절대좌표 디자인 캔버스, 자석 연결선, 발표자 모드를 제공하는 프레젠테이션.",
+        role: "프레젠테이션",
+        summary: "표, 차트, 도형을 정렬 가이드에 맞춰 배치하고 바로 발표할 수 있습니다.",
         points: [
-            "네이티브 인라인 편집 표(table) · 실시간 SVG 차트(막대/선/도넛)",
-            "등간격 거리 가이드(px) · 실시간 좌표/크기/각도 HUD",
-            "발표자 노트/다음 슬라이드 미리보기 · Docs→Deck 생성 · PPTX",
+            "슬라이드 내 표 직접 편집 · 막대/선/도넛 차트 삽입",
+            "개체 간격 자동 맞춤 · 도형 자석 연결선",
+            "발표자 노트 모드 · 문서에서 슬라이드 자동 생성 · PPTX 저장",
         ],
     },
     {
         id: "board",
         index: "04",
         name: "Boards",
-        engine: "Infinite Dot-Grid · Mindmap",
-        summary: "단일 CRDT 모델 위에서 동작하는 무한 캔버스 화이트보드와 마인드맵.",
+        role: "화이트보드 & 마인드맵",
+        summary: "아이디어 회의와 구조 정리를 넓은 캔버스에서 자유롭게 펼칠 수 있습니다.",
         points: [
-            "무한 팬/줌 도트 그리드 · 빈 공간 더블클릭 즉시 스티커 생성",
-            "충돌 회피 하위 노드 분기 · 실시간 자석 베지어 곡선 연결선",
-            "실시간 협업 · Undo/Redo · 헤드리스 SVG 스냅샷 완벽 연동",
+            "빈 공간 더블클릭으로 스티커 메모 즉시 작성",
+            "클릭 한 번으로 하위 노드 분기 및 연결선 자동 유지",
+            "자유로운 화면 확대/축소 · 실시간 공동 편집 및 실행 취소",
         ],
     },
 ];
@@ -205,7 +205,7 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
 
     return (
         <div className="site-shell">
-            {/* Minimal Swiss-Clean Top Navigation */}
+            {/* Top Navigation */}
             <header className="site-nav">
                 <div className="site-nav-inner">
                     <a href="#top" className="site-brand">
@@ -214,51 +214,51 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                         <span className="site-version-pill">0.4.0</span>
                     </a>
                     <nav className="site-nav-links" aria-label="사이트 탐색">
-                        <a href="#editors">에디터</a>
-                        <a href="#harness">AI Harness</a>
-                        <a href="#compare">아키텍처</a>
-                        <a href="#packages">패키지</a>
+                        <a href="#editors">기능</a>
+                        <a href="#harness">AI 연동</a>
+                        <a href="#compare">비교</a>
+                        <a href="#packages">개발자 SDK</a>
                         <a href="https://github.com/barocss/office" target="_blank" rel="noreferrer">
                             GitHub <ArrowUpRight size={12} />
                         </a>
                     </nav>
                     <div className="site-nav-actions">
                         <button type="button" className="site-btn-ghost" onClick={() => onLaunchEditor("sheet")}>
-                            Sheets
+                            시트 열기
                         </button>
                         <button type="button" className="site-btn-primary" onClick={() => onLaunchEditor("doc")}>
-                            에디터 열기
+                            바로 시작하기
                         </button>
                     </div>
                 </div>
             </header>
 
             <main id="top" className="site-main">
-                {/* Centered Editorial Hero — Zero Gradients */}
+                {/* Centered Hero */}
                 <section className="site-hero">
-                    <div className="site-eyebrow">Open-Source CRDT Office Harness · MIT</div>
+                    <div className="site-eyebrow">BaroCSS Office · Open Source (MIT)</div>
                     <h1 className="site-hero-title">
-                        사람과 AI 에이전트를 위한
+                        문서, 시트, 슬라이드, 보드를
                         <br />
-                        오픈소스 CRDT 오피스
+                        AI 에이전트와 함께 편집하세요
                     </h1>
                     <p className="site-hero-sub">
-                        Docs, Sheets, Slides, Boards를 단일 <code>@barocss/doc-sync</code> CRDT 위에 통합했습니다.
-                        Git식 Worktree 분기, 플러그인 훅, 23개 MCP 도구로 Claude Code·Codex·Cursor와 바로 연결됩니다.
+                        브라우저에서 바로 작업하고, Claude Code·Codex·Cursor를 MCP로 연결해
+                        시트 집계·보고서 작성·슬라이드 정리를 한곳에서 처리할 수 있습니다.
                     </p>
 
                     <div className="site-hero-ctas">
                         <button type="button" className="site-cta-main" onClick={() => onLaunchEditor("doc")}>
-                            라이브 에디터 열기 <ArrowRight size={15} />
+                            문서 바로 쓰기 <ArrowRight size={15} />
                         </button>
                         <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("sheet")}>
-                            Sheets &amp; Bases
+                            시트 열기
                         </button>
                         <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("slide")}>
-                            Slides
+                            슬라이드 열기
                         </button>
                         <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("board")}>
-                            Boards
+                            화이트보드 열기
                         </button>
                     </div>
 
@@ -275,8 +275,8 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                     </div>
                 </section>
 
-                {/* Full-Width Architectural Product Workbench Frame */}
-                <section className="site-workbench" aria-label="실시간 크로스 유닛 인터랙티브 프리뷰">
+                {/* Interactive Live Sync Workbench */}
+                <section className="site-workbench" aria-label="실시간 문서 연동 체험">
                     <div className="site-wb-bar" role="tablist">
                         <div className="site-wb-tabs">
                             <button
@@ -286,7 +286,7 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                                 className={`site-wb-tab ${previewTab === "sync" ? "active" : ""}`}
                                 onClick={() => setPreviewTab("sync")}
                             >
-                                Live Sync
+                                자동 수치 연동
                             </button>
                             <button
                                 type="button"
@@ -330,7 +330,7 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                             className="site-wb-launch"
                             onClick={() => onLaunchEditor(previewTab === "sync" ? "sheet" : previewTab)}
                         >
-                            {previewTab === "sync" ? "Sheets에서 직접 열기" : `${activeEditorSpec?.name ?? ""} 열기`}
+                            {previewTab === "sync" ? "시트에서 직접 열기" : `${activeEditorSpec?.name ?? ""} 열기`}
                             <ArrowUpRight size={13} />
                         </button>
                     </div>
@@ -339,9 +339,9 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                         <div className="site-wb-sync">
                             <div className="site-sync-slider-row">
                                 <div className="site-sync-slider-meta">
-                                    <span className="site-mono-tag">SOURCE CELL</span>
+                                    <span className="site-mono-tag">시트 값 변경</span>
                                     <strong>sheet-q4-rev!B2</strong>
-                                    <span className="site-muted">Docs Word Engine Q4 매출</span>
+                                    <span className="site-muted">슬라이더를 움직여 연동 확인</span>
                                 </div>
                                 <div className="site-sync-slider-right">
                                     <span className="site-sync-val">
@@ -355,7 +355,7 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                                 </div>
                                 <input
                                     type="range"
-                                    aria-label="Docs 매출 시뮬레이션 슬라이더"
+                                    aria-label="Q4 매출 시뮬레이션 슬라이더"
                                     min={30_000_000}
                                     max={80_000_000}
                                     step={2_000_000}
@@ -393,7 +393,7 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                                             <span>초과 달성</span>
                                         </div>
                                         <div className="site-sheet-row total">
-                                            <span>B5 합계</span>
+                                            <span>합계</span>
                                             <span>₩{demoTotal.toLocaleString("ko-KR")}</span>
                                             <span>{demoTotal >= 120_000_000 ? "목표 달성" : "미달"}</span>
                                         </div>
@@ -408,14 +408,14 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                                     <div className="site-doc-mini">
                                         <div className="site-doc-mini-h1">Q4 제품 전략 보고서</div>
                                         <p>
-                                            3개 제품군 기준 Q4 실시간 총 매출은{" "}
+                                            3개 제품군 기준 Q4 총 매출은{" "}
                                             <span className="site-binding-token">₩{demoTotal.toLocaleString("ko-KR")}</span>
                                             이며, 제품군 평균은{" "}
                                             <span className="site-binding-token">₩{demoAvg.toLocaleString("ko-KR")}</span>
-                                            으로 집계되었습니다.
+                                            입니다.
                                         </p>
                                         <div className="site-doc-mini-note">
-                                            Sheets 셀 값이 변경되면 문서 내 바인딩 토큰이 즉시 갱신됩니다.
+                                            시트 숫자를 바꾸면 보고서와 슬라이드 수치가 자동으로 함께 바뀝니다.
                                         </div>
                                     </div>
                                 </div>
@@ -423,13 +423,13 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                                 <div className="site-wb-pane">
                                     <div className="site-pane-head">
                                         <span>Slides</span>
-                                        <code>KPI Card · SVG</code>
+                                        <code>KPI 카드</code>
                                     </div>
                                     <div className="site-slide-mini">
                                         <div className="site-slide-mini-kicker">Q4 EXECUTIVE SUMMARY</div>
                                         <div className="site-slide-mini-num">₩{demoTotal.toLocaleString("ko-KR")}</div>
                                         <div className="site-slide-mini-sub">
-                                            목표 대비 {Math.round((demoTotal / 120_000_000) * 100)}% · 자동 동기화됨
+                                            목표 대비 {Math.round((demoTotal / 120_000_000) * 100)}% · 자동 갱신됨
                                         </div>
                                     </div>
                                 </div>
@@ -439,7 +439,7 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                         <div className="site-wb-editor-detail">
                             <div className="site-wb-editor-left">
                                 <span className="site-mono-tag">
-                                    {activeEditorSpec.index} / {activeEditorSpec.engine}
+                                    {activeEditorSpec.index} · {activeEditorSpec.role}
                                 </span>
                                 <h3>{activeEditorSpec.name}</h3>
                                 <p>{activeEditorSpec.summary}</p>
@@ -448,7 +448,7 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                                     className="site-cta-main"
                                     onClick={() => onLaunchEditor(activeEditorSpec.id)}
                                 >
-                                    {activeEditorSpec.name} 라이브 열기 <ArrowRight size={14} />
+                                    {activeEditorSpec.name} 바로 열기 <ArrowRight size={14} />
                                 </button>
                             </div>
                             <ul className="site-wb-editor-list">
@@ -463,34 +463,34 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                     ) : null}
                 </section>
 
-                {/* Hairline Metrics Strip */}
-                <section className="site-metrics" aria-label="핵심 성능 지표">
+                {/* Metrics Strip */}
+                <section className="site-metrics" aria-label="핵심 요약">
                     <div className="site-metric">
-                        <strong>41.9 KB</strong>
-                        <span>초경량 앱 쉘 (gzip 13.8 KB)</span>
+                        <strong>4 Apps</strong>
+                        <span>문서 · 시트 · 슬라이드 · 보드 통합</span>
                     </div>
                     <div className="site-metric">
-                        <strong>23 Tools</strong>
-                        <span>HTTP &amp; Stdio MCP 네이티브</span>
+                        <strong>23 MCP Tools</strong>
+                        <span>Claude · Codex · Cursor 바로 연결</span>
                     </div>
                     <div className="site-metric">
-                        <strong>33+ Fns</strong>
-                        <span>교차 시트 · 스파크라인 · 커스텀 수식</span>
+                        <strong>DOCX · XLSX · PPTX</strong>
+                        <span>기존 오피스 파일 가져오기 및 저장</span>
                     </div>
                     <div className="site-metric">
-                        <strong>7 Packages</strong>
-                        <span>npm v0.4.0 · Headless Node.js</span>
+                        <strong>MIT Open Source</strong>
+                        <span>설치·로그인 없이 바로 실행</span>
                     </div>
                 </section>
 
-                {/* 4 Editors Architectural Hairline Grid */}
+                {/* 4 Editors Grid */}
                 <section id="editors" className="site-section">
                     <div className="site-section-head">
-                        <span className="site-section-tag">HYBRID ENGINE</span>
-                        <h2>각 도메인에 가장 알맞은 렌더러를 조합했습니다</h2>
+                        <span className="site-section-tag">EDITORS</span>
+                        <h2>하나의 워크스페이스에서 4가지 작업을 끝내세요</h2>
                         <p>
-                            문서까지 억지로 Canvas로 그리지 않습니다. Native DOM, Canvas 2D, SVG의 강점만 선택해
-                            한글 IME 완성도와 60fps 캔버스 성능을 함께 확보했습니다.
+                            보고서 작성, 데이터 집계, 발표 자료, 아이디어 정리까지 별도 툴을 오갈 필요 없이
+                            데이터가 그대로 이어집니다.
                         </p>
                     </div>
 
@@ -508,7 +508,7 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                                 <article key={ed.id} className="site-editor-cell">
                                     <div className="site-editor-cell-top">
                                         <span className="site-editor-num">
-                                            {ed.index} / {ed.engine}
+                                            {ed.index} · {ed.role}
                                         </span>
                                         <Icon size={17} strokeWidth={1.6} color="#52525b" />
                                     </div>
@@ -535,14 +535,14 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                     </div>
                 </section>
 
-                {/* AI Agent Harness & SDK */}
+                {/* AI Workflow & SDK */}
                 <section id="harness" className="site-section">
                     <div className="site-section-head">
-                        <span className="site-section-tag">AI AGENT HARNESS</span>
-                        <h2>에이전트가 안전하게 읽고, 수정하고, 검증합니다</h2>
+                        <span className="site-section-tag">FOR AI AGENTS</span>
+                        <h2>AI가 문서를 망치지 않도록 안전하게 협업합니다</h2>
                         <p>
-                            원본 문서를 덮어쓰지 않고 워크트리에서 편집·린트·SVG 시각 검증까지 마친 뒤
-                            충돌이 없을 때만 머지합니다.
+                            AI 에이전트가 바로 원본을 덮어쓰지 않습니다. 초안을 따로 만들어 검사한 뒤,
+                            내가 승인할 때만 반영됩니다.
                         </p>
                     </div>
 
@@ -551,27 +551,27 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                             <div className="site-harness-item">
                                 <span className="site-item-idx">01</span>
                                 <div>
-                                    <h4>Isolated AI Worktree</h4>
+                                    <h4>원본과 분리된 AI 초안 작업</h4>
                                     <p>
-                                        Docs·Sheets·Slides 전체를 메모리에서 복제해 원본과 격리된 상태로 멀티 문서 편집을 수행합니다.
+                                        AI가 문서·시트·슬라이드를 수정할 때 별도 작업 공간에서 먼저 변경해 원본이 깨지지 않습니다.
                                     </p>
                                 </div>
                             </div>
                             <div className="site-harness-item">
                                 <span className="site-item-idx">02</span>
                                 <div>
-                                    <h4>Headless Lint + SVG 시각 피드백</h4>
+                                    <h4>수식 오류·겹침 자동 검사</h4>
                                     <p>
-                                        브라우저 없이 Node.js에서 수식 오류(<code>#REF!</code>), 유효성 위반, 슬라이드 개체 겹침을 감지하고 <code>autoFixLayout()</code>으로 수정합니다.
+                                        잘못된 수식(<code>#REF!</code>), 입력 규칙 위반, 슬라이드 개체 겹침을 반영 전에 자동으로 찾아 고칩니다.
                                     </p>
                                 </div>
                             </div>
                             <div className="site-harness-item">
                                 <span className="site-item-idx">03</span>
                                 <div>
-                                    <h4>Plugin API &amp; 3-Way 충돌 감지</h4>
+                                    <h4>내 실행 취소(⌘Z)와 완벽 분리</h4>
                                     <p>
-                                        <code>office.use(plugin)</code>으로 커스텀 수식·Lint·MCP 도구를 확장하며, 사람의 <code>⌘Z</code> Undo 스택은 완벽히 격리됩니다.
+                                        AI 수정 내역을 수락·거절해도 내가 작업하던 <code>⌘Z</code> 기록은 그대로 유지되며, <code>office.use()</code>로 사내 수식과 규칙을 추가할 수 있습니다.
                                     </p>
                                 </div>
                             </div>
@@ -606,65 +606,65 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                     </div>
                 </section>
 
-                {/* Architectural Comparison Table */}
+                {/* Comparison Table */}
                 <section id="compare" className="site-section">
                     <div className="site-section-head">
-                        <span className="site-section-tag">ARCHITECTURE</span>
-                        <h2>기존 오피스 SDK 및 로컬 에디터와의 차이</h2>
+                        <span className="site-section-tag">COMPARISON</span>
+                        <h2>기존 문서 도구와 무엇이 다른가요</h2>
                     </div>
 
                     <div className="site-compare-wrap">
                         <table className="site-compare-table">
                             <thead>
                                 <tr>
-                                    <th>기준</th>
+                                    <th>항목</th>
                                     <th className="primary-col">BaroCSS Office</th>
-                                    <th>대형 Canvas SDK</th>
-                                    <th>로컬 파일 기반 에디터</th>
+                                    <th>기존 웹 오피스 SDK</th>
+                                    <th>데스크톱 오피스</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <tr>
-                                    <td>실시간 협업 데이터 모델</td>
-                                    <td className="primary-col">단일 오픈소스 RGA CRDT 내장</td>
-                                    <td>별도 유료 협업 서버 필요</td>
-                                    <td>파일 덮어쓰기 (<code>.bak</code>)</td>
+                                    <td>시트 숫자가 바뀔 때</td>
+                                    <td className="primary-col">보고서·슬라이드 수치 자동 갱신</td>
+                                    <td>직접 복사해서 붙여넣기</td>
+                                    <td>파일마다 따로 수정</td>
                                 </tr>
                                 <tr>
-                                    <td>앱 쉘 번들 크기</td>
-                                    <td className="primary-col">41.9 KB (gzip 13.8 KB)</td>
-                                    <td>수 MB (대형 DI 플러그인)</td>
-                                    <td>데스크톱 바이너리 종속</td>
+                                    <td>AI 에이전트 연동</td>
+                                    <td className="primary-col">MCP 23개 도구 기본 제공 (초안 승인 후 반영)</td>
+                                    <td>별도 API 연동 개발 필요</td>
+                                    <td>원본 파일 직접 덮어쓰기 위험</td>
                                 </tr>
                                 <tr>
-                                    <td>Docs 한글 IME &amp; DOM</td>
-                                    <td className="primary-col">Native DOM + CRDT</td>
-                                    <td>Canvas 텍스트 자체 구현</td>
-                                    <td>포맷별 개별 파서 조합</td>
+                                    <td>실시간 공동 편집</td>
+                                    <td className="primary-col">무료 오픈소스 기본 내장</td>
+                                    <td>유료 엔터프라이즈 플랜 필요</td>
+                                    <td>파일 잠금 또는 사본 충돌</td>
                                 </tr>
                                 <tr>
-                                    <td>문서 간 데이터 연동</td>
-                                    <td className="primary-col">실시간 <code>{"{{sheet!B5}}"}</code> 라이브 바인딩</td>
-                                    <td>개별 파일 독립 운영</td>
-                                    <td>수동 복사/붙여넣기</td>
+                                    <td>시트 데이터 관리</td>
+                                    <td className="primary-col">스프레드시트 ↔ 칸반 보드 즉시 전환</td>
+                                    <td>표 화면만 제공</td>
+                                    <td>별도 프로젝트 관리 툴 필요</td>
                                 </tr>
                                 <tr>
-                                    <td>AI 에이전트 안전성</td>
-                                    <td className="primary-col">Worktree 3-Way 충돌 + Undo 격리</td>
-                                    <td>별도 워크플로우 구성 필요</td>
-                                    <td>직접 파일 수정 위험</td>
+                                    <td>사내 앱 임베드</td>
+                                    <td className="primary-col">필요한 npm 패키지만 가볍게 설치</td>
+                                    <td>무거운 전체 번들 및 라이선스 필요</td>
+                                    <td>웹 서비스 임베드 불가</td>
                                 </tr>
                             </tbody>
                         </table>
                     </div>
                 </section>
 
-                {/* Modular npm Packages Directory */}
+                {/* Packages Directory */}
                 <section id="packages" className="site-section">
                     <div className="site-section-head">
-                        <span className="site-section-tag">PACKAGES</span>
-                        <h2>필요한 모듈만 골라 바로 임베드하세요</h2>
-                        <p>모든 패키지는 strict TypeScript(NodeNext)와 브라우저/Node.js 아이소모픽 실행을 검증해 npm에 배포됩니다.</p>
+                        <span className="site-section-tag">FOR DEVELOPERS</span>
+                        <h2>사내 서비스나 AI 에이전트에 바로 붙일 수 있습니다</h2>
+                        <p>전체 오피스 대신 필요한 기능만 npm 패키지로 설치해 브라우저나 Node.js에서 바로 사용할 수 있습니다.</p>
                     </div>
 
                     <div className="site-pkg-list">
@@ -687,18 +687,18 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                     </div>
                 </section>
 
-                {/* Minimal Closing Band (Zero Gradients) */}
+                {/* Closing Band */}
                 <section className="site-closing">
                     <div>
-                        <h2>브라우저에서 바로 열거나, MCP로 연결하세요.</h2>
-                        <p>설치나 로그인 없이 4종 CRDT 에디터를 지금 바로 실행할 수 있습니다.</p>
+                        <h2>지금 브라우저에서 바로 써보세요.</h2>
+                        <p>회원가입이나 설치 없이 문서·시트·슬라이드·보드를 바로 열 수 있습니다.</p>
                     </div>
                     <div className="site-closing-actions">
                         <button type="button" className="site-cta-main" onClick={() => onLaunchEditor("doc")}>
-                            Docs 열기 <ArrowRight size={15} />
+                            문서 바로 쓰기 <ArrowRight size={15} />
                         </button>
                         <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("sheet")}>
-                            Sheets 열기
+                            시트 열기
                         </button>
                         <a
                             href="https://github.com/barocss/office"
