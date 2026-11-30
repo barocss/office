@@ -211,6 +211,127 @@ const LOCAL_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "sheet_set_validation",
+        description: "Apply a data validation rule (list, checkbox, or number range) to a Sheet cell range.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "range", "type"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                range: {type: "string"},
+                type: {type: "string", enum: ["list", "checkbox", "number"]},
+                options: {type: "array", items: {type: "string"}},
+                min: {type: "number"},
+                max: {type: "number"},
+            },
+        },
+    },
+    {
+        name: "board_add_sticky",
+        description: "Add a sticky note card onto a CRDT Whiteboard/Board unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "label"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                label: {type: "string"},
+                x: {type: "number"},
+                y: {type: "number"},
+                fill: {type: "string"},
+                stroke: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "board_add_mindmap_node",
+        description: "Add a mindmap node onto a CRDT Board unit (optionally auto-branching from parentId with a magnetic connector).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "label"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                label: {type: "string"},
+                parentId: {type: "string"},
+                x: {type: "number"},
+                y: {type: "number"},
+                fill: {type: "string"},
+                stroke: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "board_connect",
+        description: "Connect two cards/nodes on a CRDT Board unit with a live magnetic connector.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "fromId", "toId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                fromId: {type: "string"},
+                toId: {type: "string"},
+                stroke: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "office_list_plugins",
+        description: "List registered OfficeSDK plugins, custom formulas, lint rules, and custom plugin tools.",
+        inputSchema: {type: "object", properties: {}},
+    },
+    {
+        name: "doc_read",
+        description: "Read the plain text and block outline of a DocUnit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {unitId: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "doc_replace_text",
+        description: "Find and replace text across a DocUnit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "find", "replacement"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                find: {type: "string"},
+                replacement: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "sheet_read_range",
+        description: "Read evaluated values and formulas from an A1 Sheet range (e.g. A1:D6).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "range"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                range: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "slide_autofix",
+        description: "Auto-fix overlapping or out-of-bounds slide objects on a Slide deck.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                slideIndex: {type: "number"},
+            },
+        },
+    },
 ];
 
 export function loadWorkspaceFromFile(filePath: string): Workspace {
@@ -532,6 +653,103 @@ export class OfficeStdioMcpHandler {
             });
             if (!wtId) this.persist();
             return {unitId, worktreeId: wtId || undefined, path};
+        }
+
+        if (name === "sheet_set_validation") {
+            const range = String(args.range ?? "A1");
+            const type = String(args.type ?? "list");
+            const rule =
+                type === "checkbox"
+                    ? ({type: "checkbox"} as const)
+                    : type === "number"
+                      ? ({
+                            type: "number",
+                            min: typeof args.min === "number" ? args.min : undefined,
+                            max: typeof args.max === "number" ? args.max : undefined,
+                        } as const)
+                      : ({
+                            type: "list",
+                            options: Array.isArray(args.options) ? args.options.map(String) : ["완료", "진행 중"],
+                        } as const);
+            targetSdk.sheet(unitId).range(range).setValidation(rule);
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, range, rule};
+        }
+
+        if (name === "board_add_sticky") {
+            const res = targetSdk.board(unitId).addStickyNote({
+                label: String(args.label ?? "메모"),
+                x: typeof args.x === "number" ? args.x : undefined,
+                y: typeof args.y === "number" ? args.y : undefined,
+                fill: typeof args.fill === "string" ? args.fill : undefined,
+                stroke: typeof args.stroke === "string" ? args.stroke : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, ...res};
+        }
+
+        if (name === "board_add_mindmap_node") {
+            const res = targetSdk.board(unitId).addMindmapNode({
+                label: String(args.label ?? "토픽"),
+                parentId: typeof args.parentId === "string" ? args.parentId : undefined,
+                x: typeof args.x === "number" ? args.x : undefined,
+                y: typeof args.y === "number" ? args.y : undefined,
+                fill: typeof args.fill === "string" ? args.fill : undefined,
+                stroke: typeof args.stroke === "string" ? args.stroke : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, ...res};
+        }
+
+        if (name === "board_connect") {
+            const path = targetSdk
+                .board(unitId)
+                .connectNodes(
+                    String(args.fromId ?? ""),
+                    String(args.toId ?? ""),
+                    typeof args.stroke === "string" ? args.stroke : "#4f46e5",
+                );
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, path};
+        }
+
+        if (name === "office_list_plugins") {
+            return {
+                plugins: targetSdk.listPlugins(),
+                pluginTools: targetSdk.listPluginTools(),
+            };
+        }
+
+        if (name === "doc_read") {
+            const doc = targetSdk.doc(unitId);
+            return {
+                unitId,
+                text: doc.readText(),
+                outline: doc.readOutline(),
+                blocks: doc.readBlocks(),
+            };
+        }
+
+        if (name === "doc_replace_text") {
+            const count = targetSdk.doc(unitId).replaceText(String(args.find ?? ""), String(args.replacement ?? ""));
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, replacedCount: count};
+        }
+
+        if (name === "sheet_read_range") {
+            const range = String(args.range ?? "A1:D10");
+            return {
+                unitId,
+                range,
+                cells: targetSdk.sheet(unitId).readRangeEvaluated(range),
+            };
+        }
+
+        if (name === "slide_autofix") {
+            const slideIndex = typeof args.slideIndex === "number" ? args.slideIndex : undefined;
+            const fixes = targetSdk.slide(unitId).autoFixLayout(slideIndex);
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, fixes};
         }
 
         throw new Error(`Unknown MCP tool: ${name}`);

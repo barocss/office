@@ -53,6 +53,7 @@ import {
     computePivotSummary,
     extractFormulaReferences,
     formatCellValue,
+    parseCellRef,
     parseDelimitedGrid,
     parseSparklineValue,
     parseValidationRule,
@@ -126,6 +127,29 @@ const SHEET_FUNCTIONS: Array<{name: string; sig: string; desc: string}> = [
     {name: "AND", sig: "AND(조건1, 조건2)", desc: "모두 참일 때 TRUE"},
     {name: "OR", sig: "OR(조건1, 조건2)", desc: "하나라도 참이면 TRUE"},
     {name: "SPARKLINE", sig: 'SPARKLINE(B2:B4, "line")', desc: "셀 내부 미니 추세선/막대 차트"},
+    {name: "XLOOKUP", sig: 'XLOOKUP("키", A2:A10, B2:B10, "-")', desc: "현대적 열/행 조회 (기본값 지원)"},
+    {name: "IFS", sig: 'IFS(B2>50, "상", B2>30, "중", TRUE, "하")', desc: "다중 조건 순차 분기"},
+    {name: "SWITCH", sig: 'SWITCH(A2, "KR", "한국", "US", "미국", "기타")', desc: "값 일치 분기"},
+    {name: "SUMPRODUCT", sig: "SUMPRODUCT(B2:B4, C2:C4)", desc: "대응 배열 원소 곱의 합계"},
+    {name: "COUNTIFS", sig: 'COUNTIFS(A2:A10, "KR", B2:B10, ">=100")', desc: "다중 조건 셀 개수"},
+    {name: "AVERAGEIFS", sig: 'AVERAGEIFS(B2:B10, A2:A10, "KR")', desc: "다중 조건 평균"},
+    {name: "COUNTBLANK", sig: "COUNTBLANK(A2:D10)", desc: "빈 셀 개수"},
+    {name: "STDEV", sig: "STDEV(B2:B10)", desc: "표본 표준편차"},
+    {name: "VAR", sig: "VAR(B2:B10)", desc: "표본 분산"},
+    {name: "ROUNDUP", sig: "ROUNDUP(B2, 1)", desc: "지정 자릿수로 올림"},
+    {name: "ROUNDDOWN", sig: "ROUNDDOWN(B2, 1)", desc: "지정 자릿수로 버림"},
+    {name: "SUBSTITUTE", sig: 'SUBSTITUTE(A2, "구", "신")', desc: "문자열 치환"},
+    {name: "TEXTJOIN", sig: 'TEXTJOIN(", ", TRUE, A2:A5)', desc: "구분자로 텍스트 결합"},
+    {name: "FIND", sig: 'FIND("키", A2)', desc: "문자열 시작 위치(1-based)"},
+    {name: "PROPER", sig: "PROPER(A2)", desc: "단어 첫 글자 대문자 변환"},
+    {name: "TODAY", sig: "TODAY()", desc: "오늘 날짜 (YYYY-MM-DD)"},
+    {name: "DATE", sig: "DATE(2026, 12, 1)", desc: "연·월·일로 날짜 생성"},
+    {name: "YEAR", sig: "YEAR(A2)", desc: "날짜에서 연도 추출"},
+    {name: "MONTH", sig: "MONTH(A2)", desc: "날짜에서 월 추출"},
+    {name: "DAY", sig: "DAY(A2)", desc: "날짜에서 일 추출"},
+    {name: "ISBLANK", sig: "ISBLANK(A2)", desc: "빈 셀 여부 (TRUE/FALSE)"},
+    {name: "ISNUMBER", sig: "ISNUMBER(B2)", desc: "숫자 여부 확인"},
+    {name: "ISERROR", sig: "ISERROR(B2)", desc: "수식 오류 여부 확인"},
 ];
 
 const CHART_PALETTE = ["#2563eb", "#059669", "#4f46e5", "#d97706", "#0891b2", "#db2777"];
@@ -268,6 +292,12 @@ export function SheetStage({
         | null
     >(null);
 
+    const [namedRanges, setNamedRanges] = useState<Record<string, string>>({Q4_REV: "B2:B4"});
+    const [nameBoxOpen, setNameBoxOpen] = useState(false);
+    const [newRangeName, setNewRangeName] = useState("");
+    const [noteEditorOpen, setNoteEditorOpen] = useState(false);
+    const [noteDraft, setNoteDraft] = useState("");
+
     const selected = selection.anchor;
     const normSel = useMemo(() => normalizeRange(selection), [selection]);
     const sheetMap = useMemo(() => {
@@ -278,7 +308,10 @@ export function SheetStage({
         }
         return map;
     }, [tabs]);
-    const evaluator = useMemo(() => new SafeFormulaEvaluator(unit, {sheets: sheetMap}), [unit, sheetMap, version]);
+    const evaluator = useMemo(
+        () => new SafeFormulaEvaluator(unit, {sheets: sheetMap, namedRanges}),
+        [unit, sheetMap, namedRanges, version],
+    );
     const activeTabName = tabs[safeTabIdx]?.name ?? "";
     const activeFormulaExpr = editing ? draft : formulaFocused ? formulaInput : "";
     const formulaHighlights = useMemo(
@@ -2342,7 +2375,79 @@ export function SheetStage({
             )}
 
             <div className="formula-bar" style={{position: "relative"}}>
-                <span className="cell-ref">{formatRangeRef(selection)}</span>
+                <button
+                    type="button"
+                    className="cell-ref"
+                    style={{cursor: "pointer", border: "1px solid #e2e8f0"}}
+                    title="이름 정의(Named Range) 관리 및 범위 이동"
+                    onClick={() => {
+                        setNameBoxOpen(o => !o);
+                        setNewRangeName("");
+                    }}
+                >
+                    {formatRangeRef(selection)}
+                </button>
+                {nameBoxOpen && (
+                    <div
+                        className="ribbon-popover no-print"
+                        style={{left: 8, top: 34, width: 248, zIndex: 8600}}
+                    >
+                        <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6}}>
+                            <span className="popover-label" style={{marginBottom: 0}}>이름 정의 (Named Ranges)</span>
+                            <button type="button" className="tool-btn" style={{padding: 2}} onClick={() => setNameBoxOpen(false)}>
+                                <X size={12} />
+                            </button>
+                        </div>
+                        <div style={{display: "flex", gap: 4, marginBottom: 8}}>
+                            <input
+                                className="formula-input"
+                                style={{height: 26, fontSize: 11.5, padding: "0 7px"}}
+                                placeholder={`이름 (예: REV_TOTAL → ${formatRangeRef(selection)})`}
+                                value={newRangeName}
+                                onChange={e => setNewRangeName(e.target.value)}
+                                onKeyDown={e => {
+                                    if (e.key === "Enter" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(newRangeName.trim())) {
+                                        const key = newRangeName.trim().toUpperCase();
+                                        setNamedRanges(prev => ({...prev, [key]: formatRangeRef(selection)}));
+                                        setNewRangeName("");
+                                    }
+                                }}
+                            />
+                            <button
+                                type="button"
+                                className="btn-xs"
+                                onClick={() => {
+                                    const clean = newRangeName.trim().toUpperCase();
+                                    if (!/^[A-Z_][A-Z0-9_]*$/.test(clean)) return;
+                                    setNamedRanges(prev => ({...prev, [clean]: formatRangeRef(selection)}));
+                                    setNewRangeName("");
+                                }}
+                            >
+                                추가
+                            </button>
+                        </div>
+                        <div style={{display: "flex", flexDirection: "column", gap: 4}}>
+                            {Object.entries(namedRanges).map(([name, refStr]) => (
+                                <button
+                                    key={name}
+                                    type="button"
+                                    className="btn-xs"
+                                    style={{display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 8px"}}
+                                    onClick={() => {
+                                        const [a, b] = refStr.split(":");
+                                        const s = parseCellRef(a);
+                                        const e = parseCellRef(b ?? a);
+                                        if (s && e) setSelection({anchor: s, focus: e});
+                                        setNameBoxOpen(false);
+                                    }}
+                                >
+                                    <strong>{name}</strong>
+                                    <span style={{color: "#64748b", fontFamily: "monospace"}}>{refStr}</span>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
                 <span className="fx-badge">fx</span>
                 <input
                     ref={formulaInputRef}
@@ -2845,14 +2950,75 @@ export function SheetStage({
                         <Plus size={13} />
                     </button>
                 </div>
-                <span style={{color: "#64748b", fontSize: 11}}>
-                    {colIndexToLabel(selected.col)}{selected.row + 1} 계산값:{" "}
-                    <strong>
-                        {selectedEval === null || selectedEval === undefined
-                            ? "-"
-                            : formatCellValue(selectedEval, activeFmt)}
-                    </strong>
-                    {selectedCell.note ? ` · 노트: ${selectedCell.note}` : ""}
+                <span style={{color: "#64748b", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 8, position: "relative"}}>
+                    <span>
+                        {colIndexToLabel(selected.col)}{selected.row + 1} 계산값:{" "}
+                        <strong>
+                            {selectedEval === null || selectedEval === undefined
+                                ? "-"
+                                : formatCellValue(selectedEval, activeFmt)}
+                        </strong>
+                    </span>
+                    <button
+                        type="button"
+                        className="btn-xs"
+                        style={{padding: "1px 7px", fontSize: 10.5}}
+                        onClick={() => {
+                            setNoteDraft(typeof selectedCell.note === "string" ? selectedCell.note : "");
+                            setNoteEditorOpen(o => !o);
+                        }}
+                        title="현재 셀에 메모 추가 또는 수정"
+                    >
+                        {selectedCell.note ? `메모: ${String(selectedCell.note).slice(0, 18)}` : "+ 메모"}
+                    </button>
+                    {noteEditorOpen && (
+                        <div
+                            className="ribbon-popover no-print"
+                            style={{left: 0, bottom: 28, top: "auto", width: 256, zIndex: 8600}}
+                        >
+                            <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6}}>
+                                <span className="popover-label" style={{marginBottom: 0}}>
+                                    {colIndexToLabel(selected.col)}{selected.row + 1} 셀 메모
+                                </span>
+                                <button type="button" className="tool-btn" style={{padding: 2}} onClick={() => setNoteEditorOpen(false)}>
+                                    <X size={12} />
+                                </button>
+                            </div>
+                            <textarea
+                                rows={3}
+                                style={{width: "100%", boxSizing: "border-box", fontSize: 12, padding: 6, borderRadius: 6, border: "1px solid #cbd5e1", resize: "vertical"}}
+                                value={noteDraft}
+                                onChange={e => setNoteDraft(e.target.value)}
+                                placeholder="셀에 대한 설명이나 수식 메모를 입력하세요..."
+                            />
+                            <div style={{display: "flex", justifyContent: "flex-end", gap: 6, marginTop: 6}}>
+                                {selectedCell.note && (
+                                    <button
+                                        type="button"
+                                        className="btn-xs"
+                                        onClick={() => {
+                                            unit.setCell(selected.row, selected.col, {note: ""});
+                                            setNoteEditorOpen(false);
+                                            onSheetMutated?.();
+                                        }}
+                                    >
+                                        삭제
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    className="btn-xs btn-accept"
+                                    onClick={() => {
+                                        unit.setCell(selected.row, selected.col, {note: noteDraft.trim()});
+                                        setNoteEditorOpen(false);
+                                        onSheetMutated?.();
+                                    }}
+                                >
+                                    저장
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </span>
 
                 <div className="sheet-agg-bar">

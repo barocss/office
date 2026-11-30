@@ -1,5 +1,21 @@
 # @barocss/office-core
 
+## 0.5.0
+
+### Minor Changes
+
+- Univer.ai Multi-Page Site, 64-Function Formula Engine, BoardFacade & 28 MCP Tools (`0.5.0`):
+  
+  - **Multi-Page Official Website & Documentation Hub**: zero-gradient Swiss-minimal `/`, 13-page `/docs/*` hub with instant search & TOC, interactive `/showcase` template gallery (6 real CRDT templates that launch live in 1 click), and `/changelog` release timeline.
+  - **Sheets 64-Function AST Formula Engine & UI**: added 24 Excel/Univer functions (`XLOOKUP`, `IFS`, `SWITCH`, `SUMPRODUCT`, `COUNTIFS`, `AVERAGEIFS`, `COUNTBLANK`, `STDEV`, `VAR`, `ROUNDUP`, `ROUNDDOWN`, `INT`, `SIGN`, `LOG`, `LN`, `SUBSTITUTE`, `TEXTJOIN`, `FIND`, `PROPER`, `REPT`, `TODAY`, `DATE`, `YEAR`, `MONTH`, `DAY`, `ISBLANK`, `ISNUMBER`, `ISTEXT`, `ISERROR`) + interactive Named Ranges Name Box + Cell Memo editor popover.
+  - **Docs Slash Menu Keyboard UX**: ArrowUp/ArrowDown/Enter/Escape navigation + live Sheet binding slash command + reading-time status bar.
+  - **BoardFacade & 28 MCP Tools**: added `office.board(unitId)` (`BoardFacade`) and expanded Stdio & HTTP MCP to 28 tools including `board_add_sticky`, `board_add_mindmap_node`, `board_connect`, `sheet_set_validation`, `office_list_plugins`, `doc_read`, `doc_replace_text`, `sheet_read_range`, `slide_autofix`.
+
+### Patch Changes
+
+- Updated dependencies
+  - @barocss/office-schemas@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes

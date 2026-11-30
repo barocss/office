@@ -840,6 +840,222 @@ export class SafeFormulaEvaluator {
                         const chartType = node.args[1] && String(this.evalNode(node.args[1]) ?? "").toLowerCase() === "bar" ? "bar" : "line";
                         return `__SPARKLINE__:${chartType}:${nums.join(",")}`;
                     }
+                    case "XLOOKUP": {
+                        if (node.args.length < 3) throw new FormulaError("#ERROR!");
+                        const lookup = this.evalNode(node.args[0]);
+                        const lookupVals = this.collectAllValues([node.args[1]]);
+                        const returnVals = this.collectAllValues([node.args[2]]);
+                        const notFound = node.args[3] ? this.evalNode(node.args[3]) : null;
+                        for (let i = 0; i < lookupVals.length; i++) {
+                            if (String(lookupVals[i] ?? "").toLowerCase() === String(lookup ?? "").toLowerCase()) {
+                                return returnVals[i] ?? null;
+                            }
+                        }
+                        if (node.args[3]) return notFound;
+                        throw new FormulaError("#VALUE!");
+                    }
+                    case "IFS": {
+                        if (node.args.length < 2 || node.args.length % 2 !== 0) throw new FormulaError("#ERROR!");
+                        for (let i = 0; i < node.args.length; i += 2) {
+                            if (Boolean(this.evalNode(node.args[i]))) {
+                                return this.evalNode(node.args[i + 1]);
+                            }
+                        }
+                        throw new FormulaError("#VALUE!");
+                    }
+                    case "SWITCH": {
+                        if (node.args.length < 3) throw new FormulaError("#ERROR!");
+                        const target = this.evalNode(node.args[0]);
+                        let i = 1;
+                        for (; i + 1 < node.args.length; i += 2) {
+                            const cand = this.evalNode(node.args[i]);
+                            if (cand === target || String(cand ?? "").toLowerCase() === String(target ?? "").toLowerCase()) {
+                                return this.evalNode(node.args[i + 1]);
+                            }
+                        }
+                        if (i < node.args.length) return this.evalNode(node.args[i]);
+                        throw new FormulaError("#VALUE!");
+                    }
+                    case "ISBLANK": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        const v = this.evalNode(node.args[0]);
+                        return v === null || v === "";
+                    }
+                    case "ISNUMBER": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        return typeof this.evalNode(node.args[0]) === "number";
+                    }
+                    case "ISTEXT": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        const v = this.evalNode(node.args[0]);
+                        return typeof v === "string" && !v.startsWith("#");
+                    }
+                    case "ISERROR": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        try {
+                            const v = this.evalNode(node.args[0]);
+                            return typeof v === "string" && /^#[A-Z0-9/]+[!?]$/.test(v);
+                        } catch {
+                            return true;
+                        }
+                    }
+                    case "COUNTBLANK": {
+                        const vals = this.collectAllValues(node.args);
+                        return vals.filter(v => v === null || v === "").length;
+                    }
+                    case "COUNTIFS": {
+                        if (node.args.length < 2 || node.args.length % 2 !== 0) throw new FormulaError("#ERROR!");
+                        const pairs: Array<{vals: EvalValue[]; crit: EvalValue}> = [];
+                        for (let i = 0; i < node.args.length; i += 2) {
+                            pairs.push({
+                                vals: this.collectAllValues([node.args[i]]),
+                                crit: this.evalNode(node.args[i + 1]),
+                            });
+                        }
+                        const len = pairs[0].vals.length;
+                        let count = 0;
+                        for (let r = 0; r < len; r++) {
+                            if (pairs.every(p => this.matchesCriteria(p.vals[r] ?? null, p.crit))) count++;
+                        }
+                        return count;
+                    }
+                    case "AVERAGEIFS": {
+                        if (node.args.length < 3 || node.args.length % 2 !== 1) throw new FormulaError("#ERROR!");
+                        const avgVals = this.collectAllValues([node.args[0]]);
+                        const pairs: Array<{vals: EvalValue[]; crit: EvalValue}> = [];
+                        for (let i = 1; i < node.args.length; i += 2) {
+                            pairs.push({
+                                vals: this.collectAllValues([node.args[i]]),
+                                crit: this.evalNode(node.args[i + 1]),
+                            });
+                        }
+                        let sum = 0;
+                        let count = 0;
+                        for (let r = 0; r < avgVals.length; r++) {
+                            if (typeof avgVals[r] === "number" && pairs.every(p => this.matchesCriteria(p.vals[r] ?? null, p.crit))) {
+                                sum += avgVals[r] as number;
+                                count++;
+                            }
+                        }
+                        if (count === 0) throw new FormulaError("#DIV/0!");
+                        return sum / count;
+                    }
+                    case "SUMPRODUCT": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        const arrays = node.args.map(arg => this.collectAllValues([arg]));
+                        const len = arrays[0].length;
+                        if (arrays.some(arr => arr.length !== len)) throw new FormulaError("#VALUE!");
+                        let total = 0;
+                        for (let i = 0; i < len; i++) {
+                            let prod = 1;
+                            for (const arr of arrays) {
+                                const v = arr[i];
+                                prod *= typeof v === "number" ? v : typeof v === "boolean" ? (v ? 1 : 0) : 0;
+                            }
+                            total += prod;
+                        }
+                        return total;
+                    }
+                    case "STDEV":
+                    case "VAR": {
+                        const nums = this.collectNumericValues(node.args);
+                        if (nums.length < 2) throw new FormulaError("#DIV/0!");
+                        const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+                        const variance = nums.reduce((a, b) => a + (b - mean) ** 2, 0) / (nums.length - 1);
+                        return node.fn === "VAR" ? variance : Math.sqrt(variance);
+                    }
+                    case "ROUNDUP":
+                    case "ROUNDDOWN": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        const v = toNumber(this.evalNode(node.args[0]));
+                        const digits = node.args[1] ? Math.trunc(toNumber(this.evalNode(node.args[1]))) : 0;
+                        const factor = 10 ** digits;
+                        if (node.fn === "ROUNDUP") {
+                            return (v >= 0 ? Math.ceil(v * factor) : Math.floor(v * factor)) / factor;
+                        }
+                        return Math.trunc(v * factor) / factor;
+                    }
+                    case "INT":
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        return Math.floor(toNumber(this.evalNode(node.args[0])));
+                    case "SIGN": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        const v = toNumber(this.evalNode(node.args[0]));
+                        return v > 0 ? 1 : v < 0 ? -1 : 0;
+                    }
+                    case "LN":
+                    case "LOG": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        const v = toNumber(this.evalNode(node.args[0]));
+                        if (v <= 0) throw new FormulaError("#VALUE!");
+                        if (node.fn === "LN") return Math.log(v);
+                        const base = node.args[1] ? toNumber(this.evalNode(node.args[1])) : 10;
+                        if (base <= 0 || base === 1) throw new FormulaError("#VALUE!");
+                        return Math.log(v) / Math.log(base);
+                    }
+                    case "SUBSTITUTE": {
+                        if (node.args.length < 3) throw new FormulaError("#ERROR!");
+                        const text = String(this.evalNode(node.args[0]) ?? "");
+                        const oldText = String(this.evalNode(node.args[1]) ?? "");
+                        const newText = String(this.evalNode(node.args[2]) ?? "");
+                        if (!oldText) return text;
+                        return text.split(oldText).join(newText);
+                    }
+                    case "TEXTJOIN": {
+                        if (node.args.length < 3) throw new FormulaError("#ERROR!");
+                        const delim = String(this.evalNode(node.args[0]) ?? "");
+                        const ignoreEmpty = Boolean(this.evalNode(node.args[1]));
+                        const vals = this.collectAllValues(node.args.slice(2)).map(v => (v === null ? "" : String(v)));
+                        return (ignoreEmpty ? vals.filter(s => s !== "") : vals).join(delim);
+                    }
+                    case "FIND": {
+                        if (node.args.length < 2) throw new FormulaError("#ERROR!");
+                        const needle = String(this.evalNode(node.args[0]) ?? "");
+                        const hay = String(this.evalNode(node.args[1]) ?? "");
+                        const start = node.args[2] ? Math.max(1, Math.floor(toNumber(this.evalNode(node.args[2])))) : 1;
+                        const idx = hay.indexOf(needle, start - 1);
+                        if (idx < 0) throw new FormulaError("#VALUE!");
+                        return idx + 1;
+                    }
+                    case "PROPER": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        return String(this.evalNode(node.args[0]) ?? "").replace(
+                            /\b([a-zA-Z])([a-zA-Z]*)/g,
+                            (_, a: string, b: string) => a.toUpperCase() + b.toLowerCase(),
+                        );
+                    }
+                    case "REPT": {
+                        if (node.args.length < 2) throw new FormulaError("#ERROR!");
+                        const s = String(this.evalNode(node.args[0]) ?? "");
+                        const n = Math.max(0, Math.min(200, Math.floor(toNumber(this.evalNode(node.args[1])))));
+                        return s.repeat(n);
+                    }
+                    case "TODAY": {
+                        const d = new Date();
+                        const y = d.getFullYear();
+                        const m = String(d.getMonth() + 1).padStart(2, "0");
+                        const day = String(d.getDate()).padStart(2, "0");
+                        return `${y}-${m}-${day}`;
+                    }
+                    case "DATE": {
+                        if (node.args.length < 3) throw new FormulaError("#ERROR!");
+                        const y = Math.trunc(toNumber(this.evalNode(node.args[0])));
+                        const m = Math.trunc(toNumber(this.evalNode(node.args[1])));
+                        const day = Math.trunc(toNumber(this.evalNode(node.args[2])));
+                        const dt = new Date(Date.UTC(y, m - 1, day));
+                        return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+                    }
+                    case "YEAR":
+                    case "MONTH":
+                    case "DAY": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        const raw = String(this.evalNode(node.args[0]) ?? "").trim();
+                        const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(raw);
+                        if (!m) throw new FormulaError("#VALUE!");
+                        if (node.fn === "YEAR") return Number(m[1]);
+                        if (node.fn === "MONTH") return Number(m[2]);
+                        return Number(m[3]);
+                    }
                     default: {
                         const custom = this.customFunctions[node.fn];
                         if (custom) {

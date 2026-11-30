@@ -25,7 +25,7 @@ import {AIWorkspaceHarness} from "@barocss/office-ai-harness";
 import type {EditProposal} from "@barocss/office-ai-harness";
 import {createOffice} from "@barocss/office-sdk";
 import type {UnitLintReport, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
-import {appendSlide, connectSlideObjects, createShapeNode, createTextBoxNode, extractSlideDeck} from "@barocss/office-slide";
+import {appendSlide, addChart, addTable, connectSlideObjects, createShapeNode, createTextBoxNode, extractSlideDeck} from "@barocss/office-slide";
 import {
     BrowserLocalStorageAdapter,
     DocUnit,
@@ -34,12 +34,16 @@ import {
     SheetUnit,
     Workspace,
 } from "@barocss/office-core";
+import type {TemplateId} from "./components/ShowcasePage.tsx";
 
 const DocStage = lazy(() => import("./components/DocStage.tsx"));
 const SheetStage = lazy(() => import("./components/SheetStage.tsx"));
 const SlideStage = lazy(() => import("./components/SlideStage.tsx"));
 const BoardStage = lazy(() => import("./components/BoardStage.tsx"));
 const LandingSite = lazy(() => import("./components/LandingSite.tsx"));
+const DocsSite = lazy(() => import("./components/DocsSite.tsx"));
+const ShowcasePage = lazy(() => import("./components/ShowcasePage.tsx"));
+const ChangelogPage = lazy(() => import("./components/ChangelogPage.tsx"));
 
 const BASE_PATH = (
     ((import.meta as unknown as {env?: {BASE_URL?: string}}).env?.BASE_URL ?? "/")
@@ -61,6 +65,28 @@ function withBase(path: string): string {
 function isLandingPath(pathname: string): boolean {
     const p = stripBase(pathname);
     return p === "/" || p === "" || p === "/index.html";
+}
+
+function parseDocsSlug(pathname: string): string | null {
+    const p = stripBase(pathname);
+    if (p === "/docs" || p === "/docs/") return "getting-started";
+    if (p.startsWith("/docs/")) {
+        const slug = p.slice("/docs/".length).replace(/\/+$/, "");
+        return slug || "getting-started";
+    }
+    return null;
+}
+
+type SitePageMode = "landing" | "docs" | "showcase" | "changelog" | "editor";
+
+function parseSitePageMode(pathname: string): {mode: SitePageMode; docsSlug: string} {
+    const p = stripBase(pathname);
+    if (p === "/" || p === "" || p === "/index.html") return {mode: "landing", docsSlug: "getting-started"};
+    const ds = parseDocsSlug(pathname);
+    if (ds !== null) return {mode: "docs", docsSlug: ds};
+    if (p === "/showcase" || p === "/showcase/") return {mode: "showcase", docsSlug: "getting-started"};
+    if (p === "/changelog" || p === "/changelog/") return {mode: "changelog", docsSlug: "getting-started"};
+    return {mode: "editor", docsSlug: "getting-started"};
 }
 
 type AppKind = "doc" | "sheet" | "slide" | "board";
@@ -422,6 +448,184 @@ function seedBoardContent(board: DocUnit): void {
     }
 }
 
+function launchOrSeedTemplate(ws: Workspace, templateId: TemplateId): {kind: AppKind; unitId: string} {
+    const office = createOffice(ws);
+    if (templateId === "tpl-saas-pnl") {
+        const id = "sheet-saas-pnl";
+        if (!ws.getUnitMeta(id)) {
+            const s = ws.createUnit({id, kind: "sheet", title: "SaaS 월간 손익·마진 시트"}) as SheetUnit;
+            s.setCell(0, 0, {value: "플랜", bold: true, fill: "#f4f4f5"});
+            s.setCell(0, 1, {value: "월 단가", bold: true, fill: "#f4f4f5", align: "right"});
+            s.setCell(0, 2, {value: "고객 수", bold: true, fill: "#f4f4f5", align: "right"});
+            s.setCell(0, 3, {value: "월 매출", bold: true, fill: "#f4f4f5", align: "right"});
+            s.setCell(0, 4, {value: "상태", bold: true, fill: "#f4f4f5", align: "center"});
+
+            s.setCell(1, 0, {value: "Starter"});
+            s.setCell(1, 1, {value: 29000, numberFormat: "currency"});
+            s.setCell(1, 2, {value: 420});
+            s.setCell(1, 3, {formula: "=B2*C2", numberFormat: "currency", condFormat: "databar"});
+            s.setCell(1, 4, {value: "정상", align: "center", validation: "list:초과 달성|정상|주의"});
+
+            s.setCell(2, 0, {value: "Team Pro"});
+            s.setCell(2, 1, {value: 120000, numberFormat: "currency"});
+            s.setCell(2, 2, {value: 185});
+            s.setCell(2, 3, {formula: "=B3*C3", numberFormat: "currency", condFormat: "databar"});
+            s.setCell(2, 4, {value: "초과 달성", align: "center", validation: "list:초과 달성|정상|주의"});
+
+            s.setCell(3, 0, {value: "Enterprise"});
+            s.setCell(3, 1, {value: 850000, numberFormat: "currency"});
+            s.setCell(3, 2, {value: 42});
+            s.setCell(3, 3, {formula: "=B4*C4", numberFormat: "currency", condFormat: "databar"});
+            s.setCell(3, 4, {value: "초과 달성", align: "center", validation: "list:초과 달성|정상|주의"});
+
+            s.setCell(4, 0, {value: "총 MRR (SUMPRODUCT)", bold: true, fill: "#fafafa"});
+            s.setCell(4, 1, {value: "", fill: "#fafafa"});
+            s.setCell(4, 2, {formula: "=SUM(C2:C4)", bold: true, fill: "#fafafa"});
+            s.setCell(4, 3, {formula: "=SUMPRODUCT(B2:B4, C2:C4)", bold: true, fill: "#fafafa", numberFormat: "currency"});
+            s.setCell(4, 4, {formula: '=SPARKLINE(D2:D4, "bar")', fill: "#fafafa"});
+        }
+        return {kind: "sheet", unitId: id};
+    }
+
+    if (templateId === "tpl-sprint-kanban") {
+        const id = "sheet-sprint-kanban";
+        if (!ws.getUnitMeta(id)) {
+            const s = ws.createUnit({id, kind: "sheet", title: "제품 스프린트 이슈 트래커"}) as SheetUnit;
+            s.setCell(0, 0, {value: "작업 항목", bold: true, fill: "#f4f4f5"});
+            s.setCell(0, 1, {value: "담당자", bold: true, fill: "#f4f4f5"});
+            s.setCell(0, 2, {value: "예상 시간", bold: true, fill: "#f4f4f5", align: "right"});
+            s.setCell(0, 3, {value: "진행 상태", bold: true, fill: "#f4f4f5", align: "center"});
+            const rows: Array<[string, string, number, string]> = [
+                ["Docs 슬래시 명령 메뉴 구현", "민수", 6, "완료"],
+                ["Sheets XLOOKUP & SUMPRODUCT", "지연", 8, "완료"],
+                ["MCP Boards 도구 5종 추가", "현우", 5, "진행 중"],
+                ["공식 문서 검색 단축키 연결", "서연", 4, "리뷰"],
+                ["모바일 터치 제스처 폴리싱", "준호", 6, "대기"],
+            ];
+            rows.forEach((r, idx) => {
+                s.setCell(idx + 1, 0, {value: r[0]});
+                s.setCell(idx + 1, 1, {value: r[1]});
+                s.setCell(idx + 1, 2, {value: r[2]});
+                s.setCell(idx + 1, 3, {value: r[3], align: "center", validation: "list:대기|진행 중|리뷰|완료"});
+            });
+        }
+        return {kind: "sheet", unitId: id};
+    }
+
+    if (templateId === "tpl-prd-spec") {
+        const id = "doc-prd-spec";
+        if (!ws.getUnitMeta(id)) {
+            ws.createUnit({id, kind: "doc", title: "제품 기능 기획서 (PRD)"});
+            office.doc(id).appendSection({
+                heading: "실시간 시트-문서 자동 연동 PRD",
+                level: 1,
+                body: "보고서와 발표 자료 작성 시 매주 반복되는 수치 복사/붙여넣기 오류를 없애기 위한 크로스 문서 바인딩 기능 기획서입니다.",
+                callout: {tone: "info", text: "목표 KPI: 주간 경영 보고서 작성 시간 60% 단축 및 수치 불일치 0건 달성"},
+            });
+            office.doc(id).appendSection({
+                heading: "핵심 요구사항",
+                level: 2,
+                bullets: [
+                    "문서 내 {{sheet-id!Cell:format}} 구문을 클릭 가능한 칩으로 렌더링",
+                    "시트 셀 값 변경 시 상단 동기화 배지로 즉시 반영",
+                    "AI Worktree 병합 전 모든 바인딩 무결성 자동 검사",
+                ],
+            });
+            office.doc(id).insertTableFromData(
+                ["우선순위", "기능 항목", "목표 일정"],
+                [
+                    ["P0", "시트 셀 참조 파서 및 포맷터", "1주차"],
+                    ["P0", "Docs 인라인 클릭 인스펙터 팝오버", "2주차"],
+                    ["P1", "Slides KPI 카드 자동 갱신", "3주차"],
+                ],
+            );
+        }
+        return {kind: "doc", unitId: id};
+    }
+
+    if (templateId === "tpl-meeting-notes") {
+        const id = "doc-meeting-notes";
+        if (!ws.getUnitMeta(id)) {
+            ws.createUnit({id, kind: "doc", title: "주간 임원 회의록"});
+            office.doc(id).appendSection({
+                heading: "주간 임원 회의록 — 2026 Q4",
+                level: 1,
+                body: "이번 주 기준 Q4 총 매출은 {{sheet-q4-rev!B5:currency}}이며, 제품군 평균 매출은 {{sheet-q4-rev!B6:currency}}로 집계되었습니다.",
+                bullets: [
+                    "Enterprise Sync 비중 확대에 따른 Q1 엔터프라이즈 지원 강화",
+                    "외부 개발자용 MCP 28개 도구 문서 및 샘플 템플릿 공개",
+                    "다음 주 금요일까지 Q1 예산 시트 확정 및 보고서 연동",
+                ],
+            });
+            office.syncBindings(id);
+        }
+        return {kind: "doc", unitId: id};
+    }
+
+    if (templateId === "tpl-pitch-deck") {
+        const id = "slide-pitch-deck";
+        if (!ws.getUnitMeta(id)) {
+            const deck = ws.createUnit({id, kind: "slide", title: "분기 실적 & 제품 피치 덱"}) as DocUnit;
+            const s1 = appendSlide(deck, {
+                title: "BaroCSS Office 2026",
+                background: "#ffffff",
+                notes: "핵심 제품 가치와 분기 실적을 간결하게 소개합니다.",
+                objects: [
+                    createTextBoxNode({text: "BaroCSS Office · Q4 실적 보고", frame: {x: 84, y: 120, width: 920, height: 90, z: 10}, bold: true}),
+                    createTextBoxNode({text: "문서 · 시트 · 슬라이드 · 화이트보드를 하나의 워크스페이스에서 AI와 함께 편집", frame: {x: 84, y: 230, width: 900, height: 70, z: 11}}),
+                ],
+            });
+            addTable(deck, s1, {
+                rows: [
+                    ["제품군", "Q4 매출", "달성 여부"],
+                    ["Docs", "₩48,000,000", "초과 달성"],
+                    ["Sheets", "₩35,000,000", "진행 중"],
+                    ["Enterprise Sync", "₩62,000,000", "초과 달성"],
+                ],
+                frame: {x: 84, y: 340, width: 540, height: 240, z: 12},
+            });
+            addChart(deck, s1, {
+                kind: "bar",
+                title: "제품군별 매출 (백만원)",
+                data: [
+                    {label: "Docs", value: 48},
+                    {label: "Sheets", value: 35},
+                    {label: "Enterprise", value: 62},
+                ],
+                accentColor: "#09090b",
+                frame: {x: 660, y: 330, width: 520, height: 260, z: 13},
+            });
+        }
+        return {kind: "slide", unitId: id};
+    }
+
+    // tpl-product-roadmap
+    const id = "board-roadmap";
+    if (!ws.getUnitMeta(id)) {
+        const b = ws.createUnit({id, kind: "slide", title: "2026 제품 로드맵 마인드맵"}) as DocUnit;
+        appendSlide(b, {
+            title: "2026 제품 로드맵",
+            background: "#f8fafc",
+            notes: "분기별 핵심 마일스톤 마인드맵",
+            objects: [
+                createShapeNode({kind: "rectangle", label: "2026 Product Roadmap", frame: {x: 80, y: 210, width: 240, height: 88, z: 10}, fill: "#f4f4f5", stroke: "#18181b", radius: 24, shadow: true}),
+                createShapeNode({kind: "rectangle", label: "Q1 · Docs & Sheets Pro\n수식 64종 · 슬래시 메뉴", frame: {x: 440, y: 60, width: 240, height: 78, z: 11}, fill: "#eff6ff", stroke: "#2563eb", radius: 24, shadow: true}),
+                createShapeNode({kind: "rectangle", label: "Q2 · Bases & Boards\n칸반 뷰 · 무한 화이트보드", frame: {x: 440, y: 185, width: 240, height: 78, z: 12}, fill: "#ecfdf5", stroke: "#059669", radius: 24, shadow: true}),
+                createShapeNode({kind: "rectangle", label: "Q3 · AI Harness & MCP\n28 도구 · Worktree PR", frame: {x: 440, y: 310, width: 240, height: 78, z: 13}, fill: "#fffbeb", stroke: "#d97706", radius: 24, shadow: true}),
+                createShapeNode({kind: "rectangle", label: "Q4 · Plugin Ecosystem\noffice.use() · 공식 사이트", frame: {x: 440, y: 435, width: 240, height: 78, z: 14}, fill: "#f5f3ff", stroke: "#7c3aed", radius: 24, shadow: true}),
+            ],
+        });
+        const slide = extractSlideDeck(b)[0];
+        if (slide && slide.objects.length >= 5) {
+            const colors = ["#2563eb", "#059669", "#d97706", "#7c3aed"];
+            for (let i = 1; i <= 4; i++) {
+                connectSlideObjects(b, slide.rootIndex, slide.objects[0], slide.objects[i], colors[i - 1]);
+            }
+        }
+    }
+    return {kind: "board", unitId: id};
+}
+
 function seedOfficeSuite(ws: Workspace): void {
     const doc = ws.createUnit({id: "doc-q4-plan", kind: "doc", title: "Q4 제품 전략 보고서"}) as DocUnit;
     seedDocContent(doc);
@@ -485,7 +689,9 @@ async function connectLiveServerRuntime(): Promise<OfficeRuntime | null> {
 }
 
 export function App() {
-    const [showLanding, setShowLanding] = useState<boolean>(() => isLandingPath(window.location.pathname));
+    const initialSite = useMemo(() => parseSitePageMode(window.location.pathname), []);
+    const [siteMode, setSiteMode] = useState<SitePageMode>(initialSite.mode);
+    const [docsSlug, setDocsSlug] = useState<string>(initialSite.docsSlug);
     const [route, setRoute] = useState<RouteState>(() => parseRoute(window.location.pathname));
     const [look, setLook] = useState<OfficeLook>(() => parseInitialLook());
     const [mode, setMode] = useState<SessionMode>("sync");
@@ -702,19 +908,20 @@ export function App() {
 
     // Keep browser URL in sync with current independent file route (preserving ?look=)
     useEffect(() => {
-        if (showLanding) return;
+        if (siteMode !== "editor") return;
         const expectedPath = withBase(`/${route.kind}/${encodeURIComponent(route.unitId)}`);
         const qs = window.location.search;
         if (window.location.pathname !== expectedPath) {
             window.history.replaceState(null, "", `${expectedPath}${qs}`);
         }
-    }, [route, showLanding]);
+    }, [route, siteMode]);
 
     useEffect(() => {
         const onPop = () => {
-            const landing = isLandingPath(window.location.pathname);
-            setShowLanding(landing);
-            if (!landing) setRoute(parseRoute(window.location.pathname));
+            const parsed = parseSitePageMode(window.location.pathname);
+            setSiteMode(parsed.mode);
+            setDocsSlug(parsed.docsSlug);
+            if (parsed.mode === "editor") setRoute(parseRoute(window.location.pathname));
         };
         window.addEventListener("popstate", onPop);
         return () => window.removeEventListener("popstate", onPop);
@@ -723,16 +930,42 @@ export function App() {
     const navigateTo = (kind: AppKind, unitId = DEFAULT_ROUTES[kind].unitId) => {
         const target = `${withBase(`/${kind}/${encodeURIComponent(unitId)}`)}?look=${look}`;
         window.history.pushState(null, "", target);
-        setShowLanding(false);
+        setSiteMode("editor");
         setRoute({kind, unitId});
         setPreviewSlideIdx(0);
         setLauncherOpen(false);
     };
 
+    const navigateToDocs = (slug = "getting-started") => {
+        const clean = slug.replace(/^\/+|\/+$/g, "") || "getting-started";
+        window.history.pushState(null, "", withBase(`/docs/${clean}`));
+        setSiteMode("docs");
+        setDocsSlug(clean);
+        setLauncherOpen(false);
+    };
+
+    const navigateToShowcase = () => {
+        window.history.pushState(null, "", withBase("/showcase"));
+        setSiteMode("showcase");
+        setLauncherOpen(false);
+    };
+
+    const navigateToChangelog = () => {
+        window.history.pushState(null, "", withBase("/changelog"));
+        setSiteMode("changelog");
+        setLauncherOpen(false);
+    };
+
     const navigateToHome = () => {
         window.history.pushState(null, "", withBase("/"));
-        setShowLanding(true);
+        setSiteMode("landing");
         setLauncherOpen(false);
+    };
+
+    const handleLaunchTemplate = (templateId: TemplateId) => {
+        const {kind, unitId} = launchOrSeedTemplate(runtime.ownerWs, templateId);
+        bump();
+        navigateTo(kind, unitId);
     };
 
     const activeMeta = useMemo(
@@ -836,10 +1069,57 @@ export function App() {
         }
     }, [cmdkQuery, bindingStatus.totalBindings, activeLint, route.kind, mode, look, runtime, tick]);
 
-    if (showLanding) {
+    if (siteMode === "landing") {
         return (
             <Suspense fallback={<div className="stage-loading">BaroCSS Office 로딩 중...</div>}>
-                <LandingSite onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)} />
+                <LandingSite
+                    onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)}
+                    onOpenDocs={navigateToDocs}
+                    onOpenShowcase={navigateToShowcase}
+                    onOpenChangelog={navigateToChangelog}
+                />
+            </Suspense>
+        );
+    }
+
+    if (siteMode === "docs") {
+        return (
+            <Suspense fallback={<div className="stage-loading">문서를 불러오는 중...</div>}>
+                <DocsSite
+                    slug={docsSlug}
+                    onSelectSlug={navigateToDocs}
+                    onOpenShowcase={navigateToShowcase}
+                    onOpenChangelog={navigateToChangelog}
+                    onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)}
+                    onNavigateHome={navigateToHome}
+                />
+            </Suspense>
+        );
+    }
+
+    if (siteMode === "showcase") {
+        return (
+            <Suspense fallback={<div className="stage-loading">템플릿을 불러오는 중...</div>}>
+                <ShowcasePage
+                    onLaunchTemplate={handleLaunchTemplate}
+                    onOpenDocs={navigateToDocs}
+                    onOpenChangelog={navigateToChangelog}
+                    onNavigateHome={navigateToHome}
+                    onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)}
+                />
+            </Suspense>
+        );
+    }
+
+    if (siteMode === "changelog") {
+        return (
+            <Suspense fallback={<div className="stage-loading">변경 이력을 불러오는 중...</div>}>
+                <ChangelogPage
+                    onOpenDocs={navigateToDocs}
+                    onOpenShowcase={navigateToShowcase}
+                    onNavigateHome={navigateToHome}
+                    onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)}
+                />
             </Suspense>
         );
     }

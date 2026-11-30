@@ -25,6 +25,7 @@ import {
     addTextBox,
     appendSlide,
     appendSlideFromTemplate,
+    connectSlideObjects,
     createShapeNode,
     createTextBoxNode,
     extractSlideDeck,
@@ -660,6 +661,120 @@ export class SlideFacade {
 }
 
 /**
+ * High-level semantic Facade for Univer Boards-style CRDT Infinite Whiteboards & Mindmaps.
+ * Backed by DocUnit("slide") so Boards share full CRDT sync, Worktree, and SVG Preview support.
+ */
+export class BoardFacade {
+    readonly unit: DocUnit;
+
+    constructor(unit: DocUnit) {
+        this.unit = unit;
+    }
+
+    get id(): string {
+        return this.unit.id;
+    }
+
+    private ensureCanvasSlide() {
+        let deck = extractSlideDeck(this.unit);
+        if (deck.length === 0) {
+            appendSlide(this.unit, {title: "Board", background: "#f8fafc"});
+            deck = extractSlideDeck(this.unit);
+        }
+        return deck[0];
+    }
+
+    listCards() {
+        const slide = this.ensureCanvasSlide();
+        return slide.objects
+            .filter(o => o.type === "shape" && o.shapeKind !== "arrow" && o.shapeKind !== "line")
+            .map(o => ({
+                id: o.id,
+                label: o.label ?? "",
+                x: o.frame.x,
+                y: o.frame.y,
+                width: o.frame.width,
+                height: o.frame.height,
+                fill: o.fill ?? "#fef08a",
+                stroke: o.stroke ?? "#eab308",
+                isMindmap: (o.radius ?? 12) >= 20,
+            }));
+    }
+
+    addStickyNote(options: {
+        label: string;
+        x?: number;
+        y?: number;
+        width?: number;
+        height?: number;
+        fill?: string;
+        stroke?: string;
+    }): {id: string; path: number[]} {
+        const slide = this.ensureCanvasSlide();
+        const path = addShape(this.unit, slide.rootIndex, {
+            kind: "rectangle",
+            label: options.label,
+            fill: options.fill ?? "#fef08a",
+            stroke: options.stroke ?? "#eab308",
+            strokeWidth: 2,
+            radius: 10,
+            shadow: true,
+            frame: {
+                x: options.x ?? 120 + slide.objects.length * 24,
+                y: options.y ?? 120 + slide.objects.length * 18,
+                width: options.width ?? 220,
+                height: options.height ?? 140,
+                z: slide.objects.length + 5,
+            },
+        });
+        return {id: path.join("."), path};
+    }
+
+    addMindmapNode(options: {
+        label: string;
+        parentId?: string;
+        x?: number;
+        y?: number;
+        fill?: string;
+        stroke?: string;
+    }): {id: string; path: number[]; connectorPath?: number[]} {
+        const slide = this.ensureCanvasSlide();
+        const parent = options.parentId ? slide.objects.find(o => o.id === options.parentId) : undefined;
+        const x = options.x ?? (parent ? parent.frame.x + parent.frame.width + 110 : 120);
+        const y = options.y ?? (parent ? parent.frame.y : 200);
+        const stroke = options.stroke ?? "#4f46e5";
+        const path = addShape(this.unit, slide.rootIndex, {
+            kind: "rectangle",
+            label: options.label,
+            fill: options.fill ?? "#eef2ff",
+            stroke,
+            strokeWidth: 2,
+            radius: 24,
+            shadow: true,
+            frame: {x, y, width: 220, height: 76, z: slide.objects.length + 6},
+        });
+        const id = path.join(".");
+        let connectorPath: number[] | undefined;
+        if (parent) {
+            const latest = extractSlideDeck(this.unit)[0];
+            const child = latest?.objects.find(o => o.id === id);
+            if (child) {
+                connectorPath = connectSlideObjects(this.unit, slide.rootIndex, parent, child, stroke);
+            }
+        }
+        return {id, path, connectorPath};
+    }
+
+    connectNodes(fromId: string, toId: string, stroke = "#4f46e5"): number[] {
+        const slide = this.ensureCanvasSlide();
+        const src = slide.objects.find(o => o.id === fromId);
+        const dst = slide.objects.find(o => o.id === toId);
+        if (!src || !dst) throw new Error(`Board node not found: ${!src ? fromId : toId}`);
+        return connectSlideObjects(this.unit, slide.rootIndex, src, dst, stroke);
+    }
+}
+
+/**
  * Isomorphic OfficeSDK Facade: identical API in Browser, Node.js, CLI, and AI Agents.
  */
 export class OfficeSDK {
@@ -769,6 +884,14 @@ export class OfficeSDK {
             throw new Error(`Unit ${unitId} is not a Slide DocUnit("slide")`);
         }
         return new SlideFacade(u);
+    }
+
+    board(unitId: string): BoardFacade {
+        const u = this.workspace.openUnit(unitId);
+        if (!(u instanceof DocUnit) || u.kind !== "slide") {
+            throw new Error(`Unit ${unitId} is not a Board/Slide DocUnit("slide")`);
+        }
+        return new BoardFacade(u);
     }
 
     lintUnit(unitId: string): UnitLintReport {

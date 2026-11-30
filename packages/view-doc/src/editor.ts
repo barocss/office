@@ -542,7 +542,7 @@ export class NativeDocEditor {
         return {anchor: this.cursor, focus: this.focusCursor};
     }
 
-    private insertText(text: string): void {
+    insertText(text: string): void {
         if (!text || this.editMode === "viewing") return;
         const model = this.unit.readModel();
         const isSuggesting = this.editMode === "suggesting";

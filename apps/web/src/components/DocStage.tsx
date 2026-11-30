@@ -643,6 +643,8 @@ export function DocStage({
         );
     };
 
+    const [slashIdx, setSlashIdx] = useState(0);
+
     const slashItems = useMemo(() => {
         const all = [
             {id: "h1", label: "제목 1 (H1)", keywords: "h1 heading 제목", icon: Heading1, run: () => editorRef.current?.setBlockType("heading1")},
@@ -650,7 +652,17 @@ export function DocStage({
             {id: "table", label: "표 삽입 (3×3)", keywords: "table 표 grid", icon: Table, run: () => editorRef.current?.insertTable(3, 3)},
             {id: "callout", label: "콜아웃 박스", keywords: "callout 콜아웃 안내", icon: MessageSquareText, run: () => editorRef.current?.insertCallout("info")},
             {id: "task", label: "체크리스트", keywords: "task todo 체크", icon: ListTodo, run: () => editorRef.current?.setBlockType("task")},
-            {id: "image", label: "샘플 다이어그램 이미지", keywords: "image figure 이미지 그림", icon: ImagePlus, run: () => editorRef.current?.insertFigureImage(SAMPLE_DIAGRAM_SVG, "Architecture", "DocOffice 아키텍처 다이어그램")},
+            {
+                id: "binding",
+                label: "시트 실시간 바인딩 ({{sheet-q4-rev!B5}})",
+                keywords: "sheet binding 시트 연동 바인딩 kpi",
+                icon: Link2,
+                run: () => {
+                    editorRef.current?.insertText("{{sheet-q4-rev!B5:currency}}");
+                    onSyncBindings?.();
+                },
+            },
+            {id: "image", label: "샘플 다이어그램 이미지", keywords: "image figure 이미지 그림", icon: ImagePlus, run: () => editorRef.current?.insertFigureImage(SAMPLE_DIAGRAM_SVG, "Architecture", "BaroCSS Office 아키텍처 다이어그램")},
             {id: "toc", label: "자동 목차 (TOC)", keywords: "toc 목차 outline", icon: ListTree, run: () => editorRef.current?.insertToc()},
             {id: "equation", label: "수식 블록 (LaTeX)", keywords: "equation math 수식 latex", icon: Sigma, run: () => editorRef.current?.insertEquation("E = mc^2")},
             {id: "toggle", label: "토글 섹션", keywords: "toggle 토글 접기", icon: ChevronRightSquare, run: () => editorRef.current?.insertToggle()},
@@ -663,7 +675,37 @@ export function DocStage({
         const q = slashMenu?.query.trim().toLowerCase() ?? "";
         if (!q) return all;
         return all.filter(item => item.label.toLowerCase().includes(q) || item.keywords.includes(q));
-    }, [slashMenu]);
+    }, [slashMenu, onSyncBindings]);
+
+    useEffect(() => {
+        setSlashIdx(0);
+    }, [slashMenu?.query]);
+
+    useEffect(() => {
+        if (!slashMenu || slashItems.length === 0) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "ArrowDown") {
+                e.preventDefault();
+                e.stopPropagation();
+                setSlashIdx(i => (i + 1) % slashItems.length);
+            } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                e.stopPropagation();
+                setSlashIdx(i => (i - 1 + slashItems.length) % slashItems.length);
+            } else if (e.key === "Enter") {
+                e.preventDefault();
+                e.stopPropagation();
+                const picked = slashItems[slashIdx % slashItems.length];
+                if (picked) runSlashCommand(picked.run);
+            } else if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setSlashMenu(null);
+            }
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [slashMenu, slashItems, slashIdx]);
 
     const runSlashCommand = (fn: () => void) => {
         editorRef.current?.consumeSlashCommand();
@@ -1921,11 +1963,22 @@ export function DocStage({
                     style={{left: Math.min(slashMenu.x, window.innerWidth - 250), top: Math.min(slashMenu.y, window.innerHeight - 280)}}
                     role="menu"
                 >
-                    <div className="popover-label">슬래시 명령 (/{slashMenu.query})</div>
-                    {slashItems.map(item => {
+                    <div className="popover-label">슬래시 명령 (/{slashMenu.query}) · ↑↓ 선택 · Enter 삽입</div>
+                    {slashItems.map((item, idx) => {
                         const Icon = item.icon;
+                        const active = idx === slashIdx % slashItems.length;
                         return (
-                            <button key={item.id} type="button" className="slash-item" onMouseDown={e => { e.preventDefault(); runSlashCommand(item.run); }}>
+                            <button
+                                key={item.id}
+                                type="button"
+                                className={`slash-item ${active ? "active" : ""}`}
+                                style={active ? {background: "#f1f5f9", color: "#0f172a", fontWeight: 600} : undefined}
+                                onMouseEnter={() => setSlashIdx(idx)}
+                                onMouseDown={e => {
+                                    e.preventDefault();
+                                    runSlashCommand(item.run);
+                                }}
+                            >
                                 <Icon size={14} />
                                 <span>{item.label}</span>
                             </button>
@@ -1937,7 +1990,7 @@ export function DocStage({
             <div className="status-footer no-print">
                 <span>
                     {stats
-                        ? `doc-sync Native DOM Word · 블록 ${stats.blocks} · 단어 ${stats.words} · 글자 ${stats.chars} · ${
+                        ? `블록 ${stats.blocks} · 단어 ${stats.words} · 글자 ${stats.chars} · 약 ${Math.max(1, Math.ceil(stats.words / 200))}분 읽기 · ${
                             stats.layoutMode === "paged" ? `${paperSize.toUpperCase()} ${stats.pages}페이지` : "연속 스크롤"
                         } · "/" 입력으로 빠른 삽입`
                         : "준비 중..."}

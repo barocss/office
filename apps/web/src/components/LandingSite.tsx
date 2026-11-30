@@ -16,6 +16,9 @@ type PreviewTab = "sync" | EditorKind;
 
 interface LandingSiteProps {
     onLaunchEditor: (kind: EditorKind) => void;
+    onOpenDocs: (slug?: string) => void;
+    onOpenShowcase: () => void;
+    onOpenChangelog: () => void;
 }
 
 const CODE_TABS: Array<{id: string; label: string; code: string}> = [
@@ -180,7 +183,7 @@ function BrandMark() {
     );
 }
 
-export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
+export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase, onOpenChangelog}: LandingSiteProps) {
     const [previewTab, setPreviewTab] = useState<PreviewTab>("sync");
     const [activeCodeTab, setActiveCodeTab] = useState("mcp");
     const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -211,20 +214,28 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                     <a href="#top" className="site-brand">
                         <BrandMark />
                         <span className="site-brand-name">BaroCSS Office</span>
-                        <span className="site-version-pill">0.4.0</span>
+                        <span className="site-version-pill">0.5.0</span>
                     </a>
                     <nav className="site-nav-links" aria-label="사이트 탐색">
-                        <a href="#editors">기능</a>
-                        <a href="#harness">AI 연동</a>
-                        <a href="#compare">비교</a>
-                        <a href="#packages">개발자 SDK</a>
+                        <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>
+                            문서
+                        </button>
+                        <button type="button" className="docs-nav-btn" onClick={onOpenShowcase}>
+                            템플릿
+                        </button>
+                        <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("ai/mcp")}>
+                            AI &amp; MCP
+                        </button>
+                        <button type="button" className="docs-nav-btn" onClick={onOpenChangelog}>
+                            변경 이력
+                        </button>
                         <a href="https://github.com/barocss/office" target="_blank" rel="noreferrer">
                             GitHub <ArrowUpRight size={12} />
                         </a>
                     </nav>
                     <div className="site-nav-actions">
-                        <button type="button" className="site-btn-ghost" onClick={() => onLaunchEditor("sheet")}>
-                            시트 열기
+                        <button type="button" className="site-btn-ghost" onClick={() => onOpenDocs("getting-started")}>
+                            가이드 보기
                         </button>
                         <button type="button" className="site-btn-primary" onClick={() => onLaunchEditor("doc")}>
                             바로 시작하기
@@ -470,7 +481,7 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                         <span>문서 · 시트 · 슬라이드 · 보드 통합</span>
                     </div>
                     <div className="site-metric">
-                        <strong>23 MCP Tools</strong>
+                        <strong>28 MCP Tools</strong>
                         <span>Claude · Codex · Cursor 바로 연결</span>
                     </div>
                     <div className="site-metric">
@@ -522,13 +533,32 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                                             </li>
                                         ))}
                                     </ul>
-                                    <button
-                                        type="button"
-                                        className="site-cell-link"
-                                        onClick={() => onLaunchEditor(ed.id)}
-                                    >
-                                        {ed.name} 열기 <ArrowRight size={13} />
-                                    </button>
+                                    <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                                        <button
+                                            type="button"
+                                            className="site-cell-link"
+                                            onClick={() => onLaunchEditor(ed.id)}
+                                        >
+                                            {ed.name} 열기 <ArrowRight size={13} />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="docs-inline-link"
+                                            onClick={() =>
+                                                onOpenDocs(
+                                                    ed.id === "doc"
+                                                        ? "editors/docs"
+                                                        : ed.id === "sheet"
+                                                          ? "editors/sheets"
+                                                          : ed.id === "slide"
+                                                            ? "editors/slides"
+                                                            : "editors/boards",
+                                                )
+                                            }
+                                        >
+                                            사용 가이드
+                                        </button>
+                                    </div>
                                 </article>
                             );
                         })}
@@ -632,7 +662,7 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                                 </tr>
                                 <tr>
                                     <td>AI 에이전트 연동</td>
-                                    <td className="primary-col">MCP 23개 도구 기본 제공 (초안 승인 후 반영)</td>
+                                    <td className="primary-col">MCP 28개 도구 기본 제공 (초안 승인 후 반영)</td>
                                     <td>별도 API 연동 개발 필요</td>
                                     <td>원본 파일 직접 덮어쓰기 위험</td>
                                 </tr>
@@ -678,7 +708,7 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                             >
                                 <div className="site-pkg-row-head">
                                     <code>{pkg.name}</code>
-                                    <span className="site-pkg-ver">0.4.0</span>
+                                    <span className="site-pkg-ver">0.5.0</span>
                                     <ArrowUpRight size={13} className="site-pkg-arrow" />
                                 </div>
                                 <p>{pkg.desc}</p>
@@ -697,8 +727,8 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                         <button type="button" className="site-cta-main" onClick={() => onLaunchEditor("doc")}>
                             문서 바로 쓰기 <ArrowRight size={15} />
                         </button>
-                        <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("sheet")}>
-                            시트 열기
+                        <button type="button" className="site-cta-sec" onClick={() => onOpenDocs("getting-started")}>
+                            문서 가이드 보기
                         </button>
                         <a
                             href="https://github.com/barocss/office"
@@ -716,6 +746,9 @@ export default function LandingSite({onLaunchEditor}: LandingSiteProps) {
                 <div className="site-footer-inner">
                     <span>© 2026 BaroCSS Office · MIT License</span>
                     <div className="site-footer-links">
+                        <button type="button" onClick={() => onOpenDocs("getting-started")}>문서</button>
+                        <button type="button" onClick={onOpenShowcase}>템플릿</button>
+                        <button type="button" onClick={onOpenChangelog}>변경 이력</button>
                         <button type="button" onClick={() => onLaunchEditor("doc")}>Docs</button>
                         <button type="button" onClick={() => onLaunchEditor("sheet")}>Sheets</button>
                         <button type="button" onClick={() => onLaunchEditor("slide")}>Slides</button>

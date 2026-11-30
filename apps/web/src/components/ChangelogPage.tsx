@@ -1,0 +1,150 @@
+import {ArrowUpRight} from "lucide-react";
+
+interface ChangelogPageProps {
+    onOpenDocs: (slug?: string) => void;
+    onOpenShowcase: () => void;
+    onNavigateHome: () => void;
+    onLaunchEditor: (kind: "doc" | "sheet" | "slide" | "board") => void;
+}
+
+const RELEASES = [
+    {
+        version: "0.5.0",
+        date: "2026-12-01",
+        title: "멀티페이지 문서 허브, 64개 시트 수식, Docs 슬래시 메뉴 & 28 MCP 도구",
+        items: [
+            "공식 사이트 멀티페이지 확장: /docs/* (13개 가이드), /showcase (실무 템플릿 6종 즉시 실행), /changelog",
+            "Sheets 수식 엔진 64개 함수 확장 (XLOOKUP, IFS, SWITCH, SUMPRODUCT, COUNTIFS, AVERAGEIFS, TEXTJOIN, DATE/YEAR/MONTH/DAY 등)",
+            "Sheets 열 자동 정렬(오름/내림차순), 빠른 셀 검색(⌘F), 셀 메모 편집 팝오버 추가",
+            "Docs 슬래시 명령 메뉴(/) 및 하단 실시간 글자·단어·블록 수 상태바 추가",
+            "MCP 서버 및 Stdio CLI 28개 도구 확장 (Boards 스티커·마인드맵·연결선, 시트 유효성 설정, 플러그인 조회)",
+        ],
+    },
+    {
+        version: "0.4.0",
+        date: "2026-12-01",
+        title: "플러그인 확장 API (office.use), Boards 무한 화이트보드 & GitHub Pages 배포",
+        items: [
+            "OfficeSDK 플러그인 훅(office.use): 커스텀 시트 수식, 사내 Lint 규칙, 커스텀 AI 도구 등록 지원",
+            "Boards 무한 캔버스 화이트보드 & 마인드맵(/board/:id): 도트 그리드 팬/줌, 스티커 메모, 충돌 회피 하위 분기, 자석 베지어 연결선",
+            "GitHub Pages 공식 사이트 자동 배포 워크플로(.github/workflows/deploy-site.yml) 및 SPA 라우팅 지원",
+        ],
+    },
+    {
+        version: "0.3.0",
+        date: "2026-12-01",
+        title: "데이터 유효성 검사, Named Ranges, Bases 칸반 뷰 & Agent Skills CLI",
+        items: [
+            "Sheets 데이터 유효성 검사(드롭다운 목록·체크박스·숫자 범위) 및 위반 셀 삼각형 표시 + Lint 연동",
+            "Named Ranges & Fluent SheetRangeFacade API 추가",
+            "Sheets 상단 '그리드 | 칸반' 전환 스위치로 실시간 Bases 칸반 보드 구현",
+            "포터블 Agent Skill(SKILL.md) 번들 및 npx @barocss/office-sdk skill install CLI 추가",
+        ],
+    },
+    {
+        version: "0.2.0",
+        date: "2026-11-30",
+        title: "Docs·Sheets·Slides 개별 에디터 심화 업그레이드 & 공식 랜딩 사이트",
+        items: [
+            "Docs: 블록 거터 핸들(+ / ⋮⋮), 드래그 순서 변경, 건별 Track Changes 수락/거절, 인라인 링크 팝오버, 코드 복사 헤더",
+            "Sheets: 다중 시트 교차 수식, SPARKLINE(), 클릭/드래그 수식 빌더, 6색 참조 하이라이트, 행/열 고정",
+            "Slides: 네이티브 인라인 편집 표(table) + PPTX 표 내보내기, 실시간 SVG 차트, 등간격(px) 가이드, 발표자 노트 모드",
+        ],
+    },
+    {
+        version: "0.1.0",
+        date: "2026-11-29",
+        title: "BaroCSS Office 초기 공개 릴리스 (7개 npm 패키지 OIDC 배포)",
+        items: [
+            "단일 @barocss/doc-sync CRDT 엔진 기반 Docs · Sheets · Slides 통합 아키텍처 구축",
+            "AI Worktree 격리 초안·3-Way 충돌 감지·헤드리스 SVG 시각 프리뷰·문서 간 라이브 바인딩 출시",
+        ],
+    },
+];
+
+function BrandMark() {
+    return (
+        <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="20" height="20" rx="4.5" stroke="#09090b" strokeWidth="1.6" />
+            <rect x="4.5" y="4.5" width="5.5" height="5.5" rx="1" fill="#09090b" />
+            <rect x="12" y="4.5" width="5.5" height="5.5" rx="1" fill="#09090b" fillOpacity="0.28" />
+            <rect x="4.5" y="12" width="5.5" height="5.5" rx="1" fill="#09090b" fillOpacity="0.28" />
+            <rect x="12" y="12" width="5.5" height="5.5" rx="1" fill="#09090b" />
+        </svg>
+    );
+}
+
+export default function ChangelogPage({
+    onOpenDocs,
+    onOpenShowcase,
+    onNavigateHome,
+    onLaunchEditor,
+}: ChangelogPageProps) {
+    return (
+        <div className="site-shell">
+            <header className="site-nav">
+                <div className="site-nav-inner">
+                    <button type="button" className="site-brand docs-brand-btn" onClick={onNavigateHome}>
+                        <BrandMark />
+                        <span className="site-brand-name">BaroCSS Office</span>
+                        <span className="site-version-pill">Changelog</span>
+                    </button>
+                    <nav className="site-nav-links" aria-label="사이트 탐색">
+                        <button type="button" className="docs-nav-btn" onClick={onNavigateHome}>홈</button>
+                        <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>문서</button>
+                        <button type="button" className="docs-nav-btn" onClick={onOpenShowcase}>템플릿</button>
+                        <button type="button" className="docs-nav-btn active">변경 이력</button>
+                        <a href="https://github.com/barocss/office" target="_blank" rel="noreferrer">
+                            GitHub <ArrowUpRight size={12} />
+                        </a>
+                    </nav>
+                    <div className="site-nav-actions">
+                        <button type="button" className="site-btn-primary" onClick={() => onLaunchEditor("doc")}>
+                            에디터 열기
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            <main className="site-main" style={{paddingTop: 52, gap: 40, maxWidth: 860}}>
+                <section className="site-section-head">
+                    <span className="site-section-tag">CHANGELOG</span>
+                    <h1 style={{margin: "0 0 12px", fontSize: 36, fontWeight: 700, letterSpacing: "-0.03em", color: "#09090b"}}>
+                        릴리스 변경 이력
+                    </h1>
+                    <p>BaroCSS Office 7개 npm 패키지와 웹 에디터의 주요 업데이트 내역입니다.</p>
+                </section>
+
+                <div className="changelog-list">
+                    {RELEASES.map(rel => (
+                        <article key={rel.version} className="changelog-entry">
+                            <div className="changelog-meta">
+                                <span className="site-mono-tag">v{rel.version}</span>
+                                <time>{rel.date}</time>
+                                <a
+                                    href={`https://github.com/barocss/office/releases/tag/%40barocss%2Foffice-sdk%40${rel.version}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="changelog-gh-link"
+                                >
+                                    GitHub Release <ArrowUpRight size={12} />
+                                </a>
+                            </div>
+                            <div className="changelog-body">
+                                <h2>{rel.title}</h2>
+                                <ul>
+                                    {rel.items.map(item => (
+                                        <li key={item}>
+                                            <span className="site-bullet-dash" aria-hidden="true">—</span>
+                                            <span>{item}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        </article>
+                    ))}
+                </div>
+            </main>
+        </div>
+    );
+}

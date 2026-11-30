@@ -133,6 +133,78 @@ const SEMANTIC_MCP_TOOLS = [
         },
     },
     {
+        name: "sheet_set_validation",
+        description: "Apply a data validation rule (list, checkbox, or number range) to a Sheet cell range.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "range", "type"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                range: {type: "string"},
+                type: {type: "string", enum: ["list", "checkbox", "number"]},
+                options: {type: "array", items: {type: "string"}},
+                min: {type: "number"},
+                max: {type: "number"},
+            },
+        },
+    },
+    {
+        name: "board_add_sticky",
+        description: "Add a sticky note card onto a CRDT Whiteboard/Board unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "label"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                label: {type: "string"},
+                x: {type: "number"},
+                y: {type: "number"},
+                fill: {type: "string"},
+                stroke: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "board_add_mindmap_node",
+        description: "Add a mindmap node onto a CRDT Board unit (optionally auto-branching from parentId).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "label"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                label: {type: "string"},
+                parentId: {type: "string"},
+                x: {type: "number"},
+                y: {type: "number"},
+                fill: {type: "string"},
+                stroke: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "board_connect",
+        description: "Connect two cards/nodes on a CRDT Board unit with a live magnetic connector.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "fromId", "toId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                fromId: {type: "string"},
+                toId: {type: "string"},
+                stroke: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "office_list_plugins",
+        description: "List registered OfficeSDK plugins, custom formulas, lint rules, and custom plugin tools.",
+        inputSchema: {type: "object", properties: {}},
+    },
+    {
         name: "worktree_create",
         description: "Create an isolated AI Worktree draft cloning all live Docs, Sheets, and Slides for safe PR-style review.",
         inputSchema: {
@@ -789,6 +861,96 @@ export class OfficeMcpBridge {
                 const path = sdk.slide(unitId).addChart(slideIndex, opts);
                 const seq = this.commitDocChildrenToHub(unitId, sdk.slide(unitId).unit.readModel().children ?? [], "antigravity-mcp");
                 return {unitId, applied: true, seq, path};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "sheet_set_validation") {
+            const range = String(args.range ?? "A1");
+            const type = String(args.type ?? "list");
+            const rule =
+                type === "checkbox"
+                    ? ({type: "checkbox"} as const)
+                    : type === "number"
+                      ? ({
+                            type: "number",
+                            min: typeof args.min === "number" ? args.min : undefined,
+                            max: typeof args.max === "number" ? args.max : undefined,
+                        } as const)
+                      : ({
+                            type: "list",
+                            options: Array.isArray(args.options) ? args.options.map(String) : ["완료", "진행 중"],
+                        } as const);
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                wt.sdk.sheet(unitId).range(range).setValidation(rule);
+                return {worktreeId: wtId, unitId, range, rule, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-sheet-validation");
+            try {
+                const sdk = createOffice(snapWs);
+                sdk.sheet(unitId).range(range).setValidation(rule);
+                return {unitId, applied: true, range, rule};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "board_add_sticky" || name === "board_add_mindmap_node" || name === "board_connect") {
+            const applyBoardOp = (sdk: ReturnType<typeof createOffice>) => {
+                if (name === "board_add_sticky") {
+                    return sdk.board(unitId).addStickyNote({
+                        label: String(args.label ?? "메모"),
+                        x: typeof args.x === "number" ? args.x : undefined,
+                        y: typeof args.y === "number" ? args.y : undefined,
+                        fill: typeof args.fill === "string" ? args.fill : undefined,
+                        stroke: typeof args.stroke === "string" ? args.stroke : undefined,
+                    });
+                }
+                if (name === "board_add_mindmap_node") {
+                    return sdk.board(unitId).addMindmapNode({
+                        label: String(args.label ?? "토픽"),
+                        parentId: typeof args.parentId === "string" ? args.parentId : undefined,
+                        x: typeof args.x === "number" ? args.x : undefined,
+                        y: typeof args.y === "number" ? args.y : undefined,
+                        fill: typeof args.fill === "string" ? args.fill : undefined,
+                        stroke: typeof args.stroke === "string" ? args.stroke : undefined,
+                    });
+                }
+                return {
+                    path: sdk
+                        .board(unitId)
+                        .connectNodes(
+                            String(args.fromId ?? ""),
+                            String(args.toId ?? ""),
+                            typeof args.stroke === "string" ? args.stroke : "#4f46e5",
+                        ),
+                };
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const res = applyBoardOp(wt.sdk);
+                return {worktreeId: wtId, unitId, ...res, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-board-op");
+            try {
+                const sdk = createOffice(snapWs);
+                const res = applyBoardOp(sdk);
+                const seq = this.commitDocChildrenToHub(unitId, sdk.board(unitId).unit.readModel().children ?? [], "antigravity-mcp");
+                return {unitId, applied: true, seq, ...res};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "office_list_plugins") {
+            const snapWs = this.snapshotServerWorkspace("mcp-plugins");
+            try {
+                const sdk = createOffice(snapWs);
+                return {plugins: sdk.listPlugins(), pluginTools: sdk.listPluginTools()};
             } finally {
                 snapWs.dispose({discardHistory: true});
             }
