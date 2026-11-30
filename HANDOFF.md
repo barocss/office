@@ -24,11 +24,19 @@
 - 최초 Office lock은 미발행 doc-sync의 실제 tarball integrity와 예정된 npm URL로 생성했다. 실제 발행 후 공개 registry integrity 일치를 확인했고, 새 캐시를 사용한 Office 루트 `npm ci`도 통과했다. npm 기본 정책이 일부 설치 스크립트를 차단한 점은 `output/package-artifacts/root-public-ci.json`에 기록했다.
 - 사용한 코어 tarball은 `/tmp/barocss-doc-sync-0.1.0.tgz`와 `../doc-sync/output/binding-packages/barocss-doc-sync-0.1.0.tgz`이며 바이트가 같다. 실제 발행 후 registry integrity와 lock을 비교한다.
 - npm 로그인과 발행 추가 인증은 사용자가 완료했다. doc-sync 10개와 Office 7개의 원본 검증 tarball 발행 명령이 모두 성공했다. 정확한 공개 `0.1.0` 버전과 registry integrity를 17개 모두 확인했다. npm이 처음 반환하는 `0.0.0-stage`는 실제 발행 완료로 간주하지 않는다.
-- doc-sync 코어는 인증 없음·새 캐시·저장소 밖 공개 설치를 확인했고, root 및 공개 subpath 9개 import와 LocalClient edit/undo/redo도 통과했다. 보고서: `../doc-sync/output/release-preparation/public-core-install.json`. 전체 doc-sync와 Office 공개 소비자 설치는 일반 packument 경로의 음성 캐시 전파를 기다리며 검증 중이다.
+- doc-sync 코어는 인증 없음·새 캐시·저장소 밖 공개 설치를 확인했고, root 및 공개 subpath 9개 import와 LocalClient edit/undo/redo도 통과했다. 보고서: `../doc-sync/output/release-preparation/public-core-install.json`.
+- 일반 npm metadata의 일시적 404 캐시가 해소된 뒤, doc-sync 10개 전체 공개 소비자 설치·import·PM/Tiptap 클래스 동일성·presence·strict 타입 검사도 통과했다. 보고서: `../doc-sync/output/release-preparation/public-packages.json`.
+- Office 7개도 인증 없음·새 캐시·외부 임시 폴더에서 정확한 공개 버전을 설치했다. 실제 공개 그래프로 편집·lint·SVG·독립 draft 병합·CLI·strict 타입 검사를 통과했다. 보고서: `output/package-artifacts/public-registry-install.json`. 원래 tarball receipt는 보존했다.
 - Trusted Publisher 17개 연결과 `npm publish` 권한은 사용자가 승인했다. 저장 완료: doc-sync, doc-sync-prosemirror, doc-sync-slate, doc-sync-lexical, doc-sync-presence-ui, doc-sync-tiptap, doc-sync-presence-react. 다음은 doc-sync-presence-vue의 2FA 화면이다. 나머지 10개 연결은 저장 전이다.
 - 새 Trusted Publisher는 **저장 후 2일 안에 첫 CI 발행이 필요**하다. 현재 연결은 Pending validation이며, 이미 발행한 0.1.0을 다시 발행할 수 없다. 다음 실제 변경 릴리스에서 검증한다. 만료 후에는 연결을 다시 생성해야 한다. 설정 검증만을 위한 무의미한 patch 버전은 만들지 않았다.
 - 발행 없는 doc-sync GitHub 검증은 성공했다: https://github.com/barocss/doc-sync/actions/runs/46385587827.
-- doc-sync 릴리스 리허설 수정은 `codex/npm-release-preparation-20261130`에 push했고, draft PR은 https://github.com/barocss/doc-sync/pull/36 이다. Office는 같은 이름의 작업 브랜치를 사용한다. main에 아직 합치지 않았다.
+- 두 저장소의 작업 브랜치는 `codex/npm-release-preparation-20261130`이다. draft PR: https://github.com/barocss/doc-sync/pull/36 및 https://github.com/barocss/office/pull/1. main에 아직 합치지 않았다. PR CI는 별도로 확인한다. Office OIDC preflight는 main 병합 후 실행할 수 있다.
+- 패키지별 GitHub tag와 Release 17개도 생성했다. doc-sync 패키지 태그는 원래 배포 소스 `a5cf257c990a451d3396db0eaee8702a45d555c6`, Office는 배포 준비 커밋 `d573e6ad72bf51ef0caf4cf989a0d49048b16993`를 가리킨다.
+
+바로 이어 할 작업:
+1. npm 브라우저의 doc-sync-presence-vue 2FA에 새 코드를 입력해 저장한다. 이어 presence-svelte/solid와 Office 7개 OIDC 연결을 저장한다. 사용자 승인은 이미 받았으므로 다시 권한 승인을 요구하지 않는다. 코드가 만료되면 새 6자리 코드만 요청한다. 코드는 문서·파일에 저장하지 않는다.
+2. 연결 완료 개수와 검증 상태를 이 절에 갱신한다. 이미 저장한 7개도 최초 CI 발행 전까지 Pending validation이며 2일 만료 조건이 있다.
+3. 두 PR의 CI 결과를 확인한다. main 병합과 Office OIDC preflight 실행은 아직 미실행이다.
 
 작업 기록: `.dev/plans/npm-release-20261130/brief.md`. 모바일 화면 검사는 실행하지 않았다.
 
