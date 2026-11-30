@@ -1,7 +1,7 @@
 ---
 work_id: npm-release-20261130
 artifact_type: execution-brief
-status: needs_input
+status: qa_ready
 owner_role: executor
 source_request: HANDOFF.md의 남은 npm 배포 작업 진행
 last_updated: 2026-11-30
@@ -21,9 +21,9 @@ doc-sync는 타입 검사, 테스트(2,503 통과 / 2 건너뜀 / 실패 0), tar
 
 사용자 인증 후 검증한 원본 tarball로 17개 패키지의 0.1.0 발행 명령이 모두 성공했다. 공개 버전 메타데이터와 tarball integrity도 17개 모두 확인했다. 일반 npm 설치의 음성 캐시 전파가 해소된 뒤 두 저장소 모두 인증 없음·새 캐시 공개 소비자 설치와 실행·strict 타입 검사를 통과했다. Office 루트의 공개 registry 기반 npm ci도 통과했다. 새 npm의 기본 설치 스크립트 허용 정책은 별도 증거에 기록했다. 패키지별 GitHub tag와 Release도 17개 생성했다.
 
-Trusted Publisher 연결 17개와 직접 npm publish 권한은 사용자가 승인했다. 현재 doc-sync 7개 연결을 저장했다. 남은 10개는 추가 2FA 인증이 필요하다. 연결은 최초 CI 발행 전까지 Pending validation이다. npm은 저장 후 2일 안에 최초 CI 발행을 요구하며, 만료하면 다시 생성해야 한다. 검증을 위한 불필요한 패키지 버전은 만들지 않는다.
+Trusted Publisher 연결 17개와 직접 npm publish 권한은 사용자가 승인했다. doc-sync 10개와 Office 7개, 총 17개 연결을 모두 저장했다. 저장소, npm-release.yml, npm 환경, 직접 publish 권한 및 Pending validation 상태를 확인했다. 완료 보고서는 output/package-artifacts/oidc-setup.json이다. 추가 설정을 위한 인증 코드 대기는 없다. 연결은 최초 CI 발행 전까지 Pending validation이다. npm은 저장 후 2일 안에 최초 CI 발행을 요구하며, 만료하면 다시 생성해야 한다. 검증을 위한 불필요한 패키지 버전은 만들지 않는다.
 
-코드와 문서는 작업 브랜치에 push했다. draft PR: https://github.com/barocss/office/pull/1, https://github.com/barocss/doc-sync/pull/36. 아직 main에 합치지 않았다. PR CI는 별도 진행 중이며 Office OIDC preflight는 main 병합 후 실행한다.
+코드와 문서는 작업 브랜치에 push했다. draft PR: https://github.com/barocss/office/pull/1, https://github.com/barocss/doc-sync/pull/36. 아직 main에 합치지 않았다. PR CI는 두 저장소 모두 성공했고 Office OIDC preflight는 main 병합 후 실행한다. 현재 OIDC 진행 상태 문서 갱신은 로컬 작업 트리에 있다.
 
 근거: Office output/package-artifacts/{report,root-public-ci,public-registry-install}.json 및 doc-sync output/release-preparation/의 리허설·공개 설치 보고서. 웹의 기존 약 904KB 청크 경고는 남아 있다.
 

@@ -27,16 +27,16 @@
 - doc-sync 코어는 인증 없음·새 캐시·저장소 밖 공개 설치를 확인했고, root 및 공개 subpath 9개 import와 LocalClient edit/undo/redo도 통과했다. 보고서: `../doc-sync/output/release-preparation/public-core-install.json`.
 - 일반 npm metadata의 일시적 404 캐시가 해소된 뒤, doc-sync 10개 전체 공개 소비자 설치·import·PM/Tiptap 클래스 동일성·presence·strict 타입 검사도 통과했다. 보고서: `../doc-sync/output/release-preparation/public-packages.json`.
 - Office 7개도 인증 없음·새 캐시·외부 임시 폴더에서 정확한 공개 버전을 설치했다. 실제 공개 그래프로 편집·lint·SVG·독립 draft 병합·CLI·strict 타입 검사를 통과했다. 보고서: `output/package-artifacts/public-registry-install.json`. 원래 tarball receipt는 보존했다.
-- Trusted Publisher 17개 연결과 `npm publish` 권한은 사용자가 승인했다. 저장 완료: doc-sync, doc-sync-prosemirror, doc-sync-slate, doc-sync-lexical, doc-sync-presence-ui, doc-sync-tiptap, doc-sync-presence-react. 다음은 doc-sync-presence-vue의 2FA 화면이다. 나머지 10개 연결은 저장 전이다.
+- Trusted Publisher **17/17개 연결을 모두 저장했다**. 사용자는 연결 및 `npm publish` 권한을 승인했다. doc-sync 10개는 repository `barocss/doc-sync`, Office 7개는 `barocss/office`다. 모두 workflow `npm-release.yml`, environment `npm`, 직접 publish 권한과 Pending validation 상태를 화면에서 확인했다. 완료 보고서: `output/package-artifacts/oidc-setup.json`. 인증 코드는 파일에 저장하지 않았다.
 - 새 Trusted Publisher는 **저장 후 2일 안에 첫 CI 발행이 필요**하다. 현재 연결은 Pending validation이며, 이미 발행한 0.1.0을 다시 발행할 수 없다. 다음 실제 변경 릴리스에서 검증한다. 만료 후에는 연결을 다시 생성해야 한다. 설정 검증만을 위한 무의미한 patch 버전은 만들지 않았다.
 - 발행 없는 doc-sync GitHub 검증은 성공했다: https://github.com/barocss/doc-sync/actions/runs/46385587827.
 - 두 저장소의 작업 브랜치는 `codex/npm-release-preparation-20261130`이다. draft PR: https://github.com/barocss/doc-sync/pull/36 및 https://github.com/barocss/office/pull/1. main에 아직 합치지 않았다. PR CI는 별도로 확인한다. Office OIDC preflight는 main 병합 후 실행할 수 있다.
 - 패키지별 GitHub tag와 Release 17개도 생성했다. doc-sync 패키지 태그는 원래 배포 소스 `a5cf257c990a451d3396db0eaee8702a45d555c6`, Office는 배포 준비 커밋 `d573e6ad72bf51ef0caf4cf989a0d49048b16993`를 가리킨다.
 
 바로 이어 할 작업:
-1. npm 브라우저의 doc-sync-presence-vue 2FA에 새 코드를 입력해 저장한다. 이어 presence-svelte/solid와 Office 7개 OIDC 연결을 저장한다. 사용자 승인은 이미 받았으므로 다시 권한 승인을 요구하지 않는다. 코드가 만료되면 새 6자리 코드만 요청한다. 코드는 문서·파일에 저장하지 않는다.
-2. 연결 완료 개수와 검증 상태를 이 절에 갱신한다. 이미 저장한 7개도 최초 CI 발행 전까지 Pending validation이며 2일 만료 조건이 있다.
-3. 두 PR의 CI 결과를 확인한다. main 병합과 Office OIDC preflight 실행은 아직 미실행이다.
+1. 연결 설정은 모두 완료했다. 추가 인증 코드가 필요한 설정 작업은 남아 있지 않다.
+2. 저장한 17개는 최초 CI 발행 전까지 Pending validation이다. 2일 만료 조건이 있으며 최초 만료는 2026-12-02 18:03 KST다. 실제 릴리스에서 각 연결을 검증하고, 이미 만료했다면 다시 생성한다. 검증만을 위해 새 버전을 발행하지 않았다.
+3. 두 PR CI는 모두 성공했다. Office run `46388802554`는 테스트 23/23, doc-sync run `46387978381`은 2,504 통과/1 건너뜀/실패 0이다. `output/package-artifacts/verification-summary.json`에 근거를 저장했다. main 병합과 Office OIDC preflight 실행은 아직 미실행이다.
 
 작업 기록: `.dev/plans/npm-release-20261130/brief.md`. 모바일 화면 검사는 실행하지 않았다.
 
