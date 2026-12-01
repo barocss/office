@@ -1,4 +1,5 @@
 import type {EditOp, NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
+import {FormFacade} from "./form.js";
 import {
     documentToDocxBytes,
     documentToHtml,
@@ -1309,6 +1310,17 @@ export class OfficeSDK {
             throw new Error(`Unit ${unitId} is not a Board/Slide DocUnit("slide")`);
         }
         return new BoardFacade(u);
+    }
+
+    form(unitId: string): FormFacade {
+        if (!this.workspace.getUnitMeta(unitId)) {
+            this.workspace.createUnit({id: unitId, kind: "doc", title: unitId});
+        }
+        const u = this.workspace.openUnit(unitId);
+        if (!(u instanceof DocUnit) || u.kind !== "doc") {
+            throw new Error(`Unit ${unitId} is not a Form DocUnit("doc")`);
+        }
+        return new FormFacade(this.workspace, u);
     }
 
     lintUnit(unitId: string): UnitLintReport {

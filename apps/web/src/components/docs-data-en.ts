@@ -1,0 +1,872 @@
+import type {DocPage} from "./docs-data.ts";
+
+export const DOC_GROUPS_EN = [
+    "Get Started",
+    "Editors",
+    "AI Agents & MCP",
+    "SDK & Extensions",
+] as const;
+
+export const DOC_PAGES_EN: DocPage[] = [
+    {
+        slug: "getting-started",
+        group: "Get Started",
+        badge: "Quickstart · Node 22+",
+        title: "Quickstart",
+        description: "Spin up a shared workspace with Docs, Sheets, Slides, Boards, and Forms — then wire live cross-unit bindings and MCP in three steps.",
+        editorTarget: "doc",
+        sections: [
+            {
+                id: "quickstart-steps",
+                heading: "Three-step setup",
+                steps: [
+                    {
+                        title: "Install core and SDK packages",
+                        body: "Identical TypeScript ESM entrypoints run in both Node.js (v22.18+) and browsers with zero native binary dependencies.",
+                        code: {
+                            title: "Terminal",
+                            lang: "bash",
+                            body: `npm install @barocss/office-core @barocss/office-sdk`,
+                        },
+                    },
+                    {
+                        title: "Create a workspace and sync cross-unit bindings",
+                        body: "Mount `doc` and `sheet` units inside a single `Workspace`, reference cells with `{{sheet!Cell}}`, and call `syncBindings()`.",
+                        code: {
+                            title: "quickstart.ts",
+                            lang: "typescript",
+                            body: `import { Workspace } from "@barocss/office-core";
+import { createOffice } from "@barocss/office-sdk";
+
+const ws = new Workspace({ actor: "alice" });
+ws.createUnit({ id: "doc-q4", kind: "doc", title: "Q4 Report" });
+ws.createUnit({ id: "sheet-q4", kind: "sheet", title: "Q4 Revenue" });
+
+const office = createOffice(ws);
+
+office.sheet("sheet-q4").setTable("A1", ["Product", "Revenue"], [
+  ["Docs", 48_000_000],
+  ["Sheets", 35_000_000],
+  ["Total", "=SUM(B2:B3)"],
+]);
+
+office.doc("doc-q4").appendSection({
+  heading: "Q4 Executive Summary",
+  body: "Quarterly total revenue: {{sheet-q4!B4:currency}}",
+});
+
+office.syncBindings();
+console.log(office.doc("doc-q4").readText());`,
+                        },
+                    },
+                    {
+                        title: "Connect an AI client or self-host via Docker",
+                        body: "Generate a one-line MCP config for Claude Code, Codex, or Cursor, or run the web editor + collaborative sync server in a single Docker container.",
+                    },
+                ],
+                codeTabs: [
+                    {
+                        label: "Claude Code",
+                        lang: "bash",
+                        body: `# Write .mcp.json (36 Tools · 4 Resources · 5 Prompts)
+npx @barocss/office-sdk setup --client claude --write`,
+                    },
+                    {
+                        label: "OpenAI Codex",
+                        lang: "bash",
+                        body: `# Write .codex/config.toml
+npx @barocss/office-sdk setup --client codex --write`,
+                    },
+                    {
+                        label: "Cursor",
+                        lang: "bash",
+                        body: `# Write .cursor/mcp.json
+npx @barocss/office-sdk setup --client cursor --write`,
+                    },
+                    {
+                        label: "Docker Self-Host",
+                        lang: "bash",
+                        body: `# Serve web app + HTTP/SSE sync + /api/mcp on port 5420
+docker compose up -d`,
+                    },
+                ],
+            },
+            {
+                id: "runtime-requirements",
+                heading: "Runtime targets",
+                cards: [
+                    {
+                        label: "NODE.JS",
+                        title: "v22.18+ (Pure ESM)",
+                        meta: "Zero native deps",
+                        body: "Ships clean TypeScript ESM builds verified against `NodeNext` module resolution and `node --test`.",
+                    },
+                    {
+                        label: "BROWSER",
+                        title: "Canvas 2D + LocalStorage",
+                        meta: "Offline-first",
+                        body: "Runs without a backend using `LocalStorage` persistence and `BroadcastChannel` multi-tab sync.",
+                    },
+                ],
+            },
+        ],
+    },
+    {
+        slug: "concepts",
+        group: "Get Started",
+        badge: "Core Architecture",
+        title: "Core Concepts",
+        description: "The shared CRDT state graph, unit boundaries, sync transports, and per-actor undo isolation contract.",
+        sections: [
+            {
+                id: "architecture-overview",
+                heading: "Workspace topology",
+                paragraphs: [
+                    "A `Workspace` is a single collaborative namespace containing typed `Unit` files. Because Docs, Sheets, Slides, Boards, and Forms live in the same state graph, cross-unit bindings (`{{sheet!B5}}`), wiki backlinks (`[[Page]]`), form-to-sheet ingestion, and full-text search resolve deterministically without external glue.",
+                ],
+                diagram: {
+                    id: "architecture",
+                    caption: "Four core unit layers inside a single Workspace namespace with three transport/storage adapters",
+                },
+                cards: [
+                    {
+                        label: "CONTAINER",
+                        title: "Workspace",
+                        meta: "actor · storage · hub",
+                        body: "Owns unit lifecycle (`createUnit`, `renameUnit`, `deleteUnit`, `openUnit`), snapshots, and actor identity.",
+                    },
+                    {
+                        label: "DOCUMENT",
+                        title: "Unit",
+                        meta: "doc | sheet | slide",
+                        body: "An independently addressable CRDT state unit with a unique `id`. Boards and Forms build cleanly atop `DocUnit`.",
+                    },
+                    {
+                        label: "IDENTITY",
+                        title: "Actor & Undo Isolation",
+                        meta: "per-actor stack",
+                        body: "Every mutation is tagged with an `actor` ID. Remote edits or AI merges never pollute the local user's [kbd:⌘Z] undo stack.",
+                    },
+                    {
+                        label: "CONSISTENCY",
+                        title: "Revision Base",
+                        meta: "optimistic CAS",
+                        body: "AI drafts (`OfficeWorktree`) record a `revisionBase` snapshot and reject conflicting merges via 3-way conflict checks.",
+                    },
+                ],
+            },
+            {
+                id: "unit-matrix",
+                heading: "Unit data models & I/O formats",
+                interactive: "unit-inspector",
+                table: {
+                    headers: ["App", "Underlying Model", "Renderer / Views", "Round-Trip I/O"],
+                    rows: [
+                        ["Docs & Wiki", "`DocUnit` (block tree + inline marks)", "Native DOM · A4 pagination · Wiki tree", "DOCX (OpenXML), Markdown, HTML"],
+                        ["Sheets & Bases", "`SheetUnit` (sparse cells + structural ops)", "1,000×52 virtual Canvas 2D · Kanban · Gantt", "XLSX (OpenXML), CSV, JSON"],
+                        ["Slides", "`DocUnit` (slide frames + shapes/tables/charts)", "Absolute canvas · Split Presenter Console", "PPTX (OpenXML), 2× PNG, PDF, SVG"],
+                        ["Boards", "`DocUnit` (frames · stickies · pen · edges)", "Infinite pan/zoom canvas · Mindmap tree", "SVG vector, 2× PNG, JSON"],
+                        ["Forms", "`DocUnit` (spec) → `SheetUnit` (responses)", "Builder · Live Submit · Response Analytics", "Linked Sheet rows + Live Bindings"],
+                    ],
+                },
+            },
+            {
+                id: "sync-modes",
+                heading: "Persistence & sync boundaries",
+                paragraphs: [
+                    "The same `Workspace` API switches transparently between offline local mode, live HTTP/SSE collaboration, and headless JSON file persistence for AI agents.",
+                ],
+                table: {
+                    headers: ["Mode", "Transport", "Persistence", "Best fit"],
+                    rows: [
+                        ["Local (Browser)", "`BroadcastChannel` (same-origin tabs)", "`BrowserLocalStorageAdapter`", "Zero-login browser editing · offline drafts"],
+                        ["Live Server", "HTTP POST + SSE (`/api/docs`, `/api/sheets`, `/api/presence`)", "Append-only JSONL log (`DATA_DIR`)", "Real-time multi-user team collaboration"],
+                        ["Headless MCP", "Stdio JSON-RPC 2.0 or `/api/mcp`", "Single JSON file (`--file workspace.json`)", "Claude Code · Codex · CI automation"],
+                    ],
+                },
+                callout: {
+                    tone: "note",
+                    title: "Undo isolation guarantee",
+                    body: "AI Worktree merges and incoming SSE patches execute under remote actor identities. Pressing [kbd:⌘Z] reverts only the local user's last edit while keeping remote changes intact.",
+                },
+            },
+        ],
+    },
+    {
+        slug: "editors/docs",
+        group: "Editors",
+        badge: "Editor · Docs & Wiki",
+        title: "Docs & Wiki",
+        description: "Instant Markdown input rules, real-time `[[wikilink]]` graph & backlinks, per-hunk Track Changes, and DOCX OpenXML round-trip.",
+        editorTarget: "doc",
+        sections: [
+            {
+                id: "input-rules",
+                heading: "Markdown input rules & Wiki shortcuts",
+                paragraphs: [
+                    "Typing Markdown prefixes followed by [kbd:Space] at the start of a line converts the paragraph into a structured CRDT block immediately. Typing `[[` anywhere opens the live wiki link picker.",
+                ],
+                shortcuts: [
+                    {keys: ["#", "Space"], action: "Convert to Heading 1 (`heading1`) — same for `##`, `###`", context: "Line start"},
+                    {keys: ["-", "Space"], action: "Bullet list (`bullet`) / `1.` numbered list", context: "Line start"},
+                    {keys: ["[]", "Space"], action: "Task checklist (`task`) block", context: "Line start"},
+                    {keys: [">", "Space"], action: "Blockquote (`quote`) / `` ``` `` code block / `---` divider", context: "Line start"},
+                    {keys: ["[["], action: "Open wikilink autocomplete (`↑↓`, `Enter` to insert or create page)", context: "Anywhere"},
+                    {keys: ["/"], action: "Slash block menu (table, callout, equation, page break)", context: "Empty block"},
+                ],
+            },
+            {
+                id: "wiki-and-track-changes",
+                heading: "Wiki graph & Track Changes",
+                cards: [
+                    {
+                        label: "WIKI GRAPH",
+                        title: "Page Tree & Live Backlinks",
+                        meta: "office.wikiGraph()",
+                        body: "Switch the left panel between Outline and Wiki to inspect page hierarchy, incoming backlinks, and broken `[[links]]`.",
+                    },
+                    {
+                        label: "TRACK CHANGES",
+                        title: "Per-hunk Accept / Reject",
+                        meta: "review mode",
+                        body: "Insertions (`ins`) and deletions (`del`) are recorded cleanly as inline marks and can be accepted or rejected individually.",
+                    },
+                    {
+                        label: "TABLES",
+                        title: "Merged Cells & Column Widths",
+                        meta: "colspan · rowspan",
+                        body: "Clicking inside a table reveals the contextual table bar with [kbd:Tab] navigation and full DOCX export fidelity.",
+                    },
+                    {
+                        label: "PAGINATION",
+                        title: "Non-mutating A4 Print Layout",
+                        meta: "view-layer split",
+                        body: "Paginates long documents into A4 pages at render time without mutating the underlying CRDT block tree.",
+                    },
+                ],
+            },
+            {
+                id: "doc-export",
+                heading: "DOCX · Markdown · HTML export",
+                code: {
+                    title: "export-doc.ts",
+                    lang: "typescript",
+                    body: `const doc = office.doc("doc-q4-plan");
+
+const md = doc.exportMarkdown();
+const html = doc.exportHtml("Q4 Product Strategy");
+const docxBytes = doc.exportDocxBytes(); // Uint8Array (.docx OpenXML)`,
+                },
+            },
+        ],
+    },
+    {
+        slug: "editors/sheets",
+        group: "Editors",
+        badge: "Editor · 1,000×52 Grid & Bases",
+        title: "Sheets & Bases",
+        description: "Viewport-virtualized Canvas 2D grid, 64-function safe AST formula engine, and live Grid / Kanban / Gantt view switching.",
+        editorTarget: "sheet",
+        sections: [
+            {
+                id: "virtual-canvas",
+                heading: "1,000×52 viewport virtualization",
+                paragraphs: [
+                    "The `<canvas>` backing store is sized strictly to the **visible viewport** via `ResizeObserver` rather than the full 28,000px scroll height. Only `[visRowStart..visRowEnd]` × `[visColStart..visColEnd]` cells paint each frame, keeping scrolling locked at 60fps.",
+                ],
+                cards: [
+                    {
+                        label: "HIT TESTING",
+                        title: "O(log N) Binary Search Mapping",
+                        meta: "rowOffsets · colOffsets",
+                        body: "Maps pointer clicks to cell coordinates using cumulative offset arrays while prioritizing pinned headers and frozen panes.",
+                    },
+                    {
+                        label: "FORMULA ENGINE",
+                        title: "64 Safe AST Functions",
+                        meta: "no eval()",
+                        body: "Evaluates `XLOOKUP`, `SUMIFS`, `INDEX/MATCH`, `PMT`, `NPV`, `SPARKLINE`, and cross-sheet references with cycle detection.",
+                    },
+                    {
+                        label: "EXCEL PARITY",
+                        title: "Borders · Wrap · Filters · Replace",
+                        meta: "⌘H · Context Menu",
+                        body: "Includes cell borders, wrap text, decimal precision (`.0←`/`.00→`), per-column checkbox filters (`▼`), and a 13-item context menu.",
+                    },
+                    {
+                        label: "BASES VIEWS",
+                        title: "Grid ↔ Kanban ↔ Gantt",
+                        meta: "single source of truth",
+                        body: "Flip any sheet into a Kanban board or Gantt timeline with ±1-day shifts and a right-hand record detail drawer.",
+                    },
+                ],
+            },
+            {
+                id: "sheet-shortcuts",
+                heading: "Key shortcuts",
+                shortcuts: [
+                    {keys: ["⌘K"], action: "Command palette — populate 500-row virtual scroll dataset or apply data bars", context: "Global"},
+                    {keys: ["⌘F", "/", "⌘H"], action: "Find cells & batch Find/Replace", context: "Grid"},
+                    {keys: ["="], action: "Start formula — click/drag other cells to insert 6-color highlighted refs", context: "Cell edit"},
+                    {keys: ["Right Click"], action: "Insert/delete rows & cols, merge, borders, notes, auto-fit width", context: "Cell / Header"},
+                ],
+            },
+            {
+                id: "sheet-validation-code",
+                heading: "Named Ranges & data validation",
+                code: {
+                    title: "sheet-validation.ts",
+                    lang: "typescript",
+                    body: `const sheet = office.sheet("sheet-q4-rev");
+
+sheet.defineNamedRange("Q4_REV", "B2:B4");
+sheet.range("D2:D4").setValidation({
+  type: "list",
+  options: ["Exceeded", "On Track", "At Risk"],
+});
+
+sheet.setCell("B5", "=SUM(Q4_REV)", {
+  numberFormat: "currency",
+  bold: true,
+});`,
+                },
+            },
+        ],
+    },
+    {
+        slug: "editors/slides",
+        group: "Editors",
+        badge: "Editor · Presentations & PPTX",
+        title: "Slides",
+        description: "Editable tables & charts, equal-spacing snap guides, split-screen Presenter Console, 4 themes, and native PPTX round-trip.",
+        editorTarget: "slide",
+        sections: [
+            {
+                id: "slide-capabilities",
+                heading: "Core specifications",
+                cards: [
+                    {
+                        label: "PRESENTER CONSOLE",
+                        title: "Split Presenter View ([kbd:P])",
+                        meta: "Timer · Next Slide · Notes",
+                        body: "Displays the current slide alongside a live next-slide preview, elapsed timer, clock, and resizable (`A-`/`A+`) speaker notes.",
+                    },
+                    {
+                        label: "PPTX ROUND-TRIP",
+                        title: "OpenXML Import & Export",
+                        meta: "pptxBytesToSlideNodes()",
+                        body: "Preserves backgrounds, text runs, shapes, native PowerPoint tables (`<a:tbl>`), and speaker notes (`notesSlides`) in both directions.",
+                    },
+                    {
+                        label: "TABLES & CHARTS",
+                        title: "Inline Tables & 3 Chart Kinds",
+                        meta: "bar · line · pie",
+                        body: "Double-click table cells to edit directly on canvas and update bar, line, or donut chart series live in the inspector.",
+                    },
+                    {
+                        label: "THEMES & EXPORT",
+                        title: "4 Themes · 2× PNG · Print PDF",
+                        meta: "applyTheme()",
+                        body: "Apply `clean-paper`, `executive-navy`, `slate-minimal`, or `warm-editorial` to a single slide or the entire deck.",
+                    },
+                ],
+            },
+            {
+                id: "doc-to-deck",
+                heading: "Doc-to-Deck synthesis & PPTX I/O",
+                code: {
+                    title: "slide-pipeline.ts",
+                    lang: "typescript",
+                    body: `// 1. Synthesize slides from a Doc outline + live Sheet KPI bindings
+const res = office.generateDeckFromDoc({
+  docUnitId: "doc-q4-plan",
+  slideUnitId: "slide-exec",
+  theme: "executive-navy",
+});
+
+// 2. Auto-fix overlaps and export native .pptx bytes
+const slide = office.slide("slide-exec");
+slide.autoFixLayout();
+const pptxBytes = slide.exportPptxBytes();
+
+// 3. Re-import an external .pptx back into the workspace
+await slide.importPptxBytes(pptxBytes, { replace: true });`,
+                },
+            },
+        ],
+    },
+    {
+        slug: "editors/boards",
+        group: "Editors",
+        badge: "Editor · Infinite Canvas",
+        title: "Boards",
+        description: "Infinite pan/zoom whiteboard with marquee multi-select, container section frames, freehand pen, and collision-free mindmaps.",
+        editorTarget: "board",
+        sections: [
+            {
+                id: "board-tools",
+                heading: "Tool modes & shortcuts",
+                shortcuts: [
+                    {keys: ["V"], action: "Select tool — drag empty canvas for marquee multi-select, [kbd:Shift]+click toggle", context: "Canvas"},
+                    {keys: ["H"], action: "Pan tool — [kbd:Space]+drag or trackpad scroll", context: "Canvas"},
+                    {keys: ["P"], action: "Freehand pen — create vector polyline strokes", context: "Canvas"},
+                    {keys: ["C"], action: "Connector tool — click any edge to add labels, switch curved/straight/elbow/dashed", context: "Cards"},
+                    {keys: ["Tab", "/", "Enter"], action: "Branch child / sibling mindmap node (collision-avoiding placement)", context: "Selected node"},
+                    {keys: ["⌘D", "/", "⌘C", "⌘V"], action: "Duplicate / multi-card copy & paste", context: "Selection"},
+                ],
+            },
+            {
+                id: "board-features",
+                heading: "Structured frames & Auto-Layout",
+                cards: [
+                    {
+                        label: "SECTION FRAMES",
+                        title: "Container Section Frames",
+                        meta: "group movement",
+                        body: "Dragging a section frame automatically moves every sticky note and card positioned inside its bounds.",
+                    },
+                    {
+                        label: "AUTO LAYOUT",
+                        title: "Tidy Tree Auto-Layout",
+                        meta: "board.autoLayout()",
+                        body: "Arranges hierarchical mindmap branches left-to-right with zero overlap from the UI, `⌘K`, or MCP `board_auto_layout`.",
+                    },
+                ],
+            },
+        ],
+    },
+    {
+        slug: "editors/forms",
+        group: "Editors",
+        badge: "Editor · Data Collection",
+        title: "Forms",
+        description: "Build structured intake forms that append every submission straight into a linked SheetUnit and refresh bound Docs & Slides.",
+        editorTarget: "form",
+        sections: [
+            {
+                id: "form-lifecycle",
+                heading: "Collect → Aggregate → Report lifecycle",
+                paragraphs: [
+                    "`FormFacade` stores a versioned `FormSpec` inside a `DocUnit` and links it to any `SheetUnit` (`targetSheetId`). Every submission validates required fields, appends a timestamped row to the target sheet, and runs `syncBindings()` so executive reports and slides stay up to date automatically.",
+                ],
+                cards: [
+                    {
+                        label: "FIELD TYPES",
+                        title: "7 Structured Input Types",
+                        meta: "text · select · rating · date",
+                        body: "Supports `text`, `textarea`, `number`, `select`, `checkbox`, `date`, and `rating` (1–5) with per-field required checks.",
+                    },
+                    {
+                        label: "SHEET SYNC",
+                        title: "Automatic Row Append",
+                        meta: "ensureTargetSheet()",
+                        body: "Auto-creates header columns on Row 1 and writes numeric/rating values with proper numeric coercion for immediate `=AVERAGE()` or pivot analysis.",
+                    },
+                    {
+                        label: "ANALYTICS",
+                        title: "Live Response Summary",
+                        meta: "form.getSummary()",
+                        body: "Computes total submissions, average ratings, numeric sums, and choice counts straight from the linked sheet.",
+                    },
+                    {
+                        label: "AI & MCP",
+                        title: "3 Dedicated Form MCP Tools",
+                        meta: "form_configure · form_submit_response",
+                        body: "Claude and Codex can scaffold intake forms, link them to sheets, and query or submit structured entries.",
+                    },
+                ],
+            },
+            {
+                id: "form-sdk-code",
+                heading: "Programmatic Form & submission API",
+                code: {
+                    title: "form-to-sheet.ts",
+                    lang: "typescript",
+                    body: `const form = office.form("form-csat");
+
+form.setSpec({
+  title: "Customer Feedback",
+  targetSheetId: "sheet-csat",
+  fields: [
+    { id: "company", label: "Company", type: "text", required: true },
+    { id: "score", label: "Rating", type: "rating", required: true },
+  ],
+});
+
+// Appends Row 2 in sheet-csat and refreshes bound Docs/Slides
+const res = form.submitResponse({ company: "Acme Corp", score: 5 });
+console.log(res.rowIndex, form.getSummary().fieldStats);`,
+                },
+            },
+        ],
+    },
+    {
+        slug: "ai/mcp",
+        group: "AI Agents & MCP",
+        badge: "Protocol · MCP 2025",
+        title: "Claude · Codex MCP",
+        description: "Expose 36 tools, 4 live Resources, and 5 Prompts over Stdio or HTTP JSON-RPC 2.0.",
+        sections: [
+            {
+                id: "mcp-architecture",
+                heading: "Client topology",
+                diagram: {
+                    id: "mcp-topology",
+                    caption: "Claude Code, OpenAI Codex, and Cursor controlling local JSON files or the live collaborative server over MCP",
+                },
+                codeTabs: [
+                    {
+                        label: "Claude Code",
+                        lang: "bash",
+                        body: `# Write .mcp.json
+npx @barocss/office-sdk setup --client claude --write
+
+# Or register directly via Claude CLI
+claude mcp add barocss-office -- npx -y @barocss/office-sdk mcp --file ./workspace.json`,
+                    },
+                    {
+                        label: "OpenAI Codex",
+                        lang: "bash",
+                        body: `# Write .codex/config.toml
+npx @barocss/office-sdk setup --client codex --write`,
+                    },
+                    {
+                        label: "Cursor",
+                        lang: "bash",
+                        body: `# Write .cursor/mcp.json
+npx @barocss/office-sdk setup --client cursor --write`,
+                    },
+                    {
+                        label: "Live HTTP Server",
+                        lang: "bash",
+                        body: `# Run collaborative HTTP/SSE + /api/mcp server
+PORT=5420 npm run dev:server`,
+                    },
+                ],
+            },
+            {
+                id: "mcp-inventory",
+                heading: "Surface area: 36 Tools · 4 Resources · 5 Prompts",
+                table: {
+                    headers: ["Domain", "Identifiers", "Contract"],
+                    rows: [
+                        ["Wiki & Search", "`wiki_graph`, `wiki_create_page`, `office_list_units`, `office_search`, `office_context_pack`", "Inspect page trees/backlinks/broken links, create wiki pages, full-text search"],
+                        ["Bases Tracker", "`bases_list_records`, `bases_update_record`", "Query sheet rows as typed records and atomically update status, owner, or dates"],
+                        ["Docs & Sheets", "`doc_read`, `doc_append_section`, `doc_replace_text`, `sheet_read_range`, `sheet_set_range`, `sheet_set_validation`, `office_pivot`", "Edit documents, evaluate 64 formulas, enforce validation rules, compute pivots"],
+                        ["Slides & Boards", "`slide_add_table`, `slide_add_chart`, `slide_autofix`, `board_add_sticky`, `board_add_mindmap_node`, `board_connect`, `board_auto_layout`", "Add tables/charts, fix overlaps, branch mindmaps and run tidy tree layout"],
+                        ["Forms", "`form_get`, `form_configure`, `form_submit_response`", "Configure intake forms, append structured responses to linked sheets, and sync bindings"],
+                        ["Safety & Visual", "`worktree_create`, `worktree_merge`, `office_sync_bindings`, `office_lint`, `office_render_preview`, `office_list_plugins`", "Isolated draft merges, binding sync, lint diagnostics, headless SVG previews"],
+                        ["MCP Resources", "`office://workspace/context`, `office://wiki/graph`, `office://bases/<id>`, `office://unit/<id>`", "Read-only resources attachable via `@` mentions in Claude and Cursor"],
+                        ["MCP Prompts", "`office-weekly-report`, `office-audit-sheet`, `office-sprint-plan`, `office-wiki-organize`, `office-mindmap-roadmap`", "Built-in multi-step slash prompts exposed to MCP clients"],
+                    ],
+                },
+            },
+        ],
+    },
+    {
+        slug: "ai/worktree",
+        group: "AI Agents & MCP",
+        badge: "Safety · Isolation & Lint",
+        title: "AI Worktree & Lint",
+        description: "Branch a workspace before AI mutations, verify formulas and layout via headless SVG, and merge atomically with 3-way conflict checks.",
+        sections: [
+            {
+                id: "worktree-flow",
+                heading: "Branch → Verify → 3-Way Merge pipeline",
+                paragraphs: [
+                    "Multi-file AI edits can leave a workspace half-broken if an intermediate formula fails. `OfficeWorktree` clones the workspace at a recorded revision base and commits changes back only after `lintAll()` and `renderPreview()` pass.",
+                ],
+                diagram: {
+                    id: "sync-isolation",
+                    caption: "Worktree fork, Lint/SVG verification gate, and 3-way conflict-checked atomic merge",
+                },
+                code: {
+                    title: "worktree-merge.ts",
+                    lang: "typescript",
+                    body: `import { createOfficeWorktree } from "@barocss/office-sdk";
+
+const wt = createOfficeWorktree(ws, {
+  title: "Apply Q4 Actuals",
+  author: "claude-agent",
+});
+
+wt.sdk.sheet("sheet-q4-rev").setCell("B2", 58_000_000);
+wt.sdk.syncBindings();
+wt.sdk.slide("slide-exec").autoFixLayout();
+
+const report = wt.diff();
+if (report.lint.ok) {
+  // Throws WorktreeConflictError if a human edited the same cell concurrently
+  wt.merge();
+}`,
+                },
+            },
+            {
+                id: "headless-visual-gate",
+                heading: "Browserless SVG visual feedback",
+                paragraphs: [
+                    "Agents call `office.renderPreview(unitId, { showLintOverlay: true })` to inspect documents, sheets, and slides as deterministic SVG snapshots without launching a headless browser. Overlapping slide objects render dashed red diagnostics so the agent can call `autoFixLayout()` before merging.",
+                ],
+                callout: {
+                    tone: "warning",
+                    title: "Default conflict policy",
+                    body: "`wt.merge()` enforces optimistic 3-way conflict detection by default. Pass `{ force: true }` only for intentional batch overwrites.",
+                },
+            },
+        ],
+    },
+    {
+        slug: "ai/skills",
+        group: "AI Agents & MCP",
+        badge: "CLI · Agent Skills",
+        title: "Agent Skills",
+        description: "Install the official `SKILL.md` instruction pack so agents follow BaroCSS Office formula, binding, and Worktree rules consistently.",
+        sections: [
+            {
+                id: "install-skill",
+                heading: "Client installation paths",
+                codeTabs: [
+                    {
+                        label: "Claude Code",
+                        lang: "bash",
+                        body: `# Writes .claude/skills/barocss-office/SKILL.md
+npx @barocss/office-sdk skill install --target claude`,
+                    },
+                    {
+                        label: "OpenAI Codex",
+                        lang: "bash",
+                        body: `# Writes .codex/skills/barocss-office/SKILL.md
+npx @barocss/office-sdk skill install --target codex`,
+                    },
+                    {
+                        label: "Cursor",
+                        lang: "bash",
+                        body: `# Writes .cursor/skills/barocss-office/SKILL.md
+npx @barocss/office-sdk skill install --target cursor`,
+                    },
+                    {
+                        label: "Antigravity",
+                        lang: "bash",
+                        body: `# Writes .agents/skills/barocss-office/SKILL.md
+npx @barocss/office-sdk skill install --target antigravity`,
+                    },
+                ],
+                callout: {
+                    tone: "tip",
+                    title: "Inspect before installing",
+                    body: "Run `npx @barocss/office-sdk skill show` to print the full `SKILL.md` contents to stdout before writing files.",
+                },
+            },
+        ],
+    },
+    {
+        slug: "sdk/facade",
+        group: "SDK & Extensions",
+        badge: "API Reference",
+        title: "SDK API Reference",
+        description: "Type-safe `OfficeSDK` entrypoints and domain facade contracts shared across Node.js and browser runtimes.",
+        sections: [
+            {
+                id: "office-sdk-api",
+                heading: "OfficeSDK (Entrypoint)",
+                api: [
+                    {
+                        signature: "createOffice(workspace: Workspace)",
+                        returns: "OfficeSDK",
+                        summary: "Creates a unified SDK facade over an existing `Workspace` instance.",
+                    },
+                    {
+                        signature: "office.doc(id) / sheet(id) / slide(id) / board(id) / form(id)",
+                        returns: "DomainFacade",
+                        summary: "Returns the high-level domain facade bound to the specified unit ID.",
+                    },
+                    {
+                        signature: "office.syncBindings()",
+                        returns: "BindingSyncReport",
+                        summary: "Re-evaluates source Sheet cells and updates every `{{sheet!Cell}}` token across Docs and Slides.",
+                    },
+                    {
+                        signature: "office.lintAll() / office.lintUnit(unitId)",
+                        returns: "WorkspaceLintReport | UnitLintReport",
+                        summary: "Checks formula errors (`#REF!`, `#DIV/0!`), validation violations, slide overlaps, and custom plugin rules.",
+                    },
+                    {
+                        signature: "office.wikiGraph() / office.search(query, limit?)",
+                        returns: "WikiGraphReport | SearchReport",
+                        summary: "Computes wiki hierarchy/backlinks or runs cross-unit full-text search.",
+                    },
+                    {
+                        signature: "office.use(plugin: OfficePlugin)",
+                        returns: "OfficeSDK",
+                        summary: "Idempotently registers custom formulas, lint rules, and domain MCP tools.",
+                    },
+                ],
+            },
+            {
+                id: "range-facade-api",
+                heading: "Fluent SheetRangeFacade",
+                code: {
+                    title: "range-facade.ts",
+                    lang: "typescript",
+                    body: `office
+  .sheet("sheet-q4-rev")
+  .range("B2:B4")
+  .setNumberFormat("currency")
+  .setConditionalFormat("databar")
+  .setStyle({ bold: true, align: "right" });`,
+                },
+            },
+        ],
+    },
+    {
+        slug: "sdk/plugins",
+        group: "SDK & Extensions",
+        badge: "Extensibility · office.use()",
+        title: "Plugin API",
+        description: "Package domain spreadsheet formulas, compliance lint rules, and custom AI tools into a single `OfficePlugin`.",
+        sections: [
+            {
+                id: "plugin-hooks",
+                heading: "Three extension hooks",
+                cards: [
+                    {
+                        label: "FORMULAS",
+                        title: "Custom Sheet Functions",
+                        meta: "formulas: Record<string, Fn>",
+                        body: "Exposed immediately inside the safe AST formula evaluator — e.g. `=MARGIN(B2, C2)`.",
+                    },
+                    {
+                        label: "LINT RULES",
+                        title: "Compliance & Policy Checks",
+                        meta: "lintRules: LintRule[]",
+                        body: "Runs automatically in Worktree merge gates and editor header lint badges.",
+                    },
+                    {
+                        label: "MCP TOOLS",
+                        title: "Domain Agent Tools",
+                        meta: "tools: PluginTool[]",
+                        body: "Declared JSON Schema tools are surfaced automatically via MCP `tools/list`.",
+                    },
+                ],
+            },
+            {
+                id: "plugin-example",
+                heading: "Example plugin",
+                code: {
+                    title: "finance-plugin.ts",
+                    lang: "typescript",
+                    body: `import { createOffice } from "@barocss/office-sdk";
+import type { OfficePlugin } from "@barocss/office-sdk";
+
+const financePlugin: OfficePlugin = {
+  name: "acme-finance",
+  version: "1.2.0",
+  formulas: {
+    MARGIN: ([rev, cost]) => {
+      const r = Number(rev ?? 0);
+      const c = Number(cost ?? 0);
+      return r ? Math.round(((r - c) / r) * 1000) / 10 : 0;
+    },
+  },
+  lintRules: [
+    ({ kind, unitId, office }) => {
+      if (kind !== "doc") return [];
+      if (!office.doc(unitId).readText().includes("SECRET-KEY")) return [];
+      return [{
+        unitId,
+        kind: "doc",
+        severity: "error",
+        code: "ACME_SECRET_LEAK",
+        message: "Sensitive key pattern detected in document.",
+        location: "document",
+      }];
+    },
+  ],
+  tools: [
+    {
+      name: "check_margin",
+      description: "Verify cell margin is at least 30%",
+      inputSchema: {
+        type: "object",
+        properties: { sheetId: { type: "string" }, ref: { type: "string" } },
+      },
+      execute: (args, office) => {
+        const val = Number(office.sheet(String(args.sheetId)).evaluateCell(String(args.ref)));
+        return { margin: val, healthy: val >= 30 };
+      },
+    },
+  ],
+};
+
+const office = createOffice(ws).use(financePlugin);`,
+                },
+            },
+        ],
+    },
+    {
+        slug: "sdk/bindings",
+        group: "SDK & Extensions",
+        badge: "Cross-Unit Graph",
+        title: "Live Data Bindings",
+        description: "Project evaluated spreadsheet cells into Docs and Slides via deterministic one-way data bindings.",
+        sections: [
+            {
+                id: "binding-diagram",
+                heading: "Projection flow",
+                diagram: {
+                    id: "binding-flow",
+                    caption: "Sheet cell evaluation → syncBindings() → Docs inline chips and Slides KPI cards",
+                },
+                interactive: "binding-sandbox",
+                code: {
+                    title: "Binding Token Grammar",
+                    lang: "text",
+                    body: `# Raw syntax: {{<sheetUnitId>!<A1Ref>[:format]}}
+{{sheet-q4-rev!B5:currency}}
+{{sheet-q4-rev!C2:percent}}
+
+# Serialized form after syncBindings() (retains source lineage)
+{{sheet-q4-rev!B5:currency => ₩145,000,000}}`,
+                },
+                callout: {
+                    tone: "tip",
+                    title: "Drift detection & lineage",
+                    body: "`office.listBindings()` reports `staleCount` whenever a source cell changes before the target document re-syncs.",
+                },
+            },
+        ],
+    },
+    {
+        slug: "sdk/packages",
+        group: "SDK & Extensions",
+        badge: "npm · v1.2.0",
+        title: "Packages",
+        description: "Layered dependency graph and responsibilities across all 7 published `@barocss/office-*` packages.",
+        sections: [
+            {
+                id: "package-layers",
+                heading: "Dependency layers",
+                diagram: {
+                    id: "package-graph",
+                    caption: "Unidirectional dependency graph from schemas/core up to domain engines and the unified SDK",
+                },
+            },
+            {
+                id: "package-matrix",
+                heading: "Published packages (v1.2.0)",
+                table: {
+                    headers: ["Package", "Version", "Scope"],
+                    rows: [
+                        ["`@barocss/office-sdk`", "1.2.0", "Unified Facades (Docs/Sheets/Slides/Boards/Forms), Worktree, Bindings, Wiki, Bases, Plugin API, 36-Tool MCP CLI"],
+                        ["`@barocss/office-core`", "1.2.0", "`Workspace`, `DocUnit`, `SheetUnit`, Local & HTTP/SSE sync adapters"],
+                        ["`@barocss/office-schemas`", "1.2.0", "Deterministic CRDT schemas for Docs, Sheets, Slides, and Boards"],
+                        ["`@barocss/office-doc`", "1.2.0", "Block editing, Markdown input rules, `[[` wikilinks, A4 pagination, Track Changes, DOCX I/O"],
+                        ["`@barocss/office-sheet`", "1.2.0", "64-function AST engine, 1,000×52 virtual grid, Bases 3 views, pivot, XLSX I/O"],
+                        ["`@barocss/office-slide`", "1.2.0", "Slide/Board model, tables, charts, smart connectors, OpenXML PPTX import & export"],
+                        ["`@barocss/office-ai-harness`", "1.2.0", "AI edit proposal preview, approval workflow, LLM tool loop"],
+                    ],
+                },
+            },
+        ],
+    },
+];

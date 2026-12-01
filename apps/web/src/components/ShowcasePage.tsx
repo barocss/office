@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {ArrowRight, ArrowUpRight, FileSpreadsheet, FileText, Globe, Presentation, Workflow} from "lucide-react";
+import {ArrowRight, ArrowUpRight, ClipboardList, FileSpreadsheet, FileText, Globe, Presentation, Workflow} from "lucide-react";
 import {renderRichText} from "./DocsVisuals.tsx";
 import {useLocale} from "../lib/i18n.ts";
 
@@ -9,14 +9,20 @@ export type TemplateId =
     | "tpl-prd-spec"
     | "tpl-meeting-notes"
     | "tpl-pitch-deck"
-    | "tpl-product-roadmap";
+    | "tpl-product-roadmap"
+    | "tpl-customer-form";
+
+type TemplateCategory = "all" | "doc" | "sheet" | "slide" | "board" | "form";
 
 export interface ShowcaseTemplate {
     id: TemplateId;
-    kind: "doc" | "sheet" | "slide" | "board";
-    category: "문서" | "시트 & 칸반" | "프레젠테이션" | "화이트보드";
-    title: string;
-    summary: string;
+    kind: Exclude<TemplateCategory, "all">;
+    categoryKo: string;
+    categoryEn: string;
+    titleKo: string;
+    titleEn: string;
+    summaryKo: string;
+    summaryEn: string;
     tags: string[];
 }
 
@@ -24,49 +30,78 @@ export const SHOWCASE_TEMPLATES: ShowcaseTemplate[] = [
     {
         id: "tpl-saas-pnl",
         kind: "sheet",
-        category: "시트 & 칸반",
-        title: "SaaS 월간 손익·마진 모델",
-        summary: "플랜별 단가·구독자·원가를 `SUMPRODUCT`와 조건부 데이터 막대로 실시간 집계하는 재무 시트.",
+        categoryKo: "시트 & 칸반",
+        categoryEn: "Sheets & Bases",
+        titleKo: "SaaS 월간 손익·마진 모델",
+        titleEn: "SaaS Monthly P&L & Margin Model",
+        summaryKo: "플랜별 단가·구독자·원가를 `SUMPRODUCT`와 조건부 데이터 막대로 실시간 집계하는 재무 시트.",
+        summaryEn: "Compute MRR and margins across pricing tiers with `SUMPRODUCT`, data bars, and validation rules.",
         tags: ["SUMPRODUCT", "Data Bars", "XLSX"],
     },
     {
         id: "tpl-sprint-kanban",
         kind: "sheet",
-        category: "시트 & 칸반",
-        title: "제품 스프린트 이슈 트래커",
-        summary: "단일 시트 데이터를 그리드·칸반·간트 타임라인 3종 뷰로 전환해 일정을 관리하는 Bases 템플릿.",
+        categoryKo: "시트 & 칸반",
+        categoryEn: "Sheets & Bases",
+        titleKo: "제품 스프린트 이슈 트래커",
+        titleEn: "Product Sprint Issue Tracker",
+        summaryKo: "단일 시트 데이터를 그리드·칸반·간트 타임라인 3종 뷰로 전환해 일정을 관리하는 Bases 템플릿.",
+        summaryEn: "Flip one spreadsheet across Grid, Kanban, and Gantt Timeline views with a live record drawer.",
         tags: ["Grid ↔ Kanban", "Gantt", "Record Drawer"],
+    },
+    {
+        id: "tpl-customer-form",
+        kind: "form",
+        categoryKo: "입력 폼",
+        categoryEn: "Forms",
+        titleKo: "고객 피드백 · 리드 접수 폼",
+        titleEn: "Customer Feedback & Lead Intake Form",
+        summaryKo: "응답을 제출하면 연결된 `sheet-q4-feedback` 시트에 즉시 행이 쌓이고 평균 평점이 자동 집계되는 폼.",
+        summaryEn: "Collect structured intake entries that append directly into `sheet-q4-feedback` with live rating stats.",
+        tags: ["Form → Sheet", "Rating Stats", "MCP"],
     },
     {
         id: "tpl-prd-spec",
         kind: "doc",
-        category: "문서",
-        title: "제품 기능 기획서 (PRD)",
-        summary: "H1~H3 목차, 목표 지표 콜아웃, 요구사항 표, 마일스톤 체크리스트가 구성된 실무 스펙 문서.",
+        categoryKo: "문서",
+        categoryEn: "Docs & Wiki",
+        titleKo: "제품 기능 기획서 (PRD)",
+        titleEn: "Product Requirements Doc (PRD)",
+        summaryKo: "H1~H3 목차, 목표 지표 콜아웃, 요구사항 표, 마일스톤 체크리스트가 구성된 실무 스펙 문서.",
+        summaryEn: "Structured spec template with H1–H3 outline, KPI callouts, requirement tables, and checklists.",
         tags: ["Outline", "Tables", "DOCX"],
     },
     {
         id: "tpl-meeting-notes",
         kind: "doc",
-        category: "문서",
-        title: "주간 임원 회의록",
-        summary: "시트 매출 셀을 본문에 바인딩해 숫자를 복사하지 않고 최신 실적으로 자동 갱신하는 보고 양식.",
+        categoryKo: "문서",
+        categoryEn: "Docs & Wiki",
+        titleKo: "주간 임원 회의록",
+        titleEn: "Weekly Executive Brief",
+        summaryKo: "시트 매출 셀을 본문에 바인딩해 숫자를 복사하지 않고 최신 실적으로 자동 갱신하는 보고 양식.",
+        summaryEn: "Bind live revenue cells directly into narrative paragraphs so weekly numbers never go stale.",
         tags: ["Live Bindings", "Track Changes", "Wiki"],
     },
     {
         id: "tpl-pitch-deck",
         kind: "slide",
-        category: "프레젠테이션",
-        title: "분기 실적 & 제품 피치 덱",
-        summary: "표지, 인라인 편집 표, 실시간 막대 차트, 발표자 노트가 포함된 4슬라이드 실행 덱.",
+        categoryKo: "프레젠테이션",
+        categoryEn: "Slides",
+        titleKo: "분기 실적 & 제품 피치 덱",
+        titleEn: "Quarterly Results & Pitch Deck",
+        summaryKo: "표지, 인라인 편집 표, 실시간 막대 차트, 발표자 노트가 포함된 4슬라이드 실행 덱.",
+        summaryEn: "Executive deck with inline editable tables, live bar charts, speaker notes, and PPTX export.",
         tags: ["Editable Table", "Bar Chart", "PPTX"],
     },
     {
         id: "tpl-product-roadmap",
         kind: "board",
-        category: "화이트보드",
-        title: "2026 제품 로드맵 마인드맵",
-        summary: "분기별 목표를 무한 캔버스 트리로 배치하고 자동 정렬·하위 분기로 확장하는 전략 보드.",
+        categoryKo: "화이트보드",
+        categoryEn: "Boards",
+        titleKo: "2026 제품 로드맵 마인드맵",
+        titleEn: "2026 Product Roadmap Mindmap",
+        summaryKo: "분기별 목표를 무한 캔버스 트리로 배치하고 자동 정렬·하위 분기로 확장하는 전략 보드.",
+        summaryEn: "Map quarterly initiatives on an infinite canvas with section frames and one-click Auto-Layout.",
         tags: ["Auto-Layout", "Section Frames", "SVG / PNG"],
     },
 ];
@@ -118,6 +153,22 @@ function TemplateWireframe({id}: {id: TemplateId}) {
                             ))}
                         </g>
                     ))}
+                </svg>
+            )}
+            {id === "tpl-customer-form" && (
+                <svg viewBox="0 0 300 96" width="100%" height="96">
+                    <rect x="20" y="8" width="126" height="80" rx="5" fill="#ffffff" stroke="#18181b" strokeWidth="1.1" />
+                    <rect x="30" y="18" width="70" height="5" rx="1.5" fill="#09090b" />
+                    <rect x="30" y="29" width="104" height="12" rx="3" fill="#fafafa" stroke="#d4d4d8" />
+                    <rect x="30" y="47" width="104" height="12" rx="3" fill="#fafafa" stroke="#d4d4d8" />
+                    <rect x="92" y="66" width="42" height="14" rx="3" fill="#09090b" />
+                    <text x="113" y="75.5" textAnchor="middle" fontSize="7" fontWeight="700" fill="#ffffff" fontFamily="Inter, sans-serif">Submit</text>
+                    <line x1="148" y1="48" x2="174" y2="48" stroke="#52525b" strokeWidth="1.3" />
+                    <rect x="176" y="16" width="104" height="64" rx="5" fill="#fafafa" stroke="#e4e4e7" />
+                    <text x="184" y="30" fontSize="7.5" fontWeight="700" fill="#059669" fontFamily="ui-monospace, monospace">sheet-feedback</text>
+                    <rect x="184" y="38" width="88" height="9" rx="2" fill="#ffffff" stroke="#e4e4e7" />
+                    <rect x="184" y="51" width="88" height="9" rx="2" fill="#ffffff" stroke="#e4e4e7" />
+                    <rect x="184" y="64" width="88" height="9" rx="2" fill="#ecfdf5" stroke="#a7f3d0" />
                 </svg>
             )}
             {id === "tpl-prd-spec" && (
@@ -200,7 +251,7 @@ interface ShowcasePageProps {
     onOpenPlayground: () => void;
     onOpenChangelog: () => void;
     onNavigateHome: () => void;
-    onLaunchEditor: (kind: "doc" | "sheet" | "slide" | "board") => void;
+    onLaunchEditor: (kind: "doc" | "sheet" | "slide" | "board" | "form") => void;
 }
 
 function BrandMark() {
@@ -215,7 +266,14 @@ function BrandMark() {
     );
 }
 
-const CATEGORIES = ["전체", "문서", "시트 & 칸반", "프레젠테이션", "화이트보드"] as const;
+const CATEGORIES: Array<{id: TemplateCategory; ko: string; en: string}> = [
+    {id: "all", ko: "전체", en: "All"},
+    {id: "doc", ko: "문서", en: "Docs"},
+    {id: "sheet", ko: "시트 & 칸반", en: "Sheets"},
+    {id: "slide", ko: "프레젠테이션", en: "Slides"},
+    {id: "board", ko: "화이트보드", en: "Boards"},
+    {id: "form", ko: "입력 폼", en: "Forms"},
+];
 
 export default function ShowcasePage({
     onLaunchTemplate,
@@ -226,8 +284,8 @@ export default function ShowcasePage({
     onLaunchEditor,
 }: ShowcasePageProps) {
     const {locale, toggleLocale, t} = useLocale();
-    const [activeCat, setActiveCat] = useState<(typeof CATEGORIES)[number]>("전체");
-    const items = activeCat === "전체" ? SHOWCASE_TEMPLATES : SHOWCASE_TEMPLATES.filter(item => item.category === activeCat);
+    const [activeCat, setActiveCat] = useState<TemplateCategory>("all");
+    const items = activeCat === "all" ? SHOWCASE_TEMPLATES : SHOWCASE_TEMPLATES.filter(item => item.kind === activeCat);
 
     return (
         <div className="site-shell">
@@ -238,7 +296,7 @@ export default function ShowcasePage({
                         <span className="site-brand-name">BaroCSS Office</span>
                         <span className="site-version-pill">Templates</span>
                     </button>
-                    <nav className="site-nav-links" aria-label="사이트 탐색">
+                    <nav className="site-nav-links" aria-label={t("사이트 탐색", "Navigation")}>
                         <button type="button" className="docs-nav-btn" onClick={onNavigateHome}>{t("홈", "Home")}</button>
                         <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>{t("문서", "Docs")}</button>
                         <button type="button" className="docs-nav-btn active">{t("템플릿", "Templates")}</button>
@@ -274,22 +332,22 @@ export default function ShowcasePage({
                     <p>
                         {t(
                             "클릭 즉시 실제 수식·바인딩·레이아웃이 채워진 워크스페이스 유닛을 브라우저에서 엽니다.",
-                            "Open pre-wired Docs, Sheets, Slides, and Boards directly in your browser workspace.",
+                            "Open pre-wired Docs, Sheets, Slides, Boards, and Forms directly in your browser workspace.",
                         )}
                     </p>
                 </section>
 
-                <div className="showcase-filters" role="tablist" aria-label="템플릿 분류">
+                <div className="showcase-filters" role="tablist" aria-label={t("템플릿 분류", "Template categories")}>
                     {CATEGORIES.map(cat => (
                         <button
-                            key={cat}
+                            key={cat.id}
                             type="button"
                             role="tab"
-                            aria-selected={activeCat === cat}
-                            className={`showcase-filter-btn ${activeCat === cat ? "active" : ""}`}
-                            onClick={() => setActiveCat(cat)}
+                            aria-selected={activeCat === cat.id}
+                            className={`showcase-filter-btn ${activeCat === cat.id ? "active" : ""}`}
+                            onClick={() => setActiveCat(cat.id)}
                         >
-                            {cat}
+                            {locale === "en" ? cat.en : cat.ko}
                         </button>
                     ))}
                 </div>
@@ -303,18 +361,20 @@ export default function ShowcasePage({
                                   ? FileSpreadsheet
                                   : tpl.kind === "slide"
                                     ? Presentation
-                                    : Workflow;
+                                    : tpl.kind === "form"
+                                      ? ClipboardList
+                                      : Workflow;
                         return (
                             <article key={tpl.id} className="site-editor-cell showcase-card">
                                 <TemplateWireframe id={tpl.id} />
                                 <div className="site-editor-cell-top">
                                     <span className="site-editor-num">
-                                        {String(idx + 1).padStart(2, "0")} · {tpl.category}
+                                        {String(idx + 1).padStart(2, "0")} · {locale === "en" ? tpl.categoryEn : tpl.categoryKo}
                                     </span>
                                     <Icon size={16} strokeWidth={1.6} color="#52525b" />
                                 </div>
-                                <h3>{tpl.title}</h3>
-                                <p>{renderRichText(tpl.summary)}</p>
+                                <h3>{locale === "en" ? tpl.titleEn : tpl.titleKo}</h3>
+                                <p>{renderRichText(locale === "en" ? tpl.summaryEn : tpl.summaryKo)}</p>
                                 <div className="showcase-tag-row">
                                     {tpl.tags.map(tag => (
                                         <code key={tag} className="docs-spec-meta">{tag}</code>

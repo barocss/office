@@ -3,6 +3,7 @@ import {
     ArrowRight,
     ArrowUpRight,
     Check,
+    ClipboardList,
     Copy,
     FileSpreadsheet,
     FileText,
@@ -13,7 +14,7 @@ import {
 } from "lucide-react";
 import {useLocale} from "../lib/i18n.ts";
 
-type EditorKind = "doc" | "sheet" | "slide" | "board";
+type EditorKind = "doc" | "sheet" | "slide" | "board" | "form";
 type PreviewTab = "sync" | EditorKind;
 
 interface LandingSiteProps {
@@ -233,6 +234,25 @@ const EDITOR_SPECS: Array<{
             "2× crisp PNG export · real-time collaboration & undo/redo",
         ],
     },
+    {
+        id: "form",
+        index: "05",
+        name: "Forms",
+        roleKo: "설문 · 리드 접수 폼",
+        roleEn: "Forms & Intake",
+        summaryKo: "입력 폼을 만들어 응답을 받으면 연결된 Sheets에 자동 적재되고 보고서·슬라이드까지 함께 갱신됩니다.",
+        summaryEn: "Collect structured responses that append straight into linked Sheets and refresh Docs & Slides.",
+        pointsKo: [
+            "7종 입력 필드(단답·장문·숫자·선택·체크박스·날짜·별점) & 필수 검증",
+            "응답 제출 즉시 연결된 SheetUnit에 행 추가 + 평균/분포 자동 요약",
+            "Claude/Codex MCP 전용 도구 3종(form_get · form_configure · form_submit_response)",
+        ],
+        pointsEn: [
+            "7 field types (text, textarea, number, select, checkbox, date, rating) + validation",
+            "Appends each response to its linked SheetUnit with live summary analytics",
+            "3 dedicated MCP tools (form_get, form_configure, form_submit_response)",
+        ],
+    },
 ];
 
 function BrandMark() {
@@ -279,7 +299,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                     <a href="#top" className="site-brand">
                         <BrandMark />
                         <span className="site-brand-name">BaroCSS Office</span>
-                        <span className="site-version-pill">1.1.0</span>
+                        <span className="site-version-pill">1.2.0</span>
                     </a>
                     <nav className="site-nav-links" aria-label={t("사이트 탐색", "Site navigation")}>
                         <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>
@@ -351,13 +371,16 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                             {t("문서 바로 쓰기", "Open Docs")} <ArrowRight size={15} />
                         </button>
                         <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("sheet")}>
-                            {t("시트 열기", "Open Sheets")}
+                            {t("시트 열기", "Sheets")}
                         </button>
                         <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("slide")}>
-                            {t("슬라이드 열기", "Open Slides")}
+                            {t("슬라이드 열기", "Slides")}
                         </button>
                         <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("board")}>
-                            {t("화이트보드 열기", "Open Boards")}
+                            {t("보드 열기", "Boards")}
+                        </button>
+                        <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("form")}>
+                            {t("폼 열기", "Forms")}
                         </button>
                     </div>
 
@@ -426,6 +449,15 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                                 onClick={() => setPreviewTab("board")}
                             >
                                 Boards
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={previewTab === "form"}
+                                className={`site-wb-tab ${previewTab === "form" ? "active" : ""}`}
+                                onClick={() => setPreviewTab("form")}
+                            >
+                                Forms
                             </button>
                         </div>
                         <button
@@ -589,11 +621,11 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                 {/* Metrics Strip */}
                 <section className="site-metrics" aria-label={t("핵심 요약", "Key highlights")}>
                     <div className="site-metric">
-                        <strong>4 Apps</strong>
-                        <span>{t("문서 · 시트 · 슬라이드 · 보드 통합", "Docs, Sheets, Slides & Boards in one")}</span>
+                        <strong>5 Apps</strong>
+                        <span>{t("문서 · 시트 · 슬라이드 · 보드 · 폼", "Docs, Sheets, Slides, Boards & Forms")}</span>
                     </div>
                     <div className="site-metric">
-                        <strong>33 MCP Tools</strong>
+                        <strong>36 MCP Tools</strong>
                         <span>Claude · Codex Resources &amp; Prompts</span>
                     </div>
                     <div className="site-metric">
@@ -610,11 +642,11 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                 <section id="editors" className="site-section">
                     <div className="site-section-head">
                         <span className="site-section-tag">EDITORS</span>
-                        <h2>{t("하나의 워크스페이스에서 4가지 작업을 끝내세요", "Four collaborative editors, one shared workspace")}</h2>
+                        <h2>{t("하나의 워크스페이스에서 5가지 작업을 끝내세요", "Five collaborative apps, one shared workspace")}</h2>
                         <p>
                             {t(
-                                "보고서 작성, 데이터 집계, 발표 자료, 아이디어 정리까지 별도 툴을 오갈 필요 없이 데이터가 그대로 이어집니다.",
-                                "Draft specs, analyze tables, build slide decks, and brainstorm on whiteboards without copying data between disconnected apps.",
+                                "폼 수집, 데이터 집계, 보고서 작성, 발표 자료, 화이트보드까지 별도 툴을 오갈 필요 없이 데이터가 그대로 이어집니다.",
+                                "Collect responses, analyze tables, draft specs, build decks, and brainstorm without copying data between disconnected tools.",
                             )}
                         </p>
                     </div>
@@ -628,7 +660,9 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                                       ? FileSpreadsheet
                                       : ed.id === "slide"
                                         ? Presentation
-                                        : Workflow;
+                                        : ed.id === "form"
+                                          ? ClipboardList
+                                          : Workflow;
                             const role = locale === "en" ? ed.roleEn : ed.roleKo;
                             const summary = locale === "en" ? ed.summaryEn : ed.summaryKo;
                             const points = locale === "en" ? ed.pointsEn : ed.pointsKo;
@@ -669,7 +703,9 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                                                           ? "editors/sheets"
                                                           : ed.id === "slide"
                                                             ? "editors/slides"
-                                                            : "editors/boards",
+                                                            : ed.id === "form"
+                                                              ? "editors/forms"
+                                                              : "editors/boards",
                                                 )
                                             }
                                         >
@@ -855,7 +891,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                             >
                                 <div className="site-pkg-row-head">
                                     <code>{pkg.name}</code>
-                                    <span className="site-pkg-ver">1.1.0</span>
+                                    <span className="site-pkg-ver">1.2.0</span>
                                     <ArrowUpRight size={13} className="site-pkg-arrow" />
                                 </div>
                                 <p>{locale === "en" ? pkg.descEn : pkg.descKo}</p>
@@ -900,6 +936,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                         <button type="button" onClick={() => onLaunchEditor("sheet")}>Sheets</button>
                         <button type="button" onClick={() => onLaunchEditor("slide")}>Slides</button>
                         <button type="button" onClick={() => onLaunchEditor("board")}>Boards</button>
+                        <button type="button" onClick={() => onLaunchEditor("form")}>Forms</button>
                         <a href="https://github.com/barocss/office" target="_blank" rel="noreferrer">GitHub</a>
                     </div>
                 </div>

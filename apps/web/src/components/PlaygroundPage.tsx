@@ -14,7 +14,7 @@ interface PlaygroundPageProps {
     onOpenShowcase: () => void;
     onOpenChangelog: () => void;
     onNavigateHome: () => void;
-    onLaunchEditor: (kind: "doc" | "sheet" | "slide" | "board") => void;
+    onLaunchEditor: (kind: "doc" | "sheet" | "slide" | "board" | "form") => void;
 }
 
 interface PresetDef {
@@ -387,11 +387,13 @@ export default function PlaygroundPage({
                 <section className="site-section-head" style={{maxWidth: 740}}>
                     <span className="site-section-tag">LIVE SDK PLAYGROUND</span>
                     <h1 style={{margin: "0 0 10px", fontSize: 34, fontWeight: 700, letterSpacing: "-0.03em", color: "#09090b"}}>
-                        브라우저에서 SDK를 바로 실행해 보세요
+                        {t("브라우저에서 SDK를 바로 실행해 보세요", "Run @barocss/office-sdk live in your browser")}
                     </h1>
                     <p>
-                        서버 없이 실제 <code>@barocss/office-sdk</code>가 브라우저 메모리에서 즉시 실행되어 수식 계산,
-                        Worktree 병합, 플러그인 Lint, 마인드맵 자동 정렬 SVG 결과를 바로 보여줍니다.
+                        {t(
+                            "서버 없이 실제 @barocss/office-sdk가 브라우저 메모리에서 즉시 실행되어 수식 계산, Worktree 병합, 플러그인 Lint, 마인드맵 자동 정렬 SVG 결과를 바로 보여줍니다.",
+                            "Executes the real @barocss/office-sdk in browser memory with zero backend — inspect live formula bindings, Worktree diffs, plugin lint, and SVG output.",
+                        )}
                     </p>
                 </section>
 

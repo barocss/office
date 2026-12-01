@@ -1,5 +1,20 @@
 # @barocss/office-doc
 
+## 1.2.0
+
+### Minor Changes
+
+- Release BaroCSS Office 1.2.0:
+  - 5th Office App: Forms (/form/:id, FormFacade, 7 field types, live submission auto-appending into linked SheetUnit, summary analytics, and 3 new MCP tools -> 36 MCP tools)
+  - Workspace File Manager (⌘O): create, rename, duplicate, search, filter, and delete files across Docs, Sheets, Slides, Boards, and Forms
+  - 100% Korean/English (KO / EN) localization across all 14 engineering Docs pages, Templates showcase (with Forms template), Changelog, and Live SDK Playground
+
+### Patch Changes
+
+- Updated dependencies
+  - @barocss/office-core@1.2.0
+  - @barocss/office-ai-harness@1.2.0
+
 ## 1.1.0
 
 ### Minor Changes

@@ -3,11 +3,13 @@ import {
     AlertTriangle,
     Check,
     CheckCircle2,
+    ClipboardList,
     Command,
     Download,
     ExternalLink,
     Eye,
     FileText,
+    FolderOpen,
     GitBranch,
     Globe,
     LayoutGrid,
@@ -27,6 +29,7 @@ import type {EditProposal} from "@barocss/office-ai-harness";
 import {createOffice} from "@barocss/office-sdk";
 import type {UnitLintReport, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
 import {appendSlide, addChart, addTable, connectSlideObjects, createShapeNode, createTextBoxNode, extractSlideDeck} from "@barocss/office-slide";
+import type {OfficeUnitMeta} from "@barocss/office-schemas";
 import {
     BrowserLocalStorageAdapter,
     DocUnit,
@@ -36,6 +39,7 @@ import {
     Workspace,
 } from "@barocss/office-core";
 import type {TemplateId} from "./components/ShowcasePage.tsx";
+import type {WorkspaceAppKind} from "./components/WorkspaceFilesModal.tsx";
 import {useUnitPresence} from "./lib/presence.ts";
 import {useLocale} from "./lib/i18n.ts";
 
@@ -43,6 +47,8 @@ const DocStage = lazy(() => import("./components/DocStage.tsx"));
 const SheetStage = lazy(() => import("./components/SheetStage.tsx"));
 const SlideStage = lazy(() => import("./components/SlideStage.tsx"));
 const BoardStage = lazy(() => import("./components/BoardStage.tsx"));
+const FormStage = lazy(() => import("./components/FormStage.tsx"));
+const WorkspaceFilesModal = lazy(() => import("./components/WorkspaceFilesModal.tsx"));
 const LandingSite = lazy(() => import("./components/LandingSite.tsx"));
 const DocsSite = lazy(() => import("./components/DocsSite.tsx"));
 const ShowcasePage = lazy(() => import("./components/ShowcasePage.tsx"));
@@ -94,7 +100,7 @@ function parseSitePageMode(pathname: string): {mode: SitePageMode; docsSlug: str
     return {mode: "editor", docsSlug: "getting-started"};
 }
 
-type AppKind = "doc" | "sheet" | "slide" | "board";
+type AppKind = WorkspaceAppKind;
 type SessionMode = "sync" | "local";
 export type OfficeLook = "space" | "classic";
 
@@ -124,15 +130,24 @@ const DEFAULT_ROUTES: Record<AppKind, {unitId: string; label: string; fileName: 
     sheet: {unitId: "sheet-q4-rev", label: "Sheets", fileName: "Q4 매출 지표", color: "#059669"},
     slide: {unitId: "slide-exec", label: "Slides", fileName: "임원 보고 덱", color: "#d97706"},
     board: {unitId: "board-strategy", label: "Boards", fileName: "Q4 전략 마인드맵", color: "#7c3aed"},
+    form: {unitId: "form-q4-feedback", label: "Forms", fileName: "고객 피드백 · 리드 접수", color: "#09090b"},
 };
 
 function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" {
-    return kind === "board" ? "slide" : kind;
+    if (kind === "board") return "slide";
+    if (kind === "form") return "doc";
+    return kind;
+}
+
+function classifyUnitKind(meta: OfficeUnitMeta): AppKind {
+    if (meta.kind === "sheet") return "sheet";
+    if (meta.kind === "slide") return meta.id.startsWith("board-") ? "board" : "slide";
+    return meta.id.startsWith("form-") ? "form" : "doc";
 }
 
 function parseRoute(pathname: string): RouteState {
     const clean = stripBase(pathname);
-    const m = /^\/(doc|sheet|slide|board)(?:\/([^/]+))?/.exec(clean);
+    const m = /^\/(doc|sheet|slide|board|form)(?:\/([^/]+))?/.exec(clean);
     if (m) {
         const kind = m[1] as AppKind;
         return {kind, unitId: m[2] ? decodeURIComponent(m[2]) : DEFAULT_ROUTES[kind].unitId};
@@ -664,6 +679,39 @@ function seedWikiPages(ws: Workspace): void {
     }
 }
 
+function seedDefaultForm(ws: Workspace): void {
+    const office = createOffice(ws);
+    if (!ws.getUnitMeta("form-q4-feedback")) {
+        ws.createUnit({id: "form-q4-feedback", kind: "doc", title: "고객 피드백 · 리드 접수"});
+        const form = office.form("form-q4-feedback");
+        form.setSpec({
+            title: "고객 피드백 · 리드 접수",
+            description: "제출된 응답은 연결된 시트(sheet-q4-feedback)에 실시간으로 기록되며 문서/슬라이드 수치와 자동 연동됩니다.",
+            targetSheetId: "sheet-q4-feedback",
+            submitLabel: "응답 제출",
+            fields: [
+                {id: "f-name", label: "담당자 / 회사", type: "text", required: true, placeholder: "김민지 (Acme Corp)"},
+                {id: "f-type", label: "문의 유형", type: "select", required: true, options: ["제품 피드백", "엔터프라이즈 도입", "기술 지원"]},
+                {id: "f-rating", label: "만족도 (1-5)", type: "rating", required: true},
+                {id: "f-seats", label: "예상 사용 인원", type: "number", placeholder: "50"},
+                {id: "f-notes", label: "상세 내용", type: "textarea", placeholder: "요청 사항이나 피드백을 입력하세요."},
+            ],
+        });
+        form.submitResponse(
+            {"f-name": "김민지 (Acme)", "f-type": "엔터프라이즈 도입", "f-rating": 5, "f-seats": 120, "f-notes": "Claude MCP 연동과 Docker 자가 호스팅 검증 완료"},
+            {timestamp: "2026-12-01 09:15"},
+        );
+        form.submitResponse(
+            {"f-name": "Alex (Orbit Labs)", "f-type": "제품 피드백", "f-rating": 4, "f-seats": 45, "f-notes": "Sheets 1,000행 가상 스크롤과 Bases 간트 뷰가 매우 빠릅니다"},
+            {timestamp: "2026-12-01 11:30"},
+        );
+        form.submitResponse(
+            {"f-name": "박소라 (Nova AI)", "f-type": "엔터프라이즈 도입", "f-rating": 5, "f-seats": 80, "f-notes": "PPTX 양방향 가져오기와 Worktree PR 승인 흐름 도입 희망"},
+            {timestamp: "2026-12-01 14:20"},
+        );
+    }
+}
+
 function seedOfficeSuite(ws: Workspace): void {
     const doc = ws.createUnit({id: "doc-q4-plan", kind: "doc", title: "Q4 제품 전략 보고서"}) as DocUnit;
     seedDocContent(doc);
@@ -674,6 +722,7 @@ function seedOfficeSuite(ws: Workspace): void {
     seedSlideContent(slide);
     const board = ws.createUnit({id: "board-strategy", kind: "slide", title: "Q4 전략 마인드맵"}) as DocUnit;
     seedBoardContent(board);
+    seedDefaultForm(ws);
 }
 
 function createOfficeRuntime(mode: SessionMode): OfficeRuntime {
@@ -767,6 +816,7 @@ export function App() {
     const [mode, setMode] = useState<SessionMode>("sync");
     const [runtime, setRuntime] = useState<OfficeRuntime>(() => createOfficeRuntime("sync"));
     const [launcherOpen, setLauncherOpen] = useState(false);
+    const [filesOpen, setFilesOpen] = useState(false);
     const [lintOpen, setLintOpen] = useState(false);
     const [previewOpen, setPreviewOpen] = useState(false);
     const [previewLintOverlay, setPreviewLintOverlay] = useState(true);
@@ -796,13 +846,17 @@ export function App() {
                     }
                     return next;
                 });
-            } else if (e.key === "Escape" && cmdkOpen) {
-                setCmdkOpen(false);
+            } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "o") {
+                e.preventDefault();
+                setFilesOpen(o => !o);
+            } else if (e.key === "Escape") {
+                if (cmdkOpen) setCmdkOpen(false);
+                if (filesOpen) setFilesOpen(false);
             }
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [cmdkOpen]);
+    }, [cmdkOpen, filesOpen]);
 
     const switchLook = (next: OfficeLook) => {
         setLook(next);
@@ -884,7 +938,7 @@ export function App() {
     };
 
     const activeLint: UnitLintReport | null = useMemo(() => {
-        if (route.kind === "board") return null;
+        if (route.kind === "board" || route.kind === "form") return null;
         try {
             return createOffice(runtime.ownerWs).lintUnit(route.unitId);
         } catch {
@@ -1097,9 +1151,86 @@ export function App() {
     };
 
     const handleLaunchTemplate = (templateId: TemplateId) => {
+        if (templateId === "tpl-customer-form") {
+            seedDefaultForm(runtime.ownerWs);
+            bump();
+            navigateTo("form", "form-q4-feedback");
+            return;
+        }
         const {kind, unitId} = launchOrSeedTemplate(runtime.ownerWs, templateId);
         bump();
         navigateTo(kind, unitId);
+    };
+
+    const handleCreateWorkspaceFile = (kind: AppKind, title: string) => {
+        const slug = title
+            .toLowerCase()
+            .replace(/[^a-z0-9가-힣]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 24);
+        const prefix = kind === "board" ? "board" : kind === "form" ? "form" : kind;
+        const unitId = `${prefix}-${slug || "untitled"}-${Date.now().toString(36).slice(-4)}`;
+        const created = runtime.ownerWs.createUnit({
+            id: unitId,
+            kind: unitKindForApp(kind),
+            title,
+        });
+        if (kind === "doc" && created instanceof DocUnit) {
+            createOffice(runtime.ownerWs).doc(unitId).appendSection({heading: title, level: 1, body: "새 문서를 작성하세요."});
+        } else if (kind === "sheet" && created instanceof SheetUnit) {
+            created.setCell(0, 0, {value: "항목", bold: true, fill: "#f1f5f9"});
+            created.setCell(0, 1, {value: "값", bold: true, fill: "#f1f5f9", align: "right"});
+            created.setCell(0, 2, {value: "상태", bold: true, fill: "#f1f5f9", align: "center"});
+        } else if (kind === "slide" && created instanceof DocUnit) {
+            appendSlide(created, {
+                title,
+                background: "#ffffff",
+                objects: [
+                    createTextBoxNode({text: title, frame: {x: 80, y: 120, width: 760, height: 80, z: 10}, bold: true}),
+                    createTextBoxNode({text: "부제를 입력하세요", frame: {x: 80, y: 220, width: 640, height: 48, z: 11}}),
+                ],
+            });
+        } else if (kind === "board" && created instanceof DocUnit) {
+            createOffice(runtime.ownerWs).board(unitId).addMindmapNode({label: title});
+        } else if (kind === "form" && created instanceof DocUnit) {
+            createOffice(runtime.ownerWs).form(unitId).setSpec({title});
+            createOffice(runtime.ownerWs).form(unitId).ensureTargetSheet();
+        }
+        setNotice(t(`'${title}' 파일을 생성했습니다.`, `Created '${title}'.`));
+        setFilesOpen(false);
+        bump();
+        navigateTo(kind, unitId);
+    };
+
+    const handleRenameWorkspaceFile = (unitId: string, nextTitle: string) => {
+        try {
+            runtime.ownerWs.renameUnit(unitId, nextTitle);
+            setNotice(t(`파일 이름을 '${nextTitle}'으로 변경했습니다.`, `Renamed to '${nextTitle}'.`));
+            bump();
+        } catch {
+            // Ignore
+        }
+    };
+
+    const handleDuplicateWorkspaceFile = (kind: AppKind, unitId: string) => {
+        const meta = runtime.ownerWs.getUnitMeta(unitId);
+        if (!meta) return;
+        const copyTitle = `${meta.title} (${t("사본", "Copy")})`;
+        handleCreateWorkspaceFile(kind, copyTitle);
+    };
+
+    const handleDeleteWorkspaceFile = (unitId: string) => {
+        const all = runtime.ownerWs.listUnits();
+        if (all.length <= 1) return;
+        runtime.ownerWs.deleteUnit(unitId);
+        if (route.unitId === unitId) {
+            const fallback = runtime.ownerWs.listUnits()[0];
+            if (fallback) {
+                navigateTo(classifyUnitKind(fallback), fallback.id);
+            }
+        }
+        setNotice(t("파일을 삭제했습니다.", "Deleted file."));
+        bump();
     };
 
     const activeMeta = useMemo(
@@ -1183,7 +1314,9 @@ export function App() {
               ? Sheet
               : route.kind === "board"
                 ? Workflow
-                : Presentation;
+                : route.kind === "form"
+                  ? ClipboardList
+                  : Presentation;
 
     const paletteActions = useMemo(() => {
         const items: Array<{id: string; label: string; hint: string; keywords: string; run: () => void}> = [
@@ -1407,11 +1540,13 @@ export function App() {
                     setNotice("OpenAI Codex MCP 설정 명령을 복사했습니다.");
                 },
             },
+            {id: "open-files", label: t("워크스페이스 파일 매니저 열기 (생성 · 이름변경 · 삭제)", "Open Workspace File Manager (Create · Rename · Delete)"), hint: "⌘O", keywords: "files file manager 파일 생성 삭제 이름변경", run: () => setFilesOpen(true)},
             {id: "nav-doc", label: "Docs 열기 — Q4 제품 전략 보고서", hint: "/doc/doc-q4-plan", keywords: "docs 문서 워드 word", run: () => navigateTo("doc", "doc-q4-plan")},
             {id: "nav-wiki", label: "Wiki 열기 — 팀 지식베이스 (페이지 트리 · 백링크)", hint: "/doc/doc-wiki-home", keywords: "wiki 위키 지식베이스 backlink", run: () => navigateTo("doc", "doc-wiki-home")},
             {id: "nav-sheet", label: "Sheets 열기 — Q4 매출 지표", hint: "/sheet/sheet-q4-rev", keywords: "sheets 시트 엑셀 excel bases kanban timeline", run: () => navigateTo("sheet", "sheet-q4-rev")},
             {id: "nav-slide", label: "Slides 열기 — 임원 보고 덱", hint: "/slide/slide-exec", keywords: "slides 슬라이드 발표 ppt", run: () => navigateTo("slide", "slide-exec")},
             {id: "nav-board", label: "Boards 열기 — Q4 전략 마인드맵", hint: "/board/board-strategy", keywords: "boards 보드 화이트보드 마인드맵 whiteboard mindmap", run: () => navigateTo("board", "board-strategy")},
+            {id: "nav-form", label: "Forms 열기 — 고객 피드백 · 리드 접수", hint: "/form/form-q4-feedback", keywords: "forms 폼 설문 survey response sheet", run: () => navigateTo("form", "form-q4-feedback")},
             {id: "look-space", label: "AI Space 룩으로 전환", hint: "?look=space", keywords: "space 미니멀 ai claude", run: () => switchLook("space")},
             {id: "look-classic", label: "Classic Office 룩으로 전환", hint: "?look=classic", keywords: "classic 전통 리본 office", run: () => switchLook("classic")},
             {id: "open-svg", label: "AI Visual Feedback — SVG 프리뷰 열기", hint: "Headless SVG", keywords: "svg preview 미리보기 visual", run: () => setPreviewOpen(true)},
@@ -1529,17 +1664,35 @@ export function App() {
                         </span>
                         <span className="app-file-title">{activeMeta?.title ?? DEFAULT_ROUTES[route.kind].fileName}</span>
                         <span className="app-ext-chip">.{route.kind}</span>
+                        <button
+                            type="button"
+                            className="preview-pill"
+                            style={{marginLeft: 6, height: 24, padding: "0 8px", fontSize: 11}}
+                            onClick={() => setFilesOpen(true)}
+                            title={t("워크스페이스 파일 관리 (⌘O)", "Workspace Files (⌘O)")}
+                        >
+                            <FolderOpen size={12} />
+                            <span>{t("파일", "Files")} ({runtime.ownerWs.listUnits().length})</span>
+                        </button>
                     </div>
 
                     {launcherOpen && (
                         <>
                             <div className="launcher-backdrop" onClick={() => setLauncherOpen(false)} />
                             <div className="launcher-popover" role="menu">
-                                <div className="launcher-heading">독립 오피스 파일 열기</div>
-                                {(["doc", "sheet", "slide", "board"] as AppKind[]).map(k => {
+                                <div className="launcher-heading">{t("5대 오피스 앱", "Office Apps")}</div>
+                                {(["doc", "sheet", "slide", "board", "form"] as AppKind[]).map(k => {
                                     const item = DEFAULT_ROUTES[k];
                                     const Icon =
-                                        k === "doc" ? FileText : k === "sheet" ? Sheet : k === "board" ? Workflow : Presentation;
+                                        k === "doc"
+                                            ? FileText
+                                            : k === "sheet"
+                                              ? Sheet
+                                              : k === "board"
+                                                ? Workflow
+                                                : k === "form"
+                                                  ? ClipboardList
+                                                  : Presentation;
                                     const href = `${withBase(`/${k}/${encodeURIComponent(item.unitId)}`)}?look=${look}`;
                                     return (
                                         <div key={k} className={`launcher-row ${route.kind === k ? "active" : ""}`}>
@@ -1561,7 +1714,7 @@ export function App() {
                                                 target="_blank"
                                                 rel="noreferrer"
                                                 className="launcher-newtab"
-                                                title="새 브라우저 탭에서 열기"
+                                                title={t("새 브라우저 탭에서 열기", "Open in new tab")}
                                                 onClick={() => setLauncherOpen(false)}
                                             >
                                                 <ExternalLink size={13} />
@@ -1574,14 +1727,31 @@ export function App() {
                                     type="button"
                                     className="launcher-item-main"
                                     style={{width: "100%", padding: "6px 8px", borderRadius: 8}}
+                                    onClick={() => {
+                                        setLauncherOpen(false);
+                                        setFilesOpen(true);
+                                    }}
+                                >
+                                    <span className="app-badge" style={{background: "#27272a"}}>
+                                        <FolderOpen size={12} />
+                                    </span>
+                                    <div style={{textAlign: "left"}}>
+                                        <div style={{fontWeight: 700, fontSize: 12}}>{t("모든 파일 관리 (⌘O)", "Manage All Files (⌘O)")}</div>
+                                        <div style={{fontSize: 11, color: "#64748b"}}>{t("새 파일 생성 · 이름 변경 · 삭제", "Create · Rename · Delete")}</div>
+                                    </div>
+                                </button>
+                                <button
+                                    type="button"
+                                    className="launcher-item-main"
+                                    style={{width: "100%", padding: "6px 8px", borderRadius: 8}}
                                     onClick={navigateToHome}
                                 >
                                     <span className="app-badge" style={{background: "#0f172a"}}>
                                         <Sparkles size={12} />
                                     </span>
                                     <div style={{textAlign: "left"}}>
-                                        <div style={{fontWeight: 700, fontSize: 12}}>BaroCSS Office 홈</div>
-                                        <div style={{fontSize: 11, color: "#64748b"}}>제품 소개 · SDK · MCP 가이드</div>
+                                        <div style={{fontWeight: 700, fontSize: 12}}>BaroCSS Office {t("홈", "Home")}</div>
+                                        <div style={{fontSize: 11, color: "#64748b"}}>{t("제품 소개 · SDK · MCP 가이드", "Overview · SDK · MCP Docs")}</div>
                                     </div>
                                 </button>
                             </div>
@@ -1900,7 +2070,15 @@ export function App() {
             )}
 
             <Suspense fallback={<div className="stage-loading">에디터 모듈을 불러오는 중...</div>}>
-            {route.kind === "board" && activeUnit instanceof DocUnit ? (
+            {route.kind === "form" && activeUnit instanceof DocUnit ? (
+                <FormStage
+                    key={`form-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onOpenSheet={sheetId => navigateTo("sheet", sheetId)}
+                    onMutated={bump}
+                />
+            ) : route.kind === "board" && activeUnit instanceof DocUnit ? (
                 <BoardStage
                     key={`board-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     unit={activeUnit}
@@ -2070,6 +2248,22 @@ export function App() {
                         </div>
                     </div>
                 </div>
+            )}
+            {filesOpen && (
+                <Suspense fallback={null}>
+                    <WorkspaceFilesModal
+                        units={runtime.ownerWs.listUnits()}
+                        activeUnitId={route.unitId}
+                        classifyUnit={classifyUnitKind}
+                        hrefForUnit={(k, id) => `${withBase(`/${k}/${encodeURIComponent(id)}`)}?look=${look}`}
+                        onOpenUnit={(k, id) => navigateTo(k, id)}
+                        onCreateUnit={handleCreateWorkspaceFile}
+                        onRenameUnit={handleRenameWorkspaceFile}
+                        onDuplicateUnit={handleDuplicateWorkspaceFile}
+                        onDeleteUnit={handleDeleteWorkspaceFile}
+                        onClose={() => setFilesOpen(false)}
+                    />
+                </Suspense>
             )}
         </div>
     );

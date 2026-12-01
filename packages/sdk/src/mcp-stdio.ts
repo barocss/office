@@ -288,6 +288,59 @@ const LOCAL_MCP_TOOLS = [
         },
     },
     {
+        name: "form_get",
+        description: "Read a Form definition (fields, targetSheetId) and live response summary from its linked SheetUnit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {unitId: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "form_configure",
+        description: "Create or update a Form (title, description, targetSheetId, fields) linked to a SheetUnit for automatic response collection.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                title: {type: "string"},
+                description: {type: "string"},
+                targetSheetId: {type: "string"},
+                submitLabel: {type: "string"},
+                fields: {
+                    type: "array",
+                    items: {
+                        type: "object",
+                        required: ["id", "label", "type"],
+                        properties: {
+                            id: {type: "string"},
+                            label: {type: "string"},
+                            type: {type: "string", enum: ["text", "textarea", "number", "select", "checkbox", "date", "rating"]},
+                            required: {type: "boolean"},
+                            placeholder: {type: "string"},
+                            options: {type: "array", items: {type: "string"}},
+                        },
+                    },
+                },
+            },
+        },
+    },
+    {
+        name: "form_submit_response",
+        description: "Submit a structured response to a Form, appending a new row into its linked SheetUnit and syncing cross-unit bindings.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "answers"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                answers: {type: "object"},
+            },
+        },
+    },
+    {
         name: "office_list_plugins",
         description: "List registered OfficeSDK plugins, custom formulas, lint rules, and custom plugin tools.",
         inputSchema: {type: "object", properties: {}},
@@ -951,6 +1004,41 @@ export class OfficeStdioMcpHandler {
             const movedCount = targetSdk.board(unitId).autoLayout();
             if (!wtId) this.persist();
             return {unitId, worktreeId: wtId || undefined, movedCount};
+        }
+
+        if (name === "form_get") {
+            const form = targetSdk.form(unitId);
+            return {
+                unitId,
+                spec: form.getSpec(),
+                summary: form.getSummary(),
+                responses: form.listResponses(),
+            };
+        }
+
+        if (name === "form_configure") {
+            const form = targetSdk.form(unitId);
+            const spec = form.setSpec({
+                ...(typeof args.title === "string" ? {title: args.title} : {}),
+                ...(typeof args.description === "string" ? {description: args.description} : {}),
+                ...(typeof args.targetSheetId === "string" ? {targetSheetId: args.targetSheetId} : {}),
+                ...(typeof args.submitLabel === "string" ? {submitLabel: args.submitLabel} : {}),
+                ...(Array.isArray(args.fields) ? {fields: args.fields as never} : {}),
+            });
+            form.ensureTargetSheet();
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, spec};
+        }
+
+        if (name === "form_submit_response") {
+            const form = targetSdk.form(unitId);
+            const answers = (args.answers && typeof args.answers === "object" ? args.answers : {}) as Record<
+                string,
+                string | number | boolean | null
+            >;
+            const result = form.submitResponse(answers);
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, ...result};
         }
 
         if (name === "office_list_plugins") {

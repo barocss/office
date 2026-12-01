@@ -13,7 +13,7 @@ import {
     Search,
     X,
 } from "lucide-react";
-import {DOC_GROUPS, DOC_PAGES, findDocPage} from "./docs-data.ts";
+import {findDocPage, getDocGroups, getDocPages} from "./docs-data.ts";
 import type {DocCodeBlock, DocCodeTab, DocEditorTarget} from "./docs-data.ts";
 import {DocsDiagram, DocsInteractiveWidget, renderHighlightedCode, renderRichText} from "./DocsVisuals.tsx";
 import {useLocale} from "../lib/i18n.ts";
@@ -33,6 +33,7 @@ const EDITOR_LABELS: Record<DocEditorTarget, {ko: string; en: string}> = {
     sheet: {ko: "Sheets 에디터에서 체험", en: "Open in Sheets"},
     slide: {ko: "Slides 에디터에서 체험", en: "Open in Slides"},
     board: {ko: "Boards 캔버스에서 체험", en: "Open in Boards"},
+    form: {ko: "Forms 빌더에서 체험", en: "Open in Forms"},
 };
 
 function BrandMark() {
@@ -142,10 +143,12 @@ export default function DocsSite({
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
     const [activeSectionId, setActiveSectionId] = useState<string>("");
 
-    const page = useMemo(() => findDocPage(slug), [slug]);
-    const pageIndex = useMemo(() => DOC_PAGES.findIndex(p => p.slug === page.slug), [page.slug]);
-    const prevPage = pageIndex > 0 ? DOC_PAGES[pageIndex - 1] : null;
-    const nextPage = pageIndex >= 0 && pageIndex < DOC_PAGES.length - 1 ? DOC_PAGES[pageIndex + 1] : null;
+    const docGroups = useMemo(() => getDocGroups(locale), [locale]);
+    const docPages = useMemo(() => getDocPages(locale), [locale]);
+    const page = useMemo(() => findDocPage(slug, locale), [slug, locale]);
+    const pageIndex = useMemo(() => docPages.findIndex(p => p.slug === page.slug), [docPages, page.slug]);
+    const prevPage = pageIndex > 0 ? docPages[pageIndex - 1] : null;
+    const nextPage = pageIndex >= 0 && pageIndex < docPages.length - 1 ? docPages[pageIndex + 1] : null;
 
     useEffect(() => {
         document.title = `${page.title} — BaroCSS Office Docs`;
@@ -174,7 +177,7 @@ export default function DocsSite({
 
     const searchIndex = useMemo(() => {
         const entries: Array<{slug: string; anchor?: string; title: string; group: string; snippet: string}> = [];
-        for (const p of DOC_PAGES) {
+        for (const p of docPages) {
             entries.push({slug: p.slug, title: p.title, group: p.group, snippet: p.description});
             for (const s of p.sections) {
                 entries.push({
@@ -192,7 +195,7 @@ export default function DocsSite({
             }
         }
         return entries;
-    }, []);
+    }, [docPages]);
 
     const modalResults = useMemo(() => {
         const q = modalQuery.trim().toLowerCase();
@@ -224,8 +227,8 @@ export default function DocsSite({
 
     const filteredPages = useMemo(() => {
         const q = query.trim().toLowerCase();
-        if (!q) return DOC_PAGES;
-        return DOC_PAGES.filter(p => {
+        if (!q) return docPages;
+        return docPages.filter(p => {
             const hay = [
                 p.title,
                 p.description,
@@ -240,7 +243,7 @@ export default function DocsSite({
                 .toLowerCase();
             return hay.includes(q);
         });
-    }, [query]);
+    }, [query, docPages]);
 
     const handleCopy = (key: string, text: string) => {
         if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
@@ -272,28 +275,28 @@ export default function DocsSite({
                         </button>
                         <button
                             type="button"
-                            className={`docs-nav-btn ${page.group === "시작하기" ? "active" : ""}`}
+                            className={`docs-nav-btn ${page.slug === "getting-started" || page.slug === "concepts" ? "active" : ""}`}
                             onClick={() => goPage("getting-started")}
                         >
                             {t("시작하기", "Get Started")}
                         </button>
                         <button
                             type="button"
-                            className={`docs-nav-btn ${page.group === "에디터 가이드" ? "active" : ""}`}
+                            className={`docs-nav-btn ${page.slug.startsWith("editors/") ? "active" : ""}`}
                             onClick={() => goPage("editors/docs")}
                         >
                             {t("에디터", "Editors")}
                         </button>
                         <button
                             type="button"
-                            className={`docs-nav-btn ${page.group === "AI 에이전트 & MCP" ? "active" : ""}`}
+                            className={`docs-nav-btn ${page.slug.startsWith("ai/") ? "active" : ""}`}
                             onClick={() => goPage("ai/mcp")}
                         >
                             AI &amp; MCP
                         </button>
                         <button
                             type="button"
-                            className={`docs-nav-btn ${page.group === "SDK & 확장" ? "active" : ""}`}
+                            className={`docs-nav-btn ${page.slug.startsWith("sdk/") ? "active" : ""}`}
                             onClick={() => goPage("sdk/facade")}
                         >
                             SDK
@@ -358,7 +361,7 @@ export default function DocsSite({
                     </div>
 
                     <div className="docs-sidebar-groups">
-                        {DOC_GROUPS.map(group => {
+                        {docGroups.map(group => {
                             const items = filteredPages.filter(p => p.group === group);
                             if (items.length === 0) return null;
                             return (
@@ -399,7 +402,7 @@ export default function DocsSite({
                     <header className="docs-article-header">
                         <div className="docs-article-meta">
                             <span className="docs-badge-pill">{page.badge}</span>
-                            <span className="docs-version-tag">v1.1.0</span>
+                            <span className="docs-version-tag">v1.2.0</span>
                         </div>
                         <h1>{page.title}</h1>
                         <p>{renderRichText(page.description)}</p>
@@ -498,9 +501,9 @@ export default function DocsSite({
                                         <table className="docs-shortcut-table">
                                             <thead>
                                                 <tr>
-                                                    <th>입력 / 단축키</th>
-                                                    <th>동작</th>
-                                                    <th>적용 위치</th>
+                                                    <th>{t("입력 / 단축키", "Input / Shortcut")}</th>
+                                                    <th>{t("동작", "Action")}</th>
+                                                    <th>{t("적용 위치", "Context")}</th>
                                                 </tr>
                                             </thead>
                                             <tbody>

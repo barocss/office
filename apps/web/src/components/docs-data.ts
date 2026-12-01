@@ -1,7 +1,10 @@
+import type {AppLocale} from "../lib/i18n.ts";
+import {DOC_GROUPS_EN, DOC_PAGES_EN} from "./docs-data-en.ts";
+
 export type DocsDiagramId = "architecture" | "sync-isolation" | "binding-flow" | "mcp-topology" | "package-graph";
 export type DocsInteractiveId = "unit-inspector" | "binding-sandbox";
 
-export type DocEditorTarget = "doc" | "sheet" | "slide" | "board";
+export type DocEditorTarget = "doc" | "sheet" | "slide" | "board" | "form";
 
 export interface DocCodeBlock {
     title?: string;
@@ -512,11 +515,76 @@ await slide.importPptxBytes(pptxBytes, { replace: true });`,
         ],
     },
     {
+        slug: "editors/forms",
+        group: "에디터 가이드",
+        badge: "Editor · Data Collection",
+        title: "Forms 입력 폼",
+        description: "설문·리드·요청 접수 폼을 구성하고, 제출된 응답을 연결된 SheetUnit에 실시간 적재해 Docs·Slides 수치까지 자동 갱신합니다.",
+        editorTarget: "form",
+        sections: [
+            {
+                id: "form-lifecycle",
+                heading: "수집 → 시트 적재 → 보고서 연동 흐름",
+                paragraphs: [
+                    "`FormFacade`는 버전 관리되는 `FormSpec`을 `DocUnit`에 저장하고 대상 시트(`targetSheetId`)와 연결합니다. 응답이 제출되면 필수 입력을 검증한 뒤 시트의 다음 행에 타임스탬프와 값을 기록하고, `syncBindings()`를 자동 호출해 연결된 문서와 슬라이드 KPI를 함께 갱신합니다.",
+                ],
+                cards: [
+                    {
+                        label: "FIELD TYPES",
+                        title: "7종 구조화 입력 필드",
+                        meta: "text · select · rating · date",
+                        body: "`text`, `textarea`, `number`, `select`, `checkbox`, `date`, `rating`(1-5) 타입과 필수 입력 검증을 지원합니다.",
+                    },
+                    {
+                        label: "SHEET SYNC",
+                        title: "시트 헤더 자동 생성 및 행 추가",
+                        meta: "ensureTargetSheet()",
+                        body: "대상 시트 1행에 헤더를 자동 유지하고 숫자·별점 값을 숫자 타입으로 저장해 즉시 `=AVERAGE()`·피벗 집계에 활용합니다.",
+                    },
+                    {
+                        label: "ANALYTICS",
+                        title: "실시간 응답 요약",
+                        meta: "form.getSummary()",
+                        body: "총 응답 수, 평균 별점·수치 합계, 선택 항목별 빈도를 시트 원본에서 직접 계산해 표시합니다.",
+                    },
+                    {
+                        label: "AI & MCP",
+                        title: "Forms 전용 MCP 도구 3종",
+                        meta: "form_configure · form_submit_response",
+                        body: "Claude와 Codex가 설문 폼을 생성하고 시트와 연결하거나 구조화된 응답을 직접 적재할 수 있습니다.",
+                    },
+                ],
+            },
+            {
+                id: "form-sdk-code",
+                heading: "SDK 폼 구성 및 응답 제출",
+                code: {
+                    title: "form-to-sheet.ts",
+                    lang: "typescript",
+                    body: `const form = office.form("form-csat");
+
+form.setSpec({
+  title: "고객 피드백 접수",
+  targetSheetId: "sheet-csat",
+  fields: [
+    { id: "company", label: "회사명", type: "text", required: true },
+    { id: "score", label: "만족도", type: "rating", required: true },
+  ],
+});
+
+// sheet-csat 다음 행에 자동 기록 후 연결된 Docs/Slides 바인딩 갱신
+const res = form.submitResponse({ company: "Acme Corp", score: 5 });
+console.log(res.rowIndex, form.getSummary().fieldStats);`,
+                },
+            },
+        ],
+    },
+    {
         slug: "ai/mcp",
         group: "AI 에이전트 & MCP",
         badge: "Protocol · MCP 2025",
         title: "Claude · Codex MCP 연동",
-        description: "33개 도구, 4종 실시간 Resources, 5종 정형 Prompts를 Stdio 또는 HTTP JSON-RPC 2.0으로 노출합니다.",
+        description: "36개 도구, 4종 실시간 Resources, 5종 정형 Prompts를 Stdio 또는 HTTP JSON-RPC 2.0으로 노출합니다.",
         sections: [
             {
                 id: "mcp-architecture",
@@ -565,6 +633,7 @@ PORT=5420 npm run dev:server`,
                         ["Bases Tracker", "`bases_list_records`, `bases_update_record`", "시트 행을 스키마화된 레코드로 조회하고 상태·담당자·일정 원자적 갱신"],
                         ["Docs & Sheets", "`doc_read`, `doc_append_section`, `doc_replace_text`, `sheet_read_range`, `sheet_set_range`, `sheet_set_validation`, `office_pivot`", "문서 구조 편집, 64개 수식 계산, 데이터 유효성 검사 및 피벗 집계"],
                         ["Slides & Boards", "`slide_add_table`, `slide_add_chart`, `slide_autofix`, `board_add_sticky`, `board_add_mindmap_node`, `board_connect`, `board_auto_layout`", "슬라이드 표·차트 삽입, 겹침 자동 보정, 보드·마인드맵 트리 배치"],
+                        ["Forms", "`form_get`, `form_configure`, `form_submit_response`", "입력 폼 스키마 구성, 연결된 시트 응답 행 추가 및 바인딩 자동 갱신"],
                         ["Safety & Visual", "`worktree_create`, `worktree_merge`, `office_sync_bindings`, `office_lint`, `office_render_preview`, `office_list_plugins`", "격리 초안 병합, 바인딩 동기화, Lint 진단, 헤드리스 SVG 스냅샷"],
                         ["MCP Resources", "`office://workspace/context`, `office://wiki/graph`, `office://bases/<id>`, `office://unit/<id>`", "클라이언트 채팅창에서 `@` 멘션으로 직접 첨부하는 읽기 전용 리소스"],
                         ["MCP Prompts", "`office-weekly-report`, `office-audit-sheet`, `office-sprint-plan`, `office-wiki-organize`, `office-mindmap-roadmap`", "클라이언트 슬래시 메뉴에서 즉시 실행하는 5종 멀티스텝 프롬프트"],
@@ -849,7 +918,7 @@ const office = createOffice(ws).use(financePlugin);`,
     {
         slug: "sdk/packages",
         group: "SDK & 확장",
-        badge: "npm · v1.1.0",
+        badge: "npm · v1.2.0",
         title: "패키지 구성",
         description: "모노레포를 구성하는 7개 `@barocss/office-*` 패키지의 계층형 의존 구조와 개별 설치 기준.",
         sections: [
@@ -863,17 +932,17 @@ const office = createOffice(ws).use(financePlugin);`,
             },
             {
                 id: "package-matrix",
-                heading: "배포 패키지 목록 (v1.1.0)",
+                heading: "배포 패키지 목록 (v1.2.0)",
                 table: {
                     headers: ["패키지", "버전", "책임 범위"],
                     rows: [
-                        ["`@barocss/office-sdk`", "1.1.0", "통합 Facade, Worktree, Live Bindings, Wiki, Bases, Plugin API, 33-Tool MCP CLI"],
-                        ["`@barocss/office-core`", "1.1.0", "`Workspace`, `DocUnit`, `SheetUnit`, Local/HTTP/SSE 동기화 어댑터"],
-                        ["`@barocss/office-schemas`", "1.1.0", "Docs, Sheets(`border`/`wrapText`), Slides/Boards(`frame`/`freehand`/`connector`) 스키마"],
-                        ["`@barocss/office-doc`", "1.1.0", "문서 연산, 마크다운 입력 규칙, `[[` 위키 자동완성, A4 분할, Track Changes, DOCX I/O"],
-                        ["`@barocss/office-sheet`", "1.1.0", "64개 AST 수식 엔진, 1,000×52 가상 그리드, Bases 3중 뷰, 피벗, XLSX I/O"],
-                        ["`@barocss/office-slide`", "1.1.0", "슬라이드/보드 모델, 표·차트·자석 연결선, OpenXML PPTX 양방향 입출력"],
-                        ["`@barocss/office-ai-harness`", "1.1.0", "AI 수정 제안 미리보기, 승인 워크플로, LLM Tool Loop 실행기"],
+                        ["`@barocss/office-sdk`", "1.2.0", "통합 Facade(Docs/Sheets/Slides/Boards/Forms), Worktree, Bindings, Wiki, Bases, Plugin API, 36-Tool MCP CLI"],
+                        ["`@barocss/office-core`", "1.2.0", "`Workspace`, `DocUnit`, `SheetUnit`, Local/HTTP/SSE 동기화 어댑터"],
+                        ["`@barocss/office-schemas`", "1.2.0", "Docs, Sheets(`border`/`wrapText`), Slides/Boards(`frame`/`freehand`/`connector`) 스키마"],
+                        ["`@barocss/office-doc`", "1.2.0", "문서 연산, 마크다운 입력 규칙, `[[` 위키 자동완성, A4 분할, Track Changes, DOCX I/O"],
+                        ["`@barocss/office-sheet`", "1.2.0", "64개 AST 수식 엔진, 1,000×52 가상 그리드, Bases 3중 뷰, 피벗, XLSX I/O"],
+                        ["`@barocss/office-slide`", "1.2.0", "슬라이드/보드 모델, 표·차트·자석 연결선, OpenXML PPTX 양방향 입출력"],
+                        ["`@barocss/office-ai-harness`", "1.2.0", "AI 수정 제안 미리보기, 승인 워크플로, LLM Tool Loop 실행기"],
                     ],
                 },
             },
@@ -881,7 +950,16 @@ const office = createOffice(ws).use(financePlugin);`,
     },
 ];
 
-export function findDocPage(slug: string): DocPage {
+export function getDocGroups(locale: AppLocale = "ko"): readonly string[] {
+    return locale === "en" ? DOC_GROUPS_EN : DOC_GROUPS;
+}
+
+export function getDocPages(locale: AppLocale = "ko"): DocPage[] {
+    return locale === "en" ? DOC_PAGES_EN : DOC_PAGES;
+}
+
+export function findDocPage(slug: string, locale: AppLocale = "ko"): DocPage {
     const clean = slug.replace(/^\/+|\/+$/g, "");
-    return DOC_PAGES.find(p => p.slug === clean) ?? DOC_PAGES[0];
+    const list = getDocPages(locale);
+    return list.find(p => p.slug === clean) ?? list[0];
 }

@@ -7,6 +7,16 @@ export {
 } from "./binding.js";
 export type {BindingSyncReport, LiveBindingEntry} from "./binding.js";
 export {BoardFacade, DocFacade, OfficeSDK, SheetFacade, SheetRangeFacade, SlideFacade, createOffice} from "./facade.js";
+export {FORM_SPEC_PREFIX, FormFacade} from "./form.js";
+export type {
+    FormField,
+    FormFieldStat,
+    FormFieldType,
+    FormResponseEntry,
+    FormSpec,
+    FormSubmitResult,
+    FormSummaryReport,
+} from "./form.js";
 export {generateDeckFromDoc, searchWorkspace, summarizeWorkspace} from "./intelligence.js";
 export type {
     GenerateDeckFromDocOptions,
