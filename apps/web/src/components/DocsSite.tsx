@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from "react";
+import {useEffect, useMemo, useRef, useState} from "react";
 import {
     AlertTriangle,
     ArrowLeft,
@@ -11,10 +11,11 @@ import {
     Info,
     Lightbulb,
     Search,
+    X,
 } from "lucide-react";
 import {DOC_GROUPS, DOC_PAGES, findDocPage} from "./docs-data.ts";
 import type {DocCodeBlock, DocCodeTab, DocEditorTarget} from "./docs-data.ts";
-import {DocsDiagram, renderHighlightedCode, renderRichText} from "./DocsVisuals.tsx";
+import {DocsDiagram, DocsInteractiveWidget, renderHighlightedCode, renderRichText} from "./DocsVisuals.tsx";
 import {useLocale} from "../lib/i18n.ts";
 
 interface DocsSiteProps {
@@ -134,6 +135,10 @@ export default function DocsSite({
 }: DocsSiteProps) {
     const {locale, toggleLocale, t} = useLocale();
     const [query, setQuery] = useState("");
+    const [searchModalOpen, setSearchModalOpen] = useState(false);
+    const [modalQuery, setModalQuery] = useState("");
+    const [modalIdx, setModalIdx] = useState(0);
+    const modalInputRef = useRef<HTMLInputElement | null>(null);
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
     const [activeSectionId, setActiveSectionId] = useState<string>("");
 
@@ -141,6 +146,61 @@ export default function DocsSite({
     const pageIndex = useMemo(() => DOC_PAGES.findIndex(p => p.slug === page.slug), [page.slug]);
     const prevPage = pageIndex > 0 ? DOC_PAGES[pageIndex - 1] : null;
     const nextPage = pageIndex >= 0 && pageIndex < DOC_PAGES.length - 1 ? DOC_PAGES[pageIndex + 1] : null;
+
+    useEffect(() => {
+        document.title = `${page.title} — BaroCSS Office Docs`;
+    }, [page.title]);
+
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+                e.preventDefault();
+                setSearchModalOpen(prev => {
+                    const next = !prev;
+                    if (next) {
+                        setModalQuery("");
+                        setModalIdx(0);
+                        setTimeout(() => modalInputRef.current?.focus(), 0);
+                    }
+                    return next;
+                });
+            } else if (e.key === "Escape" && searchModalOpen) {
+                setSearchModalOpen(false);
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [searchModalOpen]);
+
+    const searchIndex = useMemo(() => {
+        const entries: Array<{slug: string; anchor?: string; title: string; group: string; snippet: string}> = [];
+        for (const p of DOC_PAGES) {
+            entries.push({slug: p.slug, title: p.title, group: p.group, snippet: p.description});
+            for (const s of p.sections) {
+                entries.push({
+                    slug: p.slug,
+                    anchor: s.id,
+                    title: `${p.title} › ${s.heading}`,
+                    group: p.group,
+                    snippet:
+                        s.paragraphs?.[0] ??
+                        s.cards?.[0]?.body ??
+                        s.api?.[0]?.signature ??
+                        s.steps?.[0]?.body ??
+                        p.description,
+                });
+            }
+        }
+        return entries;
+    }, []);
+
+    const modalResults = useMemo(() => {
+        const q = modalQuery.trim().toLowerCase();
+        if (!q) return searchIndex.filter(e => !e.anchor).slice(0, 8);
+        return searchIndex
+            .filter(e => `${e.title} ${e.group} ${e.snippet}`.toLowerCase().includes(q))
+            .slice(0, 10);
+    }, [modalQuery, searchIndex]);
 
     // Scrollspy for right-rail TOC
     useEffect(() => {
@@ -282,6 +342,19 @@ export default function DocsSite({
                             placeholder={t("문서·API 검색...", "Filter docs & API...")}
                             aria-label="문서 필터링"
                         />
+                        <button
+                            type="button"
+                            className="docs-search-kbd-btn"
+                            onClick={() => {
+                                setSearchModalOpen(true);
+                                setModalQuery("");
+                                setModalIdx(0);
+                                setTimeout(() => modalInputRef.current?.focus(), 0);
+                            }}
+                            title={t("빠른 문서 검색 열기 (⌘K)", "Quick search (⌘K)")}
+                        >
+                            ⌘K
+                        </button>
                     </div>
 
                     <div className="docs-sidebar-groups">
@@ -359,6 +432,8 @@ export default function DocsSite({
                                 ))}
 
                                 {sec.diagram && <DocsDiagram id={sec.diagram.id} caption={sec.diagram.caption} />}
+
+                                {sec.interactive && <DocsInteractiveWidget id={sec.interactive} />}
 
                                 {sec.steps && (
                                     <ol className="docs-steps">
@@ -560,6 +635,73 @@ export default function DocsSite({
                     </ul>
                 </aside>
             </div>
+
+            {searchModalOpen && (
+                <div className="docs-search-backdrop" onClick={() => setSearchModalOpen(false)}>
+                    <div className="docs-search-modal" onClick={e => e.stopPropagation()} role="dialog" aria-label="문서 빠른 검색">
+                        <div className="docs-search-modal-head">
+                            <Search size={15} color="#71717a" />
+                            <input
+                                ref={modalInputRef}
+                                type="search"
+                                value={modalQuery}
+                                onChange={e => {
+                                    setModalQuery(e.target.value);
+                                    setModalIdx(0);
+                                }}
+                                onKeyDown={e => {
+                                    if (e.key === "ArrowDown") {
+                                        e.preventDefault();
+                                        setModalIdx(i => Math.min(modalResults.length - 1, i + 1));
+                                    } else if (e.key === "ArrowUp") {
+                                        e.preventDefault();
+                                        setModalIdx(i => Math.max(0, i - 1));
+                                    } else if (e.key === "Enter" && modalResults[modalIdx]) {
+                                        e.preventDefault();
+                                        const hit = modalResults[modalIdx];
+                                        goPage(hit.slug);
+                                        setSearchModalOpen(false);
+                                        if (hit.anchor) {
+                                            setTimeout(() => document.getElementById(hit.anchor!)?.scrollIntoView({behavior: "smooth"}), 40);
+                                        }
+                                    }
+                                }}
+                                placeholder={t("페이지, API 메서드, MCP 도구 검색...", "Search docs, API methods, MCP tools...")}
+                            />
+                            <button type="button" className="docs-search-close" onClick={() => setSearchModalOpen(false)}>
+                                <X size={14} />
+                            </button>
+                        </div>
+                        <div className="docs-search-results">
+                            {modalResults.length === 0 ? (
+                                <div className="docs-search-empty">{t("검색 결과가 없습니다.", "No matching entries.")}</div>
+                            ) : (
+                                modalResults.map((hit, idx) => (
+                                    <button
+                                        key={`${hit.slug}#${hit.anchor ?? "top"}`}
+                                        type="button"
+                                        className={`docs-search-hit ${idx === modalIdx ? "active" : ""}`}
+                                        onMouseEnter={() => setModalIdx(idx)}
+                                        onClick={() => {
+                                            goPage(hit.slug);
+                                            setSearchModalOpen(false);
+                                            if (hit.anchor) {
+                                                setTimeout(() => document.getElementById(hit.anchor!)?.scrollIntoView({behavior: "smooth"}), 40);
+                                            }
+                                        }}
+                                    >
+                                        <div className="docs-search-hit-top">
+                                            <strong>{hit.title}</strong>
+                                            <span>{hit.group}</span>
+                                        </div>
+                                        <p>{hit.snippet.replace(/`|\*\*|\[kbd:|\]/g, "")}</p>
+                                    </button>
+                                ))
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

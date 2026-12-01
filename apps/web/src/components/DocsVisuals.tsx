@@ -1,5 +1,6 @@
+import {useState} from "react";
 import type {ReactNode} from "react";
-import type {DocsDiagramId} from "./docs-data.ts";
+import type {DocsDiagramId, DocsInteractiveId} from "./docs-data.ts";
 
 /**
  * Monochrome Swiss-minimal architectural SVG diagrams for technical documentation.
@@ -448,4 +449,176 @@ export function renderHighlightedCode(code: string, lang: string): ReactNode {
             </span>
         );
     });
+}
+
+const UNIT_SCHEMAS: Record<
+    "doc" | "sheet" | "slide" | "board",
+    {label: string; pkg: string; snippet: string; wire: string}
+> = {
+    doc: {
+        label: "DocUnit",
+        pkg: "@barocss/office-doc",
+        snippet: `office.doc("doc-q4").appendSection({
+  heading: "Q4 요약",
+  body: "총 매출: {{sheet-q4!B5:currency}}",
+});`,
+        wire: `{
+  "unitId": "doc-q4",
+  "kind": "doc",
+  "revision": 14,
+  "blocks": [
+    { "type": "heading2", "runs": [{ "text": "Q4 요약" }] },
+    { "type": "paragraph", "runs": [{ "text": "총 매출: {{sheet-q4!B5:currency => ₩145,000,000}}" }] }
+  ]
+}`,
+    },
+    sheet: {
+        label: "SheetUnit",
+        pkg: "@barocss/office-sheet",
+        snippet: `office.sheet("sheet-q4").setCell("B5", "=SUM(B2:B4)", {
+  numberFormat: "currency",
+  border: "top-bottom",
+});`,
+        wire: `{
+  "unitId": "sheet-q4",
+  "kind": "sheet",
+  "grid": { "rows": 1000, "cols": 52 },
+  "cells": {
+    "4:1": { "formula": "=SUM(B2:B4)", "evaluated": 145000000, "numberFormat": "currency", "border": "top-bottom" }
+  }
+}`,
+    },
+    slide: {
+        label: "SlideUnit",
+        pkg: "@barocss/office-slide",
+        snippet: `office.slide("slide-exec").addChart(0, {
+  kind: "bar",
+  title: "Q4 Revenue",
+  series: [{ label: "Docs", value: 48 }, { label: "Sync", value: 62 }],
+});`,
+        wire: `{
+  "unitId": "slide-exec",
+  "kind": "slide",
+  "theme": "clean-paper",
+  "slides": [
+    { "id": "s-1", "notes": "Q4 핵심 실적 발표", "objects": [{ "type": "chart", "kind": "bar", "x": 80, "y": 140 }] }
+  ]
+}`,
+    },
+    board: {
+        label: "BoardUnit",
+        pkg: "@barocss/office-slide",
+        snippet: `const board = office.board("board-q4");
+const root = board.addMindmapNode({ label: "2026 Roadmap" });
+board.addMindmapNode({ label: "MCP Tools", parentId: root.id });
+board.autoLayout();`,
+        wire: `{
+  "unitId": "board-q4",
+  "kind": "doc",
+  "mode": "board",
+  "nodes": [
+    { "id": "n-1", "shape": "mindmap", "label": "2026 Roadmap", "x": 120, "y": 180 },
+    { "id": "n-2", "shape": "mindmap", "label": "MCP Tools", "x": 380, "y": 180 }
+  ],
+  "edges": [{ "from": "n-1", "to": "n-2", "style": "curved" }]
+}`,
+    },
+};
+
+function UnitInspectorWidget() {
+    const [kind, setKind] = useState<"doc" | "sheet" | "slide" | "board">("doc");
+    const active = UNIT_SCHEMAS[kind];
+
+    return (
+        <div className="docs-widget">
+            <div className="docs-widget-bar">
+                <div className="docs-widget-tabs" role="tablist">
+                    {(["doc", "sheet", "slide", "board"] as const).map(k => (
+                        <button
+                            key={k}
+                            type="button"
+                            role="tab"
+                            aria-selected={kind === k}
+                            className={`docs-widget-tab ${kind === k ? "active" : ""}`}
+                            onClick={() => setKind(k)}
+                        >
+                            {UNIT_SCHEMAS[k].label}
+                        </button>
+                    ))}
+                </div>
+                <code className="docs-widget-pkg">{active.pkg}</code>
+            </div>
+            <div className="docs-widget-split">
+                <div className="docs-widget-pane">
+                    <div className="docs-widget-pane-label">SDK Mutation</div>
+                    <pre className="docs-widget-pre">
+                        <code>{renderHighlightedCode(active.snippet, "typescript")}</code>
+                    </pre>
+                </div>
+                <div className="docs-widget-pane">
+                    <div className="docs-widget-pane-label">CRDT Wire Snapshot (JSON)</div>
+                    <pre className="docs-widget-pre">
+                        <code>{renderHighlightedCode(active.wire, "json")}</code>
+                    </pre>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function BindingSandboxWidget() {
+    const [b2, setB2] = useState(48_000_000);
+    const [syncedTotal, setSyncedTotal] = useState(145_000_000);
+    const liveTotal = b2 + 35_000_000 + 62_000_000;
+    const isStale = liveTotal !== syncedTotal;
+
+    return (
+        <div className="docs-widget">
+            <div className="docs-widget-bar">
+                <span className="docs-widget-title">Interactive Binding State</span>
+                <span className={`docs-widget-status ${isStale ? "stale" : "ok"}`}>
+                    {isStale ? "staleCount: 1 (sync required)" : "staleCount: 0 (in sync)"}
+                </span>
+            </div>
+            <div className="docs-widget-binding-body">
+                <div className="docs-widget-ctrl">
+                    <label htmlFor="docs-b2-slider">
+                        <code>sheet-q4-rev!B2</code>
+                        <strong>₩{b2.toLocaleString("ko-KR")}</strong>
+                    </label>
+                    <input
+                        id="docs-b2-slider"
+                        type="range"
+                        min={30_000_000}
+                        max={90_000_000}
+                        step={2_000_000}
+                        value={b2}
+                        onChange={e => setB2(Number(e.target.value))}
+                        className="site-demo-slider"
+                    />
+                    <div className="docs-widget-eval-row">
+                        <span><code>B5 =SUM(B2:B4)</code> → <strong>₩{liveTotal.toLocaleString("ko-KR")}</strong></span>
+                        <button
+                            type="button"
+                            className={`site-btn-primary docs-widget-sync-btn ${isStale ? "" : "muted"}`}
+                            onClick={() => setSyncedTotal(liveTotal)}
+                            disabled={!isStale}
+                        >
+                            office.syncBindings()
+                        </button>
+                    </div>
+                </div>
+                <div className="docs-widget-token-out">
+                    <div className="docs-widget-pane-label">Docs Serialized Token</div>
+                    <code>{`{{sheet-q4-rev!B5:currency => ₩${syncedTotal.toLocaleString("ko-KR")}}}`}</code>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+export function DocsInteractiveWidget({id}: {id: DocsInteractiveId}) {
+    if (id === "unit-inspector") return <UnitInspectorWidget />;
+    if (id === "binding-sandbox") return <BindingSandboxWidget />;
+    return null;
 }

@@ -1,4 +1,5 @@
 export type DocsDiagramId = "architecture" | "sync-isolation" | "binding-flow" | "mcp-topology" | "package-graph";
+export type DocsInteractiveId = "unit-inspector" | "binding-sandbox";
 
 export type DocEditorTarget = "doc" | "sheet" | "slide" | "board";
 
@@ -47,6 +48,7 @@ export interface DocSectionBlock {
         id: DocsDiagramId;
         caption?: string;
     };
+    interactive?: DocsInteractiveId;
     cards?: DocSpecCard[];
     steps?: DocStepItem[];
     api?: DocApiItem[];
@@ -233,6 +235,7 @@ docker compose up -d`,
             {
                 id: "unit-matrix",
                 heading: "유닛 종류별 데이터 모델과 I/O 규격",
+                interactive: "unit-inspector",
                 table: {
                     headers: ["유닛", "코어 모델", "렌더링 / 뷰", "양방향 I/O 포맷"],
                     rows: [
@@ -824,6 +827,7 @@ const office = createOffice(ws).use(financePlugin);`,
                     id: "binding-flow",
                     caption: "Sheets 원본 셀 평가 → syncBindings() → Docs 인라인 칩 및 Slides KPI 자동 갱신",
                 },
+                interactive: "binding-sandbox",
                 code: {
                     title: "Binding Token Grammar",
                     lang: "text",

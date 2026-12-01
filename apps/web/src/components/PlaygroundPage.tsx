@@ -1,8 +1,10 @@
 import {useMemo, useState} from "react";
-import {ArrowRight, ArrowUpRight, Play, RotateCcw} from "lucide-react";
+import {ArrowRight, ArrowUpRight, Globe, Play, RotateCcw} from "lucide-react";
 import {Workspace} from "@barocss/office-core";
 import {createOffice, createOfficeWorktree} from "@barocss/office-sdk";
 import type {OfficePlugin, WorkspaceLintReport} from "@barocss/office-sdk";
+import {renderHighlightedCode} from "./DocsVisuals.tsx";
+import {useLocale} from "../lib/i18n.ts";
 
 type PresetId = "formula-sync" | "worktree-pr" | "plugin-api" | "board-mindmap";
 type OutputTab = "svg" | "json" | "lint";
@@ -326,6 +328,7 @@ export default function PlaygroundPage({
     onNavigateHome,
     onLaunchEditor,
 }: PlaygroundPageProps) {
+    const {locale, toggleLocale, t} = useLocale();
     const [presetId, setPresetId] = useState<PresetId>("board-mindmap");
     const [params, setParams] = useState<Record<PresetId, number>>({
         "formula-sync": 55_000_000,
@@ -354,18 +357,27 @@ export default function PlaygroundPage({
                         <span className="site-version-pill">Playground</span>
                     </button>
                     <nav className="site-nav-links" aria-label="사이트 탐색">
-                        <button type="button" className="docs-nav-btn" onClick={onNavigateHome}>홈</button>
-                        <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>문서</button>
-                        <button type="button" className="docs-nav-btn" onClick={onOpenShowcase}>템플릿</button>
-                        <button type="button" className="docs-nav-btn active">플레이그라운드</button>
-                        <button type="button" className="docs-nav-btn" onClick={onOpenChangelog}>변경 이력</button>
+                        <button type="button" className="docs-nav-btn" onClick={onNavigateHome}>{t("홈", "Home")}</button>
+                        <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>{t("문서", "Docs")}</button>
+                        <button type="button" className="docs-nav-btn" onClick={onOpenShowcase}>{t("템플릿", "Templates")}</button>
+                        <button type="button" className="docs-nav-btn active">{t("플레이그라운드", "Playground")}</button>
+                        <button type="button" className="docs-nav-btn" onClick={onOpenChangelog}>{t("변경 이력", "Changelog")}</button>
                         <a href="https://github.com/barocss/office" target="_blank" rel="noreferrer">
                             GitHub <ArrowUpRight size={12} />
                         </a>
                     </nav>
                     <div className="site-nav-actions">
+                        <button
+                            type="button"
+                            className="site-btn-ghost"
+                            onClick={toggleLocale}
+                            style={{display: "inline-flex", alignItems: "center", gap: 5}}
+                        >
+                            <Globe size={13} />
+                            <span>{locale === "ko" ? "EN" : "한국어"}</span>
+                        </button>
                         <button type="button" className="site-btn-primary" onClick={() => onLaunchEditor(preset.editorKind)}>
-                            에디터 열기
+                            {t("에디터 열기", "Launch App")}
                         </button>
                     </div>
                 </div>
@@ -442,7 +454,7 @@ export default function PlaygroundPage({
                             </div>
                         </div>
                         <div className="playground-code">
-                            <pre><code>{preset.code(currentParam)}</code></pre>
+                            <pre><code>{renderHighlightedCode(preset.code(currentParam), "typescript")}</code></pre>
                         </div>
                     </div>
 

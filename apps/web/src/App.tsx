@@ -1106,6 +1106,23 @@ export function App() {
         () => runtime.ownerWs.getUnitMeta(route.unitId),
         [runtime, route.unitId, tick],
     );
+
+    useEffect(() => {
+        if (siteMode === "landing") {
+            document.title = "BaroCSS Office — Collaborative Docs, Sheets, Slides & Boards";
+        } else if (siteMode === "docs") {
+            document.title = "Docs — BaroCSS Office";
+        } else if (siteMode === "showcase") {
+            document.title = "Templates — BaroCSS Office";
+        } else if (siteMode === "playground") {
+            document.title = "Live SDK Playground — BaroCSS Office";
+        } else if (siteMode === "changelog") {
+            document.title = "Changelog — BaroCSS Office";
+        } else {
+            const title = activeMeta?.title ?? DEFAULT_ROUTES[route.kind].fileName;
+            document.title = `${title} — BaroCSS Office`;
+        }
+    }, [siteMode, route.kind, activeMeta?.title]);
     const activeUnit = useMemo(() => {
         if (!runtime.ownerWs.getUnitMeta(route.unitId)) {
             const created = runtime.ownerWs.createUnit({
