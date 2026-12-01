@@ -1,0 +1,452 @@
+import type {ReactNode} from "react";
+
+export type DocsDiagramId = "architecture" | "sync-isolation" | "binding-flow" | "mcp-topology" | "package-graph";
+
+/**
+ * Monochrome Swiss-minimal architectural SVG diagrams for technical documentation.
+ * Zero gradients, crisp 1px strokes, monospace technical labels.
+ */
+export function DocsDiagram({id, caption}: {id: DocsDiagramId; caption?: string}) {
+    return (
+        <figure className="docs-diagram-card">
+            <div className="docs-diagram-canvas">
+                {id === "architecture" && <ArchitectureDiagram />}
+                {id === "sync-isolation" && <SyncIsolationDiagram />}
+                {id === "binding-flow" && <BindingFlowDiagram />}
+                {id === "mcp-topology" && <McpTopologyDiagram />}
+                {id === "package-graph" && <PackageGraphDiagram />}
+            </div>
+            {caption && <figcaption className="docs-diagram-caption">{caption}</figcaption>}
+        </figure>
+    );
+}
+
+function ArchitectureDiagram() {
+    return (
+        <svg viewBox="0 0 720 248" width="100%" role="img" aria-label="Workspace and Unit Architecture">
+            <defs>
+                <marker id="doc-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#52525b" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </marker>
+            </defs>
+
+            {/* Outer Workspace container */}
+            <rect x="12" y="12" width="696" height="156" rx="8" fill="#ffffff" stroke="#d4d4d8" strokeWidth="1.25" strokeDasharray="4 3" />
+            <text x="26" y="32" fontSize="11" fontWeight="700" fill="#09090b" fontFamily="ui-monospace, Menlo, monospace">
+                WORKSPACE (single CRDT namespace · actor-scoped undo)
+            </text>
+
+            {/* 4 Unit Cards */}
+            {[
+                {x: 28, title: "DocUnit", sub: "kind: 'doc'", meta: "Blocks · Wiki · DOCX"},
+                {x: 198, title: "SheetUnit", sub: "kind: 'sheet'", meta: "1000×52 · 64 Fns · XLSX"},
+                {x: 368, title: "SlideUnit", sub: "kind: 'slide'", meta: "Canvas · Charts · PPTX"},
+                {x: 538, title: "BoardUnit", sub: "kind: 'doc' (board)", meta: "Frames · Pen · Mindmap"},
+            ].map(u => (
+                <g key={u.title}>
+                    <rect x={u.x} y="46" width="154" height="68" rx="6" fill="#fafafa" stroke="#18181b" strokeWidth="1.25" />
+                    <text x={u.x + 12} y="66" fontSize="12" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                        {u.title}
+                    </text>
+                    <text x={u.x + 12} y="82" fontSize="10.5" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                        {u.sub}
+                    </text>
+                    <text x={u.x + 12} y="100" fontSize="10" fill="#71717a" fontFamily="Inter, sans-serif">
+                        {u.meta}
+                    </text>
+                </g>
+            ))}
+
+            {/* Cross-unit live binding bar */}
+            <rect x="28" y="128" width="664" height="28" rx="5" fill="#f4f4f5" stroke="#d4d4d8" strokeWidth="1" />
+            <text x="360" y="146" textAnchor="middle" fontSize="11" fontWeight="600" fill="#18181b" fontFamily="ui-monospace, Menlo, monospace">
+                Cross-Unit Graph: {"{{sheet!B5:currency}}"} live bindings  ·  [[wikilink]] backlinks  ·  search()
+            </text>
+
+            {/* Connectors to persistence / sync layer */}
+            <line x1="130" y1="168" x2="130" y2="196" stroke="#52525b" strokeWidth="1.25" markerEnd="url(#doc-arr)" />
+            <line x1="360" y1="168" x2="360" y2="196" stroke="#52525b" strokeWidth="1.25" markerEnd="url(#doc-arr)" />
+            <line x1="590" y1="168" x2="590" y2="196" stroke="#52525b" strokeWidth="1.25" markerEnd="url(#doc-arr)" />
+
+            {/* 3 Transport / Storage Adapters */}
+            {[
+                {x: 28, w: 204, title: "Browser LocalStorage", sub: "Offline-first · zero server"},
+                {x: 258, w: 204, title: "HTTP/SSE Sync Server", sub: "JSONL log · multi-user Presence"},
+                {x: 488, w: 204, title: "MCP Stdio / JSON-RPC", sub: "Claude · Codex · Cursor (33 tools)"},
+            ].map(t => (
+                <g key={t.title}>
+                    <rect x={t.x} y="198" width={t.w} height="40" rx="6" fill="#09090b" />
+                    <text x={t.x + t.w / 2} y="216" textAnchor="middle" fontSize="11" fontWeight="600" fill="#ffffff" fontFamily="Inter, sans-serif">
+                        {t.title}
+                    </text>
+                    <text x={t.x + t.w / 2} y="230" textAnchor="middle" fontSize="9.5" fill="#a1a1aa" fontFamily="ui-monospace, Menlo, monospace">
+                        {t.sub}
+                    </text>
+                </g>
+            ))}
+        </svg>
+    );
+}
+
+function SyncIsolationDiagram() {
+    return (
+        <svg viewBox="0 0 720 196" width="100%" role="img" aria-label="AI Worktree Isolation and 3-Way Merge">
+            <defs>
+                <marker id="iso-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#52525b" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </marker>
+            </defs>
+
+            {/* Live Workspace */}
+            <rect x="16" y="64" width="144" height="68" rx="6" fill="#09090b" />
+            <text x="88" y="92" textAnchor="middle" fontSize="12" fontWeight="700" fill="#ffffff" fontFamily="Inter, sans-serif">
+                Live Workspace
+            </text>
+            <text x="88" y="110" textAnchor="middle" fontSize="10" fill="#a1a1aa" fontFamily="ui-monospace, Menlo, monospace">
+                human ⌘Z intact
+            </text>
+
+            {/* Branch arrow up to Worktree */}
+            <path d="M 160 84 C 192 84, 192 42, 224 42" fill="none" stroke="#52525b" strokeWidth="1.3" markerEnd="url(#iso-arr)" />
+            <text x="192" y="34" textAnchor="middle" fontSize="9.5" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                fork()
+            </text>
+
+            {/* AI Worktree sandbox */}
+            <rect x="228" y="14" width="218" height="66" rx="6" fill="#fafafa" stroke="#18181b" strokeWidth="1.3" />
+            <text x="242" y="34" fontSize="11.5" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                OfficeWorktree (Isolated Draft)
+            </text>
+            <text x="242" y="51" fontSize="10" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                setCell() · syncBindings() · autoFix()
+            </text>
+            <text x="242" y="67" fontSize="10" fill="#71717a" fontFamily="ui-monospace, Menlo, monospace">
+                baseRevision snapshot recorded
+            </text>
+
+            {/* Lint + Visual gate */}
+            <line x1="446" y1="47" x2="482" y2="47" stroke="#52525b" strokeWidth="1.3" markerEnd="url(#iso-arr)" />
+            <rect x="486" y="14" width="218" height="66" rx="6" fill="#ffffff" stroke="#18181b" strokeWidth="1.3" />
+            <text x="500" y="34" fontSize="11.5" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                Verification Gate
+            </text>
+            <text x="500" y="51" fontSize="10" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                1. lintAll() — #REF! / overlap = 0
+            </text>
+            <text x="500" y="67" fontSize="10" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                2. renderPreview() — headless SVG
+            </text>
+
+            {/* Merge back down */}
+            <path d="M 595 80 L 595 144 L 468 144" fill="none" stroke="#52525b" strokeWidth="1.3" markerEnd="url(#iso-arr)" />
+
+            {/* 3-Way Merge box */}
+            <rect x="228" y="112" width="236" height="66" rx="6" fill="#f4f4f5" stroke="#18181b" strokeWidth="1.3" />
+            <text x="242" y="132" fontSize="11.5" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                3-Way Conflict Check → merge()
+            </text>
+            <text x="242" y="149" fontSize="10" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                Same cell edited by human? → Reject
+            </text>
+            <text x="242" y="165" fontSize="10" fill="#059669" fontFamily="ui-monospace, Menlo, monospace">
+                Clean diff → Atomic commit + SSE push
+            </text>
+
+            <path d="M 228 144 C 194 144, 194 114, 162 114" fill="none" stroke="#52525b" strokeWidth="1.3" markerEnd="url(#iso-arr)" />
+        </svg>
+    );
+}
+
+function BindingFlowDiagram() {
+    return (
+        <svg viewBox="0 0 720 156" width="100%" role="img" aria-label="Cross-Unit Live Data Binding Flow">
+            <defs>
+                <marker id="bind-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#52525b" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </marker>
+            </defs>
+
+            <rect x="16" y="34" width="196" height="88" rx="6" fill="#fafafa" stroke="#18181b" strokeWidth="1.3" />
+            <text x="30" y="56" fontSize="11" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                Source: SheetUnit
+            </text>
+            <text x="30" y="76" fontSize="10.5" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                sheet-q4-rev!B5
+            </text>
+            <text x="30" y="94" fontSize="10.5" fill="#18181b" fontFamily="ui-monospace, Menlo, monospace">
+                =SUM(B2:B4)
+            </text>
+            <text x="30" y="111" fontSize="10.5" fontWeight="700" fill="#059669" fontFamily="ui-monospace, Menlo, monospace">
+                → 145,000,000
+            </text>
+
+            <line x1="212" y1="78" x2="262" y2="78" stroke="#52525b" strokeWidth="1.3" markerEnd="url(#bind-arr)" />
+
+            <rect x="266" y="46" width="170" height="64" rx="6" fill="#09090b" />
+            <text x="351" y="73" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#ffffff" fontFamily="ui-monospace, Menlo, monospace">
+                syncBindings()
+            </text>
+            <text x="351" y="92" textAnchor="middle" fontSize="9.5" fill="#a1a1aa" fontFamily="ui-monospace, Menlo, monospace">
+                parse · eval · format
+            </text>
+
+            <path d="M 436 66 L 474 42" fill="none" stroke="#52525b" strokeWidth="1.3" markerEnd="url(#bind-arr)" />
+            <path d="M 436 90 L 474 114" fill="none" stroke="#52525b" strokeWidth="1.3" markerEnd="url(#bind-arr)" />
+
+            <rect x="478" y="14" width="226" height="56" rx="6" fill="#ffffff" stroke="#18181b" strokeWidth="1.25" />
+            <text x="492" y="35" fontSize="11" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                Target: Docs Inline Chip
+            </text>
+            <text x="492" y="54" fontSize="9.5" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                {"{{sheet-q4!B5:currency => ₩145M}}"}
+            </text>
+
+            <rect x="478" y="86" width="226" height="56" rx="6" fill="#ffffff" stroke="#18181b" strokeWidth="1.25" />
+            <text x="492" y="107" fontSize="11" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                Target: Slides KPI Text
+            </text>
+            <text x="492" y="126" fontSize="9.5" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                Q4 Total: ₩145,000,000
+            </text>
+        </svg>
+    );
+}
+
+function McpTopologyDiagram() {
+    return (
+        <svg viewBox="0 0 720 184" width="100%" role="img" aria-label="MCP Client to OfficeSDK Topology">
+            <defs>
+                <marker id="mcp-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#52525b" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </marker>
+            </defs>
+
+            {/* Left Clients */}
+            {[
+                {y: 16, name: "Claude Code / Desktop", cfg: ".mcp.json"},
+                {y: 70, name: "OpenAI Codex CLI", cfg: ".codex/config.toml"},
+                {y: 124, name: "Cursor / Custom Agent", cfg: ".cursor/mcp.json"},
+            ].map(c => (
+                <g key={c.name}>
+                    <rect x="16" y={c.y} width="182" height="44" rx="6" fill="#fafafa" stroke="#18181b" strokeWidth="1.2" />
+                    <text x="28" y={c.y + 19} fontSize="11" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                        {c.name}
+                    </text>
+                    <text x="28" y={c.y + 34} fontSize="9.5" fill="#71717a" fontFamily="ui-monospace, Menlo, monospace">
+                        {c.cfg}
+                    </text>
+                    <line x1="198" y1={c.y + 22} x2="250" y2="92" stroke="#71717a" strokeWidth="1.2" markerEnd="url(#mcp-arr)" />
+                </g>
+            ))}
+
+            {/* Center MCP Server */}
+            <rect x="254" y="28" width="212" height="128" rx="8" fill="#09090b" />
+            <text x="360" y="54" textAnchor="middle" fontSize="12" fontWeight="700" fill="#ffffff" fontFamily="ui-monospace, Menlo, monospace">
+                @barocss/office-sdk mcp
+            </text>
+            <text x="360" y="72" textAnchor="middle" fontSize="10" fill="#a1a1aa" fontFamily="ui-monospace, Menlo, monospace">
+                Stdio (JSON-RPC) or /api/mcp
+            </text>
+            <rect x="270" y="84" width="180" height="20" rx="4" fill="#18181b" stroke="#3f3f46" />
+            <text x="360" y="98" textAnchor="middle" fontSize="10" fill="#e4e4e7" fontFamily="ui-monospace, Menlo, monospace">
+                33 Tools (read/write/lint)
+            </text>
+            <rect x="270" y="109" width="180" height="20" rx="4" fill="#18181b" stroke="#3f3f46" />
+            <text x="360" y="123" textAnchor="middle" fontSize="10" fill="#e4e4e7" fontFamily="ui-monospace, Menlo, monospace">
+                4 Resources · 5 Prompts
+            </text>
+
+            {/* Right Storage / Live Server */}
+            <line x1="466" y1="68" x2="516" y2="54" stroke="#52525b" strokeWidth="1.25" markerEnd="url(#mcp-arr)" />
+            <line x1="466" y1="116" x2="516" y2="130" stroke="#52525b" strokeWidth="1.25" markerEnd="url(#mcp-arr)" />
+
+            <rect x="520" y="22" width="184" height="58" rx="6" fill="#ffffff" stroke="#18181b" strokeWidth="1.25" />
+            <text x="534" y="45" fontSize="11" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                Local Workspace File
+            </text>
+            <text x="534" y="63" fontSize="10" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                --file ./workspace.json
+            </text>
+
+            <rect x="520" y="104" width="184" height="58" rx="6" fill="#ffffff" stroke="#18181b" strokeWidth="1.25" />
+            <text x="534" y="127" fontSize="11" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                Live Collaborative Server
+            </text>
+            <text x="534" y="145" fontSize="10" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                HTTP/SSE → Browser Tabs
+            </text>
+        </svg>
+    );
+}
+
+function PackageGraphDiagram() {
+    return (
+        <svg viewBox="0 0 720 198" width="100%" role="img" aria-label="BaroCSS Office Layered Package Architecture">
+            {/* Layer 3: SDK */}
+            <rect x="16" y="12" width="688" height="44" rx="6" fill="#09090b" />
+            <text x="360" y="31" textAnchor="middle" fontSize="12" fontWeight="700" fill="#ffffff" fontFamily="ui-monospace, Menlo, monospace">
+                @barocss/office-sdk
+            </text>
+            <text x="360" y="46" textAnchor="middle" fontSize="10" fill="#a1a1aa" fontFamily="Inter, sans-serif">
+                Unified Facades · Worktree · Live Bindings · Wiki · Bases · Plugin API · 33-Tool MCP CLI
+            </text>
+
+            {/* Layer 2: Domain Packages */}
+            {[
+                {x: 16, name: "office-doc", desc: "A4 · Wiki · DOCX"},
+                {x: 192, name: "office-sheet", desc: "64 Fns · XLSX"},
+                {x: 368, name: "office-slide", desc: "Charts · PPTX"},
+                {x: 544, name: "office-ai-harness", desc: "Proposals · Tools"},
+            ].map(p => (
+                <g key={p.name}>
+                    <rect x={p.x} y="74" width="160" height="46" rx="6" fill="#fafafa" stroke="#18181b" strokeWidth="1.2" />
+                    <text x={p.x + 80} y="94" textAnchor="middle" fontSize="10.5" fontWeight="700" fill="#09090b" fontFamily="ui-monospace, Menlo, monospace">
+                        @barocss/{p.name}
+                    </text>
+                    <text x={p.x + 80} y="110" textAnchor="middle" fontSize="10" fill="#52525b" fontFamily="Inter, sans-serif">
+                        {p.desc}
+                    </text>
+                </g>
+            ))}
+
+            {/* Layer 1: Core & Schemas */}
+            <rect x="16" y="138" width="336" height="46" rx="6" fill="#f4f4f5" stroke="#a1a1aa" strokeWidth="1.2" />
+            <text x="184" y="158" textAnchor="middle" fontSize="11" fontWeight="700" fill="#09090b" fontFamily="ui-monospace, Menlo, monospace">
+                @barocss/office-core
+            </text>
+            <text x="184" y="174" textAnchor="middle" fontSize="10" fill="#52525b" fontFamily="Inter, sans-serif">
+                Workspace · DocUnit · SheetUnit · Local &amp; HTTP/SSE Sync
+            </text>
+
+            <rect x="368" y="138" width="336" height="46" rx="6" fill="#f4f4f5" stroke="#a1a1aa" strokeWidth="1.2" />
+            <text x="536" y="158" textAnchor="middle" fontSize="11" fontWeight="700" fill="#09090b" fontFamily="ui-monospace, Menlo, monospace">
+                @barocss/office-schemas
+            </text>
+            <text x="536" y="174" textAnchor="middle" fontSize="10" fill="#52525b" fontFamily="Inter, sans-serif">
+                Deterministic Doc · Sheet · Slide · Board CRDT Schemas
+            </text>
+        </svg>
+    );
+}
+
+/**
+ * Lightweight inline technical text renderer:
+ * - `code` -> <code className="docs-inline-code">
+ * - **bold** -> <strong>
+ * - [kbd:Key] -> <kbd className="docs-kbd">
+ */
+export function renderRichText(text: string): ReactNode {
+    const tokens = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[kbd:[^\]]+\])/g);
+    return tokens.map((tok, i) => {
+        if (tok.startsWith("`") && tok.endsWith("`") && tok.length > 2) {
+            return (
+                <code key={i} className="docs-inline-code">
+                    {tok.slice(1, -1)}
+                </code>
+            );
+        }
+        if (tok.startsWith("**") && tok.endsWith("**") && tok.length > 4) {
+            return <strong key={i}>{tok.slice(2, -2)}</strong>;
+        }
+        if (tok.startsWith("[kbd:") && tok.endsWith("]")) {
+            return (
+                <kbd key={i} className="docs-kbd">
+                    {tok.slice(5, -1)}
+                </kbd>
+            );
+        }
+        return tok;
+    });
+}
+
+const TS_KEYWORDS = new Set([
+    "import",
+    "export",
+    "from",
+    "const",
+    "let",
+    "var",
+    "type",
+    "interface",
+    "return",
+    "if",
+    "else",
+    "await",
+    "async",
+    "new",
+    "true",
+    "false",
+    "null",
+    "undefined",
+]);
+
+/**
+ * Zero-dependency editorial syntax highlighter for TypeScript, Bash, JSON, and Binding snippets.
+ */
+export function renderHighlightedCode(code: string, lang: string): ReactNode {
+    const lines = code.split("\n");
+    return lines.map((line, lineIdx) => {
+        const trimmed = line.trimStart();
+        const isComment =
+            (lang === "bash" || lang === "text")
+                ? trimmed.startsWith("#")
+                : trimmed.startsWith("//");
+
+        if (isComment) {
+            return (
+                <span key={lineIdx} className="tok-line">
+                    <span className="tok-comment">{line}</span>
+                    {lineIdx < lines.length - 1 ? "\n" : ""}
+                </span>
+            );
+        }
+
+        if (lang === "bash") {
+            const parts = line.split(/(\s--[a-zA-Z0-9-]+|"[^"]*"|'[^']*')/g);
+            return (
+                <span key={lineIdx} className="tok-line">
+                    {parts.map((p, i) => {
+                        if (i === 0 && /^(npx|npm|docker|claude|curl)\b/.test(p.trim())) {
+                            const m = /^(\s*)(\S+)(.*)$/.exec(p);
+                            if (m) {
+                                return (
+                                    <span key={i}>
+                                        {m[1]}
+                                        <span className="tok-kw">{m[2]}</span>
+                                        {m[3]}
+                                    </span>
+                                );
+                            }
+                        }
+                        if (p.trimStart().startsWith("--")) return <span key={i} className="tok-flag">{p}</span>;
+                        if (p.startsWith('"') || p.startsWith("'")) return <span key={i} className="tok-str">{p}</span>;
+                        return <span key={i}>{p}</span>;
+                    })}
+                    {lineIdx < lines.length - 1 ? "\n" : ""}
+                </span>
+            );
+        }
+
+        // TypeScript / JSON / Binding token pass
+        const commentIdx = lang === "typescript" ? line.search(/(^|\s)\/\//) : -1;
+        const codePart = commentIdx >= 0 ? line.slice(0, commentIdx) : line;
+        const commentPart = commentIdx >= 0 ? line.slice(commentIdx) : "";
+        const parts = codePart.split(/(\{\{[^}]+\}\}|"[^"]*"|'[^']*'|`[^`]*`|\b[0-9][0-9_.]*\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g);
+
+        return (
+            <span key={lineIdx} className="tok-line">
+                {parts.map((p, i) => {
+                    if (!p) return null;
+                    if (p.startsWith("{{") && p.endsWith("}}")) return <span key={i} className="tok-flag">{p}</span>;
+                    if (p.startsWith('"') || p.startsWith("'") || p.startsWith("`")) return <span key={i} className="tok-str">{p}</span>;
+                    if (/^[0-9][0-9_.]*$/.test(p)) return <span key={i} className="tok-num">{p}</span>;
+                    if (TS_KEYWORDS.has(p)) return <span key={i} className="tok-kw">{p}</span>;
+                    if (/^[A-Z][A-Za-z0-9_]+$/.test(p)) return <span key={i} className="tok-type">{p}</span>;
+                    return <span key={i}>{p}</span>;
+                })}
+                {commentPart && <span className="tok-comment">{commentPart}</span>}
+                {lineIdx < lines.length - 1 ? "\n" : ""}
+            </span>
+        );
+    });
+}

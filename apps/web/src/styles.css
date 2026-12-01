@@ -5987,6 +5987,11 @@ body,
     gap: 16px;
 }
 
+.docs-nav-inner .site-nav-links {
+    gap: 18px;
+    white-space: nowrap;
+}
+
 .docs-brand-btn {
     border: none;
     background: transparent;
@@ -6367,6 +6372,426 @@ body,
 
 .docs-toc a:hover {
     color: #09090b;
+}
+
+.docs-toc a.active {
+    color: #09090b;
+    font-weight: 600;
+    border-left: 2px solid #09090b;
+    margin-left: -1px;
+}
+
+/* ── Engineering Docs Components (Diagrams, Steps, Spec Cards, API, Syntax) ── */
+.docs-article-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.docs-badge-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border: 1px solid #e4e4e7;
+    border-radius: 999px;
+    background: #fafafa;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    font-weight: 600;
+    color: #27272a;
+    letter-spacing: 0.01em;
+}
+
+.docs-version-tag {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: #71717a;
+}
+
+.docs-sec-heading {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #f4f4f5;
+}
+
+.docs-heading-anchor {
+    color: #a1a1aa;
+    opacity: 0;
+    display: inline-flex;
+    align-items: center;
+    transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.docs-sec-heading:hover .docs-heading-anchor {
+    opacity: 1;
+}
+
+.docs-heading-anchor:hover {
+    color: #09090b;
+}
+
+.docs-inline-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.88em;
+    padding: 1.5px 5px;
+    border-radius: 4px;
+    background: #f4f4f5;
+    border: 1px solid #e4e4e7;
+    color: #18181b;
+    word-break: break-word;
+}
+
+.docs-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid #d4d4d8;
+    background: #ffffff;
+    box-shadow: 0 1px 0 #d4d4d8;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    font-weight: 600;
+    color: #18181b;
+    line-height: 1.3;
+}
+
+.docs-kbd-sep {
+    font-size: 11px;
+    color: #a1a1aa;
+    margin: 0 2px;
+}
+
+/* Monochrome Technical SVG Diagrams */
+.docs-diagram-card {
+    margin: 4px 0 0;
+    border: 1px solid #e4e4e7;
+    border-radius: 8px;
+    background: #fafafa;
+    overflow: hidden;
+}
+
+.docs-diagram-canvas {
+    padding: 18px 16px;
+    background: #ffffff;
+}
+
+.docs-diagram-canvas svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
+.docs-diagram-caption {
+    padding: 9px 14px;
+    border-top: 1px solid #e4e4e7;
+    background: #fafafa;
+    font-size: 12px;
+    color: #52525b;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+/* 2-Column Architectural Spec Cards */
+.docs-spec-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.docs-spec-card {
+    border: 1px solid #e4e4e7;
+    border-radius: 8px;
+    background: #ffffff;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.docs-spec-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.docs-spec-label {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #71717a;
+}
+
+.docs-spec-meta {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: #52525b;
+    background: #f4f4f5;
+    padding: 1px 6px;
+    border-radius: 4px;
+}
+
+.docs-spec-card h3 {
+    margin: 2px 0 0;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: #09090b;
+    letter-spacing: -0.01em;
+}
+
+.docs-spec-card p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.6;
+    color: #52525b;
+}
+
+/* Numbered Step Timeline */
+.docs-steps {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.docs-step-item {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    gap: 14px;
+}
+
+.docs-step-rail {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.docs-step-num {
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: 1px solid #18181b;
+    background: #09090b;
+    color: #ffffff;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.docs-step-line {
+    width: 1px;
+    flex: 1;
+    background: #e4e4e7;
+    margin: 6px 0;
+}
+
+.docs-step-body {
+    padding-bottom: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.docs-step-item:last-child .docs-step-body {
+    padding-bottom: 4px;
+}
+
+.docs-step-body h3 {
+    margin: 2px 0 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: #09090b;
+    letter-spacing: -0.015em;
+}
+
+/* API Signature Reference List */
+.docs-api-list {
+    border: 1px solid #e4e4e7;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+.docs-api-row {
+    padding: 14px 16px;
+    border-bottom: 1px solid #f4f4f5;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.docs-api-row:last-child {
+    border-bottom: none;
+}
+
+.docs-api-sig-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.docs-api-sig {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+    font-weight: 600;
+    color: #09090b;
+}
+
+.docs-api-ret {
+    font-size: 12px;
+    color: #71717a;
+}
+
+.docs-api-ret code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    color: #3f3f46;
+    background: #f4f4f5;
+    padding: 1px 6px;
+    border-radius: 4px;
+}
+
+.docs-api-row p {
+    font-size: 13px;
+    color: #52525b;
+    line-height: 1.55;
+}
+
+/* Keyboard Shortcut Table */
+.docs-shortcut-wrap {
+    border: 1px solid #e4e4e7;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+.docs-shortcut-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.docs-shortcut-table th {
+    text-align: left;
+    padding: 9px 14px;
+    background: #fafafa;
+    border-bottom: 1px solid #e4e4e7;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #52525b;
+}
+
+.docs-shortcut-table td {
+    padding: 10px 14px;
+    border-bottom: 1px solid #f4f4f5;
+    color: #27272a;
+    vertical-align: middle;
+}
+
+.docs-shortcut-table tr:last-child td {
+    border-bottom: none;
+}
+
+.docs-shortcut-keys {
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.docs-shortcut-ctx {
+    white-space: nowrap;
+    font-size: 12px;
+    color: #71717a;
+}
+
+/* Code Block Tabs + Editorial Syntax Highlighting */
+.docs-code-head-tabs {
+    padding: 0 10px 0 6px;
+}
+
+.docs-code-tab-list {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    overflow-x: auto;
+}
+
+.docs-code-tab-btn {
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: #a1a1aa;
+    font-family: Inter, -apple-system, sans-serif;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 9px 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.12s ease, border-color 0.12s ease;
+}
+
+.docs-code-tab-btn:hover {
+    color: #e4e4e7;
+}
+
+.docs-code-tab-btn.active {
+    color: #ffffff;
+    font-weight: 600;
+    border-bottom-color: #ffffff;
+}
+
+.tok-kw { color: #c4b5fd; }
+.tok-str { color: #86efac; }
+.tok-comment { color: #71717a; font-style: italic; }
+.tok-type { color: #93c5fd; }
+.tok-num { color: #fdba74; }
+.tok-flag { color: #fde68a; }
+
+/* Typed Callouts */
+.docs-callout-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #09090b;
+}
+
+.docs-callout.tone-tip {
+    border-left-color: #059669;
+    background: #f8faf9;
+}
+
+.docs-callout.tone-tip .docs-callout-head {
+    color: #047857;
+}
+
+.docs-callout.tone-warning {
+    border-left-color: #d97706;
+    background: #fffdf7;
+}
+
+.docs-callout.tone-warning .docs-callout-head {
+    color: #b45309;
+}
+
+@media (max-width: 760px) {
+    .docs-spec-grid {
+        grid-template-columns: 1fr;
+    }
 }
 
 @media (max-width: 1080px) {
