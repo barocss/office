@@ -591,29 +591,29 @@ console.log(res.rowIndex, form.getSummary().fieldStats);`,
         group: "AI 에이전트 & MCP",
         badge: "Protocol · MCP 2025",
         title: "Claude · Codex MCP 연동",
-        description: "43개 도구, 4종 실시간 Resources, 5종 정형 Prompts를 Stdio 또는 HTTP JSON-RPC 2.0으로 노출합니다.",
+        description: "기본 compact 모드에서는 단 5개 핵심/검색 도구만 노출해 컨텍스트 토큰을 ~88% 절감하면서, 43개 전체 기능·4종 Resources·5종 Prompts를 온디맨드 실행합니다.",
         sections: [
             {
                 id: "mcp-architecture",
                 heading: "클라이언트 연결 토폴로지",
                 diagram: {
                     id: "mcp-topology",
-                    caption: "Claude Code, OpenAI Codex, Cursor가 단일 MCP 프로토콜로 로컬 JSON 또는 실시간 협업 서버를 제어",
+                    caption: "기본 5-Tool Progressive Disclosure(--toolset compact)로 컨텍스트를 절감하면서 43+ 기능과 플러그인 도구를 온디맨드 검색·실행",
                 },
                 codeTabs: [
                     {
                         label: "Claude Code",
                         lang: "bash",
-                        body: `# .mcp.json 작성
+                        body: `# .mcp.json 작성 (기본 --toolset compact: 5개 도구만 노출, 토큰 ~88% 절감)
 npx @barocss/office-sdk setup --client claude --write
 
-# 또는 Claude CLI로 직접 등록
-claude mcp add barocss-office -- npx -y @barocss/office-sdk mcp --file ./workspace.json`,
+# 역할별 도메인 슬라이싱 (예: 시트 + 멀티 에이전트 협업 전용 워커)
+npx @barocss/office-sdk setup --client claude --toolset sheets,collab --write`,
                     },
                     {
                         label: "OpenAI Codex",
                         lang: "bash",
-                        body: `# .codex/config.toml 작성
+                        body: `# .codex/config.toml 작성 (compact 5-Tool 모드 기본 적용)
 npx @barocss/office-sdk setup --client codex --write`,
                     },
                     {
@@ -625,14 +625,41 @@ npx @barocss/office-sdk setup --client cursor --write`,
                     {
                         label: "Live HTTP Server",
                         lang: "bash",
-                        body: `# 실시간 협업 서버(/api/mcp)에 연결해 브라우저 탭과 즉시 동기화
+                        body: `# 실시간 협업 서버(/api/mcp?toolset=compact)로 브라우저 탭과 즉시 동기화
 PORT=5420 npm run dev:server`,
                     },
                 ],
             },
             {
+                id: "mcp-progressive-disclosure",
+                heading: "Progressive Disclosure: 43개 → 5개 도구 축소 (--toolset)",
+                paragraphs: [
+                    "43개 전체 JSON Schema를 매 턴 시스템 프롬프트에 올리면 약 4,500~6,000 토큰이 상시 소모됩니다. 기본 `--toolset compact` 모드는 `tools/list`에 **5개 핵심 도구만 노출**하고, 에이전트가 `office_discover_tools`로 필요한 기능만 한/영 키워드 검색한 뒤 `office_invoke` 또는 `office_batch`로 즉시 실행합니다.",
+                ],
+                cards: [
+                    {
+                        label: "DEFAULT · 5 TOOLS",
+                        title: "--toolset compact",
+                        meta: "~88% context saved",
+                        body: "`office_discover_tools`, `office_invoke`, `office_batch`, `workspace_list`, `office_context_pack` 5개만 노출합니다. 플러그인 도구(`office.use()`)도 자동 검색됩니다.",
+                    },
+                    {
+                        label: "ROLE-SCOPED",
+                        title: "--toolset sheets,collab",
+                        meta: "multi-agent isolation",
+                        body: "멀티 에이전트 워커마다 필요한 도메인만 쉼표로 지정합니다 (`docs`, `wiki`, `sheets`, `bases`, `slides`, `boards`, `forms`, `collab`, `worktree`).",
+                    },
+                    {
+                        label: "LEGACY · ALL SCHEMAS",
+                        title: "--toolset full",
+                        meta: "45 schemas upfront",
+                        body: "기존 자동화 스크립트나 모든 도구를 초기 목록에 바로 올려야 하는 환경에서 전체 카탈로그를 직접 노출합니다.",
+                    },
+                ],
+            },
+            {
                 id: "mcp-inventory",
-                heading: "노출 표면: 43 Tools · 4 Resources · 5 Prompts",
+                heading: "전체 카탈로그: 5 Core (compact) · 43+ Capabilities · 4 Resources · 5 Prompts",
                 table: {
                     headers: ["영역", "식별자", "동작 계약"],
                     rows: [

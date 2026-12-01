@@ -249,13 +249,13 @@ function McpTopologyDiagram() {
             <text x="360" y="72" textAnchor="middle" fontSize="10" fill="#a1a1aa" fontFamily="ui-monospace, Menlo, monospace">
                 Stdio (JSON-RPC) or /api/mcp
             </text>
-            <rect x="270" y="84" width="180" height="20" rx="4" fill="#18181b" stroke="#3f3f46" />
-            <text x="360" y="98" textAnchor="middle" fontSize="10" fill="#e4e4e7" fontFamily="ui-monospace, Menlo, monospace">
-                43 Tools (read/write/collab)
+            <rect x="266" y="84" width="188" height="20" rx="4" fill="#18181b" stroke="#3f3f46" />
+            <text x="360" y="98" textAnchor="middle" fontSize="9.5" fill="#e4e4e7" fontFamily="ui-monospace, Menlo, monospace">
+                5 Core (compact) → 43+ Catalog
             </text>
-            <rect x="270" y="109" width="180" height="20" rx="4" fill="#18181b" stroke="#3f3f46" />
-            <text x="360" y="123" textAnchor="middle" fontSize="10" fill="#e4e4e7" fontFamily="ui-monospace, Menlo, monospace">
-                4 Resources · 5 Prompts
+            <rect x="266" y="109" width="188" height="20" rx="4" fill="#18181b" stroke="#3f3f46" />
+            <text x="360" y="123" textAnchor="middle" fontSize="9.5" fill="#e4e4e7" fontFamily="ui-monospace, Menlo, monospace">
+                --toolset compact | full | domains
             </text>
 
             {/* Right Storage / Live Server */}

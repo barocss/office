@@ -1,67 +1,44 @@
 ---
 name: barocss-office
-description: Operate BaroCSS Office (Docs/Wiki, Sheets/Bases, Slides, Boards) via Headless Node.js SDK, Plugin API (office.use), CLI (`office setup --client claude|codex`), and 33 MCP tools + Resources + Prompts.
+description: Operate BaroCSS Office (Docs/Wiki, Sheets/Bases, Slides, Boards, Forms) via Headless Node.js SDK, Multi-Agent Collab (`office.collab`), Plugin API (`office.use`), CLI (`office setup --client claude|codex`), and Progressive Disclosure MCP (5 core tools in compact mode covering 43+ capabilities).
 ---
 
 # BaroCSS Office — AI Agent Skill
 
-Use this skill whenever creating, editing, auditing, or syncing **Docs**, **Sheets**, **Slides**, and **Boards** powered by `@barocss/office-sdk` and `@barocss/doc-sync` CRDT.
+Use this skill whenever creating, editing, auditing, or syncing **Docs**, **Sheets**, **Slides**, **Boards**, and **Forms** powered by `@barocss/office-sdk` and `@barocss/doc-sync` CRDT.
 
-## 1. Quick Connect (MCP Server)
+## 1. Quick Connect (Compact 5-Tool MCP Server)
 
-Connect via stdio (works standalone on a JSON file or proxied to a live HTTP/SSE server):
+By default (`--toolset compact`), the MCP server exposes only **5 core tools** (`office_discover_tools`, `office_invoke`, `office_batch`, `workspace_list`, `office_context_pack`) to save ~85–90% of context tokens while keeping all **43+ tools + plugins** callable on demand:
 
 ```json
 {
   "mcpServers": {
     "barocss-office": {
       "command": "npx",
-      "args": ["-y", "@barocss/office-sdk", "mcp-stdio", "--file", "./workspace.json"]
+      "args": ["-y", "@barocss/office-sdk", "mcp", "--file", "./workspace.json", "--toolset", "compact"]
     }
   }
 }
 ```
 
-## 2. Recommended Safe AI Editing Loop (Git-like Worktree)
+Use `--toolset full` for all schemas upfront, or `--toolset sheets,collab` for role-scoped multi-agent workers.
 
-1. **Inspect Context**: Call `office_context_pack` or `office_search` to discover all Docs, Sheets, Slides, and existing `{{sheetId!CellRef}}` bindings.
-2. **Branch Safely**: Call `worktree_create` to clone all units into an isolated CRDT worktree.
-3. **Apply Semantic Edits**:
-   - Docs: `doc_append_section`
-   - Sheets: `sheet_set_range`, `sheet_set_validation` (supports 64 Excel formulas including `XLOOKUP`, `IFS`, `SUMPRODUCT`, `COUNTIFS`, `SPARKLINE`, cross-sheet refs `'Sheet'!B2:B4`, pivot via `office_pivot`)
-   - Slides: `slide_add_kpi_slide`, `slide_add_table`, `slide_add_chart`, `slide_generate_from_doc`
-   - Boards: `board_add_sticky`, `board_add_mindmap_node`, `board_connect`
-   - Plugins & Batch: `office_list_plugins`, `office_batch` (up to 20 tool calls in 1 round-trip)
-4. **Sync Cross-Unit Live Bindings**: Call `office_sync_bindings` with `worktreeId` so Docs & Slides stay in sync with evaluated Sheet formulas.
-5. **Verify Before Merge**: Call `office_lint` (catches `#REF!`, `#DIV/0!`, `SHEET_VALIDATION_VIOLATION`, slide overlaps) and `office_render_preview` (`showLintOverlay: true`).
-6. **Merge**: Call `worktree_merge` (automatically runs 3-way conflict detection against concurrent human edits).
+## 2. Progressive Disclosure & Safe AI Editing Loop
 
-## 3. Headless Node.js SDK (Fluent Facade API)
+1. **Inspect Context**: Call `workspace_list` or `office_context_pack` to inspect all Docs, Sheets, Slides, Boards, Forms, and live `{{sheetId!CellRef}}` bindings.
+2. **Discover Needed Tools**: Call `office_discover_tools({ query: "lease" })` or `office_discover_tools({ category: "sheets" })` to fetch exact tool names & schemas on demand.
+3. **Coordinate Multi-Agent Leases (when sharing a document)**:
+   - Call `office_invoke({ tool: "collab_claim_lease", arguments: { unitId, actor, scope: "range:B2:B5", intent } })` before editing, and leave `@agent` handoffs via `collab_add_comment`.
+4. **Branch & Edit via `office_invoke` or `office_batch`**:
+   - Branch safely with `worktree_create`, then batch multiple semantic edits in 1 round-trip via `office_batch`:
+     - Docs/Wiki: `doc_append_section`, `doc_replace_text`, `wiki_graph`, `wiki_create_page`
+     - Sheets/Bases: `sheet_set_range`, `sheet_set_validation`, `office_pivot`, `bases_list_records`, `bases_update_record`
+     - Slides/Boards/Forms: `slide_add_kpi_slide`, `slide_add_table`, `slide_add_chart`, `board_add_mindmap_node`, `board_auto_layout`, `form_configure`, `form_submit_response`
+5. **Sync & Verify Before Merge**: Run `office_sync_bindings`, `office_lint` (catches `#REF!`, `#DIV/0!`, `SHEET_VALIDATION_VIOLATION`, slide overlaps), and `office_render_preview` (`showLintOverlay: true`), then commit with `worktree_merge` (3-way cell-level auto-merge + conflict protection).
 
-```ts
-import { Workspace } from "@barocss/office-core";
-import { createOffice, createOfficeWorktree } from "@barocss/office-sdk";
+## 3. Key CLI Commands
 
-const ws = new Workspace({ actor: "ai_agent" });
-const office = createOffice(ws);
-
-const sheet = office.sheet("sheet-q4-rev");
-sheet.defineNamedRange("Q4_REV", "B2:B4");
-sheet
-  .range("D2:D4")
-  .setValidation({ type: "list", options: ["초과 달성", "진행 중", "미달"] });
-sheet.setCell("B5", "=SUM(Q4_REV)");
-
-const wt = createOfficeWorktree(ws, { title: "Q4 update" });
-wt.sdk.syncBindings();
-const lint = wt.sdk.lintAll();
-if (lint.ok) wt.merge();
-```
-
-## 4. Key CLI Commands
-
-- `npx @barocss/office-sdk init ./workspace.json`
-- `npx @barocss/office-sdk context-pack --server http://127.0.0.1:5420`
-- `npx @barocss/office-sdk lint --server http://127.0.0.1:5420`
-- `npx @barocss/office-sdk preview slide-exec --lint-overlay --out preview.svg`
-- `npx @barocss/office-sdk skill install --target claude`
+- `npx @barocss/office-sdk setup --client claude|codex|cursor --write` (defaults to `--toolset compact`)
+- `npx @barocss/office-sdk setup --client claude --toolset sheets,collab --write` (domain-scoped agent)
+- `npx @barocss/office-sdk skill install --target claude|codex|cursor|antigravity`

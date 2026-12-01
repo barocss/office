@@ -18,11 +18,19 @@ import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {OfficeStdioMcpHandler, attachStdioMcpTransport, loadWorkspaceFromFile, saveWorkspaceToFile} from "./mcp-stdio.js";
+import {
+    LOCAL_MCP_TOOL_COUNT,
+    OfficeStdioMcpHandler,
+    attachStdioMcpTransport,
+    loadWorkspaceFromFile,
+    saveWorkspaceToFile,
+} from "./mcp-stdio.js";
+import {COMPACT_CORE_TOOL_NAMES} from "./mcp-discovery.js";
 
 interface CliFlags {
     server?: string;
     file?: string;
+    toolset?: string;
     worktree?: string;
     slide?: number;
     lintOverlay: boolean;
@@ -38,6 +46,7 @@ interface CliFlags {
 function parseArgs(argv: string[]): CliFlags {
     let server: string | undefined = process.env.DOC_OFFICE_SERVER;
     let file: string | undefined;
+    let toolset: string | undefined = process.env.OFFICE_MCP_TOOLSET;
     let worktree: string | undefined;
     let slide: number | undefined;
     let lintOverlay = false;
@@ -54,6 +63,8 @@ function parseArgs(argv: string[]): CliFlags {
             server = argv[++i];
         } else if (arg === "--file" && argv[i + 1]) {
             file = argv[++i];
+        } else if (arg === "--toolset" && argv[i + 1]) {
+            toolset = argv[++i];
         } else if (arg === "--worktree" && argv[i + 1]) {
             worktree = argv[++i];
         } else if (arg === "--slide" && argv[i + 1]) {
@@ -79,6 +90,7 @@ function parseArgs(argv: string[]): CliFlags {
     return {
         server: server?.replace(/\/$/, ""),
         file,
+        toolset,
         worktree,
         slide,
         lintOverlay,
@@ -140,6 +152,7 @@ async function main(): Promise<void> {
                 "Options:",
                 "  --server <url>                       Sync/MCP server URL (default: http://127.0.0.1:5420)",
                 "  --file <path.json>                   Standalone local workspace JSON for zero-server mcp-stdio",
+                "  --toolset <mode>                     MCP tools/list mode: compact (5 tools, default) | full (all) | domains (e.g. sheets,collab)",
                 "  --worktree <id>                      Target an isolated Worktree draft",
                 "  --slide <index>                      0-based slide index for Slides preview",
                 "  --lint-overlay                       Draw Lint bounding boxes & badges onto SVG preview",
@@ -159,9 +172,10 @@ async function main(): Promise<void> {
     }
 
     if (cmd === "mcp-stdio") {
+        const toolset = flags.toolset ?? "compact";
         const handler = flags.file
-            ? new OfficeStdioMcpHandler({filePath: flags.file})
-            : new OfficeStdioMcpHandler({serverUrl: server});
+            ? new OfficeStdioMcpHandler({filePath: flags.file, toolset})
+            : new OfficeStdioMcpHandler({serverUrl: server, toolset});
         attachStdioMcpTransport(handler, process.stdin, process.stdout);
         return;
     }
@@ -320,7 +334,8 @@ async function main(): Promise<void> {
     if (cmd === "setup") {
         const clientKey = (flags.client ?? arg1 ?? "claude").toLowerCase();
         const wsFile = flags.file ?? "./workspace.json";
-        const mcpArgs = ["-y", "@barocss/office-sdk", "mcp", "--file", wsFile];
+        const toolset = flags.toolset ?? "compact";
+        const mcpArgs = ["-y", "@barocss/office-sdk", "mcp", "--file", wsFile, "--toolset", toolset];
         const jsonConfig = {
             mcpServers: {
                 "barocss-office": {
@@ -338,7 +353,10 @@ async function main(): Promise<void> {
         const result: Record<string, unknown> = {
             client: clientKey,
             workspaceFile: wsFile,
-            mcpToolsCount: 33,
+            toolset,
+            exposedToolsCount: toolset === "compact" ? COMPACT_CORE_TOOL_NAMES.length : LOCAL_MCP_TOOL_COUNT + 2,
+            totalCatalogTools: LOCAL_MCP_TOOL_COUNT,
+            mcpToolsCount: LOCAL_MCP_TOOL_COUNT,
             supportsResources: true,
             supportsPrompts: true,
             quickCommand:
@@ -383,6 +401,7 @@ async function main(): Promise<void> {
             const handler = new OfficeStdioMcpHandler({
                 serverUrl: flags.file ? undefined : flags.server,
                 filePath: flags.file,
+                toolset: flags.toolset ?? "compact",
             });
             attachStdioMcpTransport(handler);
             return;

@@ -505,29 +505,29 @@ console.log(res.rowIndex, form.getSummary().fieldStats);`,
         group: "AI Agents & MCP",
         badge: "Protocol · MCP 2025",
         title: "Claude · Codex MCP",
-        description: "Expose 43 tools, 4 live Resources, and 5 Prompts over Stdio or HTTP JSON-RPC 2.0.",
+        description: "Expose just 5 core/discovery tools by default (--toolset compact, ~88% fewer prompt tokens) while keeping all 43+ capabilities, 4 live Resources, and 5 Prompts callable on demand.",
         sections: [
             {
                 id: "mcp-architecture",
                 heading: "Client topology",
                 diagram: {
                     id: "mcp-topology",
-                    caption: "Claude Code, OpenAI Codex, and Cursor controlling local JSON files or the live collaborative server over MCP",
+                    caption: "5-Tool Progressive Disclosure (--toolset compact) reduces prompt overhead while searching and invoking all 43+ built-in and plugin tools on demand",
                 },
                 codeTabs: [
                     {
                         label: "Claude Code",
                         lang: "bash",
-                        body: `# Write .mcp.json
+                        body: `# Write .mcp.json (defaults to --toolset compact: 5 tools exposed, ~88% token reduction)
 npx @barocss/office-sdk setup --client claude --write
 
-# Or register directly via Claude CLI
-claude mcp add barocss-office -- npx -y @barocss/office-sdk mcp --file ./workspace.json`,
+# Or scope to specific domains for specialized multi-agent workers
+npx @barocss/office-sdk setup --client claude --toolset sheets,collab --write`,
                     },
                     {
                         label: "OpenAI Codex",
                         lang: "bash",
-                        body: `# Write .codex/config.toml
+                        body: `# Write .codex/config.toml (compact 5-tool mode by default)
 npx @barocss/office-sdk setup --client codex --write`,
                     },
                     {
@@ -539,14 +539,41 @@ npx @barocss/office-sdk setup --client cursor --write`,
                     {
                         label: "Live HTTP Server",
                         lang: "bash",
-                        body: `# Run collaborative HTTP/SSE + /api/mcp server
+                        body: `# Run collaborative HTTP/SSE + /api/mcp?toolset=compact server
 PORT=5420 npm run dev:server`,
                     },
                 ],
             },
             {
+                id: "mcp-progressive-disclosure",
+                heading: "Progressive Disclosure: 43 → 5 Tools (--toolset)",
+                paragraphs: [
+                    "Injecting 43 full JSON schemas into every LLM turn burns ~4,500–6,000 context tokens and degrades tool selection. The default `--toolset compact` profile exposes **only 5 core tools** in `tools/list`: agents search capabilities via `office_discover_tools` and execute them via `office_invoke` or `office_batch`.",
+                ],
+                cards: [
+                    {
+                        label: "DEFAULT · 5 TOOLS",
+                        title: "--toolset compact",
+                        meta: "~88% context saved",
+                        body: "Exposes only `office_discover_tools`, `office_invoke`, `office_batch`, `workspace_list`, and `office_context_pack`. Automatically indexes `office.use()` plugin tools too.",
+                    },
+                    {
+                        label: "ROLE-SCOPED",
+                        title: "--toolset sheets,collab",
+                        meta: "multi-agent isolation",
+                        body: "Slice `tools/list` per worker role using comma-separated domains (`docs`, `wiki`, `sheets`, `bases`, `slides`, `boards`, `forms`, `collab`, `worktree`).",
+                    },
+                    {
+                        label: "LEGACY · ALL SCHEMAS",
+                        title: "--toolset full",
+                        meta: "45 schemas upfront",
+                        body: "Exposes the entire tool catalog directly in `tools/list` for backwards compatibility with scripts expecting flat tool schemas.",
+                    },
+                ],
+            },
+            {
                 id: "mcp-inventory",
-                heading: "Surface area: 43 Tools · 4 Resources · 5 Prompts",
+                heading: "Full catalog: 5 Core (compact) · 43+ Capabilities · 4 Resources · 5 Prompts",
                 table: {
                     headers: ["Domain", "Identifiers", "Contract"],
                     rows: [

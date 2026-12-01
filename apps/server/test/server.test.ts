@@ -53,6 +53,46 @@ test("HTTP/SSE office server syncs two peers, serves MCP JSON-RPC, and persists 
         assert(listJson.result.tools.length >= 15);
         assert(listJson.result.tools.some(t => t.name === "office_render_preview"));
 
+        // Verify Progressive Disclosure compact toolset (?toolset=compact -> 5 tools + discover/invoke)
+        const compactListRes = await fetch(`${srv1.url}/api/mcp?toolset=compact`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({jsonrpc: "2.0", id: 101, method: "tools/list"}),
+        });
+        assert.equal(compactListRes.status, 200);
+        const compactListJson = (await compactListRes.json()) as {result: {tools: Array<{name: string}>}};
+        assert.equal(compactListJson.result.tools.length, 5);
+        assert.ok(compactListJson.result.tools.some(t => t.name === "office_discover_tools"));
+        assert.ok(compactListJson.result.tools.some(t => t.name === "office_invoke"));
+
+        const discoverRes = await fetch(`${srv1.url}/api/mcp?toolset=compact`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 102,
+                method: "tools/call",
+                params: {name: "office_discover_tools", arguments: {query: "preview"}},
+            }),
+        });
+        const discoverJson = (await discoverRes.json()) as {
+            result: {structuredContent: {tools: Array<{name: string}>}};
+        };
+        assert.ok(discoverJson.result.structuredContent.tools.some(t => t.name === "office_render_preview"));
+
+        const invokeRes = await fetch(`${srv1.url}/api/mcp?toolset=compact`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 103,
+                method: "tools/call",
+                params: {name: "office_invoke", arguments: {tool: "unit_read_slice", arguments: {unitId: "doc-live"}}},
+            }),
+        });
+        const invokeJson = (await invokeRes.json()) as {result: {structuredContent: {slice: {total: number}}}};
+        assert.equal(invokeJson.result.structuredContent.slice.total, 1);
+
         // Verify headless SVG preview HTTP endpoint + MCP tool
         const svgRes = await fetch(`${srv1.url}/api/preview/doc-live.svg?lintOverlay=1`);
         assert.equal(svgRes.status, 200);

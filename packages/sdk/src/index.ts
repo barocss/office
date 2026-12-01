@@ -51,5 +51,19 @@ export {renderDocUnitSvg, renderSheetUnitSvg, renderSlideUnitSvg, renderUnitPrev
 export type {RenderPreviewOptions, UnitVisualPreview} from "./render.js";
 export {WIKI_LINK_RE, buildWikiGraph, extractWikiLinks} from "./wiki.js";
 export type {WikiBacklink, WikiGraphReport, WikiLinkRef, WikiPageSummary} from "./wiki.js";
+export {
+    COMPACT_CORE_TOOL_NAMES,
+    DISCOVERY_META_TOOLS,
+    classifyMcpTool,
+    discoverMcpTools,
+    resolveExposedMcpTools,
+} from "./mcp-discovery.js";
+export type {
+    DiscoverToolsQuery,
+    DiscoverToolsResult,
+    DiscoveredToolEntry,
+    McpToolCategory,
+    McpToolDefinition,
+} from "./mcp-discovery.js";
 export {OfficeWorktree, WorktreeConflictError, createOfficeWorktree} from "./worktree.js";
 export type {WorktreeConflict, WorktreeDiffReport, WorktreeMergeOptions, WorktreeUnitDiff} from "./worktree.js";

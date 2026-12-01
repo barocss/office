@@ -1193,18 +1193,55 @@ export class BoardFacade {
     }
 }
 
+interface WorkspacePluginRegistry {
+    plugins: Map<string, OfficePlugin>;
+    customFormulas: Record<string, CustomFormulaFn>;
+    pluginLintRules: OfficePluginLintRule[];
+    pluginTools: Map<string, {plugin: string; tool: OfficePluginTool}>;
+}
+
+const PLUGIN_STORE_SYM = Symbol.for("barocss.office.plugins.store.v1");
+const PLUGIN_STORE: WeakMap<Workspace, WorkspacePluginRegistry> = (() => {
+    const g = globalThis as Record<symbol, unknown>;
+    let store = g[PLUGIN_STORE_SYM] as WeakMap<Workspace, WorkspacePluginRegistry> | undefined;
+    if (!store) {
+        store = new WeakMap<Workspace, WorkspacePluginRegistry>();
+        g[PLUGIN_STORE_SYM] = store;
+    }
+    return store;
+})();
+
+function getWorkspacePluginRegistry(workspace: Workspace): WorkspacePluginRegistry {
+    let reg = PLUGIN_STORE.get(workspace);
+    if (!reg) {
+        reg = {
+            plugins: new Map(),
+            customFormulas: {},
+            pluginLintRules: [],
+            pluginTools: new Map(),
+        };
+        PLUGIN_STORE.set(workspace, reg);
+    }
+    return reg;
+}
+
 /**
  * Isomorphic OfficeSDK Facade: identical API in Browser, Node.js, CLI, and AI Agents.
  */
 export class OfficeSDK {
     readonly workspace: Workspace;
-    private readonly plugins = new Map<string, OfficePlugin>();
-    private readonly customFormulas: Record<string, CustomFormulaFn> = {};
-    private readonly pluginLintRules: OfficePluginLintRule[] = [];
-    private readonly pluginTools = new Map<string, {plugin: string; tool: OfficePluginTool}>();
+    private readonly plugins: Map<string, OfficePlugin>;
+    private readonly customFormulas: Record<string, CustomFormulaFn>;
+    private readonly pluginLintRules: OfficePluginLintRule[];
+    private readonly pluginTools: Map<string, {plugin: string; tool: OfficePluginTool}>;
 
     constructor(workspace: Workspace) {
         this.workspace = workspace;
+        const reg = getWorkspacePluginRegistry(workspace);
+        this.plugins = reg.plugins;
+        this.customFormulas = reg.customFormulas;
+        this.pluginLintRules = reg.pluginLintRules;
+        this.pluginTools = reg.pluginTools;
     }
 
     /**

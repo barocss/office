@@ -1,8 +1,8 @@
 import {AI_TOOL_DEFINITIONS, ProposalManager} from "@barocss/office-ai-harness";
 import {Doc, readDocumentSlice} from "@barocss/doc-sync";
 import type {EditOp, SliceQuery, SparseCellPatch} from "@barocss/doc-sync";
-import {createOffice, createOfficeWorktree} from "@barocss/office-sdk";
-import type {OfficeWorktree, RenderPreviewOptions, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
+import {createOffice, createOfficeWorktree, discoverMcpTools, resolveExposedMcpTools} from "@barocss/office-sdk";
+import type {DiscoverToolsQuery, OfficeWorktree, RenderPreviewOptions, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import type {DurableHubStore} from "./store.ts";
 import type {DurableSheetStore} from "./sheet-store.ts";
@@ -497,7 +497,7 @@ export class OfficeMcpBridge {
         return {worktreeId, discarded: true};
     }
 
-    handle(req: JsonRpcRequest): JsonRpcResponse {
+    handle(req: JsonRpcRequest, options?: {toolset?: string}): JsonRpcResponse {
         const id = req.id ?? null;
         if (req.method === "initialize") {
             return {
@@ -505,7 +505,7 @@ export class OfficeMcpBridge {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "doc-office-mcp", version: "0.2.0"},
+                    serverInfo: {name: "doc-office-mcp", version: "1.3.0"},
                     capabilities: {tools: {}},
                 },
             };
@@ -516,11 +516,12 @@ export class OfficeMcpBridge {
         }
 
         if (req.method === "tools/list") {
+            const exposed = resolveExposedMcpTools(SEMANTIC_MCP_TOOLS, options?.toolset);
             return {
                 jsonrpc: "2.0",
                 id,
                 result: {
-                    tools: SEMANTIC_MCP_TOOLS.map(t => ({
+                    tools: exposed.map(t => ({
                         name: t.name,
                         description: t.description,
                         inputSchema: t.inputSchema,
@@ -562,6 +563,25 @@ export class OfficeMcpBridge {
     }
 
     private executeTool(name: string, args: Record<string, unknown>): unknown {
+        if (name === "office_discover_tools") {
+            return discoverMcpTools(SEMANTIC_MCP_TOOLS, {
+                query: typeof args.query === "string" ? args.query : undefined,
+                category: typeof args.category === "string" ? args.category : undefined,
+                includeSchema: typeof args.includeSchema === "boolean" ? args.includeSchema : true,
+                limit: typeof args.limit === "number" ? args.limit : undefined,
+            } satisfies DiscoverToolsQuery);
+        }
+        if (name === "office_invoke") {
+            const targetTool = String(args.tool ?? "").trim();
+            if (!targetTool || targetTool === "office_invoke") {
+                throw new Error("tool name is required (and cannot recursively call office_invoke)");
+            }
+            const targetArgs =
+                args.arguments && typeof args.arguments === "object"
+                    ? (args.arguments as Record<string, unknown>)
+                    : {};
+            return this.executeTool(targetTool, targetArgs);
+        }
         if (name === "workspace_list") {
             return {
                 docs: this.docs.listDocIds().filter(id => id !== "__workspace_meta__").map(id => ({

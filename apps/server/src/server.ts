@@ -365,7 +365,12 @@ export async function startOfficeServer(
         if (req.method === "POST" && url.pathname === "/api/mcp") {
             try {
                 const rpc = await readJsonBody<JsonRpcRequest>(req);
-                sendJson(res, 200, mcp.handle(rpc));
+                const toolset =
+                    url.searchParams.get("toolset") ??
+                    (typeof req.headers["x-mcp-toolset"] === "string" ? req.headers["x-mcp-toolset"] : undefined) ??
+                    process.env.OFFICE_MCP_TOOLSET ??
+                    undefined;
+                sendJson(res, 200, mcp.handle(rpc, {toolset}));
             } catch (error) {
                 sendJson(res, 400, {
                     jsonrpc: "2.0",

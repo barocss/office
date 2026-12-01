@@ -4,6 +4,8 @@ import type {Readable, Writable} from "node:stream";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import type {NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
 import {createOffice} from "./facade.js";
+import {discoverMcpTools, resolveExposedMcpTools} from "./mcp-discovery.js";
+import type {DiscoverToolsQuery, McpToolDefinition} from "./mcp-discovery.js";
 import {createOfficeWorktree} from "./worktree.js";
 import type {OfficeWorktree} from "./worktree.js";
 
@@ -639,22 +641,44 @@ export function saveWorkspaceToFile(ws: Workspace, filePath: string): void {
     writeFileSync(abs, JSON.stringify(out, null, 2) + "\n", "utf8");
 }
 
+export const LOCAL_MCP_TOOL_COUNT = LOCAL_MCP_TOOLS.length;
+
 /**
  * In-process MCP JSON-RPC 2.0 handler operating either on a standalone Workspace (with optional file persistence)
  * or proxying directly to a live DocOffice HTTP/SSE server.
+ *
+ * Supports Progressive Disclosure via `toolset`:
+ *  - `"compact"` (recommended for LLMs): exposes only 5 core/meta tools (`office_discover_tools`, `office_invoke`, `office_batch`, `workspace_list`, `office_context_pack`)
+ *  - `"full"` (default for programmatic usage): exposes all built-in tools + discovery meta-tools
+ *  - `"sheets,collab"` (comma-separated domains): exposes discovery meta-tools + selected domains
  */
 export class OfficeStdioMcpHandler {
     private readonly serverUrl?: string;
     private readonly filePath?: string;
     private readonly workspace?: Workspace;
+    private readonly toolset?: string;
     private readonly worktrees = new Map<string, OfficeWorktree>();
 
-    constructor(options: {serverUrl?: string; filePath?: string; workspace?: Workspace}) {
+    constructor(options: {serverUrl?: string; filePath?: string; workspace?: Workspace; toolset?: string}) {
         this.serverUrl = options.serverUrl?.replace(/\/$/, "");
         this.filePath = options.filePath;
+        this.toolset = options.toolset;
         if (!this.serverUrl) {
             this.workspace = options.workspace ?? (options.filePath ? loadWorkspaceFromFile(options.filePath) : new Workspace({actor: "stdio_mcp"}));
         }
+    }
+
+    private getFullCatalog(): McpToolDefinition[] {
+        const pluginTools: McpToolDefinition[] = this.workspace
+            ? createOffice(this.workspace)
+                  .listPluginTools()
+                  .map(pt => ({
+                      name: pt.name,
+                      description: `[plugin:${pt.plugin}] ${pt.description}`,
+                      inputSchema: (pt.inputSchema as Record<string, unknown>) ?? {type: "object", properties: {}},
+                  }))
+            : [];
+        return [...LOCAL_MCP_TOOLS, ...pluginTools];
     }
 
     private persist(): void {
@@ -669,7 +693,8 @@ export class OfficeStdioMcpHandler {
         if (isNotification) return null;
 
         if (this.serverUrl) {
-            const res = await fetch(`${this.serverUrl}/api/mcp`, {
+            const qs = this.toolset ? `?toolset=${encodeURIComponent(this.toolset)}` : "";
+            const res = await fetch(`${this.serverUrl}/api/mcp${qs}`, {
                 method: "POST",
                 headers: {"content-type": "application/json"},
                 body: JSON.stringify(req),
@@ -684,7 +709,7 @@ export class OfficeStdioMcpHandler {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "barocss-office-stdio-mcp", version: "0.7.0"},
+                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.3.0"},
                     capabilities: {tools: {}, resources: {}, prompts: {}},
                 },
             };
@@ -821,13 +846,13 @@ export class OfficeStdioMcpHandler {
             };
         }
         if (req.method === "tools/list") {
-            return {jsonrpc: "2.0", id, result: {tools: LOCAL_MCP_TOOLS}};
+            return {jsonrpc: "2.0", id, result: {tools: resolveExposedMcpTools(this.getFullCatalog(), this.toolset)}};
         }
         if (req.method === "tools/call") {
             const name = String(req.params?.name ?? "");
             const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
             try {
-                const payload = this.executeLocalTool(name, args);
+                const payload = await this.executeLocalTool(name, args);
                 return {
                     jsonrpc: "2.0",
                     id,
@@ -850,10 +875,30 @@ export class OfficeStdioMcpHandler {
         return {jsonrpc: "2.0", id, error: {code: -32601, message: `Method not found: ${String(req.method)}`}};
     }
 
-    private executeLocalTool(name: string, args: Record<string, unknown>): unknown {
+    private async executeLocalTool(name: string, args: Record<string, unknown>): Promise<unknown> {
         const ws = this.workspace;
         if (!ws) throw new Error("Standalone workspace not initialized");
         const sdk = createOffice(ws);
+
+        if (name === "office_discover_tools") {
+            return discoverMcpTools(this.getFullCatalog(), {
+                query: typeof args.query === "string" ? args.query : undefined,
+                category: typeof args.category === "string" ? args.category : undefined,
+                includeSchema: typeof args.includeSchema === "boolean" ? args.includeSchema : true,
+                limit: typeof args.limit === "number" ? args.limit : undefined,
+            } satisfies DiscoverToolsQuery);
+        }
+        if (name === "office_invoke") {
+            const targetTool = String(args.tool ?? "").trim();
+            if (!targetTool || targetTool === "office_invoke") {
+                throw new Error("tool name is required (and cannot recursively call office_invoke)");
+            }
+            const targetArgs =
+                args.arguments && typeof args.arguments === "object"
+                    ? (args.arguments as Record<string, unknown>)
+                    : {};
+            return await this.executeLocalTool(targetTool, targetArgs);
+        }
 
         if (name === "workspace_list") {
             return {units: sdk.listUnits(), pendingWorktrees: this.worktrees.size};
@@ -939,10 +984,12 @@ export class OfficeStdioMcpHandler {
                 ? (args.steps as Array<{tool: string; arguments?: Record<string, unknown>}>)
                 : [];
             if (steps.length === 0 || steps.length > 20) throw new Error("steps must contain 1..20 actions");
-            const results = steps.map((step, i) => {
+            const results: Array<{index: number; tool: string; result: unknown}> = [];
+            for (let i = 0; i < steps.length; i++) {
+                const step = steps[i];
                 if (!step.tool || step.tool === "office_batch") throw new Error(`Invalid batch step at ${i}`);
-                return {index: i, tool: step.tool, result: this.executeLocalTool(step.tool, step.arguments ?? {})};
-            });
+                results.push({index: i, tool: step.tool, result: await this.executeLocalTool(step.tool, step.arguments ?? {})});
+            }
             return {executed: results.length, results};
         }
         if (name === "slide_generate_from_doc") {
@@ -1030,6 +1077,13 @@ export class OfficeStdioMcpHandler {
                     actor: typeof args.actor === "string" ? args.actor : undefined,
                 }),
             };
+        }
+
+        // Allow invoking custom plugin tools registered via office.use() (even without unitId)
+        if (targetSdk.listPluginTools().some(pt => pt.name === name)) {
+            const out = await targetSdk.invokePluginTool(name, args);
+            if (!wtId) this.persist();
+            return out;
         }
 
         const unitId = String(args.unitId ?? "");

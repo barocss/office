@@ -118,7 +118,9 @@ test("v0.7.0: Claude/Codex MCP (resources, prompts, 33 tools, setup CLI) + Wiki 
     const claudeOut = JSON.parse(execFileSync(process.execPath, [cliPath, "setup", "--client", "claude"], {encoding: "utf8"}));
     assert.equal(claudeOut.client, "claude");
     assert.equal(claudeOut.configPath, ".mcp.json");
-    assert.equal(claudeOut.mcpToolsCount, 33);
+    assert.equal(claudeOut.toolset, "compact");
+    assert.equal(claudeOut.exposedToolsCount, 5);
+    assert.ok(claudeOut.mcpToolsCount >= 43);
 
     const codexOut = JSON.parse(execFileSync(process.execPath, [cliPath, "setup", "--client", "codex"], {encoding: "utf8"}));
     assert.equal(codexOut.client, "codex");

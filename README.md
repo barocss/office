@@ -28,8 +28,9 @@ npx @barocss/office-sdk setup --client cursor --write
 npx @barocss/office-sdk mcp --file ./workspace.json
 ```
 
-**Built-in MCP Surface (`v1.3.0`):**
-- **43 Tools:** Docs, Wiki Graph (`wiki_graph`, `wiki_create_page`), Sheets & Bases (`bases_list_records`, `bases_update_record`, 64 formulas, Pivot), Slides (tables, charts, themes, auto-fix layout), Boards (sticky notes, mindmap branching, auto-layout), Forms (`form_get`, `form_configure`, `form_submit_response`), **Multi-Agent Collab (`collab_claim_lease`, `collab_release_lease`, `collab_list_leases`, `collab_add_comment`, `collab_list_comments`, `collab_resolve_comment`, `collab_audit_log`)**, Worktree isolation (`worktree_create` / `worktree_merge`), Live Bindings, Linter, and headless SVG Visual Preview.
+**Built-in MCP Surface (Progressive Disclosure — 5 Tools by Default):**
+- **Compact 5-Tool Default (`--toolset compact`, ~88% fewer prompt tokens):** Exposes only `office_discover_tools`, `office_invoke`, `office_batch`, `workspace_list`, and `office_context_pack` in `tools/list`, letting agents search & invoke all **43+ built-in capabilities + `office.use()` plugin tools** on demand. Also supports `--toolset full` or role-scoped `--toolset sheets,collab`.
+- **43+ Discoverable Capabilities:** Docs, Wiki Graph (`wiki_graph`, `wiki_create_page`), Sheets & Bases (`bases_list_records`, `bases_update_record`, 64 formulas, Pivot), Slides (tables, charts, themes, auto-fix layout), Boards (sticky notes, mindmap branching, auto-layout), Forms (`form_get`, `form_configure`, `form_submit_response`), **Multi-Agent Collab (`collab_claim_lease`, `collab_release_lease`, `collab_list_leases`, `collab_add_comment`, `collab_list_comments`, `collab_resolve_comment`, `collab_audit_log`)**, Worktree isolation (`worktree_create` / `worktree_merge`), Live Bindings, Linter, and headless SVG Visual Preview.
 - **MCP Resources (`@mention` in chat):** `office://workspace/context`, `office://wiki/graph`, `office://bases/<sheetId>`, `office://unit/<unitId>`
 - **5 Built-in Slash Prompts:** `office-weekly-report`, `office-audit-sheet`, `office-sprint-plan`, `office-wiki-organize`, `office-mindmap-roadmap`
 - **Portable Agent Skill (`SKILL.md`):** `npx @barocss/office-sdk skill install --target claude|codex|cursor|antigravity`
