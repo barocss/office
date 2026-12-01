@@ -3,11 +3,14 @@ import {
     AlignHorizontalJustifyStart,
     AlignVerticalJustifyStart,
     BringToFront,
+    ChevronLeft,
+    ChevronRight,
     Circle,
     Copy,
     Diamond,
     Download,
     Frame,
+    GitBranch,
     GitFork,
     Hand,
     Image as ImageIcon,
@@ -17,6 +20,7 @@ import {
     Minus,
     MousePointer2,
     PenTool,
+    Play,
     Plus,
     Redo2,
     SendToBack,
@@ -26,6 +30,7 @@ import {
     Type,
     Undo2,
     Workflow,
+    X,
 } from "lucide-react";
 import type {DocUnit} from "@barocss/office-core";
 import {BoardFacade} from "@barocss/office-sdk";
@@ -138,6 +143,172 @@ function computeConnectorGeometry(
     return {pathD, midX: Math.round((x1 + x2) / 2), midY: Math.round((y1 + y2) / 2)};
 }
 
+interface ParsedDiagramNode {
+    key: string;
+    label: string;
+    shapeKind: Extract<SlideShapeKind, "rectangle" | "ellipse" | "diamond">;
+    rounded?: boolean;
+}
+
+interface ParsedDiagramEdge {
+    from: string;
+    to: string;
+    label?: string;
+}
+
+interface ParsedDiagram {
+    mode: "mermaid" | "outline";
+    nodes: ParsedDiagramNode[];
+    edges: ParsedDiagramEdge[];
+}
+
+const MERMAID_SAMPLE = `A[사용자 요청] --> B[API 게이트웨이]
+B --> C[CRDT 엔진]
+B --> D[AI MCP 브릿지]
+C --> E[실시간 동기화]`;
+
+const OUTLINE_SAMPLE = `Q4 제품 아키텍처
+  - 코어 CRDT 엔진
+    - 문서·시트·보드 실시간 동기화
+    - Worktree 충돌 감지
+  - AI MCP 브릿지
+    - 시맨틱 도구 호출
+    - 인라인 Diff 승인`;
+
+function parseMermaidToken(raw: string): {
+    key: string;
+    label?: string;
+    shapeKind: Extract<SlideShapeKind, "rectangle" | "ellipse" | "diamond">;
+    rounded?: boolean;
+} | null {
+    const token = raw.trim().replace(/;$/, "").trim();
+    if (!token) return null;
+    const patterns: Array<{
+        re: RegExp;
+        shapeKind: Extract<SlideShapeKind, "rectangle" | "ellipse" | "diamond">;
+        rounded?: boolean;
+    }> = [
+        {re: /^([A-Za-z0-9_가-힣-]+)\s*\(\(\s*(.+?)\s*\)\)$/, shapeKind: "ellipse"},
+        {re: /^([A-Za-z0-9_가-힣-]+)\s*\(\[\s*(.+?)\s*\]\)$/, shapeKind: "ellipse"},
+        {re: /^([A-Za-z0-9_가-힣-]+)\s*\{\s*(.+?)\s*\}$/, shapeKind: "diamond"},
+        {re: /^([A-Za-z0-9_가-힣-]+)\s*\[\s*(.+?)\s*\]$/, shapeKind: "rectangle", rounded: false},
+        {re: /^([A-Za-z0-9_가-힣-]+)\s*\(\s*(.+?)\s*\)$/, shapeKind: "rectangle", rounded: true},
+    ];
+    for (const p of patterns) {
+        const m = p.re.exec(token);
+        if (m) {
+            const cleanLabel = m[2].replace(/^["']|["']$/g, "").trim();
+            return {key: m[1], label: cleanLabel || m[1], shapeKind: p.shapeKind, rounded: p.rounded};
+        }
+    }
+    const bare = token.replace(/^["']|["']$/g, "").trim();
+    if (!bare) return null;
+    return {key: bare, shapeKind: "rectangle", rounded: false};
+}
+
+function parseDiagramText(rawInput: string): ParsedDiagram {
+    const rawLines = rawInput.split(/\r?\n/);
+    const nonEmpty = rawLines.filter(l => {
+        const t = l.trim();
+        return t.length > 0 && !t.startsWith("%%") && !t.startsWith("//");
+    });
+    const hasArrows = nonEmpty.some(l => /(?:-->|--->|->|-.->|==>|--\s+[^-\n]+\s+-->)/.test(l));
+
+    if (hasArrows) {
+        const nodeMap = new Map<string, ParsedDiagramNode>();
+        const edges: ParsedDiagramEdge[] = [];
+        const edgeSeen = new Set<string>();
+
+        const upsertNode = (tok: ReturnType<typeof parseMermaidToken>): string | null => {
+            if (!tok) return null;
+            const prev = nodeMap.get(tok.key);
+            if (!prev) {
+                nodeMap.set(tok.key, {
+                    key: tok.key,
+                    label: tok.label ?? tok.key,
+                    shapeKind: tok.shapeKind,
+                    rounded: tok.rounded,
+                });
+            } else if (tok.label && prev.label === prev.key) {
+                prev.label = tok.label;
+                prev.shapeKind = tok.shapeKind;
+                prev.rounded = tok.rounded;
+            }
+            return tok.key;
+        };
+
+        for (const rawLine of nonEmpty) {
+            const line = rawLine.trim();
+            if (/^(graph|flowchart|mindmap|subgraph|end)\b/i.test(line)) continue;
+
+            // Split chained arrows while capturing optional edge labels (-- label --> or -->|label|)
+            const arrowRe = /\s*(?:--\s*([^|\-\n>]+?)\s*-->|(?:--->|-->|-.->|==>|->)(?:\s*\|([^|\n]+)\|)?)\s*/g;
+            const parts: string[] = [];
+            const labels: Array<string | undefined> = [];
+            let lastIdx = 0;
+            let match: RegExpExecArray | null;
+            while ((match = arrowRe.exec(line)) !== null) {
+                parts.push(line.slice(lastIdx, match.index));
+                labels.push((match[1] ?? match[2])?.trim() || undefined);
+                lastIdx = match.index + match[0].length;
+            }
+            parts.push(line.slice(lastIdx));
+
+            if (parts.length >= 2) {
+                for (let i = 0; i < parts.length - 1; i++) {
+                    const fromKey = upsertNode(parseMermaidToken(parts[i]));
+                    const toKey = upsertNode(parseMermaidToken(parts[i + 1]));
+                    if (fromKey && toKey && fromKey !== toKey) {
+                        const sig = `${fromKey}->${toKey}:${labels[i] ?? ""}`;
+                        if (!edgeSeen.has(sig)) {
+                            edgeSeen.add(sig);
+                            edges.push({from: fromKey, to: toKey, label: labels[i]});
+                        }
+                    }
+                }
+            } else {
+                upsertNode(parseMermaidToken(line));
+            }
+        }
+
+        return {mode: "mermaid", nodes: [...nodeMap.values()], edges};
+    }
+
+    // Indented bullet / outline hierarchy parser
+    const nodes: ParsedDiagramNode[] = [];
+    const edges: ParsedDiagramEdge[] = [];
+    const stack: Array<{indent: number; key: string}> = [];
+
+    for (const rawLine of rawLines) {
+        const trimmed = rawLine.trim();
+        if (!trimmed || trimmed.startsWith("%%") || trimmed.startsWith("//")) continue;
+        if (/^(mindmap|graph|flowchart)\b/i.test(trimmed)) continue;
+
+        const leading = rawLine.slice(0, rawLine.length - rawLine.trimStart().length);
+        const indent = leading.replace(/\t/g, "  ").length;
+        const label = trimmed.replace(/^(?:[-*•+]|\d+[.)])\s+/, "").trim();
+        if (!label) continue;
+
+        const key = `node_${nodes.length + 1}`;
+        while (stack.length > 0 && stack[stack.length - 1].indent >= indent) {
+            stack.pop();
+        }
+        const isRoot = stack.length === 0;
+        nodes.push({
+            key,
+            label,
+            shapeKind: "rectangle",
+            rounded: !isRoot,
+        });
+        if (stack.length > 0) {
+            edges.push({from: stack[stack.length - 1].key, to: key});
+        }
+        stack.push({indent, key});
+    }
+
+    return {mode: "outline", nodes, edges};
+}
+
 export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
     const viewportRef = useRef<HTMLDivElement | null>(null);
     const [version, setVersion] = useState(0);
@@ -161,6 +332,13 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
     const [contextMenu, setContextMenu] = useState<BoardContextMenuState | null>(null);
     const [clipboard, setClipboard] = useState<SlideObjectView[]>([]);
     const [connectorLabelDraft, setConnectorLabelDraft] = useState<string | null>(null);
+
+    // Frame Presentation Tour Mode & Mermaid-to-Diagram Modal state
+    const [tourOpen, setTourOpen] = useState(false);
+    const [tourIndex, setTourIndex] = useState(0);
+    const [cameraSmooth, setCameraSmooth] = useState(false);
+    const [diagramModalOpen, setDiagramModalOpen] = useState(false);
+    const [diagramInput, setDiagramInput] = useState(MERMAID_SAMPLE);
 
     const {peers, broadcastCursor} = useUnitPresence(unit.id);
 
@@ -196,6 +374,15 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
 
     const objects = boardSlide?.objects ?? [];
     const frames = useMemo(() => objects.filter(o => isFrameObject(o) && !o.hidden), [objects]);
+    const sortedFrames = useMemo(
+        () =>
+            [...frames].sort((a, b) => {
+                if (Math.abs(a.frame.y - b.frame.y) > 120) return a.frame.y - b.frame.y;
+                return a.frame.x - b.frame.x;
+            }),
+        [frames],
+    );
+    const parsedDiagramPreview = useMemo(() => parseDiagramText(diagramInput), [diagramInput]);
     const freehands = useMemo(() => objects.filter(o => isFreehandObject(o) && !o.hidden), [objects]);
     const cards = useMemo(
         () => objects.filter(o => !isConnectorObject(o) && !isFrameObject(o) && !isFreehandObject(o) && !o.hidden),
@@ -278,6 +465,139 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
         setPan({x: nextPanX, y: nextPanY});
     }, [frames, cards, freehands]);
 
+    const focusCameraOnFrame = useCallback((frameObj: SlideObjectView) => {
+        const rect = viewportRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const f = frameObj.frame;
+        const availW = Math.max(240, rect.width - 152);
+        const availH = Math.max(200, rect.height - 172);
+        const nextZoom = Math.min(
+            1.85,
+            Math.max(0.35, Math.min(availW / Math.max(120, f.width), availH / Math.max(100, f.height))),
+        );
+        const roundedZoom = Math.round(nextZoom * 100) / 100;
+        const nextPanX = Math.round((rect.width - f.width * roundedZoom) / 2 - f.x * roundedZoom);
+        const nextPanY = Math.round((rect.height - 44 - f.height * roundedZoom) / 2 - f.y * roundedZoom);
+        setCameraSmooth(true);
+        setZoom(roundedZoom);
+        setPan({x: nextPanX, y: nextPanY});
+    }, []);
+
+    const tourTotal = Math.max(1, sortedFrames.length);
+    const activeTourFrame = tourOpen && sortedFrames.length > 0 ? sortedFrames[Math.min(tourIndex, sortedFrames.length - 1)] : null;
+
+    const goToTourStep = useCallback(
+        (nextIdx: number) => {
+            if (sortedFrames.length === 0) {
+                setTourIndex(0);
+                setCameraSmooth(true);
+                fitToContent();
+                return;
+            }
+            const clamped = Math.max(0, Math.min(sortedFrames.length - 1, nextIdx));
+            setTourIndex(clamped);
+            focusCameraOnFrame(sortedFrames[clamped]);
+        },
+        [sortedFrames, focusCameraOnFrame, fitToContent],
+    );
+
+    const startPresentationTour = useCallback(() => {
+        setSelectedIds([]);
+        setSelectedConnectorId(null);
+        setEditingId(null);
+        setContextMenu(null);
+        setShapeMenuOpen(false);
+        setDiagramModalOpen(false);
+        setTool("select");
+        setTourOpen(true);
+        setTourIndex(0);
+        setCameraSmooth(true);
+        if (sortedFrames.length > 0) {
+            focusCameraOnFrame(sortedFrames[0]);
+        } else {
+            fitToContent();
+        }
+    }, [sortedFrames, focusCameraOnFrame, fitToContent]);
+
+    const exitPresentationTour = useCallback(() => {
+        setTourOpen(false);
+        window.setTimeout(() => setCameraSmooth(false), 450);
+    }, []);
+
+    const handleGenerateDiagramFromText = useCallback(() => {
+        if (!boardSlide) return;
+        const parsed = parseDiagramText(diagramInput);
+        if (parsed.nodes.length === 0) return;
+
+        const incomingCount = new Map<string, number>();
+        for (const e of parsed.edges) {
+            incomingCount.set(e.to, (incomingCount.get(e.to) ?? 0) + 1);
+        }
+
+        const createdIdByKey = new Map<string, string>();
+        const createdIds: string[] = [];
+        const baseZ = objects.length + 8;
+
+        parsed.nodes.forEach((node, idx) => {
+            const isRoot = (incomingCount.get(node.key) ?? 0) === 0;
+            const width = node.shapeKind === "diamond" ? 190 : node.shapeKind === "ellipse" ? 196 : 216;
+            const height = node.shapeKind === "diamond" ? 116 : node.shapeKind === "ellipse" ? 84 : 74;
+            const fill = isRoot ? "#fafafa" : "#ffffff";
+            const stroke = isRoot ? "#09090b" : node.shapeKind === "diamond" ? "#52525b" : "#18181b";
+            const radius = node.shapeKind === "ellipse" ? 60 : node.shapeKind === "diamond" ? 4 : node.rounded ? 24 : 10;
+
+            const path = addShape(unit, boardSlide.rootIndex, {
+                kind: node.shapeKind,
+                label: node.label,
+                fill,
+                stroke,
+                strokeWidth: isRoot ? 2.2 : 1.6,
+                radius,
+                shadow: true,
+                frame: {
+                    x: 100 + (idx % 4) * 260,
+                    y: 100 + Math.floor(idx / 4) * 140,
+                    width,
+                    height,
+                    z: baseZ + idx,
+                },
+            });
+            const id = path.join(".");
+            createdIdByKey.set(node.key, id);
+            createdIds.push(id);
+        });
+
+        const latestSlide = extractSlideDeck(unit)[0];
+        if (latestSlide) {
+            const objById = new Map(latestSlide.objects.map(o => [o.id, o]));
+            for (const edge of parsed.edges) {
+                const srcId = createdIdByKey.get(edge.from);
+                const dstId = createdIdByKey.get(edge.to);
+                const srcObj = srcId ? objById.get(srcId) : undefined;
+                const dstObj = dstId ? objById.get(dstId) : undefined;
+                if (srcObj && dstObj) {
+                    const connPath = connectSlideObjects(unit, boardSlide.rootIndex, srcObj, dstObj, "#52525b");
+                    if (edge.label) {
+                        updateShapeStyle(unit, connPath, {label: edge.label, connectorStyle: "curved"});
+                    }
+                }
+            }
+        }
+
+        const facade = new BoardFacade(unit);
+        facade.autoLayout();
+        setDiagramModalOpen(false);
+        setSelectedIds(createdIds);
+        setSelectedConnectorId(null);
+        setTool("select");
+        refresh();
+        setCameraSmooth(true);
+        window.setTimeout(() => {
+            fitToContent();
+            window.setTimeout(() => setCameraSmooth(false), 450);
+        }, 40);
+    }, [boardSlide, diagramInput, objects.length, unit, refresh, fitToContent]);
+
     useEffect(() => {
         const t = setTimeout(() => fitToContent(), 40);
         return () => clearTimeout(t);
@@ -293,6 +613,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
             if (Math.abs(dx) > 3 || Math.abs(dy) > 3) d.moved = true;
 
             if (d.mode === "pan") {
+                setCameraSmooth(false);
                 setPan({x: d.origPanX + dx, y: d.origPanY + dy});
             } else if (d.mode === "move" && d.items) {
                 const wx = Math.round(dx / zoom);
@@ -706,9 +1027,29 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
         [selectedObjects, unit, refresh],
     );
 
-    // Spacebar temporary pan + keyboard shortcuts
+    // Spacebar temporary pan + keyboard shortcuts (incl. Presentation Tour navigation)
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
+            if (diagramModalOpen) {
+                if (e.key === "Escape") {
+                    e.preventDefault();
+                    setDiagramModalOpen(false);
+                }
+                return;
+            }
+            if (tourOpen) {
+                if (e.key === "Escape") {
+                    e.preventDefault();
+                    exitPresentationTour();
+                } else if (e.key === "ArrowRight" || e.key === "PageDown" || e.code === "Space") {
+                    e.preventDefault();
+                    goToTourStep(tourIndex + 1);
+                } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+                    e.preventDefault();
+                    goToTourStep(tourIndex - 1);
+                }
+                return;
+            }
             if (editingId || connectorLabelDraft !== null) return;
             const tag = (e.target as HTMLElement | null)?.tagName;
             if (tag === "INPUT" || tag === "TEXTAREA") return;
@@ -806,6 +1147,11 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
             window.removeEventListener("keyup", onKeyUp);
         };
     }, [
+        diagramModalOpen,
+        tourOpen,
+        tourIndex,
+        exitPresentationTour,
+        goToTourStep,
         editingId,
         connectorLabelDraft,
         primaryObj,
@@ -895,6 +1241,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
     };
 
     const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+        setCameraSmooth(false);
         if (e.ctrlKey || e.metaKey) {
             e.preventDefault();
             const factor = e.deltaY > 0 ? 0.92 : 1.08;
@@ -921,7 +1268,8 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
 
     return (
         <main className="board-stage" onClick={() => setContextMenu(null)}>
-            {/* Floating FigJam / Miro Pro Top Toolbar */}
+            {/* Floating FigJam / Miro Pro Top Toolbar (hidden during Frame Presentation Tour) */}
+            {!tourOpen && (
             <div className="board-floating-bar no-print" role="toolbar" aria-label="화이트보드 도구">
                 <button
                     type="button"
@@ -1069,6 +1417,28 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                 </button>
                 <button
                     type="button"
+                    className={`board-tool-btn ${diagramModalOpen ? "active" : ""}`}
+                    onClick={() => {
+                        setShapeMenuOpen(false);
+                        setContextMenu(null);
+                        setDiagramModalOpen(true);
+                    }}
+                    title="Mermaid 플로우차트 또는 들여쓰기 텍스트로 다이어그램 자동 생성"
+                >
+                    <GitBranch size={13} />
+                    <span>Mermaid / 텍스트</span>
+                </button>
+                <button
+                    type="button"
+                    className="board-tool-btn"
+                    onClick={startPresentationTour}
+                    title="섹션 프레임 순서대로 발표 투어 모드 시작"
+                >
+                    <Play size={13} />
+                    <span>발표 투어</span>
+                </button>
+                <button
+                    type="button"
                     className="board-tool-btn"
                     onClick={handleExportBoardSvg}
                     title="화이트보드를 SVG 벡터 이미지로 저장"
@@ -1142,9 +1512,10 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                     <Maximize2 size={13} />
                 </button>
             </div>
+            )}
 
             {/* Pen Options Sub-bar when Pen mode active */}
-            {effectiveTool === "pen" && (
+            {!tourOpen && effectiveTool === "pen" && (
                 <div className="board-sub-pill no-print" onPointerDown={e => e.stopPropagation()}>
                     <span className="board-sub-label">펜</span>
                     {PEN_COLORS.map(c => (
@@ -1310,12 +1681,14 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                     className="board-world"
                     style={{
                         transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+                        transition: cameraSmooth ? "transform 420ms cubic-bezier(0.22, 1, 0.36, 1)" : undefined,
                     }}
                 >
                     {/* Section Frames (Group Containers behind cards) */}
                     {frames.map(fr => {
                         const f = getEffectiveFrame(fr);
                         const isSelected = selectedSet.has(fr.id);
+                        const isTourFocus = Boolean(activeTourFrame && activeTourFrame.id === fr.id);
                         const isEditing = editingId === fr.id;
                         return (
                             <div
@@ -1327,7 +1700,12 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                     width: f.width,
                                     height: f.height,
                                     background: fr.fill || "#f4f4f5",
-                                    borderColor: isSelected ? "#4f46e5" : fr.stroke || "#a1a1aa",
+                                    borderColor: isTourFocus ? "#09090b" : isSelected ? "#4f46e5" : fr.stroke || "#a1a1aa",
+                                    borderStyle: isTourFocus ? "solid" : undefined,
+                                    borderWidth: isTourFocus ? 2 : undefined,
+                                    boxShadow: isTourFocus ? "0 12px 36px rgba(9, 9, 11, 0.10)" : undefined,
+                                    opacity: tourOpen && activeTourFrame && !isTourFocus ? 0.42 : 1,
+                                    transition: tourOpen ? "opacity 280ms ease, border-color 280ms ease" : undefined,
                                     zIndex: 1,
                                 }}
                                 onPointerDown={e => {
@@ -1895,7 +2273,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                 </div>
 
                 {/* Compact Bottom-Right Interactive Minimap */}
-                {minimap && (
+                {!tourOpen && minimap && (
                     <div
                         className="board-minimap no-print"
                         title="클릭해 해당 위치로 이동"
@@ -2113,7 +2491,430 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                         )}
                     </div>
                 )}
+
+                {/* Frame Presentation Tour Overlay & Floating Swiss-Minimal Bottom HUD */}
+                {tourOpen && (
+                    <>
+                        <div
+                            className="no-print"
+                            style={{
+                                position: "absolute",
+                                top: 16,
+                                left: 20,
+                                zIndex: 900,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 8,
+                                padding: "6px 12px",
+                                background: "#ffffff",
+                                border: "1px solid #e4e4e7",
+                                borderRadius: 8,
+                                color: "#09090b",
+                                fontSize: 12,
+                                fontWeight: 600,
+                                boxShadow: "0 4px 16px rgba(9, 9, 11, 0.06)",
+                            }}
+                            onPointerDown={e => e.stopPropagation()}
+                        >
+                            <span
+                                style={{
+                                    width: 7,
+                                    height: 7,
+                                    borderRadius: 999,
+                                    background: "#09090b",
+                                    display: "inline-block",
+                                }}
+                            />
+                            <span>프레임 발표 모드</span>
+                            <span style={{color: "#71717a", fontWeight: 400}}>
+                                {sortedFrames.length > 0 ? "← / → 이동 · Esc 종료" : "등록된 프레임 없음 (전체 보기)"}
+                            </span>
+                        </div>
+
+                        <div
+                            className="no-print"
+                            role="region"
+                            aria-label="프레임 발표 투어 컨트롤"
+                            style={{
+                                position: "absolute",
+                                bottom: 20,
+                                left: "50%",
+                                transform: "translateX(-50%)",
+                                zIndex: 910,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 10,
+                                padding: "8px 12px",
+                                background: "#ffffff",
+                                border: "1px solid #e4e4e7",
+                                borderRadius: 10,
+                                color: "#09090b",
+                                boxShadow: "0 8px 28px rgba(9, 9, 11, 0.08)",
+                                maxWidth: "calc(100% - 32px)",
+                            }}
+                            onPointerDown={e => e.stopPropagation()}
+                        >
+                            <div
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    fontSize: 12.5,
+                                    fontWeight: 600,
+                                    color: "#09090b",
+                                    whiteSpace: "nowrap",
+                                }}
+                            >
+                                <span
+                                    style={{
+                                        fontFamily: "ui-monospace, Menlo, monospace",
+                                        fontSize: 11.5,
+                                        color: "#52525b",
+                                        background: "#fafafa",
+                                        border: "1px solid #e4e4e7",
+                                        borderRadius: 5,
+                                        padding: "2px 7px",
+                                    }}
+                                >
+                                    Frame {tourIndex + 1} / {tourTotal}
+                                </span>
+                                <span style={{color: "#a1a1aa"}}>·</span>
+                                <span
+                                    style={{
+                                        maxWidth: 220,
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                    }}
+                                >
+                                    {activeTourFrame?.label || (sortedFrames.length === 0 ? "전체 보드" : `섹션 ${tourIndex + 1}`)}
+                                </span>
+                            </div>
+
+                            {sortedFrames.length > 1 && (
+                                <div style={{display: "inline-flex", alignItems: "center", gap: 4}}>
+                                    {sortedFrames.map((fr, idx) => (
+                                        <button
+                                            key={fr.id}
+                                            type="button"
+                                            title={`${idx + 1}. ${fr.label || `섹션 ${idx + 1}`}`}
+                                            onClick={() => goToTourStep(idx)}
+                                            style={{
+                                                width: idx === tourIndex ? 16 : 6,
+                                                height: 6,
+                                                borderRadius: 999,
+                                                border: "none",
+                                                padding: 0,
+                                                cursor: "pointer",
+                                                background: idx === tourIndex ? "#09090b" : "#d4d4d8",
+                                                transition: "width 180ms ease, background 180ms ease",
+                                            }}
+                                        />
+                                    ))}
+                                </div>
+                            )}
+
+                            <span style={{width: 1, height: 18, background: "#e4e4e7"}} />
+
+                            <button
+                                type="button"
+                                disabled={tourIndex <= 0}
+                                onClick={() => goToTourStep(tourIndex - 1)}
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                    height: 28,
+                                    padding: "0 10px",
+                                    fontSize: 12,
+                                    fontWeight: 500,
+                                    borderRadius: 6,
+                                    border: "1px solid #e4e4e7",
+                                    background: "#fafafa",
+                                    color: tourIndex <= 0 ? "#a1a1aa" : "#09090b",
+                                    cursor: tourIndex <= 0 ? "not-allowed" : "pointer",
+                                }}
+                                title="이전 프레임 (←)"
+                            >
+                                <ChevronLeft size={13} />
+                                <span>← 이전</span>
+                            </button>
+                            <button
+                                type="button"
+                                disabled={tourIndex >= tourTotal - 1}
+                                onClick={() => goToTourStep(tourIndex + 1)}
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                    height: 28,
+                                    padding: "0 10px",
+                                    fontSize: 12,
+                                    fontWeight: 500,
+                                    borderRadius: 6,
+                                    border: "1px solid #e4e4e7",
+                                    background: "#fafafa",
+                                    color: tourIndex >= tourTotal - 1 ? "#a1a1aa" : "#09090b",
+                                    cursor: tourIndex >= tourTotal - 1 ? "not-allowed" : "pointer",
+                                }}
+                                title="다음 프레임 (→)"
+                            >
+                                <span>다음 →</span>
+                                <ChevronRight size={13} />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={exitPresentationTour}
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                    height: 28,
+                                    padding: "0 10px",
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    borderRadius: 6,
+                                    border: "1px solid #09090b",
+                                    background: "#09090b",
+                                    color: "#ffffff",
+                                    cursor: "pointer",
+                                }}
+                                title="발표 종료 (Esc)"
+                            >
+                                <X size={13} />
+                                <span>Esc 종료</span>
+                            </button>
+                        </div>
+                    </>
+                )}
             </div>
+
+            {/* Mermaid / Text Outline -> Auto Diagram Modal */}
+            {diagramModalOpen && (
+                <div
+                    className="no-print"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="텍스트 → 다이어그램 자동 생성"
+                    style={{
+                        position: "fixed",
+                        inset: 0,
+                        zIndex: 9200,
+                        background: "rgba(9, 9, 11, 0.34)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: 20,
+                    }}
+                    onClick={() => setDiagramModalOpen(false)}
+                    onPointerDown={e => e.stopPropagation()}
+                >
+                    <div
+                        style={{
+                            width: "100%",
+                            maxWidth: 560,
+                            background: "#ffffff",
+                            border: "1px solid #e4e4e7",
+                            borderRadius: 12,
+                            boxShadow: "0 20px 50px rgba(9, 9, 11, 0.14)",
+                            overflow: "hidden",
+                            color: "#09090b",
+                        }}
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div
+                            style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                padding: "14px 18px",
+                                background: "#fafafa",
+                                borderBottom: "1px solid #e4e4e7",
+                            }}
+                        >
+                            <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                                <GitBranch size={15} color="#09090b" />
+                                <strong style={{fontSize: 14, fontWeight: 600, color: "#09090b"}}>
+                                    텍스트 → 다이어그램
+                                </strong>
+                                <span
+                                    style={{
+                                        fontSize: 11,
+                                        color: "#71717a",
+                                        background: "#ffffff",
+                                        border: "1px solid #e4e4e7",
+                                        borderRadius: 4,
+                                        padding: "1px 6px",
+                                    }}
+                                >
+                                    Mermaid · 들여쓰기 개요
+                                </span>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setDiagramModalOpen(false)}
+                                style={{
+                                    width: 28,
+                                    height: 28,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    borderRadius: 6,
+                                    border: "1px solid #e4e4e7",
+                                    background: "#ffffff",
+                                    color: "#09090b",
+                                    cursor: "pointer",
+                                }}
+                                title="닫기 (Esc)"
+                            >
+                                <X size={14} />
+                            </button>
+                        </div>
+
+                        <div style={{padding: 18, display: "flex", flexDirection: "column", gap: 12}}>
+                            <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap"}}>
+                                <span style={{fontSize: 12, color: "#52525b"}}>
+                                    <code>A[노드] --&gt; B[노드]</code> 형식 또는 들여쓰기 불릿 목록을 입력하세요.
+                                </span>
+                                <div style={{display: "inline-flex", gap: 6}}>
+                                    <button
+                                        type="button"
+                                        onClick={() => setDiagramInput(MERMAID_SAMPLE)}
+                                        style={{
+                                            fontSize: 11,
+                                            fontWeight: 500,
+                                            padding: "3px 8px",
+                                            borderRadius: 5,
+                                            border: "1px solid #e4e4e7",
+                                            background: "#fafafa",
+                                            color: "#09090b",
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        플로우차트 예시
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setDiagramInput(OUTLINE_SAMPLE)}
+                                        style={{
+                                            fontSize: 11,
+                                            fontWeight: 500,
+                                            padding: "3px 8px",
+                                            borderRadius: 5,
+                                            border: "1px solid #e4e4e7",
+                                            background: "#fafafa",
+                                            color: "#09090b",
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        개요 트리 예시
+                                    </button>
+                                </div>
+                            </div>
+
+                            <textarea
+                                autoFocus
+                                rows={9}
+                                value={diagramInput}
+                                onChange={e => setDiagramInput(e.target.value)}
+                                placeholder={MERMAID_SAMPLE}
+                                spellCheck={false}
+                                style={{
+                                    width: "100%",
+                                    boxSizing: "border-box",
+                                    padding: "12px 14px",
+                                    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                                    fontSize: 12.5,
+                                    lineHeight: 1.6,
+                                    color: "#09090b",
+                                    background: "#fafafa",
+                                    border: "1px solid #e4e4e7",
+                                    borderRadius: 8,
+                                    resize: "vertical",
+                                    outline: "none",
+                                }}
+                            />
+
+                            <div
+                                style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    padding: "8px 12px",
+                                    background: "#fafafa",
+                                    border: "1px solid #e4e4e7",
+                                    borderRadius: 8,
+                                    fontSize: 12,
+                                    color: "#52525b",
+                                }}
+                            >
+                                <span>
+                                    인식 결과:{" "}
+                                    <strong style={{color: "#09090b"}}>
+                                        노드 {parsedDiagramPreview.nodes.length}개 · 연결선 {parsedDiagramPreview.edges.length}개
+                                    </strong>
+                                </span>
+                                <span
+                                    style={{
+                                        fontSize: 11,
+                                        fontFamily: "ui-monospace, Menlo, monospace",
+                                        color: "#71717a",
+                                    }}
+                                >
+                                    {parsedDiagramPreview.mode === "mermaid" ? "Mermaid 그래프" : "들여쓰기 개요"}
+                                </span>
+                            </div>
+                        </div>
+
+                        <div
+                            style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "flex-end",
+                                gap: 8,
+                                padding: "12px 18px",
+                                background: "#fafafa",
+                                borderTop: "1px solid #e4e4e7",
+                            }}
+                        >
+                            <button
+                                type="button"
+                                onClick={() => setDiagramModalOpen(false)}
+                                style={{
+                                    height: 32,
+                                    padding: "0 12px",
+                                    fontSize: 12.5,
+                                    fontWeight: 500,
+                                    borderRadius: 6,
+                                    border: "1px solid #e4e4e7",
+                                    background: "#ffffff",
+                                    color: "#09090b",
+                                    cursor: "pointer",
+                                }}
+                            >
+                                취소
+                            </button>
+                            <button
+                                type="button"
+                                disabled={parsedDiagramPreview.nodes.length === 0}
+                                onClick={handleGenerateDiagramFromText}
+                                style={{
+                                    height: 32,
+                                    padding: "0 14px",
+                                    fontSize: 12.5,
+                                    fontWeight: 600,
+                                    borderRadius: 6,
+                                    border: "1px solid #09090b",
+                                    background: parsedDiagramPreview.nodes.length === 0 ? "#a1a1aa" : "#09090b",
+                                    color: "#ffffff",
+                                    cursor: parsedDiagramPreview.nodes.length === 0 ? "not-allowed" : "pointer",
+                                }}
+                            >
+                                다이어그램 생성
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </main>
     );
 }

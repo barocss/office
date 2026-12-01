@@ -1,5 +1,5 @@
-import {useMemo, useRef, useState} from "react";
-import type {KeyboardEvent, ReactNode} from "react";
+import {useEffect, useMemo, useRef, useState} from "react";
+import type {CSSProperties, KeyboardEvent, ReactNode} from "react";
 import {
     AlertCircle,
     ArrowDown,
@@ -15,12 +15,17 @@ import {
     Eye,
     FileSpreadsheet,
     FileText,
+    LayoutDashboard,
     Link2,
     PanelLeftClose,
     PanelLeftOpen,
     Pencil,
+    PieChart,
     Play,
     Plus,
+    Presentation,
+    RefreshCw,
+    Share2,
     Table2,
     Trash2,
 } from "lucide-react";
@@ -197,6 +202,211 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
 
     const maxVal = Math.max(...data.map(d => Math.abs(d.value)), 1);
     const niceMax = Math.ceil(maxVal / 10) * 10 || maxVal;
+
+    if (chart.kind === "pie") {
+        const donutPalette = ["#18181b", "#3f3f46", "#71717a", "#a1a1aa", "#d4d4d8", "#52525b", "#27272a"];
+        const slices = data.map((pt, idx) => ({
+            label: pt.label,
+            rawVal: pt.value,
+            val: Math.max(0, Number.isFinite(pt.value) ? pt.value : 0),
+            color: donutPalette[idx % donutPalette.length],
+        }));
+        const total = slices.reduce((acc, s) => acc + s.val, 0);
+        const cx = 104;
+        const cy = 104;
+        const outerR = 82;
+        const innerR = 52;
+
+        let cursorAngle = -Math.PI / 2;
+        const arcItems = slices.map(s => {
+            const ratio = total > 0 ? s.val / total : 0;
+            const sweep = ratio * Math.PI * 2;
+            const start = cursorAngle;
+            const end = start + sweep;
+            cursorAngle = end;
+
+            let pathD = "";
+            if (ratio > 0 && ratio < 0.9999) {
+                const x1 = cx + outerR * Math.cos(start);
+                const y1 = cy + outerR * Math.sin(start);
+                const x2 = cx + outerR * Math.cos(end);
+                const y2 = cy + outerR * Math.sin(end);
+                const x3 = cx + innerR * Math.cos(end);
+                const y3 = cy + innerR * Math.sin(end);
+                const x4 = cx + innerR * Math.cos(start);
+                const y4 = cy + innerR * Math.sin(start);
+                const largeArc = sweep > Math.PI ? 1 : 0;
+                pathD = `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${outerR} ${outerR} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} L ${x3.toFixed(2)} ${y3.toFixed(2)} A ${innerR} ${innerR} 0 ${largeArc} 0 ${x4.toFixed(2)} ${y4.toFixed(2)} Z`;
+            }
+            return {...s, ratio, pathD};
+        });
+
+        const totalDisplay = formatNumberDisplay(Math.round(total * 100) / 100);
+
+        return (
+            <div style={{display: "flex", flexDirection: "column", gap: 10}}>
+                {chart.title && (
+                    <div style={{fontSize: 13, fontWeight: 600, color: "#09090b", letterSpacing: "-0.01em"}}>
+                        {chart.title}
+                    </div>
+                )}
+                <div
+                    style={{
+                        border: "1px solid #f4f4f5",
+                        borderRadius: 8,
+                        background: "#fafafa",
+                        padding: "16px 20px",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 24,
+                        flexWrap: "wrap",
+                    }}
+                >
+                    <svg
+                        viewBox="0 0 208 208"
+                        style={{width: 192, height: 192, flexShrink: 0, display: "block"}}
+                        aria-label={chart.title || "Donut chart"}
+                    >
+                        {total <= 0 ? (
+                            <circle
+                                cx={cx}
+                                cy={cy}
+                                r={(outerR + innerR) / 2}
+                                fill="none"
+                                stroke="#e4e4e7"
+                                strokeWidth={outerR - innerR}
+                            />
+                        ) : (
+                            arcItems.map((slice, idx) => {
+                                if (slice.ratio <= 0) return null;
+                                if (slice.ratio >= 0.9999) {
+                                    return (
+                                        <circle
+                                            key={idx}
+                                            cx={cx}
+                                            cy={cy}
+                                            r={(outerR + innerR) / 2}
+                                            fill="none"
+                                            stroke={slice.color}
+                                            strokeWidth={outerR - innerR}
+                                        />
+                                    );
+                                }
+                                return (
+                                    <path
+                                        key={idx}
+                                        d={slice.pathD}
+                                        fill={slice.color}
+                                        stroke="#fafafa"
+                                        strokeWidth={1.5}
+                                        strokeLinejoin="round"
+                                    />
+                                );
+                            })
+                        )}
+                        <text
+                            x={cx}
+                            y={cy - 8}
+                            textAnchor="middle"
+                            fontSize={9.5}
+                            fontWeight={600}
+                            fill="#71717a"
+                            letterSpacing="0.06em"
+                        >
+                            TOTAL
+                        </text>
+                        <text
+                            x={cx}
+                            y={cy + 12}
+                            textAnchor="middle"
+                            fontSize={totalDisplay.length > 9 ? 12.5 : 15.5}
+                            fontWeight={700}
+                            fill="#09090b"
+                            fontFamily={MONO_FONT}
+                        >
+                            {totalDisplay}
+                        </text>
+                    </svg>
+
+                    <div
+                        style={{
+                            flex: 1,
+                            minWidth: 210,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 2,
+                        }}
+                    >
+                        {arcItems.map((slice, idx) => {
+                            const pct = total > 0 ? (slice.ratio * 100).toFixed(1) : "0.0";
+                            return (
+                                <div
+                                    key={idx}
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        gap: 12,
+                                        padding: "6px 4px",
+                                        borderTop: idx === 0 ? "none" : "1px solid #f4f4f5",
+                                    }}
+                                >
+                                    <div style={{display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1}}>
+                                        <span
+                                            style={{
+                                                width: 10,
+                                                height: 10,
+                                                borderRadius: 3,
+                                                background: slice.color,
+                                                flexShrink: 0,
+                                            }}
+                                        />
+                                        <span
+                                            style={{
+                                                fontSize: 12,
+                                                fontWeight: 500,
+                                                color: "#27272a",
+                                                overflow: "hidden",
+                                                textOverflow: "ellipsis",
+                                                whiteSpace: "nowrap",
+                                            }}
+                                            title={slice.label}
+                                        >
+                                            {slice.label}
+                                        </span>
+                                    </div>
+                                    <div
+                                        style={{
+                                            display: "inline-flex",
+                                            alignItems: "baseline",
+                                            gap: 10,
+                                            flexShrink: 0,
+                                            fontFamily: MONO_FONT,
+                                            fontVariantNumeric: "tabular-nums",
+                                        }}
+                                    >
+                                        <span style={{fontSize: 12, fontWeight: 600, color: "#09090b"}}>
+                                            {formatNumberDisplay(slice.rawVal)}
+                                        </span>
+                                        <span
+                                            style={{
+                                                fontSize: 11,
+                                                color: "#71717a",
+                                                minWidth: 44,
+                                                textAlign: "right",
+                                            }}
+                                        >
+                                            {pct}%
+                                        </span>
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
     if (chart.kind === "line") {
         const w = 680;
@@ -413,14 +623,328 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
     );
 }
 
+/* -------------------------------------------------------------------------- */
+/* Lightweight Swiss-Minimal Syntax Highlighter & Synchronized Code Editor    */
+/* -------------------------------------------------------------------------- */
+
+const SQL_KEYWORDS = new Set([
+    "SELECT",
+    "DISTINCT",
+    "FROM",
+    "AS",
+    "INNER",
+    "LEFT",
+    "RIGHT",
+    "OUTER",
+    "FULL",
+    "CROSS",
+    "JOIN",
+    "ON",
+    "WHERE",
+    "AND",
+    "OR",
+    "NOT",
+    "IS",
+    "NULL",
+    "TRUE",
+    "FALSE",
+    "CONTAINS",
+    "LIKE",
+    "GROUP",
+    "BY",
+    "ORDER",
+    "ASC",
+    "DESC",
+    "LIMIT",
+    "OFFSET",
+    "HAVING",
+]);
+
+const SQL_FUNCS = new Set(["SUM", "AVG", "COUNT", "MIN", "MAX"]);
+
+const JS_KEYWORDS = new Set([
+    "const",
+    "let",
+    "var",
+    "return",
+    "if",
+    "else",
+    "for",
+    "of",
+    "in",
+    "while",
+    "function",
+    "new",
+    "throw",
+    "try",
+    "catch",
+    "finally",
+    "true",
+    "false",
+    "null",
+    "undefined",
+    "typeof",
+    "switch",
+    "case",
+    "default",
+    "break",
+    "continue",
+    "async",
+    "await",
+    "class",
+]);
+
+const JS_BUILTINS = new Set([
+    "tables",
+    "cells",
+    "sum",
+    "avg",
+    "round",
+    "Math",
+    "Number",
+    "String",
+    "Boolean",
+    "Array",
+    "Object",
+    "JSON",
+]);
+
+const SQL_TOKEN_RE =
+    /(\/\*[\s\S]*?(?:\*\/|$)|--[^\n]*|'(?:''|[^'])*'|"(?:""|[^"])*"|`[^`]*`|(?<![\p{L}\p{N}_$\-])\d+(?:\.\d+)?(?![\p{L}\p{N}_$\-])|(?<![\p{L}\p{N}_$\-])[A-Za-z_][A-Za-z0-9_]*(?![\p{L}\p{N}_$\-]))/gu;
+
+const JS_TOKEN_RE =
+    /(\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|(?<![\p{L}\p{N}_$])\d[\d_]*(?:\.[\d_]+)?(?![\p{L}\p{N}_$])|(?<![\p{L}\p{N}_$])[A-Za-z_$][A-Za-z0-9_$]*(?![\p{L}\p{N}_$]))/gu;
+
+function highlightCodeTokens(source: string, cellType: NotebookCellType): ReactNode[] {
+    if (!source) return [];
+
+    if (cellType === "markdown") {
+        const lines = source.split("\n");
+        const nodes: ReactNode[] = [];
+        lines.forEach((line, lineIdx) => {
+            if (lineIdx > 0) nodes.push("\n");
+            if (/^\s*#{1,6}\s/.test(line)) {
+                nodes.push(
+                    <span key={`md-h-${lineIdx}`} style={{color: "#1d4ed8"}}>
+                        {line}
+                    </span>,
+                );
+                return;
+            }
+            const parts = line.split(/(`[^`]*`|\*\*[^*]*\*\*)/g);
+            parts.forEach((p, pi) => {
+                if (!p) return;
+                if (p.startsWith("`") && p.endsWith("`") && p.length >= 2) {
+                    nodes.push(
+                        <span key={`md-${lineIdx}-${pi}`} style={{color: "#059669"}}>
+                            {p}
+                        </span>,
+                    );
+                } else if (p.startsWith("**") && p.endsWith("**") && p.length >= 4) {
+                    nodes.push(
+                        <span key={`md-${lineIdx}-${pi}`} style={{color: "#0f766e"}}>
+                            {p}
+                        </span>,
+                    );
+                } else {
+                    nodes.push(
+                        <span key={`md-${lineIdx}-${pi}`} style={{color: "#18181b"}}>
+                            {p}
+                        </span>,
+                    );
+                }
+            });
+        });
+        return nodes;
+    }
+
+    const re = cellType === "sql" ? SQL_TOKEN_RE : JS_TOKEN_RE;
+    re.lastIndex = 0;
+    const nodes: ReactNode[] = [];
+    let lastIdx = 0;
+    let match: RegExpExecArray | null;
+    let keyIdx = 0;
+
+    while ((match = re.exec(source)) !== null) {
+        if (match.index > lastIdx) {
+            nodes.push(
+                <span key={keyIdx++} style={{color: "#18181b"}}>
+                    {source.slice(lastIdx, match.index)}
+                </span>,
+            );
+        }
+        const tok = match[0];
+        let color = "#18181b";
+
+        if (tok.startsWith("/*") || tok.startsWith("--") || tok.startsWith("//")) {
+            color = "#a1a1aa";
+        } else if (tok.startsWith("'") || tok.startsWith('"')) {
+            color = "#059669";
+        } else if (tok.startsWith("`")) {
+            color = cellType === "sql" ? "#0f766e" : "#059669";
+        } else if (/^\d/.test(tok)) {
+            color = "#b45309";
+        } else if (cellType === "sql") {
+            const upper = tok.toUpperCase();
+            if (SQL_KEYWORDS.has(upper)) {
+                color = "#1d4ed8";
+            } else if (SQL_FUNCS.has(upper)) {
+                color = "#0f766e";
+            }
+        } else if (cellType === "js") {
+            if (JS_KEYWORDS.has(tok)) {
+                color = "#1d4ed8";
+            } else if (JS_BUILTINS.has(tok)) {
+                color = "#0f766e";
+            }
+        }
+
+        nodes.push(
+            <span key={keyIdx++} style={{color}}>
+                {tok}
+            </span>,
+        );
+        lastIdx = match.index + tok.length;
+    }
+
+    if (lastIdx < source.length) {
+        nodes.push(
+            <span key={keyIdx++} style={{color: "#18181b"}}>
+                {source.slice(lastIdx)}
+            </span>,
+        );
+    }
+
+    return nodes;
+}
+
+const SHARED_CODE_LAYER_STYLE: CSSProperties = {
+    fontFamily: MONO_FONT,
+    fontSize: 12.5,
+    lineHeight: "21px",
+    padding: "12px 14px",
+    whiteSpace: "pre",
+    tabSize: 2,
+    boxSizing: "border-box",
+    margin: 0,
+    border: "none",
+    fontWeight: 400,
+    letterSpacing: "normal",
+    wordSpacing: "normal",
+};
+
+interface CodeCellEditorProps {
+    cell: NotebookCell;
+    lineCount: number;
+    editorHeight: number;
+    placeholder: string;
+    onChange: (nextSource: string) => void;
+    onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
+}
+
+function CodeCellEditor({cell, lineCount, editorHeight, placeholder, onChange, onKeyDown}: CodeCellEditorProps) {
+    const preRef = useRef<HTMLPreElement | null>(null);
+    const highlighted = useMemo(() => highlightCodeTokens(cell.source, cell.type), [cell.source, cell.type]);
+
+    return (
+        <div style={{display: "flex", background: "#fcfcfd"}}>
+            <div
+                aria-hidden="true"
+                style={{
+                    width: 38,
+                    flexShrink: 0,
+                    padding: "12px 10px 12px 0",
+                    background: "#f8fafc",
+                    borderRight: "1px solid #f1f5f9",
+                    textAlign: "right",
+                    fontFamily: MONO_FONT,
+                    fontSize: 11,
+                    lineHeight: "21px",
+                    color: "#a1a1aa",
+                    userSelect: "none",
+                }}
+            >
+                {Array.from({length: lineCount}, (_, n) => (
+                    <div key={n}>{n + 1}</div>
+                ))}
+            </div>
+            <div
+                style={{
+                    position: "relative",
+                    flex: 1,
+                    minWidth: 0,
+                    height: editorHeight,
+                    minHeight: 68,
+                    background: "#fcfcfd",
+                    overflow: "hidden",
+                }}
+            >
+                <pre
+                    ref={preRef}
+                    aria-hidden="true"
+                    style={{
+                        ...SHARED_CODE_LAYER_STYLE,
+                        position: "absolute",
+                        inset: 0,
+                        overflow: "hidden",
+                        pointerEvents: "none",
+                        background: "transparent",
+                        color: "#18181b",
+                        zIndex: 0,
+                    }}
+                >
+                    {highlighted}
+                    {cell.source.endsWith("\n") || cell.source.length === 0 ? " " : ""}
+                </pre>
+                <textarea
+                    className="nb-code-input"
+                    value={cell.source}
+                    spellCheck={false}
+                    wrap="off"
+                    onChange={e => onChange(e.target.value)}
+                    onKeyDown={onKeyDown}
+                    onScroll={e => {
+                        if (preRef.current) {
+                            preRef.current.scrollLeft = e.currentTarget.scrollLeft;
+                            preRef.current.scrollTop = e.currentTarget.scrollTop;
+                        }
+                    }}
+                    placeholder={placeholder}
+                    style={{
+                        ...SHARED_CODE_LAYER_STYLE,
+                        position: "relative",
+                        display: "block",
+                        width: "100%",
+                        height: "100%",
+                        resize: "none",
+                        overflowX: "auto",
+                        overflowY: "hidden",
+                        background: "transparent",
+                        color: "transparent",
+                        WebkitTextFillColor: "transparent",
+                        caretColor: "#09090b",
+                        zIndex: 1,
+                    }}
+                />
+            </div>
+        </div>
+    );
+}
+
 export default function NotebookStage({workspace, unit, onMutated}: NotebookStageProps) {
     const {t} = useLocale();
     const [rev, setRev] = useState(0);
+    const [appMode, setAppMode] = useState<boolean>(() => {
+        if (typeof window === "undefined") return false;
+        return new URLSearchParams(window.location.search).get("mode") === "app";
+    });
     const [sidebarOpen, setSidebarOpen] = useState(true);
     const [expandedSources, setExpandedSources] = useState<Record<string, boolean>>({"sheet-q4-rev": true});
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
+    const [exportToast, setExportToast] = useState<Record<string, {ok: boolean; text: string}>>({});
     const [editingMdIds, setEditingMdIds] = useState<Record<string, boolean>>({});
     const cellRefs = useRef<Record<string, HTMLElement | null>>({});
+    const autoRanAppModeRef = useRef(false);
 
     const notebook = useMemo(() => new NotebookFacade(workspace, unit), [workspace, unit]);
     const spec = useMemo(() => notebook.getSpec(), [notebook, rev]);
@@ -438,6 +962,16 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
         onMutated?.();
     };
 
+    // Auto-run once if opened directly in ?mode=app and no cells have been evaluated yet
+    useEffect(() => {
+        if (appMode && !autoRanAppModeRef.current && codeStats.exec > 0 && codeStats.ran === 0) {
+            autoRanAppModeRef.current = true;
+            notebook.runAll();
+            setRev(r => r + 1);
+            onMutated?.();
+        }
+    }, [appMode, codeStats.exec, codeStats.ran, notebook, onMutated]);
+
     const copyText = (key: string, text: string) => {
         if (typeof navigator !== "undefined" && navigator.clipboard) {
             navigator.clipboard.writeText(text).catch(() => {});
@@ -446,6 +980,91 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
         setTimeout(() => {
             setCopiedKey(prev => (prev === key ? null : prev));
         }, 1600);
+    };
+
+    const showExportToast = (key: string, ok: boolean, text: string) => {
+        setExportToast(prev => ({...prev, [key]: {ok, text}}));
+        setTimeout(() => {
+            setExportToast(prev => {
+                if (!prev[key]) return prev;
+                const next = {...prev};
+                delete next[key];
+                return next;
+            });
+        }, 2800);
+    };
+
+    const toggleAppMode = (next: boolean) => {
+        setAppMode(next);
+        if (typeof window !== "undefined") {
+            try {
+                const url = new URL(window.location.href);
+                if (next) url.searchParams.set("mode", "app");
+                else url.searchParams.delete("mode");
+                window.history.replaceState({}, "", url.toString());
+            } catch {
+                // Ignore history errors in sandboxed frames
+            }
+        }
+        if (next && codeStats.exec > 0 && codeStats.ran === 0) {
+            notebook.runAll();
+            refresh();
+        }
+    };
+
+    const copyAppModeLink = () => {
+        let link = "?mode=app";
+        if (typeof window !== "undefined") {
+            try {
+                const url = new URL(window.location.href);
+                url.searchParams.set("mode", "app");
+                link = url.toString();
+            } catch {
+                link = `${window.location.pathname}?mode=app`;
+            }
+        }
+        copyText("app-link", link);
+    };
+
+    const handleExportToSheet = (cell: NotebookCell) => {
+        const toastKey = `${cell.id}:sheet`;
+        try {
+            const res = notebook.exportTableToSheet(cell.id);
+            refresh();
+            showExportToast(
+                toastKey,
+                true,
+                t(`시트 저장됨 (${res.sheetId})`, `Saved to ${res.sheetId}`),
+            );
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            showExportToast(toastKey, false, msg);
+        }
+    };
+
+    const handleInsertToSlide = (cell: NotebookCell) => {
+        const toastKey = `${cell.id}:slide`;
+        try {
+            let firstSlideUnitId = workspace.listUnits().find(u => u.kind === "slide")?.id;
+            if (!firstSlideUnitId) {
+                const created = workspace.createUnit({
+                    id: "slide-nb-charts",
+                    kind: "slide",
+                    title: t("노트북 차트 슬라이드", "Notebook Charts"),
+                });
+                firstSlideUnitId = created.id;
+            }
+            const res = notebook.insertChartToSlide(cell.id, firstSlideUnitId);
+            refresh();
+            showExportToast(
+                toastKey,
+                true,
+                t(`슬라이드 삽입 완료 (${res.slideUnitId})`, `Inserted to ${res.slideUnitId}`),
+            );
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            showExportToast(toastKey, false, msg);
+        }
     };
 
     const handleRunAll = () => {
@@ -508,6 +1127,575 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
         cellRefs.current[cellId]?.scrollIntoView({behavior: "smooth", block: "center"});
     };
 
+    const isAppLinkCopied = copiedKey === "app-link";
+
+    if (appMode) {
+        const appBlocks: Array<{kind: "scalar_group"; cells: NotebookCell[]} | {kind: "single"; cell: NotebookCell}> = [];
+        for (const cell of spec.cells) {
+            if (cell.type !== "markdown" && cell.outputKind === "none") continue;
+            if (cell.outputKind === "scalar") {
+                const prev = appBlocks[appBlocks.length - 1];
+                if (prev && prev.kind === "scalar_group") {
+                    prev.cells.push(cell);
+                } else {
+                    appBlocks.push({kind: "scalar_group", cells: [cell]});
+                }
+            } else {
+                appBlocks.push({kind: "single", cell});
+            }
+        }
+
+        return (
+            <div
+                className="nb-stage-root nb-app-mode"
+                style={{
+                    flex: 1,
+                    minHeight: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    background: "#ffffff",
+                    color: "#09090b",
+                }}
+            >
+                <style>{`
+                    .nb-btn { transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
+                    .nb-btn:hover { background: #f4f4f5 !important; border-color: #d4d4d8 !important; color: #09090b !important; }
+                    .nb-btn-primary { transition: background 120ms ease; }
+                    .nb-btn-primary:hover { background: #27272a !important; }
+                `}</style>
+
+                {/* Sleek Executive Dashboard Banner */}
+                <div
+                    style={{
+                        height: 44,
+                        padding: "0 18px",
+                        background: "#fafafa",
+                        borderBottom: "1px solid #e4e4e7",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 12,
+                        flexShrink: 0,
+                    }}
+                >
+                    <div style={{display: "flex", alignItems: "center", gap: 10, minWidth: 0}}>
+                        <span
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 6,
+                                padding: "3px 8px",
+                                borderRadius: 999,
+                                border: "1px solid #e4e4e7",
+                                background: "#ffffff",
+                                fontSize: 10.5,
+                                fontWeight: 650,
+                                fontFamily: MONO_FONT,
+                                letterSpacing: "0.04em",
+                                color: "#18181b",
+                            }}
+                        >
+                            <span
+                                style={{
+                                    width: 6,
+                                    height: 6,
+                                    borderRadius: 999,
+                                    background: "#10b981",
+                                }}
+                            />
+                            <span>{t("앱 모드 · LIVE REPORT", "APP MODE · LIVE REPORT")}</span>
+                        </span>
+                        <span style={{fontSize: 11.5, color: "#71717a", fontFamily: MONO_FONT}}>
+                            {codeStats.ran > 0
+                                ? t(`${codeStats.ran}/${codeStats.exec} 실행됨 · ${codeStats.totalMs}ms`, `${codeStats.ran}/${codeStats.exec} live · ${codeStats.totalMs}ms`)
+                                : t("실행 대기 중", "Ready to run")}
+                        </span>
+                    </div>
+
+                    <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                        <button
+                            type="button"
+                            className="nb-btn"
+                            onClick={copyAppModeLink}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                                height: 28,
+                                padding: "0 10px",
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: "#ffffff",
+                                color: isAppLinkCopied ? "#059669" : "#27272a",
+                                fontSize: 11.5,
+                                fontWeight: 500,
+                                cursor: "pointer",
+                            }}
+                        >
+                            {isAppLinkCopied ? <Check size={12} color="#059669" /> : <Share2 size={12} />}
+                            <span>
+                                {isAppLinkCopied
+                                    ? t("대시보드 링크 복사됨", "Link Copied")
+                                    : t("대시보드 링크 복사", "Copy App Link")}
+                            </span>
+                        </button>
+
+                        <button
+                            type="button"
+                            className="nb-btn"
+                            onClick={handleRunAll}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                                height: 28,
+                                padding: "0 10px",
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: "#ffffff",
+                                color: "#18181b",
+                                fontSize: 11.5,
+                                fontWeight: 550,
+                                cursor: "pointer",
+                            }}
+                        >
+                            <RefreshCw size={12} />
+                            <span>{t("새로고침 실행", "Refresh Data")}</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            className="nb-btn-primary"
+                            onClick={() => toggleAppMode(false)}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                                height: 28,
+                                padding: "0 11px",
+                                borderRadius: 6,
+                                border: "1px solid #09090b",
+                                background: "#09090b",
+                                color: "#ffffff",
+                                fontSize: 11.5,
+                                fontWeight: 600,
+                                cursor: "pointer",
+                            }}
+                        >
+                            <Pencil size={11} />
+                            <span>{t("편집 모드", "Edit Mode")}</span>
+                        </button>
+                    </div>
+                </div>
+
+                {/* Clean Executive Report Body */}
+                <div style={{flex: 1, overflowY: "auto", background: "#ffffff"}}>
+                    <div
+                        style={{
+                            maxWidth: 900,
+                            margin: "0 auto",
+                            padding: "36px 32px 88px",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 24,
+                        }}
+                    >
+                        <header
+                            style={{
+                                paddingBottom: 20,
+                                borderBottom: "1px solid #e4e4e7",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 8,
+                            }}
+                        >
+                            <h1
+                                style={{
+                                    margin: 0,
+                                    fontSize: 28,
+                                    fontWeight: 700,
+                                    letterSpacing: "-0.025em",
+                                    color: "#09090b",
+                                    lineHeight: 1.2,
+                                }}
+                            >
+                                {spec.title || t("데이터 대시보드", "Data Dashboard")}
+                            </h1>
+                            {spec.description && (
+                                <p style={{margin: 0, fontSize: 14, lineHeight: 1.6, color: "#52525b"}}>
+                                    {spec.description}
+                                </p>
+                            )}
+                        </header>
+
+                        {appBlocks.length === 0 ? (
+                            <div
+                                style={{
+                                    border: "1px dashed #d4d4d8",
+                                    borderRadius: 10,
+                                    padding: "44px 24px",
+                                    textAlign: "center",
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    alignItems: "center",
+                                    gap: 12,
+                                }}
+                            >
+                                <div style={{fontSize: 13.5, color: "#52525b"}}>
+                                    {t("아직 실행된 분석 결과가 없습니다.", "No evaluated outputs to display yet.")}
+                                </div>
+                                <button
+                                    type="button"
+                                    className="nb-btn-primary"
+                                    onClick={handleRunAll}
+                                    style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: 6,
+                                        height: 32,
+                                        padding: "0 14px",
+                                        borderRadius: 6,
+                                        border: "1px solid #09090b",
+                                        background: "#09090b",
+                                        color: "#ffffff",
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    <RefreshCw size={12} />
+                                    <span>{t("새로고침 실행", "Refresh Data")}</span>
+                                </button>
+                            </div>
+                        ) : (
+                            appBlocks.map((block, bIdx) => {
+                                if (block.kind === "scalar_group") {
+                                    return (
+                                        <section
+                                            key={`kpi-grp-${bIdx}`}
+                                            style={{
+                                                display: "grid",
+                                                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                                                gap: 14,
+                                            }}
+                                        >
+                                            {block.cells.map(cell => {
+                                                const val = safeParseJson<unknown>(cell.outputJson);
+                                                return (
+                                                    <div
+                                                        key={cell.id}
+                                                        style={{
+                                                            padding: "18px 20px",
+                                                            borderRadius: 10,
+                                                            border: "1px solid #e4e4e7",
+                                                            background: "#fafafa",
+                                                            display: "flex",
+                                                            flexDirection: "column",
+                                                            gap: 6,
+                                                        }}
+                                                    >
+                                                        <span
+                                                            style={{
+                                                                fontSize: 11,
+                                                                fontFamily: MONO_FONT,
+                                                                color: "#71717a",
+                                                                textTransform: "uppercase",
+                                                                letterSpacing: "0.04em",
+                                                            }}
+                                                        >
+                                                            {cell.name || cell.id}
+                                                        </span>
+                                                        <div
+                                                            style={{
+                                                                fontSize: 30,
+                                                                fontWeight: 700,
+                                                                letterSpacing: "-0.025em",
+                                                                color: "#09090b",
+                                                                fontVariantNumeric: "tabular-nums",
+                                                                lineHeight: 1.15,
+                                                            }}
+                                                        >
+                                                            {formatNumberDisplay(val)}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </section>
+                                    );
+                                }
+
+                                const {cell} = block;
+                                if (cell.type === "markdown") {
+                                    return (
+                                        <section key={cell.id} style={{padding: "2px 0"}}>
+                                            <MarkdownPreview source={cell.source} />
+                                        </section>
+                                    );
+                                }
+
+                                if (cell.outputKind === "table") {
+                                    const parsedTable = safeParseJson<NotebookTableOutput>(cell.outputJson);
+                                    if (!parsedTable) return null;
+                                    const sheetToast = exportToast[`${cell.id}:sheet`];
+                                    return (
+                                        <section
+                                            key={cell.id}
+                                            style={{
+                                                border: "1px solid #e4e4e7",
+                                                borderRadius: 10,
+                                                background: "#ffffff",
+                                                padding: "16px 18px",
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                gap: 12,
+                                            }}
+                                        >
+                                            <div
+                                                style={{
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "space-between",
+                                                    gap: 8,
+                                                    flexWrap: "wrap",
+                                                }}
+                                            >
+                                                <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                                                    <span style={{fontSize: 13.5, fontWeight: 600, color: "#09090b"}}>
+                                                        {cell.name || cell.id}
+                                                    </span>
+                                                    <span style={{fontSize: 11, fontFamily: MONO_FONT, color: "#71717a"}}>
+                                                        {t(
+                                                            `${parsedTable.rows.length}행 · ${parsedTable.columns.length}열`,
+                                                            `${parsedTable.rows.length} rows · ${parsedTable.columns.length} cols`,
+                                                        )}
+                                                    </span>
+                                                </div>
+                                                <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                                    {sheetToast && (
+                                                        <span
+                                                            style={{
+                                                                fontSize: 11,
+                                                                fontFamily: MONO_FONT,
+                                                                color: sheetToast.ok ? "#059669" : "#dc2626",
+                                                                background: sheetToast.ok ? "#ecfdf5" : "#fef2f2",
+                                                                border: `1px solid ${sheetToast.ok ? "#a7f3d0" : "#fecaca"}`,
+                                                                borderRadius: 5,
+                                                                padding: "2px 7px",
+                                                            }}
+                                                        >
+                                                            {sheetToast.text}
+                                                        </span>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        className="nb-btn"
+                                                        onClick={() => handleExportToSheet(cell)}
+                                                        style={{
+                                                            display: "inline-flex",
+                                                            alignItems: "center",
+                                                            gap: 5,
+                                                            height: 24,
+                                                            padding: "0 8px",
+                                                            borderRadius: 5,
+                                                            border: "1px solid #e4e4e7",
+                                                            background: "#ffffff",
+                                                            color: "#3f3f46",
+                                                            fontSize: 11,
+                                                            fontWeight: 500,
+                                                            cursor: "pointer",
+                                                        }}
+                                                    >
+                                                        <FileSpreadsheet size={11} color="#059669" />
+                                                        <span>{t("시트로 저장", "Export to Sheet")}</span>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            {parsedTable.columns.length > 0 && (
+                                                <div style={{overflowX: "auto", border: "1px solid #e4e4e7", borderRadius: 8}}>
+                                                    <table style={{width: "100%", borderCollapse: "collapse", fontSize: 12.5}}>
+                                                        <thead>
+                                                            <tr style={{background: "#fafafa"}}>
+                                                                {parsedTable.columns.map(col => {
+                                                                    const numCol = isColumnNumeric(parsedTable, col);
+                                                                    return (
+                                                                        <th
+                                                                            key={col}
+                                                                            style={{
+                                                                                padding: "9px 16px",
+                                                                                fontSize: 11.5,
+                                                                                fontWeight: 600,
+                                                                                color: "#52525b",
+                                                                                textAlign: numCol ? "right" : "left",
+                                                                                borderBottom: "1px solid #e4e4e7",
+                                                                                whiteSpace: "nowrap",
+                                                                            }}
+                                                                        >
+                                                                            {col}
+                                                                        </th>
+                                                                    );
+                                                                })}
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {parsedTable.rows.map((row, rIdx) => (
+                                                                <tr
+                                                                    key={rIdx}
+                                                                    style={{
+                                                                        borderTop: rIdx === 0 ? "none" : "1px solid #f4f4f5",
+                                                                        background: "#ffffff",
+                                                                    }}
+                                                                >
+                                                                    {parsedTable.columns.map(col => {
+                                                                        const val = row[col];
+                                                                        const numCol = isColumnNumeric(parsedTable, col);
+                                                                        const isNum = typeof val === "number";
+                                                                        return (
+                                                                            <td
+                                                                                key={col}
+                                                                                style={{
+                                                                                    padding: "9px 16px",
+                                                                                    color: val === null ? "#a1a1aa" : "#18181b",
+                                                                                    fontFamily: isNum ? MONO_FONT : "inherit",
+                                                                                    fontVariantNumeric: isNum ? "tabular-nums" : undefined,
+                                                                                    textAlign: numCol || isNum ? "right" : "left",
+                                                                                    whiteSpace: "nowrap",
+                                                                                }}
+                                                                            >
+                                                                                {formatNumberDisplay(val)}
+                                                                            </td>
+                                                                        );
+                                                                    })}
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            )}
+                                        </section>
+                                    );
+                                }
+
+                                if (cell.outputKind === "chart") {
+                                    const parsedChart = safeParseJson<NotebookChartOutput>(cell.outputJson);
+                                    if (!parsedChart) return null;
+                                    const slideToast = exportToast[`${cell.id}:slide`];
+                                    return (
+                                        <section
+                                            key={cell.id}
+                                            style={{
+                                                border: "1px solid #e4e4e7",
+                                                borderRadius: 10,
+                                                background: "#ffffff",
+                                                padding: "16px 18px",
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                gap: 10,
+                                            }}
+                                        >
+                                            <div
+                                                style={{
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "space-between",
+                                                    gap: 8,
+                                                    flexWrap: "wrap",
+                                                }}
+                                            >
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        gap: 6,
+                                                        fontSize: 11,
+                                                        fontFamily: MONO_FONT,
+                                                        color: "#71717a",
+                                                        textTransform: "uppercase",
+                                                    }}
+                                                >
+                                                    {parsedChart.kind === "pie" ? <PieChart size={12} /> : <BarChart3 size={12} />}
+                                                    <span>
+                                                        {cell.name || cell.id} · {parsedChart.kind}
+                                                    </span>
+                                                </span>
+                                                <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                                    {slideToast && (
+                                                        <span
+                                                            style={{
+                                                                fontSize: 11,
+                                                                fontFamily: MONO_FONT,
+                                                                color: slideToast.ok ? "#059669" : "#dc2626",
+                                                                background: slideToast.ok ? "#ecfdf5" : "#fef2f2",
+                                                                border: `1px solid ${slideToast.ok ? "#a7f3d0" : "#fecaca"}`,
+                                                                borderRadius: 5,
+                                                                padding: "2px 7px",
+                                                            }}
+                                                        >
+                                                            {slideToast.text}
+                                                        </span>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        className="nb-btn"
+                                                        onClick={() => handleInsertToSlide(cell)}
+                                                        style={{
+                                                            display: "inline-flex",
+                                                            alignItems: "center",
+                                                            gap: 5,
+                                                            height: 24,
+                                                            padding: "0 8px",
+                                                            borderRadius: 5,
+                                                            border: "1px solid #e4e4e7",
+                                                            background: "#ffffff",
+                                                            color: "#3f3f46",
+                                                            fontSize: 11,
+                                                            fontWeight: 500,
+                                                            cursor: "pointer",
+                                                        }}
+                                                    >
+                                                        <Presentation size={11} color="#0284c7" />
+                                                        <span>{t("슬라이드에 삽입", "Send to Slide")}</span>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <NotebookSvgChart chart={parsedChart} />
+                                        </section>
+                                    );
+                                }
+
+                                if (cell.outputKind === "error") {
+                                    const parsedError = safeParseJson<string>(cell.outputJson) ?? cell.outputJson;
+                                    return (
+                                        <div
+                                            key={cell.id}
+                                            role="alert"
+                                            style={{
+                                                display: "flex",
+                                                alignItems: "flex-start",
+                                                gap: 8,
+                                                padding: "12px 14px",
+                                                borderRadius: 8,
+                                                background: "#fef2f2",
+                                                border: "1px solid #fecaca",
+                                                color: "#991b1b",
+                                                fontSize: 12,
+                                                fontFamily: MONO_FONT,
+                                            }}
+                                        >
+                                            <AlertCircle size={14} style={{flexShrink: 0, marginTop: 2}} />
+                                            <span>{parsedError}</span>
+                                        </div>
+                                    );
+                                }
+
+                                return null;
+                            })
+                        )}
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div
             className="nb-stage-root"
@@ -535,6 +1723,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                 .nb-md-block .nb-md-actions { opacity: 0.45; transition: opacity 120ms ease; }
                 .nb-md-block:hover .nb-md-actions, .nb-md-block:focus-within .nb-md-actions { opacity: 1; }
                 .nb-code-input:focus { outline: none; }
+                .nb-code-input::selection { background: rgba(29, 78, 216, 0.16); color: transparent; -webkit-text-fill-color: transparent; }
+                .nb-code-input::placeholder { color: #a1a1aa; -webkit-text-fill-color: #a1a1aa; }
                 .nb-name-input:hover { background: #f4f4f5 !important; }
                 .nb-name-input:focus { outline: none; border-color: #a1a1aa !important; background: #ffffff !important; }
                 .nb-rail-item:hover { background: #f4f4f5 !important; }
@@ -673,6 +1863,56 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                     >
                         <Plus size={12} />
                         <span>Markdown</span>
+                    </button>
+
+                    <span style={{width: 1, height: 16, background: "#e4e4e7", margin: "0 2px"}} />
+
+                    <button
+                        type="button"
+                        className="nb-btn"
+                        onClick={() => toggleAppMode(true)}
+                        title={t("코드 없이 리포트만 보는 앱 모드로 전환", "Switch to clean executive App Mode")}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            height: 28,
+                            padding: "0 9px",
+                            borderRadius: 6,
+                            border: "1px solid #e4e4e7",
+                            background: "#ffffff",
+                            color: "#27272a",
+                            fontSize: 11.5,
+                            fontWeight: 500,
+                            cursor: "pointer",
+                        }}
+                    >
+                        <LayoutDashboard size={12} />
+                        <span>{t("앱 모드", "App Mode")}</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        className="nb-btn"
+                        onClick={copyAppModeLink}
+                        title={t("?mode=app 대시보드 공유 링크 복사", "Copy ?mode=app dashboard link")}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            height: 28,
+                            padding: "0 9px",
+                            borderRadius: 6,
+                            border: "1px solid #e4e4e7",
+                            background: "#ffffff",
+                            color: isAppLinkCopied ? "#059669" : "#27272a",
+                            fontSize: 11.5,
+                            fontWeight: 500,
+                            cursor: "pointer",
+                        }}
+                    >
+                        {isAppLinkCopied ? <Check size={12} color="#059669" /> : <Share2 size={12} />}
+                        <span>{isAppLinkCopied ? t("복사됨", "Copied") : t("대시보드 링크 복사", "Copy App Link")}</span>
                     </button>
 
                     <span style={{width: 1, height: 16, background: "#e4e4e7", margin: "0 2px"}} />
@@ -1600,67 +2840,24 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                             </div>
                                         </div>
 
-                                        {/* Studio Code Editor Surface with Line-Number Gutter (Zero Resize Handle Clutter) */}
-                                        <div style={{display: "flex", background: "#fcfcfd"}}>
-                                            <div
-                                                aria-hidden="true"
-                                                style={{
-                                                    width: 38,
-                                                    flexShrink: 0,
-                                                    padding: "12px 10px 12px 0",
-                                                    background: "#f8fafc",
-                                                    borderRight: "1px solid #f1f5f9",
-                                                    textAlign: "right",
-                                                    fontFamily: MONO_FONT,
-                                                    fontSize: 11,
-                                                    lineHeight: "21px",
-                                                    color: "#a1a1aa",
-                                                    userSelect: "none",
-                                                }}
-                                            >
-                                                {Array.from({length: lineCount}, (_, n) => (
-                                                    <div key={n}>{n + 1}</div>
-                                                ))}
-                                            </div>
-                                            <textarea
-                                                className="nb-code-input"
-                                                value={cell.source}
-                                                spellCheck={false}
-                                                wrap="off"
-                                                onChange={e => {
-                                                    notebook.updateCell(cell.id, {source: e.target.value});
-                                                    refresh();
-                                                }}
-                                                onKeyDown={e => handleEditorKeyDown(e, cell)}
-                                                placeholder={
-                                                    cell.type === "sql"
-                                                        ? "SELECT * FROM sheet-q4-rev LIMIT 10"
-                                                        : cell.type === "js"
-                                                          ? "return sum(tables['sheet-q4-rev'].map(r => r['Q4 매출 (원)']));"
-                                                          : "### Heading\nWrite Markdown notes..."
-                                                }
-                                                style={{
-                                                    flex: 1,
-                                                    display: "block",
-                                                    width: "100%",
-                                                    height: editorHeight,
-                                                    minHeight: 68,
-                                                    boxSizing: "border-box",
-                                                    border: "none",
-                                                    resize: "none",
-                                                    whiteSpace: "pre",
-                                                    overflowX: "auto",
-                                                    overflowY: "hidden",
-                                                    padding: "12px 14px",
-                                                    background: "#fcfcfd",
-                                                    color: "#18181b",
-                                                    fontFamily: MONO_FONT,
-                                                    fontSize: 12.5,
-                                                    lineHeight: "21px",
-                                                    tabSize: 2,
-                                                }}
-                                            />
-                                        </div>
+                                        {/* Studio Code Editor Surface with Synchronized Syntax Highlighting & Line-Number Gutter */}
+                                        <CodeCellEditor
+                                            cell={cell}
+                                            lineCount={lineCount}
+                                            editorHeight={editorHeight}
+                                            placeholder={
+                                                cell.type === "sql"
+                                                    ? "SELECT * FROM sheet-q4-rev LIMIT 10"
+                                                    : cell.type === "js"
+                                                      ? "return sum(tables['sheet-q4-rev'].map(r => r['Q4 매출 (원)']));"
+                                                      : "### Heading\nWrite Markdown notes..."
+                                            }
+                                            onChange={nextVal => {
+                                                notebook.updateCell(cell.id, {source: nextVal});
+                                                refresh();
+                                            }}
+                                            onKeyDown={e => handleEditorKeyDown(e, cell)}
+                                        />
 
                                         {/* Precision Output Area */}
                                         {!isMd && cell.outputKind !== "none" && (
@@ -1751,6 +2948,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                 alignItems: "center",
                                                                 justifyContent: "space-between",
                                                                 gap: 8,
+                                                                flexWrap: "wrap",
                                                             }}
                                                         >
                                                             <div
@@ -1771,34 +2969,80 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                     )}
                                                                 </span>
                                                             </div>
-                                                            <button
-                                                                type="button"
-                                                                className="nb-btn"
-                                                                onClick={() => copyText(copyKey, bindingToken)}
-                                                                style={{
-                                                                    display: "inline-flex",
-                                                                    alignItems: "center",
-                                                                    gap: 5,
-                                                                    height: 22,
-                                                                    padding: "0 8px",
-                                                                    borderRadius: 5,
-                                                                    border: "1px solid #e4e4e7",
-                                                                    background: "#ffffff",
-                                                                    color: "#52525b",
-                                                                    fontSize: 10.5,
-                                                                    fontFamily: MONO_FONT,
-                                                                    cursor: "pointer",
-                                                                }}
-                                                            >
-                                                                {isCopiedBinding ? (
-                                                                    <Check size={10.5} color="#059669" />
-                                                                ) : (
-                                                                    <Copy size={10.5} />
+                                                            <div style={{display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
+                                                                {exportToast[`${cell.id}:sheet`] && (
+                                                                    <span
+                                                                        role="status"
+                                                                        style={{
+                                                                            display: "inline-flex",
+                                                                            alignItems: "center",
+                                                                            gap: 4,
+                                                                            height: 22,
+                                                                            padding: "0 7px",
+                                                                            borderRadius: 5,
+                                                                            fontSize: 10.5,
+                                                                            fontFamily: MONO_FONT,
+                                                                            color: exportToast[`${cell.id}:sheet`].ok ? "#059669" : "#dc2626",
+                                                                            background: exportToast[`${cell.id}:sheet`].ok ? "#ecfdf5" : "#fef2f2",
+                                                                            border: `1px solid ${exportToast[`${cell.id}:sheet`].ok ? "#a7f3d0" : "#fecaca"}`,
+                                                                        }}
+                                                                    >
+                                                                        {exportToast[`${cell.id}:sheet`].ok && <Check size={10} />}
+                                                                        <span>{exportToast[`${cell.id}:sheet`].text}</span>
+                                                                    </span>
                                                                 )}
-                                                                <span>
-                                                                    {isCopiedBinding ? t("복사됨", "Copied") : bindingToken}
-                                                                </span>
-                                                            </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="nb-btn"
+                                                                    onClick={() => handleExportToSheet(cell)}
+                                                                    title={t("결과 표를 새 시트로 저장", "Export table to a new Sheet unit")}
+                                                                    style={{
+                                                                        display: "inline-flex",
+                                                                        alignItems: "center",
+                                                                        gap: 5,
+                                                                        height: 22,
+                                                                        padding: "0 8px",
+                                                                        borderRadius: 5,
+                                                                        border: "1px solid #e4e4e7",
+                                                                        background: "#ffffff",
+                                                                        color: "#3f3f46",
+                                                                        fontSize: 10.5,
+                                                                        fontWeight: 500,
+                                                                        cursor: "pointer",
+                                                                    }}
+                                                                >
+                                                                    <FileSpreadsheet size={10.5} color="#059669" />
+                                                                    <span>{t("시트로 저장", "Export to Sheet")}</span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="nb-btn"
+                                                                    onClick={() => copyText(copyKey, bindingToken)}
+                                                                    style={{
+                                                                        display: "inline-flex",
+                                                                        alignItems: "center",
+                                                                        gap: 5,
+                                                                        height: 22,
+                                                                        padding: "0 8px",
+                                                                        borderRadius: 5,
+                                                                        border: "1px solid #e4e4e7",
+                                                                        background: "#ffffff",
+                                                                        color: "#52525b",
+                                                                        fontSize: 10.5,
+                                                                        fontFamily: MONO_FONT,
+                                                                        cursor: "pointer",
+                                                                    }}
+                                                                >
+                                                                    {isCopiedBinding ? (
+                                                                        <Check size={10.5} color="#059669" />
+                                                                    ) : (
+                                                                        <Copy size={10.5} />
+                                                                    )}
+                                                                    <span>
+                                                                        {isCopiedBinding ? t("복사됨", "Copied") : bindingToken}
+                                                                    </span>
+                                                                </button>
+                                                            </div>
                                                         </div>
 
                                                         {parsedTable.columns.length === 0 ? (
@@ -1919,6 +3163,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                 alignItems: "center",
                                                                 justifyContent: "space-between",
                                                                 gap: 8,
+                                                                flexWrap: "wrap",
                                                             }}
                                                         >
                                                             <span
@@ -1932,39 +3177,85 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                     textTransform: "uppercase",
                                                                 }}
                                                             >
-                                                                <BarChart3 size={12} />
+                                                                {parsedChart.kind === "pie" ? <PieChart size={12} /> : <BarChart3 size={12} />}
                                                                 <span>
                                                                     {parsedChart.kind} chart · {parsedChart.data.length} pts
                                                                 </span>
                                                             </span>
-                                                            <button
-                                                                type="button"
-                                                                className="nb-btn"
-                                                                onClick={() => copyText(copyKey, bindingToken)}
-                                                                style={{
-                                                                    display: "inline-flex",
-                                                                    alignItems: "center",
-                                                                    gap: 5,
-                                                                    height: 22,
-                                                                    padding: "0 8px",
-                                                                    borderRadius: 5,
-                                                                    border: "1px solid #e4e4e7",
-                                                                    background: "#ffffff",
-                                                                    color: "#52525b",
-                                                                    fontSize: 10.5,
-                                                                    fontFamily: MONO_FONT,
-                                                                    cursor: "pointer",
-                                                                }}
-                                                            >
-                                                                {isCopiedBinding ? (
-                                                                    <Check size={10.5} color="#059669" />
-                                                                ) : (
-                                                                    <Copy size={10.5} />
+                                                            <div style={{display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
+                                                                {exportToast[`${cell.id}:slide`] && (
+                                                                    <span
+                                                                        role="status"
+                                                                        style={{
+                                                                            display: "inline-flex",
+                                                                            alignItems: "center",
+                                                                            gap: 4,
+                                                                            height: 22,
+                                                                            padding: "0 7px",
+                                                                            borderRadius: 5,
+                                                                            fontSize: 10.5,
+                                                                            fontFamily: MONO_FONT,
+                                                                            color: exportToast[`${cell.id}:slide`].ok ? "#059669" : "#dc2626",
+                                                                            background: exportToast[`${cell.id}:slide`].ok ? "#ecfdf5" : "#fef2f2",
+                                                                            border: `1px solid ${exportToast[`${cell.id}:slide`].ok ? "#a7f3d0" : "#fecaca"}`,
+                                                                        }}
+                                                                    >
+                                                                        {exportToast[`${cell.id}:slide`].ok && <Check size={10} />}
+                                                                        <span>{exportToast[`${cell.id}:slide`].text}</span>
+                                                                    </span>
                                                                 )}
-                                                                <span>
-                                                                    {isCopiedBinding ? t("복사됨", "Copied") : bindingToken}
-                                                                </span>
-                                                            </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="nb-btn"
+                                                                    onClick={() => handleInsertToSlide(cell)}
+                                                                    title={t("네이티브 차트를 슬라이드에 삽입", "Insert native chart into Slide deck")}
+                                                                    style={{
+                                                                        display: "inline-flex",
+                                                                        alignItems: "center",
+                                                                        gap: 5,
+                                                                        height: 22,
+                                                                        padding: "0 8px",
+                                                                        borderRadius: 5,
+                                                                        border: "1px solid #e4e4e7",
+                                                                        background: "#ffffff",
+                                                                        color: "#3f3f46",
+                                                                        fontSize: 10.5,
+                                                                        fontWeight: 500,
+                                                                        cursor: "pointer",
+                                                                    }}
+                                                                >
+                                                                    <Presentation size={10.5} color="#0284c7" />
+                                                                    <span>{t("슬라이드에 삽입", "Send to Slide")}</span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    className="nb-btn"
+                                                                    onClick={() => copyText(copyKey, bindingToken)}
+                                                                    style={{
+                                                                        display: "inline-flex",
+                                                                        alignItems: "center",
+                                                                        gap: 5,
+                                                                        height: 22,
+                                                                        padding: "0 8px",
+                                                                        borderRadius: 5,
+                                                                        border: "1px solid #e4e4e7",
+                                                                        background: "#ffffff",
+                                                                        color: "#52525b",
+                                                                        fontSize: 10.5,
+                                                                        fontFamily: MONO_FONT,
+                                                                        cursor: "pointer",
+                                                                    }}
+                                                                >
+                                                                    {isCopiedBinding ? (
+                                                                        <Check size={10.5} color="#059669" />
+                                                                    ) : (
+                                                                        <Copy size={10.5} />
+                                                                    )}
+                                                                    <span>
+                                                                        {isCopiedBinding ? t("복사됨", "Copied") : bindingToken}
+                                                                    </span>
+                                                                </button>
+                                                            </div>
                                                         </div>
                                                         <NotebookSvgChart chart={parsedChart} />
                                                     </div>

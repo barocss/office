@@ -1,6 +1,7 @@
 import type {NodeJSON} from "@barocss/doc-sync";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import {SafeFormulaEvaluator, formatCellValue} from "@barocss/office-sheet";
+import {addChart, appendSlide, extractSlideDeck} from "@barocss/office-slide";
 
 export type NotebookCellType = "markdown" | "sql" | "js";
 export type NotebookOutputKind = "none" | "scalar" | "table" | "chart" | "error";
@@ -14,7 +15,7 @@ export interface NotebookTableOutput {
 }
 
 export interface NotebookChartOutput {
-    kind: "bar" | "line";
+    kind: "bar" | "line" | "pie";
     title?: string;
     data: Array<{label: string; value: number}>;
 }
@@ -511,7 +512,7 @@ function tokenizeSql(input: string): SqlToken[] {
         }
 
         // Punctuation
-        if (ch === "," || ch === "(" || ch === ")" || ch === "*" || ch === ";") {
+        if (ch === "," || ch === "(" || ch === ")" || ch === "*" || ch === ";" || ch === ".") {
             tokens.push({kind: "punct", value: ch, upper: ch, pos: i});
             i++;
             continue;
@@ -551,9 +552,18 @@ type SqlAggFn = "SUM" | "AVG" | "COUNT" | "MIN" | "MAX";
 
 interface SqlSelectItem {
     wildcard?: boolean;
+    wildcardPrefix?: string;
     agg?: SqlAggFn;
     column: string; // "*" for COUNT(*) or wildcard
     alias?: string;
+}
+
+interface SqlJoinClause {
+    type: "INNER" | "LEFT";
+    table: string;
+    alias?: string;
+    onLeft: string;
+    onRight: string;
 }
 
 type SqlWhereExpr =
@@ -572,6 +582,7 @@ interface ParsedSqlQuery {
     selectItems: SqlSelectItem[];
     fromTable: string;
     tableAlias?: string;
+    joins: SqlJoinClause[];
     where?: SqlWhereExpr;
     groupBy: string[];
     orderBy: SqlOrderByItem[];
@@ -579,7 +590,23 @@ interface ParsedSqlQuery {
     offset: number;
 }
 
-const SQL_CLAUSE_KEYWORDS = new Set(["FROM", "WHERE", "GROUP", "ORDER", "LIMIT", "OFFSET", "HAVING"]);
+const SQL_CLAUSE_KEYWORDS = new Set([
+    "FROM",
+    "WHERE",
+    "GROUP",
+    "ORDER",
+    "LIMIT",
+    "OFFSET",
+    "HAVING",
+    "JOIN",
+    "INNER",
+    "LEFT",
+    "RIGHT",
+    "FULL",
+    "CROSS",
+    "OUTER",
+    "ON",
+]);
 const SQL_AGG_FNS = new Set<SqlAggFn>(["SUM", "AVG", "COUNT", "MIN", "MAX"]);
 
 class SqlParser {
@@ -625,7 +652,24 @@ class SqlParser {
         const tok = this.peek();
         if (tok.kind === "ident" || tok.kind === "quoted_ident" || tok.kind === "double_string") {
             this.advance();
-            return tok.value;
+            let val = tok.value;
+            // Support qualified backtick/quoted column like `a.` + `` `Q4 매출` ``
+            if (tok.kind === "ident" && val.endsWith(".")) {
+                const next = this.peek();
+                if (next.kind === "quoted_ident" || next.kind === "double_string" || next.kind === "ident") {
+                    this.advance();
+                    val = val + next.value;
+                }
+            } else if (this.peek().kind === "punct" && this.peek().value === ".") {
+                // Support `` `sheet-1`.`Q4 매출` `` or `` `sheet-1`.col ``
+                const afterDot = this.peek(1);
+                if (afterDot.kind === "ident" || afterDot.kind === "quoted_ident" || afterDot.kind === "double_string") {
+                    this.advance(); // "."
+                    this.advance(); // column ident
+                    val = `${val}.${afterDot.value}`;
+                }
+            }
+            return val;
         }
         throw new Error(`Expected ${context}, got "${tok.value || "EOF"}" at position ${tok.pos}`);
     }
@@ -643,6 +687,23 @@ class SqlParser {
         ) {
             this.advance();
             return tok.value;
+        }
+        return undefined;
+    }
+
+    private parseOptionalTableAlias(): string | undefined {
+        if (this.isKeyword("AS")) {
+            this.advance();
+            return this.parseIdent("table alias");
+        }
+        const tok = this.peek();
+        if (
+            tok.kind === "ident" &&
+            !SQL_CLAUSE_KEYWORDS.has(tok.upper) &&
+            tok.upper !== "AND" &&
+            tok.upper !== "OR"
+        ) {
+            return this.advance().value;
         }
         return undefined;
     }
@@ -667,17 +728,40 @@ class SqlParser {
 
         this.expectKeyword("FROM");
         const fromTable = this.parseIdent("table unit ID");
-        let tableAlias: string | undefined;
-        if (this.isKeyword("AS")) {
+        const tableAlias = this.parseOptionalTableAlias();
+
+        // Zero or more INNER JOIN / JOIN / LEFT [OUTER] JOIN clauses
+        const joins: SqlJoinClause[] = [];
+        while (this.isKeyword("INNER") || this.isKeyword("LEFT") || this.isKeyword("JOIN")) {
+            let joinType: "INNER" | "LEFT" = "INNER";
+            if (this.isKeyword("INNER")) {
+                this.advance();
+                this.expectKeyword("JOIN");
+            } else if (this.isKeyword("LEFT")) {
+                joinType = "LEFT";
+                this.advance();
+                if (this.isKeyword("OUTER")) this.advance();
+                this.expectKeyword("JOIN");
+            } else {
+                this.advance(); // bare JOIN -> INNER JOIN
+            }
+            const joinTable = this.parseIdent("JOIN table unit ID");
+            const joinAlias = this.parseOptionalTableAlias();
+            this.expectKeyword("ON");
+            let hasParen = false;
+            if (this.peek().kind === "punct" && this.peek().value === "(") {
+                hasParen = true;
+                this.advance();
+            }
+            const onLeft = this.parseIdent("JOIN ON left column");
+            const eqTok = this.peek();
+            if (eqTok.kind !== "op" || eqTok.value !== "=") {
+                throw new Error(`Expected "=" in JOIN ON clause, got "${eqTok.value || "EOF"}" at position ${eqTok.pos}`);
+            }
             this.advance();
-            tableAlias = this.parseIdent("table alias");
-        } else if (
-            this.peek().kind === "ident" &&
-            !SQL_CLAUSE_KEYWORDS.has(this.peek().upper) &&
-            this.peek().upper !== "AND" &&
-            this.peek().upper !== "OR"
-        ) {
-            tableAlias = this.advance().value;
+            const onRight = this.parseIdent("JOIN ON right column");
+            if (hasParen) this.expectPunct(")");
+            joins.push({type: joinType, table: joinTable, alias: joinAlias, onLeft, onRight});
         }
 
         let where: SqlWhereExpr | undefined;
@@ -753,7 +837,7 @@ class SqlParser {
             throw new Error(`Unexpected SQL token "${this.peek().value}" at position ${this.peek().pos}`);
         }
 
-        return {distinct, selectItems, fromTable, tableAlias, where, groupBy, orderBy, limit, offset};
+        return {distinct, selectItems, fromTable, tableAlias, joins, where, groupBy, orderBy, limit, offset};
     }
 
     private parseSelectItem(): SqlSelectItem {
@@ -761,6 +845,31 @@ class SqlParser {
         if (tok.kind === "punct" && tok.value === "*") {
             this.advance();
             return {wildcard: true, column: "*"};
+        }
+        // Qualified wildcard: a.* or `sheet-1`.*
+        if (
+            tok.kind === "ident" &&
+            tok.value.endsWith(".") &&
+            this.peek(1).kind === "punct" &&
+            this.peek(1).value === "*"
+        ) {
+            const prefix = tok.value.slice(0, -1);
+            this.advance();
+            this.advance();
+            return {wildcard: true, wildcardPrefix: prefix, column: "*"};
+        }
+        if (
+            (tok.kind === "quoted_ident" || tok.kind === "double_string") &&
+            this.peek(1).kind === "punct" &&
+            this.peek(1).value === "." &&
+            this.peek(2).kind === "punct" &&
+            this.peek(2).value === "*"
+        ) {
+            const prefix = tok.value;
+            this.advance();
+            this.advance();
+            this.advance();
+            return {wildcard: true, wildcardPrefix: prefix, column: "*"};
         }
 
         // Aggregate function: SUM(col), AVG(col), COUNT(*), MIN(col), MAX(col)
@@ -923,6 +1032,243 @@ function resolveColumnName(
     throw new Error(`Column not found: "${ref}". Available columns: ${columns.length ? columns.join(", ") : "(none)"}`);
 }
 
+interface JoinedTableMeta {
+    tableId: string;
+    alias?: string;
+    prefix: string;
+    columns: string[];
+    colIdToName?: Map<string, string>;
+}
+
+interface JoinedDataset {
+    columns: string[];
+    allKeys: string[];
+    keyToBaseName: Map<string, string>;
+    rows: NotebookRow[];
+    tableMetas: JoinedTableMeta[];
+    colFrequency: Map<string, number>;
+}
+
+function matchColumnInMeta(colRef: string, meta: JoinedTableMeta): string | null {
+    if (meta.columns.includes(colRef)) return colRef;
+    const lower = colRef.toLowerCase();
+    const ci = meta.columns.find(c => c.toLowerCase() === lower);
+    if (ci !== undefined) return ci;
+    if (meta.colIdToName) {
+        const mapped = meta.colIdToName.get(colRef);
+        if (mapped !== undefined && meta.columns.includes(mapped)) return mapped;
+    }
+    return null;
+}
+
+function tryResolveRefInTableMeta(ref: string, meta: JoinedTableMeta): string | null {
+    const refLower = ref.toLowerCase();
+    if (meta.alias) {
+        const aliasPrefix = `${meta.alias.toLowerCase()}.`;
+        if (refLower.startsWith(aliasPrefix)) {
+            return matchColumnInMeta(ref.slice(meta.alias.length + 1), meta);
+        }
+    }
+    const tablePrefix = `${meta.tableId.toLowerCase()}.`;
+    if (refLower.startsWith(tablePrefix)) {
+        return matchColumnInMeta(ref.slice(meta.tableId.length + 1), meta);
+    }
+    if (!ref.includes(".")) {
+        return matchColumnInMeta(ref, meta);
+    }
+    return null;
+}
+
+function executeJoinedTables(
+    fromTableId: string,
+    fromAlias: string | undefined,
+    baseTable: ExtractedWorkspaceTable,
+    joins: SqlJoinClause[],
+    workspaceTables: Map<string, ExtractedWorkspaceTable>,
+): JoinedDataset {
+    const tableMetas: JoinedTableMeta[] = [
+        {
+            tableId: fromTableId,
+            alias: fromAlias,
+            prefix: fromAlias || fromTableId,
+            columns: baseTable.columns,
+            colIdToName: baseTable.colIdToName,
+        },
+    ];
+
+    // Each combined row stores one source row per tableMeta (null when unmatched in LEFT JOIN)
+    let combinedRows: Array<Array<NotebookRow | null>> = baseTable.rows.map(r => [r]);
+
+    const findInLeft = (ref: string): {metaIdx: number; colName: string} | null => {
+        const matches: Array<{metaIdx: number; colName: string}> = [];
+        for (let i = 0; i < tableMetas.length; i++) {
+            const colName = tryResolveRefInTableMeta(ref, tableMetas[i]);
+            if (colName !== null) matches.push({metaIdx: i, colName});
+        }
+        return matches.length === 1 ? matches[0] : matches.length > 1 && ref.includes(".") ? matches[0] : null;
+    };
+
+    for (const join of joins) {
+        const rightTable = workspaceTables.get(join.table);
+        if (!rightTable) {
+            const available = [...workspaceTables.keys()];
+            throw new Error(
+                `Table not found: "${join.table}". Available tables: ${available.length ? available.join(", ") : "(none)"}`,
+            );
+        }
+
+        const rightMeta: JoinedTableMeta = {
+            tableId: join.table,
+            alias: join.alias,
+            prefix: join.alias || join.table,
+            columns: rightTable.columns,
+            colIdToName: rightTable.colIdToName,
+        };
+
+        const leftForward = findInLeft(join.onLeft);
+        const rightForward = tryResolveRefInTableMeta(join.onRight, rightMeta);
+        const leftReverse = findInLeft(join.onRight);
+        const rightReverse = tryResolveRefInTableMeta(join.onLeft, rightMeta);
+
+        let leftKey: {metaIdx: number; colName: string};
+        let rightKeyCol: string;
+
+        if (leftForward && rightForward !== null) {
+            leftKey = leftForward;
+            rightKeyCol = rightForward;
+        } else if (leftReverse && rightReverse !== null) {
+            leftKey = leftReverse;
+            rightKeyCol = rightReverse;
+        } else {
+            throw new Error(
+                `Cannot resolve JOIN ON condition "${join.onLeft} = ${join.onRight}" between left tables [${tableMetas.map(m => m.prefix).join(", ")}] and "${rightMeta.prefix}".`,
+            );
+        }
+
+        const nextRows: Array<Array<NotebookRow | null>> = [];
+        for (const lTuple of combinedRows) {
+            const leftSrcRow = lTuple[leftKey.metaIdx];
+            const lVal = leftSrcRow ? (leftSrcRow[leftKey.colName] ?? null) : null;
+            let matchedAny = false;
+
+            if (lVal !== null) {
+                for (const rRow of rightTable.rows) {
+                    const rVal = rRow[rightKeyCol] ?? null;
+                    if (rVal !== null && valuesEqual(lVal, rVal)) {
+                        nextRows.push([...lTuple, rRow]);
+                        matchedAny = true;
+                    }
+                }
+            }
+
+            if (!matchedAny && join.type === "LEFT") {
+                nextRows.push([...lTuple, null]);
+            }
+        }
+
+        tableMetas.push(rightMeta);
+        combinedRows = nextRows;
+    }
+
+    // Count column name frequencies across joined tables to expose unambiguous unqualified names
+    const colFrequency = new Map<string, number>();
+    for (const meta of tableMetas) {
+        const seenInMeta = new Set<string>();
+        for (const col of meta.columns) {
+            const low = col.toLowerCase();
+            if (!seenInMeta.has(low)) {
+                seenInMeta.add(low);
+                colFrequency.set(low, (colFrequency.get(low) ?? 0) + 1);
+            }
+        }
+    }
+
+    const columns: string[] = [];
+    const allKeySet = new Set<string>();
+    const keyToBaseName = new Map<string, string>();
+
+    for (const meta of tableMetas) {
+        for (const col of meta.columns) {
+            const isUnambiguous = (colFrequency.get(col.toLowerCase()) ?? 0) === 1;
+            const displayKey = isUnambiguous ? col : `${meta.prefix}.${col}`;
+            columns.push(displayKey);
+
+            const tableKey = `${meta.tableId}.${col}`;
+            allKeySet.add(tableKey);
+            keyToBaseName.set(tableKey, col);
+
+            if (meta.alias) {
+                const aliasKey = `${meta.alias}.${col}`;
+                allKeySet.add(aliasKey);
+                keyToBaseName.set(aliasKey, col);
+            }
+
+            if (isUnambiguous) {
+                allKeySet.add(col);
+                keyToBaseName.set(col, col);
+            }
+        }
+    }
+
+    const rows: NotebookRow[] = combinedRows.map(tuple => {
+        const flat: NotebookRow = {};
+        for (let t = 0; t < tableMetas.length; t++) {
+            const meta = tableMetas[t];
+            const srcRow = tuple[t];
+            for (const col of meta.columns) {
+                const val = srcRow ? (srcRow[col] ?? null) : null;
+                flat[`${meta.tableId}.${col}`] = val;
+                if (meta.alias) {
+                    flat[`${meta.alias}.${col}`] = val;
+                }
+                if ((colFrequency.get(col.toLowerCase()) ?? 0) === 1) {
+                    flat[col] = val;
+                }
+            }
+        }
+        return flat;
+    });
+
+    return {
+        columns,
+        allKeys: [...allKeySet],
+        keyToBaseName,
+        rows,
+        tableMetas,
+        colFrequency,
+    };
+}
+
+function resolveJoinedColumnName(ref: string, dataset: JoinedDataset): string {
+    if (dataset.allKeys.includes(ref)) return ref;
+
+    const lower = ref.toLowerCase();
+    const ci = dataset.allKeys.find(k => k.toLowerCase() === lower);
+    if (ci !== undefined) return ci;
+
+    // Try colIdToName mapping (qualified or unambiguous unqualified)
+    for (const meta of dataset.tableMetas) {
+        const resolvedCol = tryResolveRefInTableMeta(ref, meta);
+        if (resolvedCol !== null) {
+            const key = `${meta.prefix}.${resolvedCol}`;
+            if (dataset.allKeys.includes(key)) return key;
+        }
+    }
+
+    if (!ref.includes(".") && (dataset.colFrequency.get(lower) ?? 0) > 1) {
+        const suggestions = dataset.tableMetas
+            .filter(m => m.columns.some(c => c.toLowerCase() === lower))
+            .map(m => `${m.prefix}.${ref}`);
+        throw new Error(
+            `Ambiguous column "${ref}" in JOIN query. Qualify with table or alias (e.g., ${suggestions.join(", ")}).`,
+        );
+    }
+
+    throw new Error(
+        `Column not found: "${ref}". Available columns: ${dataset.columns.length ? dataset.columns.join(", ") : "(none)"}`,
+    );
+}
+
 function toFiniteNumber(val: NotebookScalarValue): number | null {
     if (typeof val === "number") return Number.isFinite(val) ? val : null;
     if (typeof val === "string") {
@@ -950,23 +1296,15 @@ function valuesEqual(left: NotebookScalarValue, right: NotebookScalarValue): boo
 function evalWhereExpr(
     expr: SqlWhereExpr,
     row: NotebookRow,
-    columns: string[],
-    tableAlias?: string,
-    colIdToName?: Map<string, string>,
+    resolveCol: (ref: string) => string,
 ): boolean {
     if (expr.kind === "and") {
-        return (
-            evalWhereExpr(expr.left, row, columns, tableAlias, colIdToName) &&
-            evalWhereExpr(expr.right, row, columns, tableAlias, colIdToName)
-        );
+        return evalWhereExpr(expr.left, row, resolveCol) && evalWhereExpr(expr.right, row, resolveCol);
     }
     if (expr.kind === "or") {
-        return (
-            evalWhereExpr(expr.left, row, columns, tableAlias, colIdToName) ||
-            evalWhereExpr(expr.right, row, columns, tableAlias, colIdToName)
-        );
+        return evalWhereExpr(expr.left, row, resolveCol) || evalWhereExpr(expr.right, row, resolveCol);
     }
-    const colName = resolveColumnName(expr.column, columns, tableAlias, colIdToName);
+    const colName = resolveCol(expr.column);
     const left = row[colName] ?? null;
 
     if (expr.kind === "null_check") {
@@ -1020,17 +1358,15 @@ function computeAggregate(
     agg: SqlAggFn,
     colRef: string,
     groupRows: NotebookRow[],
-    columns: string[],
-    tableAlias?: string,
-    colIdToName?: Map<string, string>,
+    resolveCol: (ref: string) => string,
 ): NotebookScalarValue {
     if (agg === "COUNT") {
         if (colRef === "*") return groupRows.length;
-        const resolved = resolveColumnName(colRef, columns, tableAlias, colIdToName);
+        const resolved = resolveCol(colRef);
         return groupRows.filter(r => r[resolved] !== null && r[resolved] !== undefined && r[resolved] !== "").length;
     }
 
-    const resolved = resolveColumnName(colRef, columns, tableAlias, colIdToName);
+    const resolved = resolveCol(colRef);
     const nonNull = groupRows.map(r => r[resolved]).filter((v): v is string | number | boolean => v !== null && v !== undefined && v !== "");
     if (nonNull.length === 0) return null;
 
@@ -1074,19 +1410,29 @@ function executeSqlQuery(
     const tokens = tokenizeSql(trimmed);
     const parsed = new SqlParser(tokens).parse();
 
-    const table = workspaceTables.get(parsed.fromTable);
-    if (!table) {
+    const baseTable = workspaceTables.get(parsed.fromTable);
+    if (!baseTable) {
         const available = [...workspaceTables.keys()];
         throw new Error(
             `Table not found: "${parsed.fromTable}". Available tables: ${available.length ? available.join(", ") : "(none)"}`,
         );
     }
 
-    const {columns, rows, colIdToName} = table;
+    const joinedDataset =
+        parsed.joins.length > 0
+            ? executeJoinedTables(parsed.fromTable, parsed.tableAlias, baseTable, parsed.joins, workspaceTables)
+            : null;
+
+    const columns = joinedDataset ? joinedDataset.columns : baseTable.columns;
+    const rows = joinedDataset ? joinedDataset.rows : baseTable.rows;
+    const resolveCol = (ref: string): string =>
+        joinedDataset
+            ? resolveJoinedColumnName(ref, joinedDataset)
+            : resolveColumnName(ref, baseTable.columns, parsed.tableAlias, baseTable.colIdToName);
 
     // 1. WHERE filter
     const filtered = parsed.where
-        ? rows.filter(row => evalWhereExpr(parsed.where!, row, columns, parsed.tableAlias, colIdToName))
+        ? rows.filter(row => evalWhereExpr(parsed.where!, row, resolveCol))
         : rows;
 
     const hasAggregate = parsed.selectItems.some(item => item.agg !== undefined);
@@ -1097,22 +1443,64 @@ function executeSqlQuery(
         outputName: string;
         item: SqlSelectItem;
         resolvedCol?: string;
+        autoBaseName?: string;
     }
 
     const resolvedSelects: ResolvedSelect[] = [];
     for (const item of parsed.selectItems) {
         if (item.wildcard) {
-            for (const c of columns) {
-                resolvedSelects.push({outputName: c, item: {column: c}, resolvedCol: c});
+            if (joinedDataset && item.wildcardPrefix) {
+                const pLow = item.wildcardPrefix.toLowerCase();
+                const targetMeta = joinedDataset.tableMetas.find(
+                    m => m.alias?.toLowerCase() === pLow || m.tableId.toLowerCase() === pLow,
+                );
+                if (!targetMeta) {
+                    throw new Error(`Unknown table or alias in "${item.wildcardPrefix}.*"`);
+                }
+                for (const c of targetMeta.columns) {
+                    const key = `${targetMeta.prefix}.${c}`;
+                    resolvedSelects.push({
+                        outputName: c,
+                        item: {column: key},
+                        resolvedCol: key,
+                        autoBaseName: c,
+                    });
+                }
+            } else {
+                for (const c of columns) {
+                    resolvedSelects.push({outputName: c, item: {column: c}, resolvedCol: c});
+                }
             }
         } else if (item.agg) {
-            const colLabel = item.column === "*" ? "*" : resolveColumnName(item.column, columns, parsed.tableAlias, colIdToName);
-            const outputName = item.alias || `${item.agg}(${colLabel})`;
+            const colLabel = item.column === "*" ? "*" : resolveCol(item.column);
+            const displayLabel =
+                colLabel === "*" ? "*" : joinedDataset ? (joinedDataset.keyToBaseName.get(colLabel) ?? colLabel) : colLabel;
+            const outputName = item.alias || `${item.agg}(${displayLabel})`;
             resolvedSelects.push({outputName, item, resolvedCol: colLabel});
         } else {
-            const resolvedCol = resolveColumnName(item.column, columns, parsed.tableAlias, colIdToName);
-            const outputName = item.alias || resolvedCol;
-            resolvedSelects.push({outputName, item, resolvedCol});
+            const resolvedCol = resolveCol(item.column);
+            if (item.alias) {
+                resolvedSelects.push({outputName: item.alias, item, resolvedCol});
+            } else if (joinedDataset) {
+                const baseName = joinedDataset.keyToBaseName.get(resolvedCol) ?? resolvedCol;
+                resolvedSelects.push({outputName: baseName, item, resolvedCol, autoBaseName: baseName});
+            } else {
+                resolvedSelects.push({outputName: resolvedCol, item, resolvedCol});
+            }
+        }
+    }
+
+    // Disambiguate colliding unaliased output column names in JOIN queries (e.g., SELECT a.id, b.id)
+    if (joinedDataset) {
+        const nameCounts = new Map<string, number>();
+        for (const sel of resolvedSelects) {
+            const key = sel.outputName.toLowerCase();
+            nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+        }
+        for (const sel of resolvedSelects) {
+            if (sel.autoBaseName && sel.resolvedCol && (nameCounts.get(sel.outputName.toLowerCase()) ?? 0) > 1) {
+                sel.outputName = sel.resolvedCol;
+            }
         }
     }
 
@@ -1125,7 +1513,7 @@ function executeSqlQuery(
     let projected: ProjectedEntry[] = [];
 
     if (hasGroupBy) {
-        const groupCols = parsed.groupBy.map(c => resolveColumnName(c, columns, parsed.tableAlias, colIdToName));
+        const groupCols = parsed.groupBy.map(c => resolveCol(c));
         const groups = new Map<string, NotebookRow[]>();
         for (const row of filtered) {
             const key = JSON.stringify(groupCols.map(c => row[c] ?? null));
@@ -1137,14 +1525,7 @@ function executeSqlQuery(
             const outRow: NotebookRow = {};
             for (const sel of resolvedSelects) {
                 if (sel.item.agg) {
-                    outRow[sel.outputName] = computeAggregate(
-                        sel.item.agg,
-                        sel.item.column,
-                        groupRows,
-                        columns,
-                        parsed.tableAlias,
-                        colIdToName,
-                    );
+                    outRow[sel.outputName] = computeAggregate(sel.item.agg, sel.item.column, groupRows, resolveCol);
                 } else {
                     outRow[sel.outputName] = groupRows[0][sel.resolvedCol!] ?? null;
                 }
@@ -1155,14 +1536,7 @@ function executeSqlQuery(
         const outRow: NotebookRow = {};
         for (const sel of resolvedSelects) {
             if (sel.item.agg) {
-                outRow[sel.outputName] = computeAggregate(
-                    sel.item.agg,
-                    sel.item.column,
-                    filtered,
-                    columns,
-                    parsed.tableAlias,
-                    colIdToName,
-                );
+                outRow[sel.outputName] = computeAggregate(sel.item.agg, sel.item.column, filtered, resolveCol);
             } else {
                 outRow[sel.outputName] = filtered.length > 0 ? (filtered[0][sel.resolvedCol!] ?? null) : null;
             }
@@ -1203,8 +1577,8 @@ function executeSqlQuery(
             if (outMatch) {
                 return {dir: o.dir, getValue: (e: ProjectedEntry) => e.outRow[outMatch!] ?? null};
             }
-            // Fallback to source table column
-            const srcCol = resolveColumnName(o.column, columns, parsed.tableAlias, colIdToName);
+            // Fallback to source table column (supports qualified alias.col and table.col)
+            const srcCol = resolveCol(o.column);
             return {dir: o.dir, getValue: (e: ProjectedEntry) => e.sourceRow[srcCol] ?? null};
         });
 
@@ -1283,13 +1657,13 @@ function buildReadOnlyTablesProxy(
     return Object.freeze(out);
 }
 
-function isChartCandidate(val: unknown): val is {kind: "bar" | "line"; title?: string; data: Array<{label?: unknown; value?: unknown}>} {
+function isChartCandidate(val: unknown): val is {kind: "bar" | "line" | "pie"; title?: string; data: Array<{label?: unknown; value?: unknown}>} {
     if (!val || typeof val !== "object" || Array.isArray(val)) return false;
     const obj = val as Record<string, unknown>;
-    return (obj.kind === "bar" || obj.kind === "line") && Array.isArray(obj.data);
+    return (obj.kind === "bar" || obj.kind === "line" || obj.kind === "pie") && Array.isArray(obj.data);
 }
 
-function normalizeChartOutput(raw: {kind: "bar" | "line"; title?: unknown; data: Array<{label?: unknown; value?: unknown}>}): NotebookChartOutput {
+function normalizeChartOutput(raw: {kind: "bar" | "line" | "pie"; title?: unknown; data: Array<{label?: unknown; value?: unknown}>}): NotebookChartOutput {
     return {
         kind: raw.kind,
         ...(typeof raw.title === "string" && raw.title.trim() ? {title: raw.title} : {}),
@@ -1742,6 +2116,196 @@ export class NotebookFacade {
         }
 
         return {value: ""};
+    }
+
+    private resolveAndEvaluateCell(cellIdOrName: string): NotebookCell {
+        const spec = this.getSpec();
+        const needle = cellIdOrName.trim();
+        let idx = spec.cells.findIndex(c => c.id === needle || (c.name && c.name === needle));
+        if (idx < 0) {
+            const lower = needle.toLowerCase();
+            idx = spec.cells.findIndex(c => c.id.toLowerCase() === lower || (c.name && c.name.toLowerCase() === lower));
+        }
+        if (idx < 0) {
+            throw new Error(`Notebook cell not found: ${cellIdOrName}`);
+        }
+        let cell = spec.cells[idx];
+        if (cell.type !== "markdown" && cell.outputKind === "none" && !cell.outputJson) {
+            // Ensure upstream un-evaluated executable cells are evaluated first
+            for (let i = 0; i < idx; i++) {
+                const upstream = spec.cells[i];
+                if (upstream.type !== "markdown" && upstream.outputKind === "none" && !upstream.outputJson) {
+                    this.runCell(upstream.id);
+                }
+            }
+            const ran = this.runCell(cell.id);
+            cell = {
+                ...cell,
+                outputKind: ran.outputKind,
+                outputJson: ran.outputJson,
+                lastRunAt: ran.lastRunAt,
+                durationMs: ran.durationMs,
+            };
+        }
+        return cell;
+    }
+
+    exportTableToSheet(
+        cellIdOrName: string,
+        targetSheetId?: string,
+        title?: string,
+    ): {sheetId: string; rowCount: number; colCount: number} {
+        const cell = this.resolveAndEvaluateCell(cellIdOrName);
+        if (cell.outputKind === "error") {
+            const errMsg = parseCellOutput(cell);
+            throw new Error(`Cannot export cell "${cellIdOrName}" with error: ${String(errMsg)}`);
+        }
+        if (cell.outputKind !== "table") {
+            throw new Error(`Cell "${cellIdOrName}" output kind is "${cell.outputKind}", expected "table".`);
+        }
+
+        const table = parseCellOutput(cell) as NotebookTableOutput | null;
+        if (!table || !Array.isArray(table.columns) || !Array.isArray(table.rows)) {
+            throw new Error(`Cell "${cellIdOrName}" does not contain valid table output.`);
+        }
+
+        const sheetTitle = (title && title.trim()) || `${cell.name || cell.id} (Export)`;
+        let sheet: SheetUnit;
+
+        if (targetSheetId && targetSheetId.trim()) {
+            const cleanId = targetSheetId.trim();
+            const existingMeta = this.workspace.getUnitMeta(cleanId);
+            if (existingMeta) {
+                const opened = this.workspace.openUnit(cleanId);
+                if (!(opened instanceof SheetUnit)) {
+                    throw new Error(`Target unit "${cleanId}" is not a sheet unit (kind: ${existingMeta.kind}).`);
+                }
+                sheet = opened;
+                // Clear existing populated cells before writing fresh export
+                const existingEntries = sheet.readRange({
+                    row: 0,
+                    column: 0,
+                    rowCount: Math.min(sheet.rows, 2000),
+                    columnCount: Math.min(sheet.columns, 100),
+                    limit: 50_000,
+                });
+                for (const entry of existingEntries) {
+                    sheet.setCell(entry.row, entry.column, {value: null, formula: ""});
+                }
+                if (title && title.trim()) {
+                    this.workspace.renameUnit(sheet.id, sheetTitle);
+                }
+            } else {
+                sheet = this.workspace.createUnit({id: cleanId, kind: "sheet", title: sheetTitle}) as SheetUnit;
+            }
+        } else {
+            const rawSlug = (cell.name || cell.id)
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, "-")
+                .replace(/^-+|-+$/g, "") || "table";
+            let candidateId = `sheet-nb-${rawSlug}`;
+            let suffix = 2;
+            while (this.workspace.getUnitMeta(candidateId)) {
+                candidateId = `sheet-nb-${rawSlug}-${suffix++}`;
+            }
+            sheet = this.workspace.createUnit({id: candidateId, kind: "sheet", title: sheetTitle}) as SheetUnit;
+        }
+
+        // Write styled header row (row 0)
+        for (let c = 0; c < table.columns.length; c++) {
+            sheet.setCell(0, c, {
+                value: table.columns[c],
+                formula: "",
+                bold: true,
+                fill: "#f4f4f5",
+                textColor: "#09090b",
+            });
+        }
+
+        // Write typed data rows (rows 1..N)
+        for (let r = 0; r < table.rows.length; r++) {
+            const row = table.rows[r];
+            for (let c = 0; c < table.columns.length; c++) {
+                const val = row[table.columns[c]] ?? null;
+                sheet.setCell(r + 1, c, {
+                    value: val,
+                    formula: "",
+                    ...(typeof val === "number" ? {align: "right"} : {}),
+                });
+            }
+        }
+
+        return {
+            sheetId: sheet.id,
+            rowCount: table.rows.length,
+            colCount: table.columns.length,
+        };
+    }
+
+    insertChartToSlide(
+        cellIdOrName: string,
+        slideUnitId: string,
+        slideIndex?: number,
+    ): {slideUnitId: string; slideIndex: number; chartPoints: number} {
+        const cell = this.resolveAndEvaluateCell(cellIdOrName);
+        if (cell.outputKind === "error") {
+            const errMsg = parseCellOutput(cell);
+            throw new Error(`Cannot insert chart from cell "${cellIdOrName}" with error: ${String(errMsg)}`);
+        }
+        if (cell.outputKind !== "chart") {
+            throw new Error(`Cell "${cellIdOrName}" output kind is "${cell.outputKind}", expected "chart".`);
+        }
+
+        const chart = parseCellOutput(cell) as NotebookChartOutput | null;
+        if (!chart || !Array.isArray(chart.data)) {
+            throw new Error(`Cell "${cellIdOrName}" does not contain valid chart output.`);
+        }
+
+        const meta = this.workspace.getUnitMeta(slideUnitId);
+        if (!meta || meta.kind !== "slide") {
+            throw new Error(`Slide unit not found: ${slideUnitId}`);
+        }
+        const slideUnit = this.workspace.openUnit(slideUnitId);
+        if (!(slideUnit instanceof DocUnit)) {
+            throw new Error(`Unit "${slideUnitId}" is not a slide document unit.`);
+        }
+
+        let deck = extractSlideDeck(slideUnit);
+        if (deck.length === 0) {
+            appendSlide(slideUnit, {
+                title: chart.title || cell.name || "Notebook Chart",
+                background: "#ffffff",
+            });
+            deck = extractSlideDeck(slideUnit);
+        }
+
+        const targetIdx = slideIndex !== undefined ? slideIndex : 0;
+        const slide = deck[targetIdx];
+        if (!slide) {
+            throw new Error(`Slide index out of range: ${targetIdx} (deck has ${deck.length} slides)`);
+        }
+
+        addChart(slideUnit, slide.rootIndex, {
+            kind: chart.kind,
+            title: chart.title || cell.name || cell.id,
+            data: chart.data.map(pt => ({label: pt.label, value: pt.value})),
+            accentColor: "#18181b",
+            sourceUnitId: this.unit.id,
+            sourceRange: cell.name || cell.id,
+            frame: {
+                x: 160,
+                y: 180,
+                width: 560,
+                height: 340,
+                z: slide.objects.length + 6,
+            },
+        });
+
+        return {
+            slideUnitId: slideUnit.id,
+            slideIndex: targetIdx,
+            chartPoints: chart.data.length,
+        };
     }
 }
 

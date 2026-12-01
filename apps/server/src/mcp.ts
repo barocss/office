@@ -516,6 +516,102 @@ const SEMANTIC_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "db_get",
+        description: "Read a native Relational Database (Bases v2) schema, columns, views, and typed records.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {unitId: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "db_add_column",
+        description: "Add a typed column (text, number, select, multi_select, date, checkbox, person, url, rating) to a Database unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "name", "type"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                id: {type: "string"},
+                name: {type: "string"},
+                type: {type: "string", enum: ["text", "number", "select", "multi_select", "date", "checkbox", "person", "url", "rating"]},
+                options: {type: "array", items: {type: "string"}},
+                width: {type: "number"},
+                required: {type: "boolean"},
+            },
+        },
+    },
+    {
+        name: "db_upsert_record",
+        description: "Insert or update a typed record in a Database unit by optional record id.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "values"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                id: {type: "string"},
+                values: {type: "object"},
+                updatedBy: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "db_query",
+        description: "Query, filter (equals/contains/gt/lt), sort, and limit typed records in a Database unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                search: {type: "string"},
+                where: {type: "array"},
+                sortBy: {type: "object"},
+                limit: {type: "number"},
+            },
+        },
+    },
+    {
+        name: "notebook_get",
+        description: "Read an Executable Notebook unit (markdown, SQL, and JS cells + cached outputs + live workspace data sources).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {unitId: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "notebook_add_cell",
+        description: "Add a new Markdown, SQL (queries live Sheets/Databases), or sandboxed JS cell to a Notebook unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "type", "source"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                id: {type: "string"},
+                name: {type: "string"},
+                type: {type: "string", enum: ["markdown", "sql", "js"]},
+                source: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "notebook_run",
+        description: "Execute one cell (by cellId/name) or all cells in a Notebook unit, persisting outputs for {{nb-id!cellName}} live bindings.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                cellId: {type: "string"},
+            },
+        },
+    },
 ];
 
 /**
@@ -583,8 +679,9 @@ export class OfficeMcpBridge {
         requestedSchemaVersion?: string,
     ): number {
         const hub = this.docs.getOrCreate(unitId, requestedSchemaVersion);
-        const seq = (this.actorSeq.get(actor) ?? 0) + 1;
-        this.actorSeq.set(actor, seq);
+        const seqKey = `${unitId}:${actor}`;
+        const seq = (this.actorSeq.get(seqKey) ?? 0) + 1;
+        this.actorSeq.set(seqKey, seq);
         const detached = Doc.fromSnapshot(actor, hub.doc.snapshot(), hub.doc.schema);
         const liveCount = detached.toJSON().children?.length ?? 0;
         const edits: EditOp[] = [
@@ -744,7 +841,7 @@ export class OfficeMcpBridge {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "doc-office-mcp", version: "1.5.0"},
+                    serverInfo: {name: "doc-office-mcp", version: "1.6.0"},
                     capabilities: {tools: {}},
                 },
             };
@@ -1429,6 +1526,174 @@ export class OfficeMcpBridge {
             return {applied: true, ...result};
         }
 
+        // ── Relational Database (Bases v2) Tools ─────────────────────────
+        if (name === "db_get") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                return {worktreeId: wtId, unitId, spec: wt.sdk.db(unitId).getSpec()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-db-get");
+            try {
+                const db = createOffice(snapWs).db(unitId);
+                return {unitId, spec: db.getSpec()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "db_add_column") {
+            const colInput = {
+                id: typeof args.id === "string" ? args.id : undefined,
+                name: String(args.name ?? "새 컬럼"),
+                type: (typeof args.type === "string" ? args.type : "text") as never,
+                options: Array.isArray(args.options) ? args.options.map(String) : undefined,
+                width: typeof args.width === "number" ? args.width : undefined,
+                required: typeof args.required === "boolean" ? args.required : undefined,
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const column = wt.sdk.db(unitId).addColumn(colInput);
+                return {worktreeId: wtId, unitId, column, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-db-add-col");
+            try {
+                const db = createOffice(snapWs).db(unitId);
+                const column = db.addColumn(colInput);
+                const seq = this.commitDocChildrenToHub(
+                    unitId,
+                    db.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    db.unit.schemaVersion,
+                );
+                return {unitId, applied: true, seq, column};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "db_upsert_record") {
+            const values = (args.values && typeof args.values === "object" ? args.values : {}) as Record<string, unknown>;
+            const recInput = {
+                id: typeof args.id === "string" ? args.id : undefined,
+                values,
+                updatedBy: typeof args.updatedBy === "string" ? args.updatedBy : undefined,
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const record = wt.sdk.db(unitId).upsertRecord(recInput);
+                return {worktreeId: wtId, unitId, record, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-db-upsert");
+            try {
+                const db = createOffice(snapWs).db(unitId);
+                const record = db.upsertRecord(recInput);
+                const seq = this.commitDocChildrenToHub(
+                    unitId,
+                    db.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    db.unit.schemaVersion,
+                );
+                return {unitId, applied: true, seq, record};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "db_query") {
+            const queryOpts = {
+                search: typeof args.search === "string" ? args.search : undefined,
+                where: Array.isArray(args.where) ? (args.where as never) : undefined,
+                sortBy: args.sortBy && typeof args.sortBy === "object" ? (args.sortBy as never) : undefined,
+                limit: typeof args.limit === "number" ? args.limit : undefined,
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const records = wt.sdk.db(unitId).queryRecords(queryOpts);
+                return {worktreeId: wtId, unitId, count: records.length, records};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-db-query");
+            try {
+                const records = createOffice(snapWs).db(unitId).queryRecords(queryOpts);
+                return {unitId, count: records.length, records};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        // ── Executable Notebook Tools ────────────────────────────────────
+        if (name === "notebook_get") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const nb = wt.sdk.notebook(unitId);
+                return {worktreeId: wtId, unitId, spec: nb.getSpec(), dataSources: nb.listDataSources()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-nb-get");
+            try {
+                const nb = createOffice(snapWs).notebook(unitId);
+                return {unitId, spec: nb.getSpec(), dataSources: nb.listDataSources()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "notebook_add_cell") {
+            const cellInput = {
+                id: typeof args.id === "string" ? args.id : undefined,
+                name: typeof args.name === "string" ? args.name : undefined,
+                type: (args.type === "markdown" || args.type === "js" ? args.type : "sql") as "markdown" | "sql" | "js",
+                source: String(args.source ?? ""),
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const cell = wt.sdk.notebook(unitId).addCell(cellInput);
+                return {worktreeId: wtId, unitId, cell, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-nb-add-cell");
+            try {
+                const nb = createOffice(snapWs).notebook(unitId);
+                const cell = nb.addCell(cellInput);
+                const seq = this.commitDocChildrenToHub(
+                    unitId,
+                    nb.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    nb.unit.schemaVersion,
+                );
+                return {unitId, applied: true, seq, cell};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "notebook_run") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const nb = wt.sdk.notebook(unitId);
+                const results = typeof args.cellId === "string" && args.cellId ? [nb.runCell(args.cellId)] : nb.runAll();
+                return {worktreeId: wtId, unitId, results, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-nb-run");
+            try {
+                const nb = createOffice(snapWs).notebook(unitId);
+                const results = typeof args.cellId === "string" && args.cellId ? [nb.runCell(args.cellId)] : nb.runAll();
+                const seq = this.commitDocChildrenToHub(
+                    unitId,
+                    nb.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    nb.unit.schemaVersion,
+                );
+                return {unitId, applied: true, seq, results};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
         if (name === "board_add_sticky" || name === "board_add_mindmap_node" || name === "board_connect" || name === "board_auto_layout") {
             const applyBoardOp = (sdk: ReturnType<typeof createOffice>) => {
                 if (name === "board_auto_layout") {
@@ -1588,8 +1853,9 @@ export class OfficeMcpBridge {
             const docEdits = args.docEdits as EditOp[] | undefined;
             if (!docEdits?.length) throw new Error("docEdits is required");
             const actor = typeof args.actor === "string" && args.actor ? args.actor : "mcp-agent";
-            const seq = (this.actorSeq.get(actor) ?? 0) + 1;
-            this.actorSeq.set(actor, seq);
+            const seqKey = `${unitId}:${actor}`;
+            const seq = (this.actorSeq.get(seqKey) ?? 0) + 1;
+            this.actorSeq.set(seqKey, seq);
             const detached = Doc.fromSnapshot(actor, hub.doc.snapshot(), hub.doc.schema);
             const {ops} = detached.edit(docEdits);
             const env = hub.submit({actor, seq, ops});

@@ -24,6 +24,44 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "1.6.0",
+        date: "2026-12-02",
+        titleKo: "7대 앱 프로 인터랙션 · SQL JOIN/대시보드 앱 모드 · 자동화 엔진 · SQLite 멀티 워크스페이스 서버",
+        titleEn: "7 Apps Pro Interactions · SQL JOIN & App Mode · Workspace Automations · Zero-Dep SQLite Multi-Workspace Server",
+        changes: [
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**Database Pro & Form→DB 직접 적재** — 칸반 카드 드래그 앤 드롭, 타임라인 바 포인터 드래그/기간 리사이즈, 표 하단 요약행(`합계`/`평균`/`완료율`), 시각적 필터 빌더·CRDT 커스텀 저장 뷰, `Relation`/`Rollup` 컬럼, 그리고 Forms 응답을 Database 칸반 레코드로 직접 적재하는 연동 추가.",
+                en: "**Database Pro & Form→DB Routing** — Kanban drag-and-drop, Timeline bar drag/resize, Table summary footer (`sum`/`avg`/`done%`), visual filter builder + CRDT saved views, `Relation`/`Rollup` columns, and direct Form-to-Database record intake.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**Notebook Pro** — 2단 스튜디오 UI(데이터 소스 컬럼 탐색기 + 줄번호 거터 + SQL/JS 경량 구문 하이라이팅), **SQL `INNER JOIN` / `LEFT JOIN`** 교차 테이블 쿼리, **대시보드 앱 모드(`?mode=app`)**, 도넛/파이 차트, 결과 표→Sheet 저장 및 차트→Slide 원클릭 삽입.",
+                en: "**Notebook Pro** — 2-pane Studio UI (schema explorer, line-number gutter & SQL/JS syntax highlighting), **SQL `INNER/LEFT JOIN`** across Sheets & Databases, **Dashboard App Mode (`?mode=app`)**, Donut/Pie charts, and 1-click Export to Sheet / Send to Slide.",
+            },
+            {
+                tag: "MCP",
+                group: "mcp",
+                ko: "**자동화 엔진(`office.automations`) · HTTP MCP 패리티 · Worktree PR 리뷰 인박스** — 이벤트 트리거(`form.submitted`/`db.record_updated`/`sheet.cell_changed`) 기반 멀티 액션 자동화, `automation_*` 도구 3종 + 원격 HTTP `/api/mcp`의 `db_*`/`notebook_*` 7종 패리티, 2단 Before/After Diff 리뷰 모달 추가.",
+                en: "**Automations Engine, HTTP MCP Parity & Worktree PR Review Inbox** — declarative event triggers & actions (`office.automations`), `automation_*` MCP tools, full HTTP `/api/mcp` parity for `db_*`/`notebook_*`, and a 2-pane GitHub-PR-style Worktree Review Inbox modal.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**기존 5대 에디터 프로 업그레이드** — Docs `{{` 라이브 바인딩 자동완성 피커·2단 컬럼 UI, Sheets `틀 고정`(1행/A열)·조건부 서식 팝오버·하단 멀티 시트 탭 바, Slides 4종 레이아웃 프리셋·정렬/균등 분배 툴바, Boards 섹션 프레임 발표 투어·Mermaid 텍스트→자동 다이어그램 생성.",
+                en: "**5 Core Editors Upgrade** — Docs `{{` live binding autocomplete & 2-column blocks; Sheets Freeze Panes, conditional formatting popover & bottom multi-sheet tabs; Slides 4 layout presets & align/distribute toolbar; Boards Frame Presentation Tour & Mermaid-to-Diagram generator.",
+            },
+            {
+                tag: "Infra",
+                group: "infra",
+                ko: "**제로 의존성 SQLite 멀티 워크스페이스 서버 (`--storage sqlite`)** — Node 24 내장 `node:sqlite` 영속 저장소(`office.sqlite`)와 격리된 멀티 테넌트 API(`/api/workspaces`, `/api/w/:workspaceId/*`) 추가.",
+                en: "**Zero-Dependency SQLite Multi-Workspace Server (`--storage sqlite`)** — Node 24 built-in `node:sqlite` persistence (`office.sqlite`) and isolated multi-tenant workspace APIs (`/api/workspaces`, `/api/w/:workspaceId/*`).",
+            },
+        ],
+    },
+    {
         version: "1.5.0",
         date: "2026-12-02",
         titleKo: "7대 오피스 앱 완성 — 6th App 관계형 Database · 7th App 실행형 SQL/JS Notebook · Phase 0 서버/SVG 고도화",

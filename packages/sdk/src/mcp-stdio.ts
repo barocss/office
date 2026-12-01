@@ -629,6 +629,40 @@ const LOCAL_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "automation_list",
+        description: "List workspace event automation rules and recent execution logs.",
+        inputSchema: {
+            type: "object",
+            properties: {logLimit: {type: "number"}},
+        },
+    },
+    {
+        name: "automation_create",
+        description: "Create a declarative workspace automation rule triggered by form.submitted, db.record_updated, sheet.cell_changed, or manual events.",
+        inputSchema: {
+            type: "object",
+            required: ["name", "trigger", "actions"],
+            properties: {
+                name: {type: "string"},
+                trigger: {type: "object"},
+                actions: {type: "array"},
+                enabled: {type: "boolean"},
+            },
+        },
+    },
+    {
+        name: "automation_run",
+        description: "Execute an automation rule by ruleId or emit a workspace trigger event with payload.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                ruleId: {type: "string"},
+                triggerKind: {type: "string"},
+                payload: {type: "object"},
+            },
+        },
+    },
 ];
 
 const LOCAL_MCP_PROMPTS: Array<{
@@ -810,7 +844,7 @@ export class OfficeStdioMcpHandler {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.5.0"},
+                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.6.0"},
                     capabilities: {tools: {}, resources: {}, prompts: {}},
                 },
             };
@@ -1205,6 +1239,35 @@ export class OfficeStdioMcpHandler {
                     actor: typeof args.actor === "string" ? args.actor : undefined,
                 }),
             };
+        }
+
+        if (name === "automation_list") {
+            const limit = typeof args.logLimit === "number" ? args.logLimit : 20;
+            return {
+                rules: targetSdk.automations.listRules(),
+                logs: targetSdk.automations.listLogs(limit),
+            };
+        }
+        if (name === "automation_create") {
+            const rule = targetSdk.automations.createRule({
+                name: String(args.name ?? "Untitled Automation"),
+                trigger: (args.trigger ?? {kind: "manual"}) as never,
+                actions: Array.isArray(args.actions) ? (args.actions as never) : [],
+                enabled: typeof args.enabled === "boolean" ? args.enabled : true,
+            });
+            return {rule};
+        }
+        if (name === "automation_run") {
+            const payload = (args.payload && typeof args.payload === "object" ? args.payload : {}) as Record<string, unknown>;
+            if (typeof args.ruleId === "string" && args.ruleId) {
+                const log = await targetSdk.automations.runRule(args.ruleId, payload);
+                if (!wtId) this.persist();
+                return {log};
+            }
+            const triggerKind = (typeof args.triggerKind === "string" ? args.triggerKind : "manual") as never;
+            const logs = await targetSdk.automations.emit(triggerKind, payload);
+            if (!wtId) this.persist();
+            return {logs};
         }
 
         // Allow invoking custom plugin tools registered via office.use() (even without unitId)

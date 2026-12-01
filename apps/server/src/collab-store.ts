@@ -3,6 +3,7 @@ import path from "node:path";
 import {Workspace} from "@barocss/office-core";
 import {MultiAgentCoordinator} from "@barocss/office-sdk";
 import type {ClaimLeaseInput, ClaimLeaseResult, CollabComment, CollabSnapshot, RegionLease} from "@barocss/office-sdk";
+import type {SqliteWorkspaceStore, StoreBackendOptions} from "./sqlite-store.ts";
 
 /**
  * Durable multi-process Multi-Agent Coordination store for apps/server.
@@ -11,14 +12,29 @@ import type {ClaimLeaseInput, ClaimLeaseResult, CollabComment, CollabSnapshot, R
  */
 export class DurableCollabStore {
     private readonly filePath: string | null;
+    private readonly sqliteStore: SqliteWorkspaceStore | null;
+    private readonly workspaceId: string;
     private readonly ws: Workspace;
     readonly coordinator: MultiAgentCoordinator;
     private readonly listeners = new Set<(snapshot: CollabSnapshot) => void>();
 
-    constructor(dataDir: string | null = null) {
+    constructor(dataDir: string | null = null, options: StoreBackendOptions = {}) {
         this.ws = new Workspace({actor: "server-collab"});
         this.coordinator = new MultiAgentCoordinator(this.ws);
-        if (dataDir) {
+        this.sqliteStore = options.sqliteStore ?? null;
+        this.workspaceId = options.workspaceId ?? "default";
+
+        if (this.sqliteStore) {
+            this.filePath = null;
+            try {
+                const parsed = this.sqliteStore.getBlob<CollabSnapshot>(this.workspaceId, "collab", "state");
+                if (parsed && Array.isArray(parsed.leases) && Array.isArray(parsed.comments)) {
+                    this.coordinator.importSnapshot(parsed);
+                }
+            } catch {
+                // Ignore malformed snapshot on startup
+            }
+        } else if (dataDir) {
             fs.mkdirSync(dataDir, {recursive: true});
             this.filePath = path.join(dataDir, "collab-state.json");
             if (fs.existsSync(this.filePath)) {
@@ -38,7 +54,9 @@ export class DurableCollabStore {
 
     private persistAndNotify(): void {
         const snap = this.coordinator.exportSnapshot();
-        if (this.filePath) {
+        if (this.sqliteStore) {
+            this.sqliteStore.setBlob(this.workspaceId, "collab", "state", snap);
+        } else if (this.filePath) {
             fs.writeFileSync(this.filePath, JSON.stringify(snap, null, 2), "utf8");
         }
         for (const fn of this.listeners) fn(snap);

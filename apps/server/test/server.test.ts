@@ -7,6 +7,7 @@ import {Client, StructuralSheet} from "@barocss/doc-sync";
 import {NodeHttpTransport} from "@barocss/doc-sync/node";
 import {OFFICE_DOC_SCHEMA, OFFICE_SHEET_SCHEMA} from "@barocss/office-schemas";
 import {startOfficeServer} from "../src/server.ts";
+import {parseServerCliArgs} from "../src/cli.ts";
 
 const waitFor = async (check: () => boolean, timeoutMs = 2000) => {
     const start = Date.now();
@@ -505,5 +506,305 @@ test("HTTP /api/mcp supports collab_* tools, form_configure, live sheet_set_vali
     } finally {
         await srv.close();
         fs.rmSync(dataDir, {recursive: true, force: true});
+    }
+});
+
+test("SQLite storage persists multi-workspace tenants (/api/workspaces & /api/w/:id/*) with strict isolation across restart", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "doc-office-sqlite-"));
+
+    // Verify CLI flag & BAROCSS_STORAGE env parsing
+    assert.equal(parseServerCliArgs(["--storage", "sqlite", "--port", "6100"], {}).storage, "sqlite");
+    assert.equal(parseServerCliArgs(["--storage=sqlite"], {}).storage, "sqlite");
+    assert.equal(parseServerCliArgs([], {BAROCSS_STORAGE: "sqlite"}).storage, "sqlite");
+    assert.equal(parseServerCliArgs([], {}).storage, "json");
+
+    const callMcp = async <T = unknown>(
+        baseUrl: string,
+        endpoint: string,
+        id: number,
+        name: string,
+        args: Record<string, unknown>,
+        headers: Record<string, string> = {},
+    ): Promise<T> => {
+        const res = await fetch(`${baseUrl}${endpoint}`, {
+            method: "POST",
+            headers: {"content-type": "application/json", ...headers},
+            body: JSON.stringify({jsonrpc: "2.0", id, method: "tools/call", params: {name, arguments: args}}),
+        });
+        assert.equal(res.status, 200);
+        const json = (await res.json()) as {
+            result: {isError?: boolean; structuredContent?: T; content?: Array<{text?: string}>};
+        };
+        assert.ok(!json.result.isError, `MCP tool ${name} failed: ${json.result.content?.[0]?.text ?? ""}`);
+        return json.result.structuredContent as T;
+    };
+
+    const adminHeaders = {authorization: "Bearer sqlite-admin"};
+    const viewerHeaders = {authorization: "Bearer sqlite-viewer"};
+
+    const srv1 = await startOfficeServer({
+        port: 0,
+        storage: "sqlite",
+        dataDir: tmpDir,
+        apiKey: "sqlite-admin",
+        agentTokens: [{token: "sqlite-viewer", actor: "auditor", role: "viewer"}],
+    });
+
+    try {
+        // 1. Verify /api/health reports storage: "sqlite" and office.sqlite exists (no JSONL files)
+        const healthRes = await fetch(`${srv1.url}/api/health`);
+        assert.equal(healthRes.status, 200);
+        const health = (await healthRes.json()) as {ok: boolean; storage: string};
+        assert.equal(health.ok, true);
+        assert.equal(health.storage, "sqlite");
+        assert.equal(fs.existsSync(path.join(tmpDir, "office.sqlite")), true);
+
+        // 2. Create doc, sheet, and collab lease in "default" workspace
+        await callMcp(
+            srv1.url,
+            "/api/mcp",
+            1,
+            "wiki_create_page",
+            {unitId: "doc-default-plan", title: "Default Q4 Plan", body: "Persisted in SQLite default tenant"},
+            adminHeaders,
+        );
+        const defSheetClient = new StructuralSheet({
+            actor: "default-user",
+            sheetId: "sheet-default-rev",
+            rows: 1000,
+            columns: 52,
+            schema: OFFICE_SHEET_SCHEMA,
+        });
+        const defSheetPost = await fetch(`${srv1.url}/api/sheets/sheet-default-rev/ops`, {
+            method: "POST",
+            headers: {"content-type": "application/json", ...adminHeaders},
+            body: JSON.stringify({
+                ops: [
+                    ...defSheetClient.setCell(0, 0, {value: "Default Revenue"}),
+                    ...defSheetClient.setCell(0, 1, {value: 120000}),
+                ],
+            }),
+        });
+        assert.equal(defSheetPost.status, 200);
+        const defaultLeaseRes = await fetch(`${srv1.url}/api/collab/leases/claim`, {
+            method: "POST",
+            headers: {"content-type": "application/json", ...adminHeaders},
+            body: JSON.stringify({unitId: "doc-default-plan", scope: "section:1", actor: "default-agent"}),
+        });
+        assert.equal(defaultLeaseRes.status, 200);
+
+        // 3. Enforce Bearer auth on /api/workspaces & create tenant workspace "acme"
+        const unauthWs = await fetch(`${srv1.url}/api/workspaces`);
+        assert.equal(unauthWs.status, 401);
+
+        const viewerCreateWs = await fetch(`${srv1.url}/api/workspaces`, {
+            method: "POST",
+            headers: {"content-type": "application/json", ...viewerHeaders},
+            body: JSON.stringify({id: "blocked-ws", name: "Blocked"}),
+        });
+        assert.equal(viewerCreateWs.status, 403);
+
+        const createAcme = await fetch(`${srv1.url}/api/workspaces`, {
+            method: "POST",
+            headers: {"content-type": "application/json", ...adminHeaders},
+            body: JSON.stringify({id: "acme", name: "Acme Corp"}),
+        });
+        assert.equal(createAcme.status, 201);
+        const acmeJson = (await createAcme.json()) as {id: string; name: string};
+        assert.equal(acmeJson.id, "acme");
+        assert.equal(acmeJson.name, "Acme Corp");
+
+        // 4. Write isolated doc, sheet, and collab lease into "acme" via /api/w/acme/*
+        await callMcp(
+            srv1.url,
+            "/api/w/acme/mcp",
+            3,
+            "wiki_create_page",
+            {unitId: "doc-acme-secret", title: "Acme Confidential Roadmap", body: "Isolated tenant CRDT content"},
+            adminHeaders,
+        );
+        const acmeSheetClient = new StructuralSheet({
+            actor: "acme-user",
+            sheetId: "sheet-acme-q4",
+            rows: 1000,
+            columns: 52,
+            schema: OFFICE_SHEET_SCHEMA,
+        });
+        const acmeSheetPost = await fetch(`${srv1.url}/api/w/acme/sheets/sheet-acme-q4/ops`, {
+            method: "POST",
+            headers: {"content-type": "application/json", ...adminHeaders},
+            body: JSON.stringify({
+                ops: [...acmeSheetClient.setCell(0, 0, {value: "Acme ARR"})],
+            }),
+        });
+        assert.equal(acmeSheetPost.status, 200);
+        await callMcp(
+            srv1.url,
+            "/api/w/acme/mcp",
+            4,
+            "sheet_set_range",
+            {unitId: "sheet-acme-q4", cells: {B1: 550000}},
+            adminHeaders,
+        );
+        const acmeLeaseRes = await fetch(`${srv1.url}/api/w/acme/collab/leases/claim`, {
+            method: "POST",
+            headers: {"content-type": "application/json", ...adminHeaders},
+            body: JSON.stringify({unitId: "doc-acme-secret", scope: "all", actor: "acme-agent"}),
+        });
+        assert.equal(acmeLeaseRes.status, 200);
+
+        // Enforce viewer read-only on /api/w/acme/mcp (read allowed, mutate blocked 403)
+        const viewerAcmeRead = await fetch(`${srv1.url}/api/w/acme/mcp`, {
+            method: "POST",
+            headers: {"content-type": "application/json", ...viewerHeaders},
+            body: JSON.stringify({jsonrpc: "2.0", id: 5, method: "tools/call", params: {name: "workspace_list", arguments: {}}}),
+        });
+        assert.equal(viewerAcmeRead.status, 200);
+
+        const viewerAcmeMutate = await fetch(`${srv1.url}/api/w/acme/mcp`, {
+            method: "POST",
+            headers: {"content-type": "application/json", ...viewerHeaders},
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 6,
+                method: "tools/call",
+                params: {name: "sheet_set_range", arguments: {unitId: "sheet-acme-q4", cells: {A2: "Hacked"}}},
+            }),
+        });
+        assert.equal(viewerAcmeMutate.status, 403);
+
+        // 5. Verify strict tenant isolation between "default" and "acme"
+        const defaultUnits = (await (await fetch(`${srv1.url}/api/units`, {headers: adminHeaders})).json()) as {
+            workspaceId: string;
+            docs: string[];
+            sheets: string[];
+        };
+        assert.equal(defaultUnits.workspaceId, "default");
+        assert.ok(defaultUnits.docs.includes("doc-default-plan"));
+        assert.ok(defaultUnits.sheets.includes("sheet-default-rev"));
+        assert.ok(!defaultUnits.docs.includes("doc-acme-secret"));
+        assert.ok(!defaultUnits.sheets.includes("sheet-acme-q4"));
+
+        const acmeUnits = (await (await fetch(`${srv1.url}/api/w/acme/units`, {headers: adminHeaders})).json()) as {
+            workspaceId: string;
+            docs: string[];
+            sheets: string[];
+        };
+        assert.equal(acmeUnits.workspaceId, "acme");
+        assert.ok(acmeUnits.docs.includes("doc-acme-secret"));
+        assert.ok(acmeUnits.sheets.includes("sheet-acme-q4"));
+        assert.ok(!acmeUnits.docs.includes("doc-default-plan"));
+        assert.ok(!acmeUnits.sheets.includes("sheet-default-rev"));
+
+        const defaultCollab = (await (await fetch(`${srv1.url}/api/collab/state`, {headers: adminHeaders})).json()) as {
+            leases: Array<{actor: string}>;
+        };
+        assert.deepEqual(defaultCollab.leases.map(l => l.actor), ["default-agent"]);
+
+        const acmeCollab = (await (await fetch(`${srv1.url}/api/w/acme/collab/state`, {headers: adminHeaders})).json()) as {
+            leases: Array<{actor: string}>;
+        };
+        assert.deepEqual(acmeCollab.leases.map(l => l.actor), ["acme-agent"]);
+
+        // 6. Verify workspace deletion (forbid deleting "default", allow deleting non-default)
+        const delDefault = await fetch(`${srv1.url}/api/workspaces/default`, {
+            method: "DELETE",
+            headers: adminHeaders,
+        });
+        assert.equal(delDefault.status, 400);
+
+        const createTemp = await fetch(`${srv1.url}/api/workspaces`, {
+            method: "POST",
+            headers: {"content-type": "application/json", ...adminHeaders},
+            body: JSON.stringify({id: "temp-ws", name: "Temporary"}),
+        });
+        assert.equal(createTemp.status, 201);
+        const delTemp = await fetch(`${srv1.url}/api/workspaces/temp-ws`, {
+            method: "DELETE",
+            headers: adminHeaders,
+        });
+        assert.equal(delTemp.status, 200);
+        const ghostRes = await fetch(`${srv1.url}/api/w/temp-ws/units`, {headers: adminHeaders});
+        assert.equal(ghostRes.status, 404);
+
+        // Verify no scattered .jsonl or collab-state.json files were written in sqlite mode
+        const files = fs.readdirSync(tmpDir);
+        assert.ok(!files.some(f => f.endsWith(".jsonl")), `Unexpected JSONL files in sqlite mode: ${files.join(", ")}`);
+        assert.ok(!files.includes("collab-state.json"));
+    } finally {
+        await srv1.close();
+    }
+
+    // 7. Restart server against the SAME office.sqlite file and verify BOTH workspaces & CRDT contents survive intact!
+    const srv2 = await startOfficeServer({port: 0, storage: "sqlite", dataDir: tmpDir});
+    try {
+        const wsListRes = await fetch(`${srv2.url}/api/workspaces`);
+        assert.equal(wsListRes.status, 200);
+        const wsList = (await wsListRes.json()) as {
+            storage: string;
+            workspaces: Array<{id: string; name: string; createdAt: string; unitCount: number}>;
+        };
+        assert.equal(wsList.storage, "sqlite");
+        assert.deepEqual(wsList.workspaces.map(w => w.id), ["default", "acme"]);
+        assert.equal(wsList.workspaces.find(w => w.id === "default")?.unitCount, 2);
+        assert.equal(wsList.workspaces.find(w => w.id === "acme")?.unitCount, 2);
+
+        // Verify "default" workspace CRDT doc, sheet, and collab survived restart
+        const defDoc = await callMcp<{slice: {nodes: unknown[]}}>(srv2.url, "/api/mcp", 10, "unit_read_slice", {
+            unitId: "doc-default-plan",
+        });
+        const defDocText = JSON.stringify(defDoc);
+        assert.ok(defDocText.includes("Default Q4 Plan"));
+        assert.ok(defDocText.includes("Persisted in SQLite default tenant"));
+
+        const defSheet = await callMcp<{entries: Array<{row: number; column: number; cell: {value?: unknown}}>}>(
+            srv2.url,
+            "/api/mcp",
+            11,
+            "unit_read_slice",
+            {unitId: "sheet-default-rev"},
+        );
+        assert.equal(defSheet.entries.find(e => e.row === 0 && e.column === 0)?.cell.value, "Default Revenue");
+        assert.equal(defSheet.entries.find(e => e.row === 0 && e.column === 1)?.cell.value, 120000);
+
+        const defCollabAfter = (await (await fetch(`${srv2.url}/api/collab/state`)).json()) as {
+            leases: Array<{actor: string}>;
+        };
+        assert.deepEqual(defCollabAfter.leases.map(l => l.actor), ["default-agent"]);
+
+        // Verify "acme" workspace CRDT doc, sheet, and collab survived restart with isolation intact
+        const acmeDoc = await callMcp<{slice: {nodes: unknown[]}}>(srv2.url, "/api/w/acme/mcp", 12, "unit_read_slice", {
+            unitId: "doc-acme-secret",
+        });
+        const acmeDocText = JSON.stringify(acmeDoc);
+        assert.ok(acmeDocText.includes("Acme Confidential Roadmap"));
+        assert.ok(acmeDocText.includes("Isolated tenant CRDT content"));
+
+        const acmeSheet = await callMcp<{entries: Array<{row: number; column: number; cell: {value?: unknown}}>}>(
+            srv2.url,
+            "/api/w/acme/mcp",
+            13,
+            "unit_read_slice",
+            {unitId: "sheet-acme-q4"},
+        );
+        assert.equal(acmeSheet.entries.find(e => e.row === 0 && e.column === 0)?.cell.value, "Acme ARR");
+        assert.equal(acmeSheet.entries.find(e => e.row === 0 && e.column === 1)?.cell.value, 550000);
+
+        const acmeCollabAfter = (await (await fetch(`${srv2.url}/api/w/acme/collab/state`)).json()) as {
+            leases: Array<{actor: string}>;
+        };
+        assert.deepEqual(acmeCollabAfter.leases.map(l => l.actor), ["acme-agent"]);
+
+        // Verify tenant isolation still holds after restart
+        const defUnitsAfter = (await (await fetch(`${srv2.url}/api/units`)).json()) as {docs: string[]; sheets: string[]};
+        assert.deepEqual(defUnitsAfter.docs, ["doc-default-plan"]);
+        assert.deepEqual(defUnitsAfter.sheets, ["sheet-default-rev"]);
+
+        const acmeUnitsAfter = (await (await fetch(`${srv2.url}/api/w/acme/units`)).json()) as {docs: string[]; sheets: string[]};
+        assert.deepEqual(acmeUnitsAfter.docs, ["doc-acme-secret"]);
+        assert.deepEqual(acmeUnitsAfter.sheets, ["sheet-acme-q4"]);
+    } finally {
+        await srv2.close();
+        fs.rmSync(tmpDir, {recursive: true, force: true});
     }
 });

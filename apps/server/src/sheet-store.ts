@@ -1,8 +1,10 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {StructuralSheet} from "@barocss/doc-sync";
 import type {StructuralSheetOp} from "@barocss/doc-sync";
 import {OFFICE_SHEET_SCHEMA} from "@barocss/office-schemas";
+import type {SqliteWorkspaceStore, StoreBackendOptions} from "./sqlite-store.ts";
 
 export interface SheetRoom {
     readonly id: string;
@@ -16,15 +18,19 @@ function safeFileName(id: string): string {
 }
 
 /**
- * Durable JSONL store and SSE broadcaster for StructuralSheet CRDT operations.
+ * Durable JSONL or SQLite store and SSE broadcaster for StructuralSheet CRDT operations.
  */
 export class DurableSheetStore {
     private readonly dir: string | null;
+    private readonly sqliteStore: SqliteWorkspaceStore | null;
+    private readonly workspaceId: string;
     private readonly rooms = new Map<string, SheetRoom>();
 
-    constructor(dir: string | null = null) {
-        this.dir = dir;
-        if (dir) fs.mkdirSync(dir, {recursive: true});
+    constructor(dir: string | null = null, options: StoreBackendOptions = {}) {
+        this.sqliteStore = options.sqliteStore ?? null;
+        this.workspaceId = options.workspaceId ?? "default";
+        this.dir = this.sqliteStore ? null : dir;
+        if (this.dir) fs.mkdirSync(this.dir, {recursive: true});
     }
 
     getOrCreate(sheetId: string): SheetRoom {
@@ -32,24 +38,36 @@ export class DurableSheetStore {
         if (existing) return existing;
 
         const sheet = new StructuralSheet({
-            actor: "~server",
+            actor: `~server-${crypto.randomUUID().slice(0, 8)}`,
             sheetId,
             rows: 1000,
             columns: 52,
             schema: OFFICE_SHEET_SCHEMA,
         });
         const opsLog: StructuralSheetOp[] = [];
-        const file = this.dir ? path.join(this.dir, `sheet_${safeFileName(sheetId)}.jsonl`) : null;
 
-        if (file && fs.existsSync(file)) {
-            const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
-            for (const line of lines) {
+        if (this.sqliteStore) {
+            const saved = this.sqliteStore.getBlob<StructuralSheetOp[]>(this.workspaceId, "sheets", sheetId);
+            if (Array.isArray(saved) && saved.length > 0) {
                 try {
-                    const ops = JSON.parse(line) as StructuralSheetOp[];
-                    sheet.receive(ops);
-                    opsLog.push(...ops);
+                    sheet.receive(saved);
+                    opsLog.push(...saved);
                 } catch {
                     // Skip legacy ops from previous schema versions cleanly
+                }
+            }
+        } else {
+            const file = this.dir ? path.join(this.dir, `sheet_${safeFileName(sheetId)}.jsonl`) : null;
+            if (file && fs.existsSync(file)) {
+                const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+                for (const line of lines) {
+                    try {
+                        const ops = JSON.parse(line) as StructuralSheetOp[];
+                        sheet.receive(ops);
+                        opsLog.push(...ops);
+                    } catch {
+                        // Skip legacy ops from previous schema versions cleanly
+                    }
                 }
             }
         }
@@ -65,7 +83,9 @@ export class DurableSheetStore {
         room.sheet.receive(ops);
         room.opsLog.push(...ops);
 
-        if (this.dir) {
+        if (this.sqliteStore) {
+            this.sqliteStore.setBlob(this.workspaceId, "sheets", sheetId, room.opsLog);
+        } else if (this.dir) {
             const file = path.join(this.dir, `sheet_${safeFileName(sheetId)}.jsonl`);
             fs.appendFileSync(file, `${JSON.stringify(ops)}\n`, "utf8");
         }
@@ -77,7 +97,11 @@ export class DurableSheetStore {
 
     listSheetIds(): string[] {
         const ids = new Set<string>(this.rooms.keys());
-        if (this.dir && fs.existsSync(this.dir)) {
+        if (this.sqliteStore) {
+            for (const key of this.sqliteStore.listBlobKeys(this.workspaceId, "sheets")) {
+                ids.add(key);
+            }
+        } else if (this.dir && fs.existsSync(this.dir)) {
             for (const entry of fs.readdirSync(this.dir)) {
                 if (entry.startsWith("sheet_") && entry.endsWith(".jsonl")) {
                     ids.add(entry.slice("sheet_".length, -".jsonl".length));

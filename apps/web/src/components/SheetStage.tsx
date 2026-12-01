@@ -81,6 +81,7 @@ import {
 import type {CellCoord, NumberFormatPreset, SheetBorderPreset} from "@barocss/office-sheet";
 import type {RegionLease} from "@barocss/office-sdk";
 import {SheetUnit} from "@barocss/office-core";
+import type {Workspace} from "@barocss/office-core";
 import {useUnitPresence} from "../lib/presence.ts";
 
 interface SheetStageProps {
@@ -90,6 +91,8 @@ interface SheetStageProps {
     activeLeases?: RegionLease[];
     pendingProposals: EditProposal[];
     version: number;
+    workspace?: Workspace;
+    onSelectSheet?: (sheetId: string) => void;
     onApproveProposal: (id: string) => void;
     onRejectProposal: (id: string) => void;
     onSheetMutated: () => void;
@@ -233,6 +236,8 @@ export function SheetStage({
     activeLeases = [],
     pendingProposals,
     version,
+    workspace,
+    onSelectSheet,
     onApproveProposal,
     onRejectProposal,
     onSheetMutated,
@@ -248,12 +253,16 @@ export function SheetStage({
         {id: primaryUnit.id, name: "Q4 매출 지표", unit: primaryUnit},
     ]);
     const [activeTabIdx, setActiveTabIdx] = useState(0);
+    const [wsTabVersion, setWsTabVersion] = useState(0);
+    const [localWsSheetId, setLocalWsSheetId] = useState<string | null>(null);
     const [freezeTopRow, setFreezeTopRow] = useState(true);
     const [freezeFirstCol, setFreezeFirstCol] = useState(false);
     const [scrollTop, setScrollTop] = useState(0);
     const [scrollLeft, setScrollLeft] = useState(0);
     const [viewportBox, setViewportBox] = useState({w: 1200, h: 680});
     const [condThreshold, setCondThreshold] = useState("40000000");
+    const [condLtThreshold, setCondLtThreshold] = useState("20000000");
+    const [condContainsText, setCondContainsText] = useState("초과");
     const [sheetView, setSheetView] = useState<"grid" | "kanban" | "timeline">("grid");
 
     useEffect(() => {
@@ -276,16 +285,66 @@ export function SheetStage({
     const [dragKanbanRow, setDragKanbanRow] = useState<number | null>(null);
     const [dropdownCell, setDropdownCell] = useState<{row: number; col: number; options: string[]} | null>(null);
 
-    // Sync primary tab when primaryUnit changes (e.g. live server handoff)
+    // Sync primary tab when primaryUnit changes (e.g. live server handoff or workspace tab switch)
     useEffect(() => {
+        setLocalWsSheetId(null);
         setTabs(prev => {
             if (prev[0]?.unit === primaryUnit) return prev;
-            return [{id: primaryUnit.id, name: prev[0]?.name ?? "Q4 매출 지표", unit: primaryUnit}, ...prev.slice(1)];
+            const title = workspace?.getUnitMeta(primaryUnit.id)?.title ?? prev[0]?.name ?? "Q4 매출 지표";
+            return [{id: primaryUnit.id, name: title, unit: primaryUnit}, ...prev.slice(1)];
         });
-    }, [primaryUnit]);
+    }, [primaryUnit, workspace]);
+
+    const workspaceSheetMetas = useMemo(() => {
+        if (!workspace) return null;
+        const sheets = workspace.listUnits().filter(m => m.kind === "sheet");
+        if (!sheets.some(m => m.id === primaryUnit.id)) {
+            return [
+                {
+                    id: primaryUnit.id,
+                    kind: "sheet" as const,
+                    title: "Q4 매출 지표",
+                    folderId: null,
+                    createdAt: "",
+                    updatedAt: "",
+                    schemaVersion: 1,
+                },
+                ...sheets,
+            ];
+        }
+        return sheets;
+    }, [workspace, primaryUnit.id, version, wsTabVersion]);
 
     const safeTabIdx = Math.min(activeTabIdx, Math.max(0, tabs.length - 1));
-    const unit = tabs[safeTabIdx]?.unit ?? primaryUnit;
+    const unit = useMemo(() => {
+        if (workspace && !onSelectSheet && localWsSheetId && localWsSheetId !== primaryUnit.id) {
+            try {
+                const opened = workspace.openUnit(localWsSheetId);
+                if (opened instanceof SheetUnit) return opened;
+            } catch {
+                // Fall back to primaryUnit
+            }
+        }
+        if (workspace) return primaryUnit;
+        return tabs[safeTabIdx]?.unit ?? primaryUnit;
+    }, [workspace, onSelectSheet, localWsSheetId, primaryUnit, tabs, safeTabIdx]);
+
+    const freezeMode: "none" | "row1" | "row1-colA" =
+        freezeTopRow && freezeFirstCol ? "row1-colA" : freezeTopRow ? "row1" : "none";
+    const freezeModeLabel =
+        freezeMode === "row1-colA" ? "1행+A열 고정" : freezeMode === "row1" ? "1행 고정" : "틀 고정";
+    const applyFreezeMode = useCallback((mode: "none" | "row1" | "row1-colA") => {
+        if (mode === "none") {
+            setFreezeTopRow(false);
+            setFreezeFirstCol(false);
+        } else if (mode === "row1") {
+            setFreezeTopRow(true);
+            setFreezeFirstCol(false);
+        } else {
+            setFreezeTopRow(true);
+            setFreezeFirstCol(true);
+        }
+    }, []);
 
     const [colWidths, setColWidths] = useState<number[]>(() =>
         Array.from({length: VISIBLE_COLS}, (_, idx) => (idx === 0 ? 156 : idx === 2 ? 142 : DEFAULT_COL_W)),
@@ -300,7 +359,7 @@ export function SheetStage({
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState("");
     const [formulaInput, setFormulaInput] = useState("");
-    const [openPopover, setOpenPopover] = useState<"fill" | "text" | "cond" | "border" | null>(null);
+    const [openPopover, setOpenPopover] = useState<"fill" | "text" | "cond" | "border" | "freeze" | null>(null);
     const [chartOpen, setChartOpen] = useState(true);
     const [chartKind, setChartKind] = useState<"bar" | "line" | "donut" | "pivot">("bar");
     const [pivotGroupCol, setPivotGroupCol] = useState(3);
@@ -359,8 +418,21 @@ export function SheetStage({
             map[t.name] = t.unit;
             map[t.id] = t.unit;
         }
+        if (workspace && workspaceSheetMetas) {
+            for (const m of workspaceSheetMetas) {
+                try {
+                    const opened = workspace.openUnit(m.id);
+                    if (opened instanceof SheetUnit) {
+                        map[m.title] = opened;
+                        map[m.id] = opened;
+                    }
+                } catch {
+                    // Skip unloaded or external sheets
+                }
+            }
+        }
         return map;
-    }, [tabs]);
+    }, [tabs, workspace, workspaceSheetMetas]);
     const evaluator = useMemo(
         () => new SafeFormulaEvaluator(unit, {sheets: sheetMap, namedRanges}),
         [unit, sheetMap, namedRanges, version],
@@ -689,36 +761,55 @@ export function SheetStage({
 
             const evaluated = evaluator.evaluateCell(entry.row, entry.column);
             const condFmt = typeof entry.cell.condFormat === "string" ? entry.cell.condFormat : "";
-            if (condFmt && typeof evaluated === "number" && Number.isFinite(evaluated)) {
-                const st = colStats.get(entry.column);
-                const span = st && st.max > st.min ? st.max - st.min : Math.max(1, Math.abs(evaluated));
-                const ratio = st && st.max > st.min ? (evaluated - st.min) / span : 1;
-                if (condFmt === "heat") {
-                    ctx.fillStyle = heatScaleColor(ratio);
-                    ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
-                } else if (condFmt === "databar") {
-                    const maxAbs = st ? Math.max(1, Math.abs(st.max), Math.abs(st.min)) : 1;
-                    const barRatio = Math.max(0.06, Math.min(1, Math.abs(evaluated) / maxAbs));
-                    const barW = Math.round((w - 6) * barRatio);
-                    ctx.fillStyle = "rgba(16, 185, 129, 0.22)";
-                    ctx.fillRect(x + 3, y + 4, barW, h - 8);
-                    ctx.fillStyle = "#059669";
-                    ctx.fillRect(x + 3, y + 4, 3, h - 8);
-                } else if (condFmt.startsWith("gt:")) {
-                    const thresh = Number(condFmt.slice(3));
-                    if (Number.isFinite(thresh) && evaluated > thresh) {
-                        ctx.fillStyle = "rgba(16, 185, 129, 0.18)";
-                        ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
-                        ctx.fillStyle = "#059669";
-                        ctx.fillRect(x + 1, y + 1, 3, h - 2);
+            if (condFmt) {
+                if (condFmt.startsWith("contains:")) {
+                    const needle = condFmt.slice("contains:".length).trim().toLowerCase();
+                    if (needle && evaluated !== null && evaluated !== undefined && evaluated !== "") {
+                        const fmtStr = typeof entry.cell.numberFormat === "string" ? entry.cell.numberFormat : "";
+                        const hay = `${String(evaluated)} ${formatCellValue(evaluated, fmtStr)}`.toLowerCase();
+                        if (hay.includes(needle)) {
+                            ctx.fillStyle = "rgba(37, 99, 235, 0.12)";
+                            ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+                            ctx.fillStyle = "#2563eb";
+                            ctx.fillRect(x + 1, y + 1, 3, h - 2);
+                        }
                     }
-                } else if (condFmt.startsWith("lt:")) {
-                    const thresh = Number(condFmt.slice(3));
-                    if (Number.isFinite(thresh) && evaluated < thresh) {
-                        ctx.fillStyle = "rgba(244, 63, 94, 0.16)";
+                } else if (typeof evaluated === "number" && Number.isFinite(evaluated)) {
+                    const st = colStats.get(entry.column);
+                    const span = st && st.max > st.min ? st.max - st.min : Math.max(1, Math.abs(evaluated));
+                    const ratio = st && st.max > st.min ? (evaluated - st.min) / span : 1;
+                    if (condFmt === "heat") {
+                        ctx.fillStyle = heatScaleColor(ratio);
                         ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
-                        ctx.fillStyle = "#e11d48";
-                        ctx.fillRect(x + 1, y + 1, 3, h - 2);
+                    } else if (condFmt === "databar") {
+                        const maxAbs = st ? Math.max(1, Math.abs(st.max), Math.abs(st.min)) : 1;
+                        const barRatio = Math.max(0.06, Math.min(1, Math.abs(evaluated) / maxAbs));
+                        const barW = Math.round((w - 6) * barRatio);
+                        ctx.fillStyle = "rgba(9, 9, 11, 0.09)";
+                        ctx.fillRect(x + 3, y + 4, barW, h - 8);
+                        ctx.fillStyle = "#18181b";
+                        ctx.fillRect(x + 3, y + 4, 2.5, h - 8);
+                        if (barW > 4) {
+                            ctx.strokeStyle = "rgba(9, 9, 11, 0.14)";
+                            ctx.lineWidth = 1;
+                            ctx.strokeRect(x + 3.5, y + 4.5, barW - 1, h - 9);
+                        }
+                    } else if (condFmt.startsWith("gt:")) {
+                        const thresh = Number(condFmt.slice(3));
+                        if (Number.isFinite(thresh) && evaluated > thresh) {
+                            ctx.fillStyle = "rgba(16, 185, 129, 0.15)";
+                            ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+                            ctx.fillStyle = "#059669";
+                            ctx.fillRect(x + 1, y + 1, 3, h - 2);
+                        }
+                    } else if (condFmt.startsWith("lt:")) {
+                        const thresh = Number(condFmt.slice(3));
+                        if (Number.isFinite(thresh) && evaluated < thresh) {
+                            ctx.fillStyle = "rgba(244, 63, 94, 0.14)";
+                            ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+                            ctx.fillStyle = "#e11d48";
+                            ctx.fillRect(x + 1, y + 1, 3, h - 2);
+                        }
                     }
                 }
             }
@@ -1200,13 +1291,13 @@ export function SheetStage({
             ctx.restore();
         }
 
-        // Frozen First Column overlay when horizontally scrolled + divider line
+        // Frozen First Column overlay when horizontally scrolled + crisp 1.5px #a1a1aa divider line
         if (freezeFirstCol) {
             const freezeX = Math.max(0, scrollLeft);
             if (freezeX > 0) {
                 ctx.fillStyle = "#ffffff";
                 ctx.fillRect(freezeX + ROW_HEADER_W, gridTop, colWidths[0], gridBottom - gridTop);
-                ctx.strokeStyle = "#e2e8f0";
+                ctx.strokeStyle = "#e4e4e7";
                 ctx.lineWidth = 1;
                 for (let r = visRowStart; r <= visRowEnd + 1; r++) {
                     ctx.beginPath();
@@ -1219,23 +1310,35 @@ export function SheetStage({
                         drawCellEntry(entry, undefined, freezeX + ROW_HEADER_W);
                     }
                 }
+                // Keep selection highlight visible on frozen Col A
+                if (normSel.c0 === 0) {
+                    const fy = rowOffsets[normSel.r0];
+                    const fh = rowOffsets[normSel.r1 + 1] - fy;
+                    if (normSel.r0 !== normSel.r1 || normSel.c0 !== normSel.c1) {
+                        ctx.fillStyle = "rgba(37, 99, 235, 0.10)";
+                        ctx.fillRect(freezeX + ROW_HEADER_W + 1, fy + 1, colWidths[0] - 2, fh - 2);
+                    }
+                    ctx.strokeStyle = "#2563eb";
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(freezeX + ROW_HEADER_W + 1, fy + 1, colWidths[0] - 2, fh - 2);
+                }
             }
             const dividerX = freezeX + ROW_HEADER_W + colWidths[0];
-            ctx.strokeStyle = "#94a3b8";
-            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#a1a1aa";
+            ctx.lineWidth = 1.5;
             ctx.beginPath();
             ctx.moveTo(dividerX, scrollTop);
             ctx.lineTo(dividerX, scrollTop + vpH);
             ctx.stroke();
         }
 
-        // Frozen Top Header Row overlay when scrolled + Freeze Panes divider line
+        // Frozen Top Header Row overlay when scrolled + crisp 1.5px #a1a1aa divider line
         if (freezeTopRow) {
             const freezeY = Math.max(0, scrollTop);
             if (freezeY > 0) {
                 ctx.fillStyle = "#ffffff";
                 ctx.fillRect(gridLeft, freezeY + COL_HEADER_H, gridRight - gridLeft, rowHeights[0]);
-                ctx.strokeStyle = "#e2e8f0";
+                ctx.strokeStyle = "#e4e4e7";
                 ctx.lineWidth = 1;
                 for (let c = visColStart; c <= visColEnd + 1; c++) {
                     ctx.beginPath();
@@ -1248,13 +1351,54 @@ export function SheetStage({
                         drawCellEntry(entry, freezeY + COL_HEADER_H);
                     }
                 }
+                // Keep selection highlight visible on frozen Row 1
+                if (normSel.r0 === 0) {
+                    const fx = colOffsets[normSel.c0];
+                    const fw = colOffsets[normSel.c1 + 1] - fx;
+                    if (normSel.r0 !== normSel.r1 || normSel.c0 !== normSel.c1) {
+                        ctx.fillStyle = "rgba(37, 99, 235, 0.10)";
+                        ctx.fillRect(fx + 1, freezeY + COL_HEADER_H + 1, fw - 2, rowHeights[0] - 2);
+                    }
+                    ctx.strokeStyle = "#2563eb";
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(fx + 1, freezeY + COL_HEADER_H + 1, fw - 2, rowHeights[0] - 2);
+                }
             }
             const dividerY = freezeY + COL_HEADER_H + rowHeights[0];
-            ctx.strokeStyle = "#94a3b8";
-            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#a1a1aa";
+            ctx.lineWidth = 1.5;
             ctx.beginPath();
             ctx.moveTo(scrollLeft, dividerY);
             ctx.lineTo(scrollLeft + vpW, dividerY);
+            ctx.stroke();
+        }
+
+        // Pinned Top-Left Corner Cell (A1) when both Row 1 & Col A are frozen and scrolled
+        if (freezeTopRow && freezeFirstCol && (scrollTop > 0 || scrollLeft > 0)) {
+            const cornerX = scrollLeft + ROW_HEADER_W;
+            const cornerY = scrollTop + COL_HEADER_H;
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(cornerX, cornerY, colWidths[0], rowHeights[0]);
+            const a1Entry = entries.find(e => e.row === 0 && e.column === 0);
+            if (a1Entry) {
+                drawCellEntry(a1Entry, cornerY, cornerX);
+            }
+            if (normSel.r0 === 0 && normSel.c0 === 0) {
+                if (normSel.r1 > 0 || normSel.c1 > 0) {
+                    ctx.fillStyle = "rgba(37, 99, 235, 0.10)";
+                    ctx.fillRect(cornerX + 1, cornerY + 1, colWidths[0] - 2, rowHeights[0] - 2);
+                }
+                ctx.strokeStyle = "#2563eb";
+                ctx.lineWidth = 2;
+                ctx.strokeRect(cornerX + 1, cornerY + 1, colWidths[0] - 2, rowHeights[0] - 2);
+            }
+            ctx.strokeStyle = "#a1a1aa";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(cornerX + colWidths[0], cornerY);
+            ctx.lineTo(cornerX + colWidths[0], cornerY + rowHeights[0]);
+            ctx.moveTo(cornerX, cornerY + rowHeights[0]);
+            ctx.lineTo(cornerX + colWidths[0], cornerY + rowHeights[0]);
             ctx.stroke();
         }
 
@@ -1285,6 +1429,20 @@ export function SheetStage({
             ctx.fillStyle = active ? "#1d4ed8" : "#475569";
             ctx.fillText(colIndexToLabel(c), cx + colWidths[c] / 2, scrollTop + COL_HEADER_H / 2);
         }
+        // Keep Col A header pinned when freezeFirstCol is active and horizontally scrolled
+        if (freezeFirstCol && scrollLeft > 0) {
+            const cx0 = scrollLeft + ROW_HEADER_W;
+            ctx.fillStyle = normSel.c0 === 0 ? "#dbeafe" : "#f8fafc";
+            ctx.fillRect(cx0, scrollTop, colWidths[0], COL_HEADER_H);
+            ctx.strokeStyle = "#a1a1aa";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(cx0 + colWidths[0], scrollTop);
+            ctx.lineTo(cx0 + colWidths[0], scrollTop + COL_HEADER_H);
+            ctx.stroke();
+            ctx.fillStyle = normSel.c0 === 0 ? "#1d4ed8" : "#475569";
+            ctx.fillText("A", cx0 + colWidths[0] / 2, scrollTop + COL_HEADER_H / 2);
+        }
         ctx.restore();
 
         ctx.save();
@@ -1313,8 +1471,8 @@ export function SheetStage({
             const ry0 = scrollTop + COL_HEADER_H;
             ctx.fillStyle = normSel.r0 === 0 ? "#dbeafe" : "#f8fafc";
             ctx.fillRect(scrollLeft, ry0, ROW_HEADER_W, rowHeights[0]);
-            ctx.strokeStyle = "#94a3b8";
-            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#a1a1aa";
+            ctx.lineWidth = 1.5;
             ctx.beginPath();
             ctx.moveTo(scrollLeft, ry0 + rowHeights[0]);
             ctx.lineTo(scrollLeft + ROW_HEADER_W, ry0 + rowHeights[0]);
@@ -1692,6 +1850,30 @@ export function SheetStage({
     };
 
     const handleAddSheetTab = () => {
+        if (workspace) {
+            const existingCount = workspaceSheetMetas?.length ?? 1;
+            const nextNum = existingCount + 1;
+            const nextId = `sheet-${Date.now().toString(36)}-${nextNum}`;
+            const created = workspace.createUnit({
+                id: nextId,
+                kind: "sheet",
+                title: `Sheet ${nextNum}`,
+            });
+            if (created instanceof SheetUnit) {
+                created.setCell(0, 0, {value: "항목", bold: true, fill: "#fafafa"});
+                created.setCell(0, 1, {value: "값", bold: true, fill: "#fafafa", align: "right"});
+            }
+            setWsTabVersion(v => v + 1);
+            setEditing(false);
+            setSelection({anchor: {row: 1, col: 0}, focus: {row: 1, col: 0}});
+            onSheetMutated();
+            if (onSelectSheet) {
+                onSelectSheet(nextId);
+            } else {
+                setLocalWsSheetId(nextId);
+            }
+            return;
+        }
         const nextNum = tabs.length + 1;
         const nextUnit = new SheetUnit({
             id: `${primaryUnit.id}-sheet-${nextNum}`,
@@ -1699,8 +1881,8 @@ export function SheetStage({
             rows: 1000,
             columns: 52,
         });
-        nextUnit.setCell(0, 0, {value: "항목", bold: true, fill: "#f1f5f9"});
-        nextUnit.setCell(0, 1, {value: "값", bold: true, fill: "#f1f5f9", align: "right"});
+        nextUnit.setCell(0, 0, {value: "항목", bold: true, fill: "#fafafa"});
+        nextUnit.setCell(0, 1, {value: "값", bold: true, fill: "#fafafa", align: "right"});
         setTabs(prev => [...prev, {id: nextUnit.id, name: `Sheet ${nextNum}`, unit: nextUnit}]);
         setActiveTabIdx(tabs.length);
         setSelection({anchor: {row: 1, col: 0}, focus: {row: 1, col: 0}});
@@ -1811,7 +1993,14 @@ export function SheetStage({
             setOpenColFilter(prev =>
                 prev && prev.col === col
                     ? null
-                    : {col, left: Math.max(ROW_HEADER_W, colOffsets[col]), top: rowOffsets[1] + 2},
+                    : {
+                          col,
+                          left: Math.max(
+                              ROW_HEADER_W,
+                              freezeFirstCol && col === 0 ? scrollLeft + ROW_HEADER_W : colOffsets[col],
+                          ),
+                          top: (freezeTopRow ? scrollTop + COL_HEADER_H + rowHeights[0] : rowOffsets[1]) + 2,
+                      },
             );
             setDropdownCell(null);
             return;
@@ -2391,6 +2580,368 @@ export function SheetStage({
         return {count, numCount, sum, avg: numCount > 0 ? sum / numCount : 0};
     }, [normSel, evaluator]);
 
+    const activeCondLabel = useMemo(() => {
+        if (!activeCond) return "";
+        if (activeCond === "databar") return "데이터 바";
+        if (activeCond === "heat") return "히트맵";
+        if (activeCond.startsWith("gt:")) return `값 > ${activeCond.slice(3)}`;
+        if (activeCond.startsWith("lt:")) return `값 < ${activeCond.slice(3)}`;
+        if (activeCond.startsWith("contains:")) return `포함 "${activeCond.slice(9)}"`;
+        return activeCond;
+    }, [activeCond]);
+
+    const renderFreezePopover = () => (
+        <div
+            className="ribbon-popover"
+            style={{
+                left: 0,
+                top: "calc(100% + 6px)",
+                minWidth: 196,
+                background: "#ffffff",
+                border: "1px solid #e4e4e7",
+                borderRadius: 8,
+                padding: 6,
+                zIndex: 8600,
+            }}
+        >
+            <div className="popover-label" style={{color: "#71717a", fontSize: 10.5, letterSpacing: "0.02em"}}>
+                틀 고정 (Freeze Panes)
+            </div>
+            {(
+                [
+                    ["none", "없음", "모든 행·열 함께 스크롤"],
+                    ["row1", "1행 고정", "상단 1행 헤더 고정"],
+                    ["row1-colA", "1행+A열 고정", "1행 및 A열 동시 고정"],
+                ] as const
+            ).map(([mode, label, hint]) => {
+                const selectedMode = freezeMode === mode;
+                return (
+                    <button
+                        key={mode}
+                        type="button"
+                        className={`doc-block-menu-item ${selectedMode ? "active" : ""}`}
+                        style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 8,
+                            width: "100%",
+                            padding: "6px 8px",
+                            borderRadius: 6,
+                            background: selectedMode ? "#fafafa" : "transparent",
+                            color: "#09090b",
+                            border: selectedMode ? "1px solid #e4e4e7" : "1px solid transparent",
+                        }}
+                        onClick={() => {
+                            applyFreezeMode(mode);
+                            setOpenPopover(null);
+                        }}
+                    >
+                        <span style={{display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 1}}>
+                            <span style={{fontSize: 12, fontWeight: selectedMode ? 600 : 500, color: "#09090b"}}>{label}</span>
+                            <span style={{fontSize: 10.5, color: "#71717a"}}>{hint}</span>
+                        </span>
+                        {selectedMode && <Check size={13} color="#09090b" />}
+                    </button>
+                );
+            })}
+        </div>
+    );
+
+    const renderCondFormatPopover = () => (
+        <div
+            className="ribbon-popover sheet-cond-popover"
+            style={{
+                left: 0,
+                top: "calc(100% + 6px)",
+                minWidth: 278,
+                background: "#ffffff",
+                border: "1px solid #e4e4e7",
+                borderRadius: 8,
+                padding: 8,
+                zIndex: 8600,
+            }}
+        >
+            <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6}}>
+                <span className="popover-label" style={{marginBottom: 0, color: "#09090b", fontWeight: 600}}>
+                    조건부 서식
+                </span>
+                <span
+                    style={{
+                        fontSize: 10.5,
+                        fontFamily: "ui-monospace, Menlo, monospace",
+                        color: "#52525b",
+                        background: "#fafafa",
+                        border: "1px solid #e4e4e7",
+                        borderRadius: 4,
+                        padding: "1px 6px",
+                    }}
+                >
+                    {formatRangeRef(selection)}
+                </span>
+            </div>
+            {activeCondLabel && (
+                <div
+                    style={{
+                        fontSize: 11,
+                        color: "#09090b",
+                        background: "#fafafa",
+                        border: "1px solid #e4e4e7",
+                        borderRadius: 6,
+                        padding: "4px 8px",
+                        marginBottom: 6,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                    }}
+                >
+                    <span>현재 규칙: <strong>{activeCondLabel}</strong></span>
+                </div>
+            )}
+
+            {/* 값 > N (Emerald tint) */}
+            <div className="sheet-cond-thresh-row" style={{marginBottom: 5}}>
+                <span
+                    style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        fontSize: 11.5,
+                        color: "#09090b",
+                        fontWeight: 500,
+                        minWidth: 68,
+                    }}
+                >
+                    <span
+                        style={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: 2,
+                            background: "rgba(16, 185, 129, 0.2)",
+                            borderLeft: "2.5px solid #059669",
+                            display: "inline-block",
+                        }}
+                    />
+                    값 &gt; N
+                </span>
+                <input
+                    className="sheet-cond-input"
+                    type="number"
+                    value={condThreshold}
+                    onChange={e => setCondThreshold(e.target.value)}
+                    placeholder="기준값"
+                    style={{borderColor: "#e4e4e7", background: "#fafafa", color: "#09090b"}}
+                />
+                <button
+                    type="button"
+                    className="btn-xs"
+                    style={{background: "#09090b", color: "#ffffff", borderColor: "#09090b"}}
+                    onClick={() => {
+                        const num = Number(condThreshold);
+                        if (Number.isFinite(num)) applyPatchToSelection({condFormat: `gt:${num}`});
+                        setOpenPopover(null);
+                    }}
+                >
+                    적용
+                </button>
+            </div>
+
+            {/* 값 < N (Rose tint) */}
+            <div className="sheet-cond-thresh-row" style={{marginBottom: 5}}>
+                <span
+                    style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        fontSize: 11.5,
+                        color: "#09090b",
+                        fontWeight: 500,
+                        minWidth: 68,
+                    }}
+                >
+                    <span
+                        style={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: 2,
+                            background: "rgba(244, 63, 94, 0.18)",
+                            borderLeft: "2.5px solid #e11d48",
+                            display: "inline-block",
+                        }}
+                    />
+                    값 &lt; N
+                </span>
+                <input
+                    className="sheet-cond-input"
+                    type="number"
+                    value={condLtThreshold}
+                    onChange={e => setCondLtThreshold(e.target.value)}
+                    placeholder="기준값"
+                    style={{borderColor: "#e4e4e7", background: "#fafafa", color: "#09090b"}}
+                />
+                <button
+                    type="button"
+                    className="btn-xs"
+                    style={{background: "#09090b", color: "#ffffff", borderColor: "#09090b"}}
+                    onClick={() => {
+                        const num = Number(condLtThreshold);
+                        if (Number.isFinite(num)) applyPatchToSelection({condFormat: `lt:${num}`});
+                        setOpenPopover(null);
+                    }}
+                >
+                    적용
+                </button>
+            </div>
+
+            {/* 텍스트 포함 (Blue tint) */}
+            <div className="sheet-cond-thresh-row" style={{marginBottom: 6}}>
+                <span
+                    style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 5,
+                        fontSize: 11.5,
+                        color: "#09090b",
+                        fontWeight: 500,
+                        minWidth: 68,
+                    }}
+                >
+                    <span
+                        style={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: 2,
+                            background: "rgba(37, 99, 235, 0.16)",
+                            borderLeft: "2.5px solid #2563eb",
+                            display: "inline-block",
+                        }}
+                    />
+                    텍스트 포함
+                </span>
+                <input
+                    className="sheet-cond-input"
+                    type="text"
+                    value={condContainsText}
+                    onChange={e => setCondContainsText(e.target.value)}
+                    placeholder="검색어"
+                    style={{borderColor: "#e4e4e7", background: "#fafafa", color: "#09090b"}}
+                />
+                <button
+                    type="button"
+                    className="btn-xs"
+                    style={{background: "#09090b", color: "#ffffff", borderColor: "#09090b"}}
+                    onClick={() => {
+                        const txt = condContainsText.trim();
+                        if (txt) applyPatchToSelection({condFormat: `contains:${txt}`});
+                        setOpenPopover(null);
+                    }}
+                >
+                    적용
+                </button>
+            </div>
+
+            <div className="doc-block-menu-sep" />
+
+            {/* 데이터 바 (Monochrome progress bar) */}
+            <button
+                type="button"
+                className={`doc-block-menu-item ${activeCond === "databar" ? "active" : ""}`}
+                onClick={() => {
+                    applyPatchToSelection({condFormat: activeCond === "databar" ? "" : "databar"});
+                    setOpenPopover(null);
+                }}
+            >
+                <span
+                    style={{
+                        width: 16,
+                        height: 10,
+                        borderRadius: 2,
+                        border: "1px solid #d4d4d8",
+                        background: "#fafafa",
+                        display: "inline-flex",
+                        alignItems: "stretch",
+                        overflow: "hidden",
+                        flexShrink: 0,
+                    }}
+                >
+                    <span style={{width: "65%", background: "rgba(9, 9, 11, 0.16)", borderLeft: "2px solid #18181b"}} />
+                </span>
+                <span>데이터 바 (모노크롬 막대)</span>
+                {activeCond === "databar" && <Check size={12} style={{marginLeft: "auto"}} />}
+            </button>
+            <button
+                type="button"
+                className={`doc-block-menu-item ${activeCond === "heat" ? "active" : ""}`}
+                onClick={() => {
+                    applyPatchToSelection({condFormat: activeCond === "heat" ? "" : "heat"});
+                    setOpenPopover(null);
+                }}
+            >
+                <Flame size={13} color="#71717a" />
+                <span>히트맵 스케일</span>
+                {activeCond === "heat" && <Check size={12} style={{marginLeft: "auto"}} />}
+            </button>
+            <button
+                type="button"
+                className="doc-block-menu-item danger"
+                onClick={() => {
+                    applyPatchToSelection({condFormat: ""});
+                    setOpenPopover(null);
+                }}
+            >
+                <Eraser size={13} /> 서식 지우기
+            </button>
+
+            <div className="doc-block-menu-sep" />
+            <div className="popover-label" style={{color: "#71717a"}}>스파크라인 · 유효성</div>
+            <button
+                type="button"
+                className="doc-block-menu-item"
+                onClick={() => {
+                    const rangeRef = normSel.r1 > normSel.r0 || normSel.c1 > normSel.c0 ? formatRangeRef(selection) : "B2:B4";
+                    const targetRow = normSel.r1 > normSel.r0 ? normSel.r1 + 1 : selected.row;
+                    const targetCol = normSel.r1 > normSel.r0 ? normSel.c0 : selected.col;
+                    unit.setCell(targetRow, targetCol, {formula: `=SPARKLINE(${rangeRef}, "line")`, value: null});
+                    setSelection({anchor: {row: targetRow, col: targetCol}, focus: {row: targetRow, col: targetCol}});
+                    onSheetMutated();
+                    setOpenPopover(null);
+                }}
+            >
+                <Activity size={13} color="#52525b" /> 추세 스파크라인 삽입
+            </button>
+            <button
+                type="button"
+                className="doc-block-menu-item"
+                onClick={() => {
+                    applyPatchToSelection({validation: "list:초과 달성|진행 중|미달"});
+                    setOpenPopover(null);
+                }}
+            >
+                <ListChecks size={13} color="#52525b" /> 상태 드롭다운 (초과/진행/미달)
+            </button>
+            <button
+                type="button"
+                className="doc-block-menu-item"
+                onClick={() => {
+                    applyPatchToSelection({validation: "checkbox", value: false, formula: ""});
+                    setOpenPopover(null);
+                }}
+            >
+                <CheckSquare size={13} color="#52525b" /> 체크박스 셀로 변환
+            </button>
+            <button
+                type="button"
+                className="doc-block-menu-item"
+                onClick={() => {
+                    applyPatchToSelection({validation: ""});
+                    setOpenPopover(null);
+                }}
+            >
+                <X size={13} /> 유효성 규칙 제거
+            </button>
+        </div>
+    );
+
     return (
         <div className={`sheet-full-stage ${look === "space" ? "look-space-stage" : "look-classic-stage"}`}>
             {/* AI Space Minimal Data Bar vs Classic Full Spreadsheet Ribbon */}
@@ -2549,111 +3100,10 @@ export function SheetStage({
                                 onClick={() => setOpenPopover(p => (p === "cond" ? null : "cond"))}
                                 title="조건부 서식 규칙 및 스파크라인"
                             >
-                                <SlidersHorizontal size={13} /><span>서식 규칙</span>
+                                <SlidersHorizontal size={13} /><span>조건부 서식</span>
+                                <ChevronDown size={11} />
                             </button>
-                            {openPopover === "cond" && (
-                                <div className="ribbon-popover sheet-cond-popover" style={{left: 0, top: "calc(100% + 6px)", minWidth: 230}}>
-                                    <div className="popover-label">조건부 서식 · 스파크라인</div>
-                                    <button
-                                        type="button"
-                                        className={`doc-block-menu-item ${activeCond === "databar" ? "active" : ""}`}
-                                        onClick={() => {
-                                            applyPatchToSelection({condFormat: activeCond === "databar" ? "" : "databar"});
-                                            setOpenPopover(null);
-                                        }}
-                                    >
-                                        <SlidersHorizontal size={13} color="#059669" /> 데이터 막대 (Data Bar)
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className={`doc-block-menu-item ${activeCond === "heat" ? "active" : ""}`}
-                                        onClick={() => {
-                                            applyPatchToSelection({condFormat: activeCond === "heat" ? "" : "heat"});
-                                            setOpenPopover(null);
-                                        }}
-                                    >
-                                        <Flame size={13} color="#d97706" /> 컬러 히트맵 (Color Scale)
-                                    </button>
-                                    <div className="sheet-cond-thresh-row">
-                                        <span style={{fontSize: 11, color: "#475569", fontWeight: 600}}>임계값 &gt;</span>
-                                        <input
-                                            className="sheet-cond-input"
-                                            type="number"
-                                            value={condThreshold}
-                                            onChange={e => setCondThreshold(e.target.value)}
-                                        />
-                                        <button
-                                            type="button"
-                                            className="btn-xs btn-accept"
-                                            onClick={() => {
-                                                const num = Number(condThreshold);
-                                                if (Number.isFinite(num)) applyPatchToSelection({condFormat: `gt:${num}`});
-                                                setOpenPopover(null);
-                                            }}
-                                        >
-                                            적용
-                                        </button>
-                                    </div>
-                                    <div className="doc-block-menu-sep" />
-                                    <button
-                                        type="button"
-                                        className="doc-block-menu-item"
-                                        onClick={() => {
-                                            const rangeRef = normSel.r1 > normSel.r0 || normSel.c1 > normSel.c0 ? formatRangeRef(selection) : "B2:B4";
-                                            const targetRow = normSel.r1 > normSel.r0 ? normSel.r1 + 1 : selected.row;
-                                            const targetCol = normSel.r1 > normSel.r0 ? normSel.c0 : selected.col;
-                                            unit.setCell(targetRow, targetCol, {formula: `=SPARKLINE(${rangeRef}, "line")`, value: null});
-                                            setSelection({anchor: {row: targetRow, col: targetCol}, focus: {row: targetRow, col: targetCol}});
-                                            onSheetMutated();
-                                            setOpenPopover(null);
-                                        }}
-                                    >
-                                        <Activity size={13} color="#2563eb" /> 추세 스파크라인 삽입
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="doc-block-menu-item danger"
-                                        onClick={() => {
-                                            applyPatchToSelection({condFormat: ""});
-                                            setOpenPopover(null);
-                                        }}
-                                    >
-                                        <Eraser size={13} /> 조건부 서식 지우기
-                                    </button>
-                                    <div className="doc-block-menu-sep" />
-                                    <div className="popover-label">데이터 유효성 (Validation)</div>
-                                    <button
-                                        type="button"
-                                        className="doc-block-menu-item"
-                                        onClick={() => {
-                                            applyPatchToSelection({validation: "list:초과 달성|진행 중|미달"});
-                                            setOpenPopover(null);
-                                        }}
-                                    >
-                                        <ListChecks size={13} color="#4f46e5" /> 상태 드롭다운 (초과/진행/미달)
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="doc-block-menu-item"
-                                        onClick={() => {
-                                            applyPatchToSelection({validation: "checkbox", value: false, formula: ""});
-                                            setOpenPopover(null);
-                                        }}
-                                    >
-                                        <CheckSquare size={13} color="#2563eb" /> 체크박스 셀로 변환
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="doc-block-menu-item"
-                                        onClick={() => {
-                                            applyPatchToSelection({validation: ""});
-                                            setOpenPopover(null);
-                                        }}
-                                    >
-                                        <X size={13} /> 유효성 규칙 제거
-                                    </button>
-                                </div>
-                            )}
+                            {openPopover === "cond" && renderCondFormatPopover()}
                         </div>
                         <div className="sheet-view-switch" role="tablist" aria-label="시트 뷰 전환">
                             <button
@@ -2687,22 +3137,19 @@ export function SheetStage({
                                 <CalendarRange size={12} /><span>타임라인</span>
                             </button>
                         </div>
-                        <button
-                            type="button"
-                            className={`space-btn ${freezeTopRow ? "active" : ""}`}
-                            onClick={() => setFreezeTopRow(f => !f)}
-                            title="1행 틀 고정"
-                        >
-                            <PanelTop size={13} /><span>1행</span>
-                        </button>
-                        <button
-                            type="button"
-                            className={`space-btn ${freezeFirstCol ? "active" : ""}`}
-                            onClick={() => setFreezeFirstCol(f => !f)}
-                            title="1열 틀 고정"
-                        >
-                            <PanelLeft size={13} /><span>1열</span>
-                        </button>
+                        <div style={{position: "relative", display: "inline-flex"}}>
+                            <button
+                                type="button"
+                                className={`space-btn ${freezeMode !== "none" || openPopover === "freeze" ? "active" : ""}`}
+                                onClick={() => setOpenPopover(p => (p === "freeze" ? null : "freeze"))}
+                                title="틀 고정 (없음 / 1행 고정 / 1행+A열 고정)"
+                            >
+                                {freezeFirstCol ? <PanelLeft size={13} /> : <PanelTop size={13} />}
+                                <span>{freezeModeLabel}</span>
+                                <ChevronDown size={11} />
+                            </button>
+                            {openPopover === "freeze" && renderFreezePopover()}
+                        </div>
                         <button
                             type="button"
                             className={`space-btn ${filterOpen || rowFilterText ? "active" : ""}`}
@@ -2999,32 +3446,32 @@ export function SheetStage({
                         <Combine size={14} />
                         <span>병합</span>
                     </button>
-                    <button
-                        type="button"
-                        className={`tool-btn ${activeCond === "databar" ? "active" : ""}`}
-                        onClick={() => applyPatchToSelection({condFormat: activeCond === "databar" ? "" : "databar"})}
-                        title="조건부 서식: 데이터 막대"
-                    >
-                        <SlidersHorizontal size={14} />
-                        <span>막대</span>
-                    </button>
-                    <button
-                        type="button"
-                        className={`tool-btn ${activeCond === "heat" ? "active" : ""}`}
-                        onClick={() => applyPatchToSelection({condFormat: activeCond === "heat" ? "" : "heat"})}
-                        title="조건부 서식: 히트맵 색상 스케일"
-                    >
-                        <Flame size={14} />
-                    </button>
-                    <button
-                        type="button"
-                        className={`tool-btn ${freezeTopRow ? "active" : ""}`}
-                        onClick={() => setFreezeTopRow(f => !f)}
-                        title="1행 틀 고정 (Freeze Top Row)"
-                    >
-                        <PanelTop size={14} />
-                        <span>틀 고정</span>
-                    </button>
+                    <div style={{position: "relative", display: "inline-flex"}}>
+                        <button
+                            type="button"
+                            className={`tool-btn ${activeCond || openPopover === "cond" ? "active" : ""}`}
+                            onClick={() => setOpenPopover(p => (p === "cond" ? null : "cond"))}
+                            title="조건부 서식 규칙 (값 >, 값 <, 텍스트 포함, 데이터 바)"
+                        >
+                            <SlidersHorizontal size={14} />
+                            <span>조건부 서식</span>
+                            <ChevronDown size={11} />
+                        </button>
+                        {openPopover === "cond" && renderCondFormatPopover()}
+                    </div>
+                    <div style={{position: "relative", display: "inline-flex"}}>
+                        <button
+                            type="button"
+                            className={`tool-btn ${freezeMode !== "none" || openPopover === "freeze" ? "active" : ""}`}
+                            onClick={() => setOpenPopover(p => (p === "freeze" ? null : "freeze"))}
+                            title="틀 고정 (없음 / 1행 고정 / 1행+A열 고정)"
+                        >
+                            {freezeFirstCol ? <PanelLeft size={14} /> : <PanelTop size={14} />}
+                            <span>{freezeModeLabel}</span>
+                            <ChevronDown size={11} />
+                        </button>
+                        {openPopover === "freeze" && renderFreezePopover()}
+                    </div>
                 </div>
 
                 <div className="ribbon-group" style={{marginLeft: "auto"}}>
@@ -3891,8 +4338,8 @@ export function SheetStage({
                             autoFocus
                             className="sheet-dom-overlay"
                             style={{
-                                left: colOffsets[selected.col],
-                                top: rowOffsets[selected.row],
+                                left: freezeFirstCol && selected.col === 0 ? scrollLeft + ROW_HEADER_W : colOffsets[selected.col],
+                                top: freezeTopRow && selected.row === 0 ? scrollTop + COL_HEADER_H : rowOffsets[selected.row],
                                 width: colWidths[selected.col],
                                 height: rowHeights[selected.row],
                             }}
@@ -4257,34 +4704,100 @@ export function SheetStage({
                 )}
             </div>
 
-            <div className="sheet-tabs-bar">
-                <div className="sheet-tabs-list">
-                    {tabs.map((tab, idx) => (
-                        <button
-                            key={tab.id}
-                            type="button"
-                            className={`sheet-tab-pill ${idx === safeTabIdx ? "active" : "inactive"}`}
-                            onClick={() => {
-                                setActiveTabIdx(idx);
-                                setEditing(false);
-                                setSelection({anchor: {row: 1, col: 0}, focus: {row: 1, col: 0}});
-                            }}
-                            onDoubleClick={() => {
-                                const nextName = window.prompt("시트 이름 변경", tab.name);
-                                if (nextName && nextName.trim()) {
-                                    setTabs(prev => prev.map((t, i) => (i === idx ? {...t, name: nextName.trim()} : t)));
-                                }
-                            }}
-                            title="클릭하여 시트 전환 · 더블클릭하여 이름 변경"
-                        >
-                            {tab.name}
-                        </button>
-                    ))}
+            <div
+                className="sheet-tabs-bar"
+                style={{
+                    height: 32,
+                    minHeight: 32,
+                    background: "#fafafa",
+                    borderTop: "1px solid #e4e4e7",
+                }}
+            >
+                <div className="sheet-tabs-list" role="tablist" aria-label="시트 탭">
+                    {workspace && workspaceSheetMetas
+                        ? workspaceSheetMetas.map(meta => {
+                              const isActive = meta.id === unit.id;
+                              return (
+                                  <button
+                                      key={meta.id}
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={isActive}
+                                      className={`sheet-tab-pill ${isActive ? "active" : "inactive"}`}
+                                      style={{
+                                          height: 24,
+                                          padding: "0 10px",
+                                          fontSize: 11.5,
+                                          fontWeight: isActive ? 600 : 500,
+                                          background: isActive ? "#ffffff" : "transparent",
+                                          color: isActive ? "#09090b" : "#71717a",
+                                          border: isActive ? "1px solid #e4e4e7" : "1px solid transparent",
+                                          borderBottom: isActive ? "2px solid #09090b" : "1px solid transparent",
+                                          borderRadius: 5,
+                                      }}
+                                      onClick={() => {
+                                          setEditing(false);
+                                          setSelection({anchor: {row: 1, col: 0}, focus: {row: 1, col: 0}});
+                                          if (onSelectSheet) {
+                                              onSelectSheet(meta.id);
+                                          } else {
+                                              setLocalWsSheetId(meta.id);
+                                          }
+                                      }}
+                                      onDoubleClick={() => {
+                                          const nextName = window.prompt("시트 이름 변경", meta.title);
+                                          if (nextName && nextName.trim()) {
+                                              try {
+                                                  workspace.renameUnit(meta.id, nextName.trim());
+                                                  setWsTabVersion(v => v + 1);
+                                                  onSheetMutated();
+                                              } catch {
+                                                  // Ignore if external unit
+                                              }
+                                          }
+                                      }}
+                                      title="클릭하여 시트 전환 · 더블클릭하여 이름 변경"
+                                  >
+                                      {meta.title}
+                                  </button>
+                              );
+                          })
+                        : tabs.map((tab, idx) => (
+                              <button
+                                  key={tab.id}
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={idx === safeTabIdx}
+                                  className={`sheet-tab-pill ${idx === safeTabIdx ? "active" : "inactive"}`}
+                                  onClick={() => {
+                                      setActiveTabIdx(idx);
+                                      setEditing(false);
+                                      setSelection({anchor: {row: 1, col: 0}, focus: {row: 1, col: 0}});
+                                  }}
+                                  onDoubleClick={() => {
+                                      const nextName = window.prompt("시트 이름 변경", tab.name);
+                                      if (nextName && nextName.trim()) {
+                                          setTabs(prev => prev.map((t, i) => (i === idx ? {...t, name: nextName.trim()} : t)));
+                                      }
+                                  }}
+                                  title="클릭하여 시트 전환 · 더블클릭하여 이름 변경"
+                              >
+                                  {tab.name}
+                              </button>
+                          ))}
                     <button
                         type="button"
                         className="sheet-tab-add"
+                        style={{
+                            width: 24,
+                            height: 24,
+                            background: "#ffffff",
+                            border: "1px solid #e4e4e7",
+                            color: "#09090b",
+                            borderRadius: 5,
+                        }}
                         onClick={handleAddSheetTab}
-                        title="새 시트 탭 추가"
+                        title={workspace ? "워크스페이스에 새 시트 탭 추가" : "새 시트 탭 추가"}
                     >
                         <Plus size={13} />
                     </button>

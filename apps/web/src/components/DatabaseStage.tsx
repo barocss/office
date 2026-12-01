@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useRef, useState} from "react";
 import {
     ArrowUpDown,
+    Bookmark,
     Calendar,
     ChevronDown,
     ChevronLeft,
@@ -10,9 +11,12 @@ import {
     Database,
     Download,
     ExternalLink,
+    Filter,
     Kanban,
+    Link2,
     Plus,
     Search,
+    Sigma,
     Sparkles,
     Star,
     Table2,
@@ -26,7 +30,9 @@ import type {
     DatabaseColumn,
     DatabaseColumnType,
     DatabaseRecord,
+    DatabaseView,
     DatabaseViewType,
+    DatabaseWhereClause,
 } from "@barocss/office-sdk";
 import {useLocale} from "../lib/i18n.ts";
 
@@ -37,6 +43,10 @@ export interface DatabaseStageProps {
 }
 
 type ActiveView = Extract<DatabaseViewType, "table" | "kanban" | "timeline" | "calendar">;
+type SummaryMetric = "count" | "sum" | "avg" | "donePct" | "none";
+type FilterOp = DatabaseWhereClause["op"];
+
+const BUILTIN_VIEW_IDS = new Set(["v-table", "v-kanban", "v-timeline", "v-calendar"]);
 
 const COLUMN_TYPES: Array<{type: DatabaseColumnType; labelKo: string; labelEn: string}> = [
     {type: "text", labelKo: "텍스트", labelEn: "Text"},
@@ -48,6 +58,15 @@ const COLUMN_TYPES: Array<{type: DatabaseColumnType; labelKo: string; labelEn: s
     {type: "person", labelKo: "담당자", labelEn: "Person"},
     {type: "url", labelKo: "URL 링크", labelEn: "URL"},
     {type: "rating", labelKo: "중요도 (1-5)", labelEn: "Rating (1-5)"},
+    {type: "relation", labelKo: "관계 (Relation)", labelEn: "Relation"},
+    {type: "rollup", labelKo: "롤업 (Rollup)", labelEn: "Rollup"},
+];
+
+const FILTER_OPS: Array<{op: FilterOp; labelKo: string; labelEn: string}> = [
+    {op: "equals", labelKo: "같음 (=)", labelEn: "equals (=)"},
+    {op: "contains", labelKo: "포함", labelEn: "contains"},
+    {op: "gt", labelKo: "초과 (>)", labelEn: "greater (>)"},
+    {op: "lt", labelKo: "미만 (<)", labelEn: "less (<)"},
 ];
 
 const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
@@ -110,15 +129,39 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
     const {locale, t} = useLocale();
     const [rev, setRev] = useState(0);
     const [activeView, setActiveView] = useState<ActiveView>("table");
+    const [activeSavedViewId, setActiveSavedViewId] = useState<string | null>(null);
     const [search, setSearch] = useState("");
     const [sortColId, setSortColId] = useState<string>("");
     const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+    const [filters, setFilters] = useState<DatabaseWhereClause[]>([]);
+    const [filterOpen, setFilterOpen] = useState(false);
+    const [draftFilterColId, setDraftFilterColId] = useState("");
+    const [draftFilterOp, setDraftFilterOp] = useState<FilterOp>("contains");
+    const [draftFilterVal, setDraftFilterVal] = useState("");
+    const [saveViewOpen, setSaveViewOpen] = useState(false);
+    const [newViewName, setNewViewName] = useState("");
+    const [summaryModes, setSummaryModes] = useState<Record<string, SummaryMetric>>({});
     const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
     const [focusedCellKey, setFocusedCellKey] = useState<string | null>(null);
     const [addColOpen, setAddColOpen] = useState(false);
     const [newColName, setNewColName] = useState("");
     const [newColType, setNewColType] = useState<DatabaseColumnType>("text");
     const [newColOptions, setNewColOptions] = useState("");
+    const [newColRelationUnitId, setNewColRelationUnitId] = useState("");
+    const [newColRollupRelColId, setNewColRollupRelColId] = useState("");
+    const [newColRollupTargetColId, setNewColRollupTargetColId] = useState("");
+    const [newColRollupAgg, setNewColRollupAgg] = useState<"count" | "sum" | "avg">("count");
+    const [draggingRecordId, setDraggingRecordId] = useState<string | null>(null);
+    const [dragOverLane, setDragOverLane] = useState<string | null>(null);
+    const [timelineDrag, setTimelineDrag] = useState<{
+        recordId: string;
+        mode: "move" | "resize-start" | "resize-end";
+        startX: number;
+        trackWidth: number;
+        origStartIso: string;
+        origEndIso: string;
+        deltaDays: number;
+    } | null>(null);
     const [calMonth, setCalMonth] = useState<{year: number; month: number}>(() => {
         const now = new Date();
         return {year: now.getFullYear(), month: now.getMonth()};
@@ -156,10 +199,48 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
         () =>
             db.queryRecords({
                 search: search.trim() || undefined,
+                where: filters.length > 0 ? filters : undefined,
                 sortBy: sortColId ? {colId: sortColId, dir: sortDir} : undefined,
             }),
-        [db, rev, search, sortColId, sortDir],
+        [db, rev, search, filters, sortColId, sortDir],
     );
+
+    const columnSummaries = useMemo(() => db.computeColumnSummaries(records), [db, rev, records]);
+
+    const customViews = useMemo(
+        () => spec.views.filter(v => !BUILTIN_VIEW_IDS.has(v.id)),
+        [spec.views],
+    );
+
+    const workspaceDatabases = useMemo(
+        () => workspace.listUnits().filter(u => u.kind === "database"),
+        [workspace, rev],
+    );
+
+    const relationColumns = useMemo(
+        () => spec.columns.filter(c => c.type === "relation"),
+        [spec.columns],
+    );
+
+    const relationTargetsByColId = useMemo(() => {
+        const map = new Map<string, Array<{id: string; label: string}>>();
+        for (const col of spec.columns) {
+            if (col.type === "relation") {
+                map.set(col.id, db.resolveRelationTargets(col));
+            }
+        }
+        return map;
+    }, [db, spec.columns, rev]);
+
+    const selectedRollupTargetCols = useMemo(() => {
+        const relColId = newColRollupRelColId || relationColumns[0]?.id;
+        const relCol = relationColumns.find(c => c.id === relColId);
+        if (!relCol?.relationUnitId) return [];
+        const meta = workspace.getUnitMeta(relCol.relationUnitId);
+        if (!meta || meta.kind !== "database") return [];
+        const targetUnit = workspace.requireDocUnit(relCol.relationUnitId);
+        return new DatabaseFacade(workspace, targetUnit).getSpec().columns;
+    }, [workspace, relationColumns, newColRollupRelColId, rev]);
 
     const refresh = () => {
         setRev(r => r + 1);
@@ -236,16 +317,114 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                       .map(s => s.trim())
                       .filter(Boolean)
                 : undefined;
+        const chosenRelUnitId =
+            newColRelationUnitId ||
+            workspaceDatabases.find(d => d.id !== unit.id)?.id ||
+            workspaceDatabases[0]?.id ||
+            "";
+        const chosenRollupRelColId = newColRollupRelColId || relationColumns[0]?.id || "";
+        const chosenRollupTargetColId =
+            newColRollupTargetColId ||
+            selectedRollupTargetCols.find(c => c.type === "number")?.id ||
+            selectedRollupTargetCols[0]?.id ||
+            "";
         db.addColumn({
             name,
             type: newColType,
             options: options && options.length > 0 ? options : undefined,
+            ...(newColType === "relation" ? {relationUnitId: chosenRelUnitId} : {}),
+            ...(newColType === "rollup"
+                ? {
+                      rollupRelationColId: chosenRollupRelColId,
+                      rollupTargetColId: chosenRollupTargetColId,
+                      rollupAgg: newColRollupAgg,
+                  }
+                : {}),
         });
         setNewColName("");
         setNewColType("text");
         setNewColOptions("");
+        setNewColRelationUnitId("");
+        setNewColRollupRelColId("");
+        setNewColRollupTargetColId("");
+        setNewColRollupAgg("count");
         setAddColOpen(false);
         refresh();
+    };
+
+    const handleAddFilter = (e: React.FormEvent) => {
+        e.preventDefault();
+        const colId = draftFilterColId || spec.columns[0]?.id;
+        const rawVal = draftFilterVal.trim();
+        if (!colId || !rawVal) return;
+        const col = spec.columns.find(c => c.id === colId);
+        let typedVal: string | number | boolean = rawVal;
+        if (col?.type === "number" || col?.type === "rating" || col?.type === "rollup") {
+            const n = Number(rawVal);
+            if (Number.isFinite(n)) typedVal = n;
+        } else if (col?.type === "checkbox") {
+            typedVal = rawVal.toLowerCase() === "true" || rawVal === "1" || rawVal === "예";
+        }
+        setFilters(prev => [...prev, {colId, op: draftFilterOp, value: typedVal}]);
+        setDraftFilterVal("");
+    };
+
+    const handleRemoveFilter = (idx: number) => {
+        setFilters(prev => prev.filter((_, i) => i !== idx));
+    };
+
+    const handleSaveCurrentView = (e: React.FormEvent) => {
+        e.preventDefault();
+        const name = newViewName.trim();
+        if (!name) return;
+        const saved = db.addView({
+            name,
+            type: activeView,
+            groupByColId: activeView === "kanban" ? selectCol?.id : undefined,
+            dateColId: activeView === "timeline" || activeView === "calendar" ? startDateCol?.id : undefined,
+            endDateColId: activeView === "timeline" || activeView === "calendar" ? endDateCol?.id : undefined,
+            filters: filters.length > 0 ? filters : undefined,
+            sorts: sortColId ? [{colId: sortColId, dir: sortDir}] : undefined,
+        });
+        setActiveSavedViewId(saved.id);
+        setNewViewName("");
+        setSaveViewOpen(false);
+        refresh();
+    };
+
+    const handleSelectSavedView = (view: DatabaseView) => {
+        const nextType: ActiveView =
+            view.type === "kanban" || view.type === "timeline" || view.type === "calendar" ? view.type : "table";
+        setActiveView(nextType);
+        setActiveSavedViewId(view.id);
+        setFilters(view.filters ? [...view.filters] : []);
+        if (view.sorts && view.sorts.length > 0) {
+            setSortColId(view.sorts[0].colId);
+            setSortDir(view.sorts[0].dir);
+        } else {
+            setSortColId("");
+            setSortDir("asc");
+        }
+        if (view.filters && view.filters.length > 0) {
+            setFilterOpen(true);
+        }
+    };
+
+    const handleDeleteSavedView = (viewId: string) => {
+        db.deleteView(viewId);
+        if (activeSavedViewId === viewId) {
+            setActiveSavedViewId(null);
+        }
+        refresh();
+    };
+
+    const defaultSummaryMetric = (col: DatabaseColumn): SummaryMetric => {
+        if (col.id === titleCol?.id) return "count";
+        if (col.type === "number") return "sum";
+        if (col.type === "rating") return "avg";
+        if (col.type === "select" || col.type === "checkbox") return "donePct";
+        if (col.type === "rollup") return col.rollupAgg === "avg" ? "avg" : "sum";
+        return "none";
     };
 
     const handleExportCsv = () => {
@@ -301,6 +480,62 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
         return {start, totalDays, ticks};
     }, [records, startDateCol, endDateCol]);
 
+    const computeTimelineDraggedDates = (
+        drag: NonNullable<typeof timelineDrag>,
+    ): {startIso: string; endIso: string} => {
+        const origStart = parseIsoDate(drag.origStartIso) ?? new Date();
+        const origEnd = parseIsoDate(drag.origEndIso) ?? origStart;
+        if (drag.mode === "move") {
+            return {
+                startIso: shiftIsoDate(drag.origStartIso, drag.deltaDays),
+                endIso: shiftIsoDate(drag.origEndIso, drag.deltaDays),
+            };
+        }
+        if (drag.mode === "resize-start") {
+            const candidate = parseIsoDate(shiftIsoDate(drag.origStartIso, drag.deltaDays)) ?? origStart;
+            const clamped = candidate > origEnd ? origEnd : candidate;
+            return {startIso: formatIsoDate(clamped), endIso: drag.origEndIso};
+        }
+        const candidate = parseIsoDate(shiftIsoDate(drag.origEndIso, drag.deltaDays)) ?? origEnd;
+        const clamped = candidate < origStart ? origStart : candidate;
+        return {startIso: drag.origStartIso, endIso: formatIsoDate(clamped)};
+    };
+
+    const timelineDragActive = timelineDrag !== null;
+    const timelineDragRef = useRef(timelineDrag);
+    timelineDragRef.current = timelineDrag;
+
+    useEffect(() => {
+        if (!timelineDragActive) return;
+        const onPointerMove = (ev: PointerEvent) => {
+            const current = timelineDragRef.current;
+            if (!current) return;
+            const pxPerDay = Math.max(4, current.trackWidth / timelineRange.totalDays);
+            const deltaDays = Math.round((ev.clientX - current.startX) / pxPerDay);
+            if (deltaDays !== current.deltaDays) {
+                setTimelineDrag(prev => (prev ? {...prev, deltaDays} : null));
+            }
+        };
+        const onPointerUp = () => {
+            const current = timelineDragRef.current;
+            setTimelineDrag(null);
+            if (!current || current.deltaDays === 0 || !startDateCol) return;
+            const {startIso, endIso} = computeTimelineDraggedDates(current);
+            const patch: Record<string, unknown> = {[startDateCol.id]: startIso};
+            if (endDateCol && endDateCol.id !== startDateCol.id) {
+                patch[endDateCol.id] = endIso;
+            }
+            db.updateRecord(current.recordId, patch);
+            refresh();
+        };
+        window.addEventListener("pointermove", onPointerMove);
+        window.addEventListener("pointerup", onPointerUp);
+        return () => {
+            window.removeEventListener("pointermove", onPointerMove);
+            window.removeEventListener("pointerup", onPointerUp);
+        };
+    }, [timelineDragActive, timelineRange.totalDays, startDateCol, endDateCol, db]);
+
     // Calendar grid calculation
     const calendarCells = useMemo(() => {
         const firstDay = new Date(calMonth.year, calMonth.month, 1);
@@ -353,9 +588,11 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                 unassigned.push(rec);
             }
         }
-        const lanes = [...laneMap.entries()].map(([stage, items]) => ({stage, items}));
+        const lanes: Array<{stage: string; items: DatabaseRecord[]; isUnassigned?: boolean}> = [
+            ...laneMap.entries(),
+        ].map(([stage, items]) => ({stage, items}));
         if (unassigned.length > 0) {
-            lanes.push({stage: t("미분류", "Unassigned"), items: unassigned});
+            lanes.push({stage: t("미분류", "Unassigned"), items: unassigned, isUnassigned: true});
         }
         return lanes;
     }, [records, selectCol, t]);
@@ -679,6 +916,144 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
             );
         }
 
+        if (col.type === "relation") {
+            const targets = relationTargetsByColId.get(col.id) ?? [];
+            const targetLabelById = new Map(targets.map(item => [item.id, item.label]));
+            const linkedIds = Array.isArray(val)
+                ? val.map(String).filter(Boolean)
+                : typeof val === "string" && val.trim()
+                  ? val
+                        .split(",")
+                        .map(s => s.trim())
+                        .filter(Boolean)
+                  : [];
+            return (
+                <div
+                    style={{display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", minHeight: 28, padding: "2px 4px"}}
+                    onClick={e => e.stopPropagation()}
+                >
+                    {linkedIds.map(id => (
+                        <span
+                            key={id}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                fontSize: 11,
+                                fontWeight: 500,
+                                padding: "1px 6px",
+                                borderRadius: 4,
+                                background: "#f4f4f5",
+                                border: "1px solid #e4e4e7",
+                                color: "#09090b",
+                                maxWidth: "100%",
+                            }}
+                        >
+                            <Link2 size={10} color="#52525b" />
+                            <span style={{overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>
+                                {targetLabelById.get(id) ?? id}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const next = linkedIds.filter(x => x !== id);
+                                    handleUpdateCell(rec.id, col.id, next);
+                                }}
+                                style={{
+                                    border: "none",
+                                    background: "transparent",
+                                    padding: 0,
+                                    color: "#71717a",
+                                    cursor: "pointer",
+                                    display: "inline-flex",
+                                }}
+                                title={t("연결 해제", "Unlink")}
+                            >
+                                <X size={10} />
+                            </button>
+                        </span>
+                    ))}
+                    <div style={{position: "relative", display: "inline-flex", alignItems: "center"}}>
+                        <select
+                            value=""
+                            onChange={e => {
+                                const nextId = e.target.value;
+                                if (!nextId) return;
+                                const next = linkedIds.includes(nextId)
+                                    ? linkedIds.filter(x => x !== nextId)
+                                    : [...linkedIds, nextId];
+                                handleUpdateCell(rec.id, col.id, next);
+                            }}
+                            aria-label={t("연결 레코드 선택", "Link record")}
+                            style={{
+                                appearance: "none",
+                                WebkitAppearance: "none",
+                                height: 22,
+                                padding: "0 18px 0 7px",
+                                fontSize: 11,
+                                border: "1px dashed #d4d4d8",
+                                borderRadius: 4,
+                                background: "#ffffff",
+                                color: "#52525b",
+                                cursor: "pointer",
+                            }}
+                        >
+                            <option value="">{t("연결", "Link")}</option>
+                            {targets.map(item => (
+                                <option key={item.id} value={item.id}>
+                                    {linkedIds.includes(item.id) ? `✓ ${item.label}` : item.label}
+                                </option>
+                            ))}
+                        </select>
+                        <ChevronDown
+                            size={10}
+                            color="#71717a"
+                            style={{position: "absolute", right: 5, pointerEvents: "none"}}
+                        />
+                    </div>
+                </div>
+            );
+        }
+
+        if (col.type === "rollup") {
+            const computed = db.resolveRollupValue(rec, col);
+            const aggTag = col.rollupAgg === "sum" ? "Σ" : col.rollupAgg === "avg" ? "μ" : "#";
+            const display =
+                computed === null || computed === undefined
+                    ? "—"
+                    : typeof computed === "number"
+                      ? computed.toLocaleString("ko-KR")
+                      : String(computed);
+            return (
+                <div
+                    style={{display: "flex", alignItems: "center", justifyContent: "flex-end", height: 28, padding: "0 4px"}}
+                    onClick={e => e.stopPropagation()}
+                >
+                    <span
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            height: 22,
+                            padding: "0 8px",
+                            borderRadius: 4,
+                            background: "#fafafa",
+                            border: "1px solid #e4e4e7",
+                            color: computed === null ? "#a1a1aa" : "#09090b",
+                            fontFamily: MONO_FONT,
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            fontVariantNumeric: "tabular-nums",
+                        }}
+                        title={`Rollup (${col.rollupAgg ?? "count"})`}
+                    >
+                        <span style={{color: "#71717a", fontWeight: 500, fontSize: 10.5}}>{aggTag}</span>
+                        <span>{display}</span>
+                    </span>
+                </div>
+            );
+        }
+
         // Default text input
         return (
             <input
@@ -726,8 +1101,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                     flexShrink: 0,
                 }}
             >
-                {/* Left: 4 View Switch Tabs */}
-                <div style={{display: "flex", alignItems: "center", gap: 4}} role="tablist">
+                {/* Left: 4 View Switch Tabs + Custom Saved Views */}
+                <div style={{display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap"}} role="tablist">
                     {(
                         [
                             {id: "table", labelKo: "표", labelEn: "Table", Icon: Table2},
@@ -736,14 +1111,17 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             {id: "calendar", labelKo: "캘린더", labelEn: "Calendar", Icon: Calendar},
                         ] as const
                     ).map(({id, labelKo, labelEn, Icon}) => {
-                        const active = activeView === id;
+                        const active = activeView === id && !activeSavedViewId;
                         return (
                             <button
                                 key={id}
                                 type="button"
                                 role="tab"
                                 aria-selected={active}
-                                onClick={() => setActiveView(id)}
+                                onClick={() => {
+                                    setActiveSavedViewId(null);
+                                    setActiveView(id);
+                                }}
                                 style={{
                                     display: "inline-flex",
                                     alignItems: "center",
@@ -762,6 +1140,69 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 <Icon size={13} />
                                 <span>{locale === "en" ? labelEn : labelKo}</span>
                             </button>
+                        );
+                    })}
+                    {customViews.map(view => {
+                        const active = activeSavedViewId === view.id;
+                        return (
+                            <div
+                                key={view.id}
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    height: 30,
+                                    borderRadius: 6,
+                                    border: active ? "1px solid #09090b" : "1px solid #e4e4e7",
+                                    background: active ? "#09090b" : "#ffffff",
+                                    color: active ? "#ffffff" : "#27272a",
+                                    overflow: "hidden",
+                                }}
+                            >
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={active}
+                                    onClick={() => handleSelectSavedView(view)}
+                                    style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: 5,
+                                        height: "100%",
+                                        padding: "0 8px",
+                                        border: "none",
+                                        background: "transparent",
+                                        color: "inherit",
+                                        fontSize: 12,
+                                        fontWeight: active ? 600 : 500,
+                                        cursor: "pointer",
+                                    }}
+                                    title={`${view.name} (${view.type})`}
+                                >
+                                    <Bookmark size={11} />
+                                    <span>{view.name}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        handleDeleteSavedView(view.id);
+                                    }}
+                                    style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        height: "100%",
+                                        padding: "0 6px 0 2px",
+                                        border: "none",
+                                        background: "transparent",
+                                        color: active ? "#d4d4d8" : "#a1a1aa",
+                                        cursor: "pointer",
+                                    }}
+                                    title={t("저장된 뷰 삭제", "Delete saved view")}
+                                >
+                                    <X size={11} />
+                                </button>
+                            </div>
                         );
                     })}
                     <span
@@ -879,6 +1320,44 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             </button>
                         )}
                     </div>
+
+                    {/* Filter Toggle Button */}
+                    <button
+                        type="button"
+                        onClick={() => setFilterOpen(v => !v)}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            height: 28,
+                            padding: "0 10px",
+                            border: filterOpen || filters.length > 0 ? "1px solid #09090b" : "1px solid #e4e4e7",
+                            borderRadius: 6,
+                            background: filterOpen || filters.length > 0 ? "#f4f4f5" : "#ffffff",
+                            color: "#09090b",
+                            fontSize: 12,
+                            fontWeight: filterOpen || filters.length > 0 ? 600 : 500,
+                            cursor: "pointer",
+                        }}
+                    >
+                        <Filter size={12} />
+                        <span>{t("필터", "Filter")}</span>
+                        {filters.length > 0 && (
+                            <span
+                                style={{
+                                    fontSize: 10.5,
+                                    fontFamily: MONO_FONT,
+                                    padding: "0 5px",
+                                    borderRadius: 999,
+                                    background: "#09090b",
+                                    color: "#ffffff",
+                                    lineHeight: "16px",
+                                }}
+                            >
+                                {filters.length}
+                            </span>
+                        )}
+                    </button>
 
                     {/* CSV Download */}
                     <button
@@ -1009,6 +1488,132 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         }}
                                     />
                                 )}
+                                {newColType === "relation" && (
+                                    <div style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                        <span style={{fontSize: 11, color: "#71717a", fontWeight: 500}}>
+                                            {t("연결할 데이터베이스", "Target Database")}
+                                        </span>
+                                        <select
+                                            value={
+                                                newColRelationUnitId ||
+                                                workspaceDatabases.find(d => d.id !== unit.id)?.id ||
+                                                workspaceDatabases[0]?.id ||
+                                                ""
+                                            }
+                                            onChange={e => setNewColRelationUnitId(e.target.value)}
+                                            style={{
+                                                height: 30,
+                                                padding: "0 8px",
+                                                border: "1px solid #e4e4e7",
+                                                borderRadius: 6,
+                                                fontSize: 12,
+                                                background: "#ffffff",
+                                                color: "#09090b",
+                                            }}
+                                        >
+                                            {workspaceDatabases.map(d => (
+                                                <option key={d.id} value={d.id}>
+                                                    {d.title} ({d.id})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                )}
+                                {newColType === "rollup" && (
+                                    <div style={{display: "flex", flexDirection: "column", gap: 8}}>
+                                        {relationColumns.length === 0 ? (
+                                            <span style={{fontSize: 11.5, color: "#71717a"}}>
+                                                {t(
+                                                    "먼저 Relation 컬럼을 하나 이상 추가해 주세요.",
+                                                    "Add a Relation column first to configure a Rollup.",
+                                                )}
+                                            </span>
+                                        ) : (
+                                            <>
+                                                <div style={{display: "flex", flexDirection: "column", gap: 3}}>
+                                                    <span style={{fontSize: 11, color: "#71717a", fontWeight: 500}}>
+                                                        {t("기준 Relation 컬럼", "Relation Column")}
+                                                    </span>
+                                                    <select
+                                                        value={newColRollupRelColId || relationColumns[0]?.id || ""}
+                                                        onChange={e => {
+                                                            setNewColRollupRelColId(e.target.value);
+                                                            setNewColRollupTargetColId("");
+                                                        }}
+                                                        style={{
+                                                            height: 30,
+                                                            padding: "0 8px",
+                                                            border: "1px solid #e4e4e7",
+                                                            borderRadius: 6,
+                                                            fontSize: 12,
+                                                            background: "#ffffff",
+                                                            color: "#09090b",
+                                                        }}
+                                                    >
+                                                        {relationColumns.map(rc => (
+                                                            <option key={rc.id} value={rc.id}>
+                                                                {rc.name}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                                <div style={{display: "flex", flexDirection: "column", gap: 3}}>
+                                                    <span style={{fontSize: 11, color: "#71717a", fontWeight: 500}}>
+                                                        {t("집계 대상 컬럼", "Target Column")}
+                                                    </span>
+                                                    <select
+                                                        value={
+                                                            newColRollupTargetColId ||
+                                                            selectedRollupTargetCols.find(c => c.type === "number")?.id ||
+                                                            selectedRollupTargetCols[0]?.id ||
+                                                            ""
+                                                        }
+                                                        onChange={e => setNewColRollupTargetColId(e.target.value)}
+                                                        style={{
+                                                            height: 30,
+                                                            padding: "0 8px",
+                                                            border: "1px solid #e4e4e7",
+                                                            borderRadius: 6,
+                                                            fontSize: 12,
+                                                            background: "#ffffff",
+                                                            color: "#09090b",
+                                                        }}
+                                                    >
+                                                        {selectedRollupTargetCols.map(tc => (
+                                                            <option key={tc.id} value={tc.id}>
+                                                                {tc.name} ({tc.type})
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                                <div style={{display: "flex", flexDirection: "column", gap: 3}}>
+                                                    <span style={{fontSize: 11, color: "#71717a", fontWeight: 500}}>
+                                                        {t("집계 방식", "Aggregation")}
+                                                    </span>
+                                                    <select
+                                                        value={newColRollupAgg}
+                                                        onChange={e =>
+                                                            setNewColRollupAgg(e.target.value as "count" | "sum" | "avg")
+                                                        }
+                                                        style={{
+                                                            height: 30,
+                                                            padding: "0 8px",
+                                                            border: "1px solid #e4e4e7",
+                                                            borderRadius: 6,
+                                                            fontSize: 12,
+                                                            background: "#ffffff",
+                                                            color: "#09090b",
+                                                        }}
+                                                    >
+                                                        <option value="count">{t("건수 (count)", "Count")}</option>
+                                                        <option value="sum">{t("합계 (sum)", "Sum")}</option>
+                                                        <option value="avg">{t("평균 (avg)", "Average")}</option>
+                                                    </select>
+                                                </div>
+                                            </>
+                                        )}
+                                    </div>
+                                )}
                                 <button
                                     type="submit"
                                     style={{
@@ -1052,6 +1657,271 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                     </button>
                 </div>
             </div>
+
+            {/* Visual Filter Builder & Saved View Bar */}
+            {(filterOpen || filters.length > 0 || saveViewOpen) && (
+                <div
+                    style={{
+                        padding: "8px 18px",
+                        background: "#fafafa",
+                        borderBottom: "1px solid #e4e4e7",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        flexWrap: "wrap",
+                        flexShrink: 0,
+                    }}
+                >
+                    <div style={{display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
+                        {filters.map((f, idx) => {
+                            const col = spec.columns.find(c => c.id === f.colId);
+                            const opMeta = FILTER_OPS.find(o => o.op === f.op);
+                            return (
+                                <span
+                                    key={`${f.colId}-${f.op}-${idx}`}
+                                    style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: 5,
+                                        height: 24,
+                                        padding: "0 8px",
+                                        borderRadius: 999,
+                                        border: "1px solid #e4e4e7",
+                                        background: "#ffffff",
+                                        color: "#09090b",
+                                        fontSize: 11.5,
+                                    }}
+                                >
+                                    <span style={{fontWeight: 600}}>{col?.name ?? f.colId}</span>
+                                    <span style={{color: "#71717a", fontFamily: MONO_FONT, fontSize: 10.5}}>
+                                        {locale === "en" ? opMeta?.labelEn ?? f.op : opMeta?.labelKo ?? f.op}
+                                    </span>
+                                    <span style={{fontFamily: MONO_FONT}}>{String(f.value)}</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleRemoveFilter(idx)}
+                                        style={{
+                                            border: "none",
+                                            background: "transparent",
+                                            padding: 0,
+                                            cursor: "pointer",
+                                            color: "#71717a",
+                                            display: "inline-flex",
+                                        }}
+                                        title={t("필터 제거", "Remove filter")}
+                                    >
+                                        <X size={11} />
+                                    </button>
+                                </span>
+                            );
+                        })}
+
+                        {filterOpen && (
+                            <form
+                                onSubmit={handleAddFilter}
+                                style={{display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}
+                            >
+                                <div style={{position: "relative", display: "inline-flex", alignItems: "center"}}>
+                                    <select
+                                        value={draftFilterColId || spec.columns[0]?.id || ""}
+                                        onChange={e => setDraftFilterColId(e.target.value)}
+                                        aria-label={t("필터 컬럼", "Filter column")}
+                                        style={{
+                                            appearance: "none",
+                                            WebkitAppearance: "none",
+                                            height: 26,
+                                            padding: "0 22px 0 8px",
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 6,
+                                            background: "#ffffff",
+                                            color: "#09090b",
+                                            fontSize: 11.5,
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        {spec.columns.map(c => (
+                                            <option key={c.id} value={c.id}>
+                                                {c.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown
+                                        size={11}
+                                        color="#71717a"
+                                        style={{position: "absolute", right: 6, pointerEvents: "none"}}
+                                    />
+                                </div>
+                                <div style={{position: "relative", display: "inline-flex", alignItems: "center"}}>
+                                    <select
+                                        value={draftFilterOp}
+                                        onChange={e => setDraftFilterOp(e.target.value as FilterOp)}
+                                        aria-label={t("필터 연산자", "Filter operator")}
+                                        style={{
+                                            appearance: "none",
+                                            WebkitAppearance: "none",
+                                            height: 26,
+                                            padding: "0 22px 0 8px",
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 6,
+                                            background: "#ffffff",
+                                            color: "#09090b",
+                                            fontSize: 11.5,
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        {FILTER_OPS.map(o => (
+                                            <option key={o.op} value={o.op}>
+                                                {locale === "en" ? o.labelEn : o.labelKo}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <ChevronDown
+                                        size={11}
+                                        color="#71717a"
+                                        style={{position: "absolute", right: 6, pointerEvents: "none"}}
+                                    />
+                                </div>
+                                <input
+                                    type="text"
+                                    value={draftFilterVal}
+                                    onChange={e => setDraftFilterVal(e.target.value)}
+                                    placeholder={t("비교 값...", "Value...")}
+                                    style={{
+                                        height: 26,
+                                        width: 120,
+                                        padding: "0 8px",
+                                        border: "1px solid #e4e4e7",
+                                        borderRadius: 6,
+                                        background: "#ffffff",
+                                        color: "#09090b",
+                                        fontSize: 11.5,
+                                        outline: "none",
+                                    }}
+                                />
+                                <button
+                                    type="submit"
+                                    style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: 4,
+                                        height: 26,
+                                        padding: "0 9px",
+                                        border: "1px solid #e4e4e7",
+                                        borderRadius: 6,
+                                        background: "#ffffff",
+                                        color: "#09090b",
+                                        fontSize: 11.5,
+                                        fontWeight: 600,
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    <Plus size={11} />
+                                    <span>{t("필터 추가", "Add Filter")}</span>
+                                </button>
+                                {filters.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setFilters([])}
+                                        style={{
+                                            height: 26,
+                                            padding: "0 8px",
+                                            border: "none",
+                                            background: "transparent",
+                                            color: "#71717a",
+                                            fontSize: 11.5,
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        {t("초기화", "Clear")}
+                                    </button>
+                                )}
+                            </form>
+                        )}
+                    </div>
+
+                    {/* Save Current View Controls */}
+                    <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                        {saveViewOpen ? (
+                            <form
+                                onSubmit={handleSaveCurrentView}
+                                style={{display: "inline-flex", alignItems: "center", gap: 6}}
+                            >
+                                <input
+                                    type="text"
+                                    autoFocus
+                                    value={newViewName}
+                                    onChange={e => setNewViewName(e.target.value)}
+                                    placeholder={t("뷰 이름 (예: 진행 중 과제)", "View name...")}
+                                    style={{
+                                        height: 26,
+                                        width: 150,
+                                        padding: "0 8px",
+                                        border: "1px solid #09090b",
+                                        borderRadius: 6,
+                                        background: "#ffffff",
+                                        color: "#09090b",
+                                        fontSize: 11.5,
+                                        outline: "none",
+                                    }}
+                                />
+                                <button
+                                    type="submit"
+                                    style={{
+                                        height: 26,
+                                        padding: "0 10px",
+                                        border: "1px solid #09090b",
+                                        borderRadius: 6,
+                                        background: "#09090b",
+                                        color: "#ffffff",
+                                        fontSize: 11.5,
+                                        fontWeight: 600,
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    {t("저장", "Save")}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setSaveViewOpen(false)}
+                                    style={{
+                                        border: "none",
+                                        background: "transparent",
+                                        color: "#71717a",
+                                        cursor: "pointer",
+                                        padding: 2,
+                                        display: "inline-flex",
+                                    }}
+                                >
+                                    <X size={13} />
+                                </button>
+                            </form>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={() => setSaveViewOpen(true)}
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 5,
+                                    height: 26,
+                                    padding: "0 9px",
+                                    border: "1px solid #e4e4e7",
+                                    borderRadius: 6,
+                                    background: "#ffffff",
+                                    color: "#09090b",
+                                    fontSize: 11.5,
+                                    fontWeight: 600,
+                                    cursor: "pointer",
+                                }}
+                            >
+                                <Bookmark size={11} />
+                                <span>{t("현재 뷰 저장", "Save View")}</span>
+                            </button>
+                        )}
+                    </div>
+                </div>
+            )}
 
             {/* Main Viewport + Optional Side Drawer */}
             <div style={{flex: 1, minHeight: 0, display: "flex", overflow: "hidden", background: "#ffffff"}}>
@@ -1321,6 +2191,113 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         );
                                     })}
                                 </tbody>
+                                <tfoot>
+                                    <tr style={{background: "#fafafa", borderTop: "1px solid #e4e4e7"}}>
+                                        <td
+                                            style={{
+                                                padding: "6px 6px",
+                                                textAlign: "center",
+                                                color: "#71717a",
+                                                borderRight: "1px solid #e4e4e7",
+                                            }}
+                                            title={t("컬럼 요약", "Column Summary")}
+                                        >
+                                            <Sigma size={12} />
+                                        </td>
+                                        {spec.columns.map(col => {
+                                            const mode = summaryModes[col.id] ?? defaultSummaryMetric(col);
+                                            const stat = columnSummaries[col.id];
+                                            let formatted = "—";
+                                            if (stat && mode === "count") {
+                                                formatted =
+                                                    col.id === titleCol?.id
+                                                        ? t(`${stat.count}건`, `${stat.count}`)
+                                                        : t(`${stat.nonEmpty}건`, `${stat.nonEmpty}`);
+                                            } else if (stat && mode === "sum") {
+                                                formatted = stat.sum !== null ? stat.sum.toLocaleString("ko-KR") : "—";
+                                            } else if (stat && mode === "avg") {
+                                                formatted = stat.avg !== null ? stat.avg.toLocaleString("ko-KR") : "—";
+                                            } else if (stat && mode === "donePct") {
+                                                const pct = col.type === "checkbox" ? stat.checkedPct : stat.donePct;
+                                                formatted = pct !== null ? `${pct}%` : "—";
+                                            }
+
+                                            const isNumericCol =
+                                                col.type === "number" || col.type === "rating" || col.type === "rollup";
+                                            const isStatusCol = col.type === "select" || col.type === "checkbox";
+
+                                            return (
+                                                <td
+                                                    key={col.id}
+                                                    style={{
+                                                        padding: "6px 8px",
+                                                        borderRight: "1px solid #e4e4e7",
+                                                        verticalAlign: "middle",
+                                                    }}
+                                                >
+                                                    <div
+                                                        style={{
+                                                            display: "flex",
+                                                            alignItems: "center",
+                                                            justifyContent: "space-between",
+                                                            gap: 6,
+                                                        }}
+                                                    >
+                                                        <div style={{position: "relative", display: "inline-flex", alignItems: "center"}}>
+                                                            <select
+                                                                value={mode}
+                                                                onChange={e =>
+                                                                    setSummaryModes(prev => ({
+                                                                        ...prev,
+                                                                        [col.id]: e.target.value as SummaryMetric,
+                                                                    }))
+                                                                }
+                                                                aria-label={t(`${col.name} 요약 지표`, `${col.name} summary metric`)}
+                                                                style={{
+                                                                    appearance: "none",
+                                                                    WebkitAppearance: "none",
+                                                                    height: 20,
+                                                                    padding: "0 16px 0 4px",
+                                                                    border: "1px solid transparent",
+                                                                    borderRadius: 4,
+                                                                    background: "transparent",
+                                                                    color: "#71717a",
+                                                                    fontSize: 10.5,
+                                                                    fontWeight: 500,
+                                                                    cursor: "pointer",
+                                                                }}
+                                                            >
+                                                                <option value="none">{t("요약", "None")}</option>
+                                                                <option value="count">{t("건수", "Count")}</option>
+                                                                {isNumericCol && <option value="sum">{t("합계", "Sum")}</option>}
+                                                                {isNumericCol && <option value="avg">{t("평균", "Avg")}</option>}
+                                                                {isStatusCol && <option value="donePct">{t("완료율", "Done %")}</option>}
+                                                            </select>
+                                                            <ChevronDown
+                                                                size={10}
+                                                                color="#a1a1aa"
+                                                                style={{position: "absolute", right: 3, pointerEvents: "none"}}
+                                                            />
+                                                        </div>
+                                                        <span
+                                                            style={{
+                                                                fontFamily: MONO_FONT,
+                                                                fontSize: 11.5,
+                                                                fontWeight: mode === "none" ? 400 : 600,
+                                                                fontVariantNumeric: "tabular-nums",
+                                                                color: mode === "none" ? "#a1a1aa" : "#09090b",
+                                                                whiteSpace: "nowrap",
+                                                            }}
+                                                        >
+                                                            {mode === "none" ? "—" : formatted}
+                                                        </span>
+                                                    </div>
+                                                </td>
+                                            );
+                                        })}
+                                        <td style={{padding: "6px 6px"}} />
+                                    </tr>
+                                </tfoot>
                             </table>
 
                             <button
@@ -1360,17 +2337,38 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             {kanbanLanes.map(lane => {
                                 const pill = statusPillStyle(lane.stage);
                                 const isKnownStage = selectCol?.options?.includes(lane.stage) ?? false;
+                                const isDropTarget = dragOverLane === lane.stage && Boolean(draggingRecordId);
                                 return (
                                     <div
                                         key={lane.stage}
+                                        onDragOver={e => {
+                                            if (!selectCol) return;
+                                            e.preventDefault();
+                                            e.dataTransfer.dropEffect = "move";
+                                            if (dragOverLane !== lane.stage) setDragOverLane(lane.stage);
+                                        }}
+                                        onDragLeave={e => {
+                                            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                                                setDragOverLane(prev => (prev === lane.stage ? null : prev));
+                                            }
+                                        }}
+                                        onDrop={e => {
+                                            e.preventDefault();
+                                            const recId = e.dataTransfer.getData("text/plain") || draggingRecordId;
+                                            setDragOverLane(null);
+                                            setDraggingRecordId(null);
+                                            if (!recId || !selectCol) return;
+                                            handleUpdateCell(recId, selectCol.id, lane.isUnassigned ? "" : lane.stage);
+                                        }}
                                         style={{
-                                            background: "#fafafa",
-                                            border: "1px solid #e4e4e7",
+                                            background: isDropTarget ? "#f4f4f5" : "#fafafa",
+                                            border: isDropTarget ? "1.5px dashed #09090b" : "1px solid #e4e4e7",
                                             borderRadius: 10,
                                             padding: 10,
                                             display: "flex",
                                             flexDirection: "column",
                                             gap: 8,
+                                            transition: "border-color 0.12s ease, background-color 0.12s ease",
                                         }}
                                     >
                                         <div
@@ -1441,16 +2439,28 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             const score = ratingCol ? Number(rec.values[ratingCol.id] ?? 0) : 0;
                                             const budget = numberCol ? rec.values[numberCol.id] : undefined;
                                             const selected = rec.id === selectedRecordId;
+                                            const isDragging = draggingRecordId === rec.id;
                                             return (
                                                 <div
                                                     key={rec.id}
+                                                    draggable={Boolean(selectCol)}
+                                                    onDragStart={e => {
+                                                        e.dataTransfer.setData("text/plain", rec.id);
+                                                        e.dataTransfer.effectAllowed = "move";
+                                                        setDraggingRecordId(rec.id);
+                                                    }}
+                                                    onDragEnd={() => {
+                                                        setDraggingRecordId(null);
+                                                        setDragOverLane(null);
+                                                    }}
                                                     onClick={() => setSelectedRecordId(rec.id)}
                                                     style={{
                                                         padding: 10,
                                                         borderRadius: 6,
                                                         border: selected ? "1px solid #09090b" : "1px solid #e4e4e7",
                                                         background: selected ? "#fafafa" : "#ffffff",
-                                                        cursor: "pointer",
+                                                        opacity: isDragging ? 0.45 : 1,
+                                                        cursor: selectCol ? "grab" : "pointer",
                                                         display: "flex",
                                                         flexDirection: "column",
                                                         gap: 8,
@@ -1633,8 +2643,16 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 const status = selectCol ? String(rec.values[selectCol.id] ?? "") : "";
                                 const sDate = startDateCol ? parseIsoDate(rec.values[startDateCol.id]) : null;
                                 const eDate = endDateCol ? parseIsoDate(rec.values[endDateCol.id]) : null;
-                                const effectiveStart = sDate ?? eDate;
-                                const effectiveEnd = eDate ?? sDate;
+                                const baseStart = sDate ?? eDate;
+                                const baseEnd = eDate ?? sDate;
+                                const isDraggingThis = timelineDrag?.recordId === rec.id;
+                                let effectiveStart = baseStart;
+                                let effectiveEnd = baseEnd;
+                                if (isDraggingThis && timelineDrag) {
+                                    const preview = computeTimelineDraggedDates(timelineDrag);
+                                    effectiveStart = parseIsoDate(preview.startIso) ?? baseStart;
+                                    effectiveEnd = parseIsoDate(preview.endIso) ?? baseEnd;
+                                }
                                 const selected = rec.id === selectedRecordId;
 
                                 let leftPct = 0;
@@ -1647,6 +2665,28 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     leftPct = (startIdx / timelineRange.totalDays) * 100;
                                     widthPct = Math.max(4, Math.min(100 - leftPct, (spanDays / timelineRange.totalDays) * 100));
                                 }
+
+                                const startBarDrag = (
+                                    e: React.PointerEvent<HTMLDivElement>,
+                                    mode: "move" | "resize-start" | "resize-end",
+                                ) => {
+                                    if (!baseStart || !baseEnd || !startDateCol) return;
+                                    e.stopPropagation();
+                                    e.preventDefault();
+                                    const trackEl = e.currentTarget.closest("[data-timeline-track='1']");
+                                    const trackWidth = trackEl ? trackEl.getBoundingClientRect().width : 480;
+                                    const lo = baseStart <= baseEnd ? baseStart : baseEnd;
+                                    const hi = baseStart <= baseEnd ? baseEnd : baseStart;
+                                    setTimelineDrag({
+                                        recordId: rec.id,
+                                        mode,
+                                        startX: e.clientX,
+                                        trackWidth,
+                                        origStartIso: formatIsoDate(lo),
+                                        origEndIso: formatIsoDate(hi),
+                                        deltaDays: 0,
+                                    });
+                                };
 
                                 return (
                                     <div
@@ -1688,7 +2728,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             </div>
                                         </div>
 
-                                        <div style={{position: "relative", height: 34, margin: "0 8px"}}>
+                                        <div data-timeline-track="1" style={{position: "relative", height: 34, margin: "0 8px", userSelect: "none"}}>
                                             {/* Subtle vertical reference gridlines */}
                                             {[20, 40, 60, 80].map(pct => (
                                                 <div
@@ -1706,6 +2746,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             ))}
                                             {effectiveStart && effectiveEnd ? (
                                                 <div
+                                                    onPointerDown={e => startBarDrag(e, "move")}
+                                                    onClick={e => e.stopPropagation()}
                                                     style={{
                                                         position: "absolute",
                                                         top: 5,
@@ -1717,17 +2759,72 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         color: "#ffffff",
                                                         fontSize: 11,
                                                         fontWeight: 550,
-                                                        padding: "0 9px",
+                                                        padding: "0 12px",
                                                         display: "flex",
                                                         alignItems: "center",
                                                         overflow: "hidden",
                                                         whiteSpace: "nowrap",
                                                         textOverflow: "ellipsis",
                                                         boxSizing: "border-box",
+                                                        cursor: isDraggingThis ? "grabbing" : "grab",
+                                                        boxShadow: isDraggingThis ? "0 0 0 2px #09090b" : "none",
+                                                        touchAction: "none",
                                                     }}
-                                                    title={`${title} (${formatIsoDate(effectiveStart)} ~ ${formatIsoDate(effectiveEnd)})`}
+                                                    title={`${title} (${formatIsoDate(effectiveStart)} ~ ${formatIsoDate(effectiveEnd)}) — ${t("드래그하여 일정 이동 또는 양 끝 크기 조절", "Drag bar to shift dates or drag handles to resize")}`}
                                                 >
-                                                    {title}
+                                                    {/* Left resize handle (adjust start date) */}
+                                                    <div
+                                                        onPointerDown={e => startBarDrag(e, "resize-start")}
+                                                        title={t("시작일 조절", "Adjust start date")}
+                                                        style={{
+                                                            position: "absolute",
+                                                            left: 0,
+                                                            top: 0,
+                                                            bottom: 0,
+                                                            width: 8,
+                                                            cursor: "ew-resize",
+                                                            display: "flex",
+                                                            alignItems: "center",
+                                                            justifyContent: "center",
+                                                        }}
+                                                    >
+                                                        <span
+                                                            style={{
+                                                                width: 2,
+                                                                height: 10,
+                                                                borderRadius: 1,
+                                                                background: "rgba(255,255,255,0.55)",
+                                                            }}
+                                                        />
+                                                    </div>
+                                                    <span style={{overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>
+                                                        {title}
+                                                    </span>
+                                                    {/* Right resize handle (adjust end date) */}
+                                                    <div
+                                                        onPointerDown={e => startBarDrag(e, "resize-end")}
+                                                        title={t("마감일 조절", "Adjust end date")}
+                                                        style={{
+                                                            position: "absolute",
+                                                            right: 0,
+                                                            top: 0,
+                                                            bottom: 0,
+                                                            width: 8,
+                                                            cursor: "ew-resize",
+                                                            display: "flex",
+                                                            alignItems: "center",
+                                                            justifyContent: "center",
+                                                        }}
+                                                    >
+                                                        <span
+                                                            style={{
+                                                                width: 2,
+                                                                height: 10,
+                                                                borderRadius: 1,
+                                                                background: "rgba(255,255,255,0.55)",
+                                                            }}
+                                                        />
+                                                    </div>
                                                 </div>
                                             ) : (
                                                 <span style={{fontSize: 11, color: "#a1a1aa", lineHeight: "34px"}}>

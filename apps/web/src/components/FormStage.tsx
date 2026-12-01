@@ -7,6 +7,7 @@ import {
     Check,
     CheckCircle2,
     Copy,
+    Database,
     Download,
     Eye,
     FileSpreadsheet,
@@ -27,6 +28,7 @@ interface FormStageProps {
     workspace: Workspace;
     unit: DocUnit;
     onOpenSheet: (sheetUnitId: string) => void;
+    onOpenDatabase?: (dbUnitId: string) => void;
     onMutated: () => void;
 }
 
@@ -50,7 +52,7 @@ const CONDITION_OPS: Array<{op: FormConditionOp; labelKo: string; labelEn: strin
     {op: "contains", labelKo: "포함", labelEn: "contains"},
 ];
 
-export default function FormStage({workspace, unit, onOpenSheet, onMutated}: FormStageProps) {
+export default function FormStage({workspace, unit, onOpenSheet, onOpenDatabase, onMutated}: FormStageProps) {
     const {locale, t} = useLocale();
     const initialFillMode =
         typeof window !== "undefined" && new URLSearchParams(window.location.search).get("mode") === "fill";
@@ -61,13 +63,44 @@ export default function FormStage({workspace, unit, onOpenSheet, onMutated}: For
     const [submitErr, setSubmitErr] = useState("");
     const [copiedLink, setCopiedLink] = useState(false);
     const [openLogicIds, setOpenLogicIds] = useState<Record<string, boolean>>({});
-    const [lastSubmit, setLastSubmit] = useState<{rowIndex: number; targetSheetId: string; syncedBindings: number} | null>(null);
+    const [lastSubmit, setLastSubmit] = useState<{
+        rowIndex: number;
+        targetSheetId: string;
+        targetDatabaseId?: string;
+        recordId?: string;
+        syncedBindings: number;
+    } | null>(null);
 
     const form = useMemo(() => createOffice(workspace).form(unit.id), [workspace, unit.id, rev]);
     const spec = useMemo(() => form.getSpec(), [form, rev]);
     const responses = useMemo(() => form.listResponses(), [form, rev]);
     const summary = useMemo(() => form.getSummary(), [form, rev]);
     const sheetUnits = useMemo(() => workspace.listUnits().filter(u => u.kind === "sheet"), [workspace, rev]);
+    const dbUnits = useMemo(() => workspace.listUnits().filter(u => u.kind === "database"), [workspace, rev]);
+    const isTargetDb = form.getTargetKind() === "database";
+
+    const handleOpenTarget = (targetId: string) => {
+        const meta = workspace.getUnitMeta(targetId);
+        const targetIsDb = meta ? meta.kind === "database" : targetId.startsWith("db-");
+        if (targetIsDb) {
+            form.ensureTargetDatabase();
+            if (onOpenDatabase) {
+                onOpenDatabase(targetId);
+            } else if (typeof window !== "undefined") {
+                const base = (
+                    (import.meta as unknown as {env?: {BASE_URL?: string}}).env?.BASE_URL ?? "/"
+                ).replace(/\/+$/, "");
+                const nextPath = `${base}/database/${encodeURIComponent(targetId)}`;
+                window.history.pushState({}, "", nextPath);
+                window.dispatchEvent(new PopStateEvent("popstate"));
+            } else {
+                onOpenSheet(targetId);
+            }
+            return;
+        }
+        form.ensureTargetSheet();
+        onOpenSheet(targetId);
+    };
 
     useEffect(() => {
         if (standaloneFill) setMode("preview");
@@ -86,7 +119,11 @@ export default function FormStage({workspace, unit, onOpenSheet, onMutated}: For
             required: false,
             options: type === "select" ? [t("옵션 A", "Option A"), t("옵션 B", "Option B"), t("옵션 C", "Option C")] : undefined,
         });
-        form.ensureTargetSheet();
+        if (isTargetDb) {
+            form.ensureTargetDatabase();
+        } else {
+            form.ensureTargetSheet();
+        }
         refresh();
     };
 
@@ -185,24 +222,51 @@ export default function FormStage({workspace, unit, onOpenSheet, onMutated}: For
                             </span>
                         )}
                         <label className="form-target-sheet-select">
-                            <FileSpreadsheet size={13} color="#52525b" />
-                            <span>{t("적재 시트:", "Target Sheet:")}</span>
+                            {isTargetDb ? <Database size={13} color="#52525b" /> : <FileSpreadsheet size={13} color="#52525b" />}
+                            <span>{t("적재 대상:", "Target:")}</span>
                             <select
                                 value={spec.targetSheetId}
                                 onChange={e => {
-                                    form.setSpec({targetSheetId: e.target.value});
-                                    form.ensureTargetSheet();
+                                    const nextId = e.target.value;
+                                    const nextIsDb =
+                                        dbUnits.some(d => d.id === nextId) ||
+                                        workspace.getUnitMeta(nextId)?.kind === "database" ||
+                                        nextId.startsWith("db-");
+                                    form.setSpec(
+                                        nextIsDb
+                                            ? {targetDatabaseId: nextId, targetSheetId: nextId}
+                                            : {targetSheetId: nextId, targetDatabaseId: ""},
+                                    );
+                                    if (nextIsDb) {
+                                        form.ensureTargetDatabase();
+                                    } else {
+                                        form.ensureTargetSheet();
+                                    }
                                     refresh();
                                 }}
                             >
-                                {!sheetUnits.some(s => s.id === spec.targetSheetId) && (
-                                    <option value={spec.targetSheetId}>{spec.targetSheetId}</option>
+                                {!sheetUnits.some(s => s.id === spec.targetSheetId) &&
+                                    !dbUnits.some(d => d.id === spec.targetSheetId) && (
+                                        <option value={spec.targetSheetId}>{spec.targetSheetId}</option>
+                                    )}
+                                {sheetUnits.length > 0 && (
+                                    <optgroup label="Sheets">
+                                        {sheetUnits.map(s => (
+                                            <option key={s.id} value={s.id}>
+                                                {s.title} ({s.id})
+                                            </option>
+                                        ))}
+                                    </optgroup>
                                 )}
-                                {sheetUnits.map(s => (
-                                    <option key={s.id} value={s.id}>
-                                        {s.title} ({s.id})
-                                    </option>
-                                ))}
+                                {dbUnits.length > 0 && (
+                                    <optgroup label="Databases">
+                                        {dbUnits.map(d => (
+                                            <option key={d.id} value={d.id}>
+                                                {d.title} ({d.id})
+                                            </option>
+                                        ))}
+                                    </optgroup>
+                                )}
                             </select>
                         </label>
                         <button
@@ -226,12 +290,9 @@ export default function FormStage({workspace, unit, onOpenSheet, onMutated}: For
                         <button
                             type="button"
                             className="form-open-sheet-btn"
-                            onClick={() => {
-                                form.ensureTargetSheet();
-                                onOpenSheet(spec.targetSheetId);
-                            }}
+                            onClick={() => handleOpenTarget(spec.targetSheetId)}
                         >
-                            <span>{t("시트 열기", "Open Sheet")}</span>
+                            <span>{isTargetDb ? t("DB 열기", "Open DB") : t("시트 열기", "Open Sheet")}</span>
                             <ArrowUpRight size={13} />
                         </button>
                     </div>
@@ -571,10 +632,15 @@ export default function FormStage({workspace, unit, onOpenSheet, onMutated}: For
                                     <CheckCircle2 size={16} color="#059669" />
                                     <div style={{flex: 1}}>
                                         <strong>
-                                            {t(
-                                                `응답이 ${lastSubmit.targetSheetId} 시트의 ${lastSubmit.rowIndex + 1}행에 저장되었습니다.`,
-                                                `Saved response to row ${lastSubmit.rowIndex + 1} of ${lastSubmit.targetSheetId}.`,
-                                            )}
+                                            {lastSubmit.targetDatabaseId
+                                                ? t(
+                                                      `응답이 ${lastSubmit.targetDatabaseId} 데이터베이스의 새 레코드(${lastSubmit.rowIndex}번째)로 저장되었습니다.`,
+                                                      `Saved response as record #${lastSubmit.rowIndex} in database ${lastSubmit.targetDatabaseId}.`,
+                                                  )
+                                                : t(
+                                                      `응답이 ${lastSubmit.targetSheetId} 시트의 ${lastSubmit.rowIndex + 1}행에 저장되었습니다.`,
+                                                      `Saved response to row ${lastSubmit.rowIndex + 1} of ${lastSubmit.targetSheetId}.`,
+                                                  )}
                                         </strong>
                                         {lastSubmit.syncedBindings > 0 && (
                                             <span>
@@ -589,9 +655,10 @@ export default function FormStage({workspace, unit, onOpenSheet, onMutated}: For
                                         <button
                                             type="button"
                                             className="form-open-sheet-btn"
-                                            onClick={() => onOpenSheet(lastSubmit.targetSheetId)}
+                                            onClick={() => handleOpenTarget(lastSubmit.targetDatabaseId || lastSubmit.targetSheetId)}
                                         >
-                                            {t("시트 확인", "View Sheet")} <ArrowUpRight size={12} />
+                                            {lastSubmit.targetDatabaseId ? t("DB 확인", "View DB") : t("시트 확인", "View Sheet")}{" "}
+                                            <ArrowUpRight size={12} />
                                         </button>
                                     )}
                                 </div>
@@ -707,7 +774,15 @@ export default function FormStage({workspace, unit, onOpenSheet, onMutated}: For
 
                             <div className="form-live-footer">
                                 <span className="form-meta-label">
-                                    {t(`제출 시 ${spec.targetSheetId} 시트에 자동 추가됩니다.`, `Appends directly to sheet: ${spec.targetSheetId}`)}
+                                    {isTargetDb
+                                        ? t(
+                                              `제출 시 ${spec.targetSheetId} 데이터베이스에 레코드로 자동 추가됩니다.`,
+                                              `Appends directly to database: ${spec.targetSheetId}`,
+                                          )
+                                        : t(
+                                              `제출 시 ${spec.targetSheetId} 시트에 자동 추가됩니다.`,
+                                              `Appends directly to sheet: ${spec.targetSheetId}`,
+                                          )}
                                 </span>
                                 <button type="submit" className="site-btn-primary" style={{display: "inline-flex", alignItems: "center", gap: 6}}>
                                     <Send size={13} />
@@ -802,9 +877,12 @@ export default function FormStage({workspace, unit, onOpenSheet, onMutated}: For
                                         <button
                                             type="button"
                                             className="form-open-sheet-btn"
-                                            onClick={() => onOpenSheet(spec.targetSheetId)}
+                                            onClick={() => handleOpenTarget(spec.targetSheetId)}
                                         >
-                                            {t("Sheets에서 수식·칸반 분석", "Analyze in Sheets")} <ArrowUpRight size={12} />
+                                            {isTargetDb
+                                                ? t("Database에서 표·칸반 분석", "Analyze in Database")
+                                                : t("Sheets에서 수식·칸반 분석", "Analyze in Sheets")}{" "}
+                                            <ArrowUpRight size={12} />
                                         </button>
                                     </div>
                                 </div>

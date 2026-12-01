@@ -96,3 +96,11 @@ export {exportWorkspaceSnapshot, importWorkspaceSnapshot} from "./snapshot.js";
 export type {ImportWorkspaceSnapshotResult, WorkspaceCheckpoint} from "./snapshot.js";
 export {OfficeWorktree, WorktreeConflictError, createOfficeWorktree} from "./worktree.js";
 export type {WorktreeConflict, WorktreeDiffReport, WorktreeMergeOptions, WorktreeUnitDiff} from "./worktree.js";
+export {WorkspaceAutomationEngine, getAutomationEngine} from "./automations.js";
+export type {
+    AutomationAction,
+    AutomationCondition,
+    AutomationRule,
+    AutomationRunLog,
+    AutomationTriggerKind,
+} from "./automations.js";

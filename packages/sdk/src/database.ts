@@ -10,7 +10,11 @@ export type DatabaseColumnType =
     | "checkbox"
     | "person"
     | "url"
-    | "rating";
+    | "rating"
+    | "relation"
+    | "rollup";
+
+export type DatabaseRollupAgg = "count" | "sum" | "avg";
 
 export type DatabaseViewType = "table" | "kanban" | "timeline" | "calendar" | "gallery";
 
@@ -21,6 +25,21 @@ export interface DatabaseColumn {
     options?: string[];
     width?: number;
     required?: boolean;
+    relationUnitId?: string;
+    rollupRelationColId?: string;
+    rollupTargetColId?: string;
+    rollupAgg?: DatabaseRollupAgg;
+}
+
+export interface DatabaseColumnSummary {
+    colId: string;
+    type: DatabaseColumnType;
+    count: number;
+    nonEmpty: number;
+    sum: number | null;
+    avg: number | null;
+    checkedPct: number | null;
+    donePct: number | null;
 }
 
 export interface DatabaseWhereClause {
@@ -86,7 +105,30 @@ const VALID_COLUMN_TYPES = new Set<DatabaseColumnType>([
     "person",
     "url",
     "rating",
+    "relation",
+    "rollup",
 ]);
+
+const SCHEMA_COLUMN_TYPES = new Set<string>([
+    "text",
+    "number",
+    "select",
+    "multi_select",
+    "date",
+    "checkbox",
+    "person",
+    "url",
+    "rating",
+]);
+
+const VALID_ROLLUP_AGGS = new Set<DatabaseRollupAgg>(["count", "sum", "avg"]);
+
+function normalizeRollupAgg(raw: unknown): DatabaseRollupAgg {
+    if (typeof raw === "string" && VALID_ROLLUP_AGGS.has(raw as DatabaseRollupAgg)) {
+        return raw as DatabaseRollupAgg;
+    }
+    return "count";
+}
 
 const VALID_VIEW_TYPES = new Set<DatabaseViewType>(["table", "kanban", "timeline", "calendar", "gallery"]);
 
@@ -178,19 +220,38 @@ function headerToNode(title: string, description: string, icon: string): NodeJSO
 
 function columnToNode(col: DatabaseColumn): NodeJSON {
     const type = normalizeColumnType(col.type);
-    const options =
-        type === "select" || type === "multi_select"
-            ? col.options && col.options.length > 0
-                ? col.options
-                : ["옵션 1", "옵션 2"]
-            : col.options ?? [];
+    const schemaColType = SCHEMA_COLUMN_TYPES.has(type) ? type : "text";
+
+    let optionsJson: string;
+    if (type === "relation") {
+        optionsJson = JSON.stringify({
+            __colType: "relation",
+            relationUnitId: col.relationUnitId ?? "",
+        });
+    } else if (type === "rollup") {
+        optionsJson = JSON.stringify({
+            __colType: "rollup",
+            rollupRelationColId: col.rollupRelationColId ?? "",
+            rollupTargetColId: col.rollupTargetColId ?? "",
+            rollupAgg: normalizeRollupAgg(col.rollupAgg),
+        });
+    } else {
+        const options =
+            type === "select" || type === "multi_select"
+                ? col.options && col.options.length > 0
+                    ? col.options
+                    : ["옵션 1", "옵션 2"]
+                : col.options ?? [];
+        optionsJson = JSON.stringify(options);
+    }
+
     return {
         type: "db-column",
         attrs: {
             colId: col.id,
             name: col.name,
-            colType: type,
-            optionsJson: JSON.stringify(options),
+            colType: schemaColType,
+            optionsJson,
             width: clampWidth(col.width),
             required: Boolean(col.required),
         },
@@ -228,21 +289,63 @@ function recordToNode(record: DatabaseRecord): NodeJSON {
 
 function parseColumnNode(node: NodeJSON, idx: number): DatabaseColumn {
     const a = (node.attrs ?? {}) as Record<string, unknown>;
+    const rawParsed = safeParseJson<unknown>(a.optionsJson, []);
+    const baseId = typeof a.colId === "string" && a.colId ? a.colId : `col-${idx + 1}`;
+    const baseName = typeof a.name === "string" && a.name ? a.name : `컬럼 ${idx + 1}`;
+    const width = clampWidth(typeof a.width === "number" ? a.width : Number(a.width));
+    const required = a.required === true;
+
+    if (rawParsed && typeof rawParsed === "object" && !Array.isArray(rawParsed)) {
+        const cfg = rawParsed as Record<string, unknown>;
+        const extType = cfg.__colType ?? cfg.colType ?? a.colType;
+        if (extType === "relation") {
+            const relationUnitId = typeof cfg.relationUnitId === "string" && cfg.relationUnitId.trim() ? cfg.relationUnitId.trim() : undefined;
+            return {
+                id: baseId,
+                name: baseName,
+                type: "relation",
+                ...(relationUnitId ? {relationUnitId} : {}),
+                width,
+                required,
+            };
+        }
+        if (extType === "rollup") {
+            const rollupRelationColId =
+                typeof cfg.rollupRelationColId === "string" && cfg.rollupRelationColId.trim()
+                    ? cfg.rollupRelationColId.trim()
+                    : undefined;
+            const rollupTargetColId =
+                typeof cfg.rollupTargetColId === "string" && cfg.rollupTargetColId.trim()
+                    ? cfg.rollupTargetColId.trim()
+                    : undefined;
+            return {
+                id: baseId,
+                name: baseName,
+                type: "rollup",
+                ...(rollupRelationColId ? {rollupRelationColId} : {}),
+                ...(rollupTargetColId ? {rollupTargetColId} : {}),
+                rollupAgg: normalizeRollupAgg(cfg.rollupAgg),
+                width,
+                required,
+            };
+        }
+    }
+
     const type = normalizeColumnType(a.colType);
-    const parsedOptions = safeParseJson<unknown[]>(a.optionsJson, []);
+    const parsedOptions = Array.isArray(rawParsed) ? rawParsed : [];
     const options =
-        Array.isArray(parsedOptions) && parsedOptions.length > 0
+        parsedOptions.length > 0
             ? parsedOptions.map(String)
             : type === "select" || type === "multi_select"
               ? ["옵션 1", "옵션 2"]
               : undefined;
     return {
-        id: typeof a.colId === "string" && a.colId ? a.colId : `col-${idx + 1}`,
-        name: typeof a.name === "string" && a.name ? a.name : `컬럼 ${idx + 1}`,
+        id: baseId,
+        name: baseName,
         type,
         ...(options ? {options} : {}),
-        width: clampWidth(typeof a.width === "number" ? a.width : Number(a.width)),
-        required: a.required === true,
+        width,
+        required,
     };
 }
 
@@ -302,6 +405,11 @@ function coerceValueForColumn(col: DatabaseColumn | undefined, raw: unknown): un
                 .filter(Boolean);
         }
         return [String(raw)];
+    }
+    if (col.type === "relation") {
+        if (Array.isArray(raw)) return raw.map(v => String(v).trim()).filter(Boolean);
+        if (typeof raw === "string") return raw.trim();
+        return String(raw);
     }
     return raw;
 }
@@ -472,9 +580,21 @@ export class DatabaseFacade {
             type,
             ...(type === "select" || type === "multi_select"
                 ? {options: col.options && col.options.length > 0 ? [...col.options] : ["옵션 1", "옵션 2"]}
-                : col.options
-                  ? {options: [...col.options]}
-                  : {}),
+                : type === "relation"
+                  ? {
+                        ...(col.relationUnitId?.trim() ? {relationUnitId: col.relationUnitId.trim()} : {}),
+                    }
+                  : type === "rollup"
+                    ? {
+                          ...(col.rollupRelationColId?.trim()
+                              ? {rollupRelationColId: col.rollupRelationColId.trim()}
+                              : {}),
+                          ...(col.rollupTargetColId?.trim() ? {rollupTargetColId: col.rollupTargetColId.trim()} : {}),
+                          rollupAgg: normalizeRollupAgg(col.rollupAgg),
+                      }
+                    : col.options
+                      ? {options: [...col.options]}
+                      : {}),
             width: clampWidth(col.width),
             required: Boolean(col.required),
         };
@@ -503,13 +623,17 @@ export class DatabaseFacade {
         if (idx < 0) return this.getSpec();
 
         const existing = parseColumnNode(children[idx], idx);
+        const nextType = patch.type !== undefined ? normalizeColumnType(patch.type) : existing.type;
         const merged: DatabaseColumn = {
             ...existing,
             ...patch,
             id: colId,
-            type: patch.type !== undefined ? normalizeColumnType(patch.type) : existing.type,
+            type: nextType,
             width: clampWidth(patch.width !== undefined ? patch.width : existing.width),
             required: patch.required !== undefined ? Boolean(patch.required) : existing.required,
+            ...(nextType === "rollup"
+                ? {rollupAgg: normalizeRollupAgg(patch.rollupAgg !== undefined ? patch.rollupAgg : existing.rollupAgg)}
+                : {}),
         };
         const attrs = columnToNode(merged).attrs ?? {};
         this.unit.client.edit([{op: "update", at: [idx], attrs}] as never);
@@ -525,6 +649,212 @@ export class DatabaseFacade {
             this.unit.client.edit([{op: "delete", at: [idx], count: 1}] as never);
         }
         return this.getSpec();
+    }
+
+    addView(view: Omit<DatabaseView, "id"> & {id?: string}): DatabaseView {
+        this.ensureInitialized();
+        const created: DatabaseView = {
+            id: view.id?.trim() || `view-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+            name: view.name.trim() || "새 뷰",
+            type: normalizeViewType(view.type),
+            ...(view.groupByColId ? {groupByColId: view.groupByColId} : {}),
+            ...(view.dateColId ? {dateColId: view.dateColId} : {}),
+            ...(view.endDateColId ? {endDateColId: view.endDateColId} : {}),
+            ...(view.filters && view.filters.length > 0 ? {filters: view.filters.map(f => ({...f}))} : {}),
+            ...(view.sorts && view.sorts.length > 0 ? {sorts: view.sorts.map(s => ({...s}))} : {}),
+        };
+
+        const children = this.unit.readModel().children ?? [];
+        let insertAt = children.length;
+        let lastViewIdx = -1;
+        let lastColIdx = -1;
+        for (let i = 0; i < children.length; i++) {
+            if (children[i].type === "db-view") lastViewIdx = i;
+            if (children[i].type === "db-column") lastColIdx = i;
+        }
+        if (lastViewIdx >= 0) {
+            insertAt = lastViewIdx + 1;
+        } else if (lastColIdx >= 0) {
+            insertAt = lastColIdx + 1;
+        } else {
+            const headerIdx = children.findIndex(c => c.type === "db-header");
+            if (headerIdx >= 0) insertAt = headerIdx + 1;
+        }
+
+        this.unit.client.edit([{op: "insert", at: [insertAt], content: [viewToNode(created)]}] as never);
+        return created;
+    }
+
+    updateView(viewId: string, patch: Partial<Omit<DatabaseView, "id">>): DatabaseSpec {
+        this.ensureInitialized();
+        const children = this.unit.readModel().children ?? [];
+        const idx = children.findIndex(c => c.type === "db-view" && c.attrs?.viewId === viewId);
+        if (idx < 0) return this.getSpec();
+
+        const existing = parseViewNode(children[idx], idx);
+        const merged: DatabaseView = {
+            ...existing,
+            ...patch,
+            id: viewId,
+            name: patch.name !== undefined ? patch.name.trim() || existing.name : existing.name,
+            type: patch.type !== undefined ? normalizeViewType(patch.type) : existing.type,
+        };
+        const attrs = viewToNode(merged).attrs ?? {};
+        this.unit.client.edit([{op: "update", at: [idx], attrs}] as never);
+        return this.getSpec();
+    }
+
+    deleteView(viewId: string): DatabaseSpec {
+        this.ensureInitialized();
+        const children = this.unit.readModel().children ?? [];
+        const idx = children.findIndex(c => c.type === "db-view" && c.attrs?.viewId === viewId);
+        if (idx < 0) return this.getSpec();
+        if (children.length > 1) {
+            this.unit.client.edit([{op: "delete", at: [idx], count: 1}] as never);
+        }
+        return this.getSpec();
+    }
+
+    resolveRelationTargets(col: DatabaseColumn): Array<{id: string; label: string}> {
+        if (col.type !== "relation" || !col.relationUnitId) return [];
+        const meta = this.workspace.getUnitMeta(col.relationUnitId);
+        if (!meta || meta.kind !== "database") return [];
+        const targetUnit = this.workspace.requireDocUnit(col.relationUnitId);
+        const targetDb = new DatabaseFacade(this.workspace, targetUnit);
+        const targetSpec = targetDb.getSpec();
+        const titleCol = targetSpec.columns.find(c => c.type === "text") ?? targetSpec.columns[0];
+        return targetSpec.records.map(rec => {
+            const rawLabel = titleCol ? rec.values[titleCol.id] : undefined;
+            const label = rawLabel !== undefined && rawLabel !== null && String(rawLabel).trim() ? String(rawLabel) : rec.id;
+            return {id: rec.id, label};
+        });
+    }
+
+    resolveRollupValue(record: DatabaseRecord, col: DatabaseColumn): number | string | null {
+        if (col.type !== "rollup" || !col.rollupRelationColId) return null;
+        const spec = this.getSpec();
+        const relCol = spec.columns.find(c => c.id === col.rollupRelationColId);
+        if (!relCol || !relCol.relationUnitId) return null;
+
+        const rawLinks = record.values[relCol.id];
+        let linkedIds: string[] = [];
+        if (Array.isArray(rawLinks)) {
+            linkedIds = rawLinks.map(v => String(v).trim()).filter(Boolean);
+        } else if (typeof rawLinks === "string" && rawLinks.trim()) {
+            linkedIds = rawLinks
+                .split(",")
+                .map(s => s.trim())
+                .filter(Boolean);
+        }
+
+        const agg = normalizeRollupAgg(col.rollupAgg);
+        const meta = this.workspace.getUnitMeta(relCol.relationUnitId);
+        if (!meta || meta.kind !== "database") {
+            return agg === "count" ? 0 : null;
+        }
+        const targetUnit = this.workspace.requireDocUnit(relCol.relationUnitId);
+        const targetSpec = new DatabaseFacade(this.workspace, targetUnit).getSpec();
+        const byId = new Map(targetSpec.records.map(r => [r.id, r]));
+        const linkedRecords = linkedIds
+            .map(id => byId.get(id))
+            .filter((r): r is DatabaseRecord => Boolean(r));
+
+        if (agg === "count") {
+            return linkedRecords.length;
+        }
+
+        if (!col.rollupTargetColId) return agg === "sum" ? 0 : null;
+        const targetColId = resolveColId(targetSpec.columns, col.rollupTargetColId);
+        const nums: number[] = [];
+        for (const linked of linkedRecords) {
+            const v = linked.values[targetColId];
+            if (v === null || v === undefined || v === "" || typeof v === "boolean") continue;
+            const n = typeof v === "number" ? v : Number(v);
+            if (Number.isFinite(n)) nums.push(n);
+        }
+
+        if (agg === "sum") {
+            const total = nums.reduce((acc, n) => acc + n, 0);
+            return Math.round(total * 10000) / 10000;
+        }
+        if (agg === "avg") {
+            if (nums.length === 0) return null;
+            const total = nums.reduce((acc, n) => acc + n, 0);
+            return Math.round((total / nums.length) * 100) / 100;
+        }
+        return null;
+    }
+
+    computeColumnSummaries(records?: DatabaseRecord[]): Record<string, DatabaseColumnSummary> {
+        const spec = this.getSpec();
+        const rows = records ?? spec.records;
+        const summaries: Record<string, DatabaseColumnSummary> = {};
+
+        for (const col of spec.columns) {
+            const count = rows.length;
+            let nonEmpty = 0;
+            const nums: number[] = [];
+            let checkedCount = 0;
+            let doneCount = 0;
+
+            for (const rec of rows) {
+                const val = col.type === "rollup" ? this.resolveRollupValue(rec, col) : rec.values[col.id];
+                const isFilled =
+                    val !== null &&
+                    val !== undefined &&
+                    val !== "" &&
+                    (!Array.isArray(val) || val.length > 0);
+                if (isFilled) nonEmpty += 1;
+
+                if (col.type === "number" || col.type === "rating" || col.type === "rollup") {
+                    if (val !== null && val !== undefined && val !== "" && typeof val !== "boolean") {
+                        const n = typeof val === "number" ? val : Number(val);
+                        if (Number.isFinite(n)) nums.push(n);
+                    }
+                } else if (col.type === "checkbox") {
+                    if (Boolean(val)) checkedCount += 1;
+                } else if (col.type === "select") {
+                    const s = String(val ?? "").trim().toLowerCase();
+                    if (s === "완료" || s === "done" || s === "completed") {
+                        doneCount += 1;
+                    }
+                }
+            }
+
+            const isNumeric = col.type === "number" || col.type === "rating" || col.type === "rollup";
+            const sum = isNumeric
+                ? nums.length > 0
+                    ? Math.round(nums.reduce((a, b) => a + b, 0) * 10000) / 10000
+                    : 0
+                : null;
+            const avg = isNumeric
+                ? nums.length > 0
+                    ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 100) / 100
+                    : 0
+                : null;
+            const checkedPct = col.type === "checkbox" ? (count > 0 ? Math.round((checkedCount / count) * 100) : 0) : null;
+            const donePct =
+                col.type === "select"
+                    ? count > 0
+                        ? Math.round((doneCount / count) * 100)
+                        : 0
+                    : col.type === "checkbox"
+                      ? checkedPct
+                      : null;
+
+            summaries[col.id] = {
+                colId: col.id,
+                type: col.type,
+                count,
+                nonEmpty,
+                sum,
+                avg,
+                checkedPct,
+                donePct,
+            };
+        }
+
+        return summaries;
     }
 
     addRecord(values: Record<string, unknown>, options?: {id?: string; updatedBy?: string}): DatabaseRecord {
@@ -618,8 +948,9 @@ export class DatabaseFacade {
         if (options?.where && options.where.length > 0) {
             for (const clause of options.where) {
                 const colId = resolveColId(spec.columns, clause.colId);
+                const colDef = spec.columns.find(c => c.id === colId);
                 rows = rows.filter(rec => {
-                    const raw = rec.values[colId];
+                    const raw = colDef?.type === "rollup" ? this.resolveRollupValue(rec, colDef) : rec.values[colId];
                     if (clause.op === "equals") {
                         if (Array.isArray(raw)) {
                             return raw.some(item => String(item) === String(clause.value));
@@ -667,15 +998,15 @@ export class DatabaseFacade {
             const dir = options.sortBy.dir === "desc" ? -1 : 1;
 
             rows.sort((a, b) => {
-                const va = a.values[colId];
-                const vb = b.values[colId];
+                const va = col?.type === "rollup" ? this.resolveRollupValue(a, col) : a.values[colId];
+                const vb = col?.type === "rollup" ? this.resolveRollupValue(b, col) : b.values[colId];
                 const aEmpty = va === null || va === undefined || va === "";
                 const bEmpty = vb === null || vb === undefined || vb === "";
                 if (aEmpty && bEmpty) return 0;
                 if (aEmpty) return 1;
                 if (bEmpty) return -1;
 
-                if (col?.type === "number" || col?.type === "rating") {
+                if (col?.type === "number" || col?.type === "rating" || col?.type === "rollup") {
                     const na = Number(va);
                     const nb = Number(vb);
                     if (Number.isFinite(na) && Number.isFinite(nb)) {
@@ -707,7 +1038,9 @@ export class DatabaseFacade {
         };
         const header = spec.columns.map(c => escapeCsv(c.name)).join(",");
         const lines = spec.records.map(rec =>
-            spec.columns.map(c => escapeCsv(rec.values[c.id])).join(","),
+            spec.columns
+                .map(c => escapeCsv(c.type === "rollup" ? this.resolveRollupValue(rec, c) : rec.values[c.id]))
+                .join(","),
         );
         return [header, ...lines].join("\n");
     }

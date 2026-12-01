@@ -71,11 +71,13 @@ import {
     addTable,
     addTextBox,
     alignObjects,
+    appendSlide,
     appendSlideFromTemplate,
     bringToFront,
     cloneSlideObjectNodes,
     computeConnectorFrame,
     connectSlideObjects,
+    createShapeNode,
     deleteSlide,
     deleteSlideObjects,
     duplicateSlide,
@@ -230,6 +232,390 @@ function isDarkHex(hex: string): boolean {
     const g = Number.parseInt(clean.slice(2, 4), 16);
     const b = Number.parseInt(clean.slice(4, 6), 16);
     return (r * 299 + g * 587 + b * 114) / 1000 < 128;
+}
+
+type SwissLayoutPresetId = "title-cover" | "two-column" | "kpi-3up" | "chart-summary";
+
+interface SwissLayoutPresetSpec {
+    id: SwissLayoutPresetId;
+    label: string;
+    enLabel: string;
+    desc: string;
+    slideTitle: string;
+    notes: string;
+}
+
+const SWISS_LAYOUT_PRESETS: ReadonlyArray<SwissLayoutPresetSpec> = [
+    {
+        id: "title-cover",
+        label: "표지 (Title Cover)",
+        enLabel: "Title Cover",
+        desc: "중앙 대제목 · 서브타이틀 · 강조 바",
+        slideTitle: "표지",
+        notes: "Swiss-minimal 표지 슬라이드",
+    },
+    {
+        id: "two-column",
+        label: "2단 비교 (Two Column)",
+        enLabel: "Two Column",
+        desc: "헤더 + 좌우 2단 모노크롬 카드",
+        slideTitle: "2단 비교",
+        notes: "좌우 2단 핵심 비교 슬라이드",
+    },
+    {
+        id: "kpi-3up",
+        label: "KPI 3카드 (3-Up Metrics)",
+        enLabel: "3-Up Metrics",
+        desc: "헤더 + 3열 정렬 핵심 지표 카드",
+        slideTitle: "핵심 KPI 요약",
+        notes: "분기 핵심 성과 지표 3카드 요약",
+    },
+    {
+        id: "chart-summary",
+        label: "차트 + 인사이트 (Chart & Summary)",
+        enLabel: "Chart & Summary",
+        desc: "좌측 실시간 차트 + 우측 핵심 요약",
+        slideTitle: "차트 및 인사이트",
+        notes: "데이터 차트와 핵심 인사이트 요약",
+    },
+];
+
+function makeStyledTextBoxNode(options: {
+    text: string;
+    frame: Partial<SlideFrame>;
+    fontSize: number;
+    textAlign?: "left" | "center" | "right";
+    textColor?: string;
+    bold?: boolean;
+}): NodeJSON {
+    const frame: SlideFrame = {
+        x: options.frame.x ?? 80,
+        y: options.frame.y ?? 80,
+        width: options.frame.width ?? 480,
+        height: options.frame.height ?? 100,
+        rotation: options.frame.rotation ?? 0,
+        z: options.frame.z ?? 10,
+    };
+    const lines = options.text.split("\n");
+    return {
+        type: "text-box",
+        attrs: {
+            frame,
+            fontSize: options.fontSize,
+            textAlign: options.textAlign ?? "left",
+            textColor: options.textColor ?? "#09090b",
+        },
+        children: lines.map(line => ({
+            type: "paragraph",
+            runs: line ? [{text: line, marks: options.bold ? {bold: true} : {}}] : [],
+        })),
+    };
+}
+
+function buildSwissLayoutNodes(presetId: SwissLayoutPresetId, workspace?: Workspace): NodeJSON[] {
+    if (presetId === "title-cover") {
+        return [
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 580, y: 214, width: 120, height: 6, z: 2},
+                fill: "#09090b",
+                stroke: "#09090b",
+                strokeWidth: 0,
+                radius: 3,
+            }),
+            makeStyledTextBoxNode({
+                text: "2026 Q4 제품 전략 보고서",
+                frame: {x: 140, y: 252, width: 1000, height: 104, z: 10},
+                fontSize: 52,
+                textAlign: "center",
+                textColor: "#09090b",
+                bold: true,
+            }),
+            makeStyledTextBoxNode({
+                text: "단일 CRDT 워크스페이스 · 핵심 성과 및 차분기 실행 로드맵",
+                frame: {x: 220, y: 372, width: 840, height: 60, z: 11},
+                fontSize: 22,
+                textAlign: "center",
+                textColor: "#52525b",
+            }),
+            createShapeNode({
+                kind: "line",
+                frame: {x: 480, y: 458, width: 320, height: 12, z: 3},
+                fill: "#e4e4e7",
+                stroke: "#e4e4e7",
+                strokeWidth: 1,
+            }),
+            makeStyledTextBoxNode({
+                text: "DocOffice Suite · Executive Review",
+                frame: {x: 340, y: 486, width: 600, height: 42, z: 12},
+                fontSize: 15,
+                textAlign: "center",
+                textColor: "#71717a",
+            }),
+        ];
+    }
+
+    if (presetId === "two-column") {
+        return [
+            makeStyledTextBoxNode({
+                text: "핵심 전략 2단 비교",
+                frame: {x: 72, y: 56, width: 1136, height: 68, z: 10},
+                fontSize: 36,
+                textAlign: "left",
+                textColor: "#09090b",
+                bold: true,
+            }),
+            createShapeNode({
+                kind: "line",
+                frame: {x: 72, y: 132, width: 1136, height: 10, z: 2},
+                fill: "#e4e4e7",
+                stroke: "#e4e4e7",
+                strokeWidth: 1,
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 72, y: 168, width: 552, height: 472, z: 3},
+                fill: "#fafafa",
+                stroke: "#e4e4e7",
+                strokeWidth: 1,
+                radius: 10,
+            }),
+            makeStyledTextBoxNode({
+                text: "01 · 현재 과제 (As-Is)\n\n• 문서·시트·슬라이드 간 수동 복사로 오류 발생\n• 지표 변경 시 보고서 재작성 리드타임 증가\n• 분산된 피드백 및 버전 관리 병목",
+                frame: {x: 104, y: 204, width: 488, height: 400, z: 11},
+                fontSize: 20,
+                textAlign: "left",
+                textColor: "#09090b",
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 656, y: 168, width: 552, height: 472, z: 4},
+                fill: "#ffffff",
+                stroke: "#09090b",
+                strokeWidth: 1,
+                radius: 10,
+            }),
+            makeStyledTextBoxNode({
+                text: "02 · 실행 방안 (To-Be)\n\n• 실시간 크로스 유닛 바인딩으로 단일 진실원 유지\n• CRDT 기반 동시 편집 및 AI Worktree 검토\n• 1클릭 PPTX · PNG · PDF 내보내기 자동화",
+                frame: {x: 688, y: 204, width: 488, height: 400, z: 12},
+                fontSize: 20,
+                textAlign: "left",
+                textColor: "#09090b",
+            }),
+        ];
+    }
+
+    if (presetId === "kpi-3up") {
+        return [
+            makeStyledTextBoxNode({
+                text: "분기 핵심 지표 요약 (KPI)",
+                frame: {x: 72, y: 56, width: 1136, height: 68, z: 10},
+                fontSize: 36,
+                textAlign: "left",
+                textColor: "#09090b",
+                bold: true,
+            }),
+            createShapeNode({
+                kind: "line",
+                frame: {x: 72, y: 132, width: 1136, height: 10, z: 2},
+                fill: "#e4e4e7",
+                stroke: "#e4e4e7",
+                strokeWidth: 1,
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 72, y: 192, width: 356, height: 396, z: 3},
+                fill: "#fafafa",
+                stroke: "#e4e4e7",
+                strokeWidth: 1,
+                radius: 10,
+            }),
+            makeStyledTextBoxNode({
+                text: "Q4 총 매출",
+                frame: {x: 104, y: 232, width: 292, height: 40, z: 11},
+                fontSize: 16,
+                textAlign: "left",
+                textColor: "#71717a",
+            }),
+            makeStyledTextBoxNode({
+                text: "{{sheet-q4-rev!B5:currency}}",
+                frame: {x: 104, y: 292, width: 292, height: 84, z: 12},
+                fontSize: 36,
+                textAlign: "left",
+                textColor: "#09090b",
+                bold: true,
+            }),
+            makeStyledTextBoxNode({
+                text: "목표 대비 +21% 초과 달성\n실시간 시트 바인딩 연동",
+                frame: {x: 104, y: 420, width: 292, height: 96, z: 13},
+                fontSize: 17,
+                textAlign: "left",
+                textColor: "#52525b",
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 462, y: 192, width: 356, height: 396, z: 4},
+                fill: "#fafafa",
+                stroke: "#e4e4e7",
+                strokeWidth: 1,
+                radius: 10,
+            }),
+            makeStyledTextBoxNode({
+                text: "동기화 신뢰도",
+                frame: {x: 494, y: 232, width: 292, height: 40, z: 14},
+                fontSize: 16,
+                textAlign: "left",
+                textColor: "#71717a",
+            }),
+            makeStyledTextBoxNode({
+                text: "99.98%",
+                frame: {x: 494, y: 292, width: 292, height: 84, z: 15},
+                fontSize: 44,
+                textAlign: "left",
+                textColor: "#09090b",
+                bold: true,
+            }),
+            makeStyledTextBoxNode({
+                text: "충돌 없는 CRDT 병합\n평균 지연 18ms 이내 유지",
+                frame: {x: 494, y: 420, width: 292, height: 96, z: 16},
+                fontSize: 17,
+                textAlign: "left",
+                textColor: "#52525b",
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 852, y: 192, width: 356, height: 396, z: 5},
+                fill: "#09090b",
+                stroke: "#09090b",
+                strokeWidth: 1,
+                radius: 10,
+            }),
+            makeStyledTextBoxNode({
+                text: "팀 작성 생산성",
+                frame: {x: 884, y: 232, width: 292, height: 40, z: 17},
+                fontSize: 16,
+                textAlign: "left",
+                textColor: "#a1a1aa",
+            }),
+            makeStyledTextBoxNode({
+                text: "3.4×",
+                frame: {x: 884, y: 292, width: 292, height: 84, z: 18},
+                fontSize: 44,
+                textAlign: "left",
+                textColor: "#ffffff",
+                bold: true,
+            }),
+            makeStyledTextBoxNode({
+                text: "AI 공동 저작 및 자동 검증\n주간 보고서 소요 시간 단축",
+                frame: {x: 884, y: 420, width: 292, height: 96, z: 19},
+                fontSize: 17,
+                textAlign: "left",
+                textColor: "#d4d4d8",
+            }),
+        ];
+    }
+
+    // chart-summary
+    const hasQ4Sheet = Boolean(workspace?.getUnitMeta("sheet-q4-rev"));
+    const liveChart = hasQ4Sheet && workspace ? resolveSheetChartData(workspace, "sheet-q4-rev", "A2:B4") : null;
+    const chartData =
+        liveChart && !liveChart.error && liveChart.data.length > 0
+            ? liveChart.data
+            : [
+                  {label: "Docs", value: 48},
+                  {label: "Sheets", value: 35},
+                  {label: "Enterprise", value: 62},
+              ];
+    return [
+        makeStyledTextBoxNode({
+            text: "제품군별 매출 차트 및 핵심 인사이트",
+            frame: {x: 72, y: 56, width: 1136, height: 68, z: 10},
+            fontSize: 36,
+            textAlign: "left",
+            textColor: "#09090b",
+            bold: true,
+        }),
+        createShapeNode({
+            kind: "line",
+            frame: {x: 72, y: 132, width: 1136, height: 10, z: 2},
+            fill: "#e4e4e7",
+            stroke: "#e4e4e7",
+            strokeWidth: 1,
+        }),
+        {
+            type: "chart",
+            attrs: {
+                kind: "bar",
+                title: "제품군별 Q4 매출 실적",
+                dataJson: JSON.stringify(chartData),
+                accentColor: "#09090b",
+                sourceUnitId: hasQ4Sheet ? "sheet-q4-rev" : "",
+                sourceRange: hasQ4Sheet ? "A2:B4" : "",
+                lastSyncedAt: hasQ4Sheet ? new Date().toISOString() : "",
+                frame: {x: 72, y: 172, width: 656, height: 468, rotation: 0, z: 5},
+                shadow: false,
+            },
+        },
+        createShapeNode({
+            kind: "rectangle",
+            frame: {x: 760, y: 172, width: 448, height: 468, z: 4},
+            fill: "#fafafa",
+            stroke: "#e4e4e7",
+            strokeWidth: 1,
+            radius: 10,
+        }),
+        makeStyledTextBoxNode({
+            text: "핵심 인사이트 (Takeaways)\n\n• Enterprise Sync가 전체 매출의 42.8%를 견인하며 성장 주도\n\n• Docs 워드 엔진은 목표 대비 120% 달성으로 안정적 확대\n\n• Q1에는 Sheets·Notebook 실시간 바인딩 확대로 전환 가속화",
+            frame: {x: 792, y: 206, width: 384, height: 400, z: 11},
+            fontSize: 19,
+            textAlign: "left",
+            textColor: "#09090b",
+        }),
+    ];
+}
+
+function renderSwissPresetThumb(id: SwissLayoutPresetId) {
+    if (id === "title-cover") {
+        return (
+            <svg width="44" height="28" viewBox="0 0 44 28" aria-hidden="true" style={{flexShrink: 0, borderRadius: 4, border: "1px solid #e4e4e7", background: "#ffffff"}}>
+                <rect x="17" y="7" width="10" height="2" rx="1" fill="#09090b" />
+                <rect x="8" y="12" width="28" height="3.5" rx="1" fill="#09090b" />
+                <rect x="12" y="18" width="20" height="2" rx="1" fill="#a1a1aa" />
+            </svg>
+        );
+    }
+    if (id === "two-column") {
+        return (
+            <svg width="44" height="28" viewBox="0 0 44 28" aria-hidden="true" style={{flexShrink: 0, borderRadius: 4, border: "1px solid #e4e4e7", background: "#ffffff"}}>
+                <rect x="4" y="4" width="22" height="2.5" rx="1" fill="#09090b" />
+                <rect x="4" y="9" width="17" height="15" rx="2" fill="#fafafa" stroke="#d4d4d8" strokeWidth="1" />
+                <rect x="23" y="9" width="17" height="15" rx="2" fill="#ffffff" stroke="#09090b" strokeWidth="1" />
+            </svg>
+        );
+    }
+    if (id === "kpi-3up") {
+        return (
+            <svg width="44" height="28" viewBox="0 0 44 28" aria-hidden="true" style={{flexShrink: 0, borderRadius: 4, border: "1px solid #e4e4e7", background: "#ffffff"}}>
+                <rect x="4" y="4" width="20" height="2.5" rx="1" fill="#09090b" />
+                <rect x="4" y="10" width="10.5" height="14" rx="1.5" fill="#fafafa" stroke="#d4d4d8" strokeWidth="1" />
+                <rect x="16.75" y="10" width="10.5" height="14" rx="1.5" fill="#fafafa" stroke="#d4d4d8" strokeWidth="1" />
+                <rect x="29.5" y="10" width="10.5" height="14" rx="1.5" fill="#09090b" />
+            </svg>
+        );
+    }
+    return (
+        <svg width="44" height="28" viewBox="0 0 44 28" aria-hidden="true" style={{flexShrink: 0, borderRadius: 4, border: "1px solid #e4e4e7", background: "#ffffff"}}>
+            <rect x="4" y="4" width="22" height="2.5" rx="1" fill="#09090b" />
+            <rect x="4" y="10" width="21" height="14" rx="1.5" fill="#fafafa" stroke="#d4d4d8" strokeWidth="1" />
+            <rect x="7" y="17" width="3.5" height="5" fill="#09090b" />
+            <rect x="12.5" y="14" width="3.5" height="8" fill="#52525b" />
+            <rect x="18" y="12" width="3.5" height="10" fill="#09090b" />
+            <rect x="27" y="10" width="13" height="14" rx="1.5" fill="#fafafa" stroke="#d4d4d8" strokeWidth="1" />
+            <rect x="29.5" y="13" width="8" height="1.5" fill="#09090b" />
+            <rect x="29.5" y="16.5" width="7" height="1.5" fill="#71717a" />
+            <rect x="29.5" y="20" width="8" height="1.5" fill="#71717a" />
+        </svg>
+    );
 }
 
 const SAMPLE_SLIDE_IMG = `data:image/svg+xml;utf8,${encodeURIComponent(
@@ -575,7 +961,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
     const [marquee, setMarquee] = useState<{x: number; y: number; w: number; h: number} | null>(null);
     const [guides, setGuides] = useState<{x: number[]; y: number[]; spacings: SpacingGuide[]}>({x: [], y: [], spacings: []});
     const [dragHud, setDragHud] = useState<{x: number; y: number; text: string} | null>(null);
-    const [openPopover, setOpenPopover] = useState<"image" | "template" | "theme" | null>(null);
+    const [openPopover, setOpenPopover] = useState<"image" | "template" | "theme" | "layout" | null>(null);
     const [inspectorTab, setInspectorTab] = useState<"props" | "layers">("props");
     const [spaceInspectorPinned, setSpaceInspectorPinned] = useState(false);
     const [contextMenu, setContextMenu] = useState<{x: number; y: number} | null>(null);
@@ -1088,6 +1474,32 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
         bump();
     };
 
+    const handleApplyLayoutPreset = (presetId: SwissLayoutPresetId, mode: "append" | "replace" = "append") => {
+        const spec = SWISS_LAYOUT_PRESETS.find(p => p.id === presetId);
+        if (!spec) return;
+        const nodes = buildSwissLayoutNodes(presetId, workspace);
+        if (mode === "replace" && currentSlide) {
+            updateSlideBackground(unit, currentSlide.rootIndex, "#ffffff");
+            if (currentSlide.objects.length > 0) {
+                deleteSlideObjects(unit, currentSlide.objects.map(o => o.path));
+            }
+            pasteSlideObjectNodes(unit, currentSlide.rootIndex, nodes);
+        } else {
+            appendSlide(unit, {
+                title: `${spec.slideTitle} ${deck.length + 1}`,
+                background: "#ffffff",
+                notes: spec.notes,
+                objects: nodes,
+            });
+            setActiveSlideIdx(deck.length);
+        }
+        setSelectedIds([]);
+        setEditingObjId(null);
+        setOpenPopover(null);
+        onSyncBindings?.();
+        bump();
+    };
+
     const handleApplyTheme = (theme: SlideThemeSpec, applyAll = false) => {
         const targets = applyAll ? deck : currentSlide ? [currentSlide] : [];
         for (const slide of targets) {
@@ -1109,7 +1521,11 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
 
     const handleAlign = (mode: SlideAlignMode) => {
         if (!currentSlide || selectedObjects.length === 0) return;
-        alignObjects(unit, selectedObjects.filter(o => !o.locked), mode, currentSlide.canvas.width, currentSlide.canvas.height);
+        const unlocked = selectedObjects.filter(o => !o.locked);
+        if (unlocked.length === 0) return;
+        alignObjects(unit, unlocked, mode, currentSlide.canvas.width, currentSlide.canvas.height);
+        const refreshed = extractSlideDeck(unit)[safeSlideIdx];
+        if (refreshed) syncSlideConnectors(unit, refreshed);
         bump();
     };
 
@@ -1176,6 +1592,103 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
     const layersOrdered = [...currentSlide.objects].reverse();
     const showInspector = look === "classic" || spaceInspectorPinned || selectedObjects.length > 0;
 
+    const renderLayoutPresetPopover = (extraClass = "", posStyle: React.CSSProperties = {left: 0}) => (
+        <div
+            className={`ribbon-popover ${extraClass}`}
+            style={{
+                width: 312,
+                background: "#ffffff",
+                border: "1px solid #e4e4e7",
+                borderRadius: 10,
+                boxShadow: "0 12px 32px rgba(9, 9, 11, 0.12)",
+                padding: 8,
+                ...posStyle,
+            }}
+            onClick={e => e.stopPropagation()}
+        >
+            <div
+                style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "2px 4px 6px",
+                    marginBottom: 4,
+                    borderBottom: "1px solid #e4e4e7",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: "#09090b",
+                }}
+            >
+                <span>레이아웃 프리셋 (Layouts)</span>
+                <span style={{fontSize: 10, fontWeight: 500, color: "#71717a"}}>클릭: 새 슬라이드</span>
+            </div>
+            <div style={{display: "flex", flexDirection: "column", gap: 4}}>
+                {SWISS_LAYOUT_PRESETS.map(preset => (
+                    <div
+                        key={preset.id}
+                        style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            padding: "6px 7px",
+                            borderRadius: 8,
+                            border: "1px solid #e4e4e7",
+                            background: "#fafafa",
+                        }}
+                    >
+                        <button
+                            type="button"
+                            onClick={() => handleApplyLayoutPreset(preset.id, "append")}
+                            style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 8,
+                                flex: 1,
+                                minWidth: 0,
+                                border: "none",
+                                background: "transparent",
+                                padding: 0,
+                                cursor: "pointer",
+                                textAlign: "left",
+                                color: "#09090b",
+                            }}
+                            title={`${preset.label} 레이아웃으로 새 슬라이드 추가`}
+                        >
+                            {renderSwissPresetThumb(preset.id)}
+                            <div style={{minWidth: 0, flex: 1}}>
+                                <div style={{fontSize: 12, fontWeight: 700, color: "#09090b", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis"}}>
+                                    {preset.label}
+                                </div>
+                                <div style={{fontSize: 10.5, color: "#71717a", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis"}}>
+                                    {preset.desc}
+                                </div>
+                            </div>
+                        </button>
+                        <button
+                            type="button"
+                            className="btn-xs"
+                            style={{
+                                flexShrink: 0,
+                                background: "#ffffff",
+                                border: "1px solid #e4e4e7",
+                                color: "#09090b",
+                                fontSize: 10.5,
+                                fontWeight: 600,
+                                padding: "3px 7px",
+                                borderRadius: 6,
+                                cursor: "pointer",
+                            }}
+                            title="현재 슬라이드에 이 레이아웃 바로 적용"
+                            onClick={() => handleApplyLayoutPreset(preset.id, "replace")}
+                        >
+                            적용
+                        </button>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+
     return (
         <div
             className={`stage-column ${look === "space" ? "look-space-stage" : "look-classic-stage"}`}
@@ -1193,6 +1706,15 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                     <button type="button" className="tool-btn" onClick={() => handleAddTemplateSlide("blank")} title="새 빈 슬라이드 추가">
                         <Plus size={15} /><span>슬라이드</span>
                     </button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${openPopover === "layout" ? "active" : ""}`}
+                        onClick={() => setOpenPopover(p => (p === "layout" ? null : "layout"))}
+                        title="원클릭 슬라이드 레이아웃 프리셋 (표지 · 2단 비교 · KPI 3카드 · 차트+인사이트)"
+                    >
+                        <LayoutGrid size={14} /><span>레이아웃</span>
+                    </button>
+                    {openPopover === "layout" && renderLayoutPresetPopover("", {left: 0})}
                     <button
                         type="button"
                         className={`tool-btn ${openPopover === "template" ? "active" : ""}`}
@@ -1308,6 +1830,18 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
 
                 {selectedObjects.length > 0 && (
                     <div className="ribbon-group">
+                        <button type="button" className="tool-btn" onClick={() => handleAlign("left")} title="좌측 정렬"><AlignStartVertical size={14} /></button>
+                        <button type="button" className="tool-btn" onClick={() => handleAlign("center")} title="가로 중앙"><AlignCenterVertical size={14} /></button>
+                        <button type="button" className="tool-btn" onClick={() => handleAlign("right")} title="우측 정렬"><AlignEndVertical size={14} /></button>
+                        <button type="button" className="tool-btn" onClick={() => handleAlign("top")} title="상단 정렬"><AlignStartHorizontal size={14} /></button>
+                        <button type="button" className="tool-btn" onClick={() => handleAlign("middle")} title="세로 중앙"><AlignCenterHorizontal size={14} /></button>
+                        <button type="button" className="tool-btn" onClick={() => handleAlign("bottom")} title="하단 정렬"><AlignEndHorizontal size={14} /></button>
+                        {selectedObjects.length >= 3 && (
+                            <button type="button" className="tool-btn" onClick={() => handleAlign("distribute-h")} title="가로 균등 분배">
+                                <AlignHorizontalDistributeCenter size={14} />
+                            </button>
+                        )}
+                        <span style={{width: 1, height: 16, background: "#e4e4e7", margin: "0 2px"}} />
                         {selectedObjects.length >= 2 && (
                             <button
                                 type="button"
@@ -1481,7 +2015,129 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                 </div>
 
                 {/* Center Dot-Grid Design Artboard */}
-                <div className="slide-canvas-area">
+                <div className="slide-canvas-area" style={{position: "relative"}}>
+                    {/* Contextual Object Align & Distribute Toolbar */}
+                    {selectedObjects.length > 0 && !editingObjId && (
+                        <div
+                            className="no-print"
+                            role="toolbar"
+                            aria-label="오브젝트 정렬 및 분배"
+                            onPointerDown={e => e.stopPropagation()}
+                            style={{
+                                position: "absolute",
+                                top: 12,
+                                left: "50%",
+                                transform: "translateX(-50%)",
+                                zIndex: 620,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 2,
+                                padding: "4px 8px",
+                                background: "#ffffff",
+                                border: "1px solid #e4e4e7",
+                                borderRadius: 9,
+                                boxShadow: "0 8px 24px rgba(9, 9, 11, 0.08)",
+                                whiteSpace: "nowrap",
+                            }}
+                        >
+                            <span
+                                style={{
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                    color: "#71717a",
+                                    padding: "2px 7px",
+                                    background: "#fafafa",
+                                    border: "1px solid #e4e4e7",
+                                    borderRadius: 6,
+                                    marginRight: 4,
+                                }}
+                            >
+                                {selectedObjects.length === 1
+                                    ? "캔버스 정렬 (1280×720)"
+                                    : `선택 정렬 (${selectedObjects.length})`}
+                            </span>
+                            {(
+                                [
+                                    {mode: "left", label: "좌측 정렬", icon: AlignStartVertical},
+                                    {mode: "center", label: "가로 중앙", icon: AlignCenterVertical},
+                                    {mode: "right", label: "우측 정렬", icon: AlignEndVertical},
+                                ] as const
+                            ).map(btn => {
+                                const Icon = btn.icon;
+                                return (
+                                    <button
+                                        key={btn.mode}
+                                        type="button"
+                                        className="space-icon-btn"
+                                        onClick={() => handleAlign(btn.mode)}
+                                        title={btn.label}
+                                        aria-label={btn.label}
+                                        style={{color: "#09090b"}}
+                                    >
+                                        <Icon size={14} />
+                                    </button>
+                                );
+                            })}
+                            <span style={{width: 1, height: 16, background: "#e4e4e7", margin: "0 3px"}} />
+                            {(
+                                [
+                                    {mode: "top", label: "상단 정렬", icon: AlignStartHorizontal},
+                                    {mode: "middle", label: "세로 중앙", icon: AlignCenterHorizontal},
+                                    {mode: "bottom", label: "하단 정렬", icon: AlignEndHorizontal},
+                                ] as const
+                            ).map(btn => {
+                                const Icon = btn.icon;
+                                return (
+                                    <button
+                                        key={btn.mode}
+                                        type="button"
+                                        className="space-icon-btn"
+                                        onClick={() => handleAlign(btn.mode)}
+                                        title={btn.label}
+                                        aria-label={btn.label}
+                                        style={{color: "#09090b"}}
+                                    >
+                                        <Icon size={14} />
+                                    </button>
+                                );
+                            })}
+                            {selectedObjects.length >= 3 && (
+                                <>
+                                    <span style={{width: 1, height: 16, background: "#e4e4e7", margin: "0 3px"}} />
+                                    <button
+                                        type="button"
+                                        className="space-btn"
+                                        onClick={() => handleAlign("distribute-h")}
+                                        title="가로 균등 분배"
+                                        aria-label="가로 균등 분배"
+                                        style={{
+                                            height: 26,
+                                            padding: "0 8px",
+                                            fontSize: 11.5,
+                                            fontWeight: 600,
+                                            color: "#09090b",
+                                            background: "#fafafa",
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 6,
+                                        }}
+                                    >
+                                        <AlignHorizontalDistributeCenter size={13} />
+                                        <span>가로 균등 분배</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="space-icon-btn"
+                                        onClick={() => handleAlign("distribute-v")}
+                                        title="세로 균등 분배"
+                                        aria-label="세로 균등 분배"
+                                        style={{color: "#09090b"}}
+                                    >
+                                        <AlignVerticalDistributeCenter size={14} />
+                                    </button>
+                                </>
+                            )}
+                        </div>
+                    )}
                     <div
                         className="slide-artboard-scroll"
                         onPointerDown={handleArtboardPointerDown}
@@ -1641,6 +2297,15 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                             <button type="button" className="space-btn" onClick={() => handleAddTemplateSlide("blank")} title="새 슬라이드">
                                 <Plus size={14} /><span>슬라이드</span>
                             </button>
+                            <button
+                                type="button"
+                                className={`space-btn ${openPopover === "layout" ? "active" : ""}`}
+                                onClick={() => setOpenPopover(p => (p === "layout" ? null : "layout"))}
+                                title="원클릭 슬라이드 레이아웃 프리셋 (표지 · 2단 비교 · KPI 3카드 · 차트+인사이트)"
+                            >
+                                <LayoutGrid size={14} /><span>레이아웃</span>
+                            </button>
+                            {openPopover === "layout" && renderLayoutPresetPopover("dock-popover-up", {left: 48})}
                             <button
                                 type="button"
                                 className={`space-btn ${openPopover === "template" ? "active" : ""}`}

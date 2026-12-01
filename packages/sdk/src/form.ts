@@ -2,6 +2,8 @@ import type {NodeJSON} from "@barocss/doc-sync";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import {formSpecToSchemaNodes} from "@barocss/office-schemas";
 import {syncCrossUnitBindings} from "./binding.js";
+import {DatabaseFacade} from "./database.js";
+import type {DatabaseColumn, DatabaseColumnType} from "./database.js";
 
 export type FormFieldType = "text" | "textarea" | "number" | "select" | "checkbox" | "date" | "rating";
 export type FormConditionOp = "equals" | "not_equals" | "lte" | "gte" | "contains";
@@ -28,6 +30,8 @@ export interface FormSpec {
     title: string;
     description: string;
     targetSheetId: string;
+    /** Optional target Database unit id (v1.6.0). Persisted cleanly via targetSheetId when kind==="database" or id starts with "db-". */
+    targetDatabaseId?: string;
     submitLabel: string;
     fields: FormField[];
 }
@@ -41,6 +45,8 @@ export interface FormResponseEntry {
 export interface FormSubmitResult {
     rowIndex: number;
     targetSheetId: string;
+    targetDatabaseId?: string;
+    recordId?: string;
     timestamp: string;
     syncedBindings: number;
 }
@@ -199,6 +205,54 @@ function formFieldToNode(f: FormField): NodeJSON {
     };
 }
 
+function mapFormFieldTypeToDbColType(type: FormFieldType): DatabaseColumnType {
+    if (type === "number") return "number";
+    if (type === "select") return "select";
+    if (type === "checkbox") return "checkbox";
+    if (type === "date") return "date";
+    if (type === "rating") return "rating";
+    return "text";
+}
+
+function findMatchingDbColumn(
+    fields: FormField[],
+    field: FormField,
+    columns: DatabaseColumn[],
+    usedColIds: Set<string>,
+): DatabaseColumn | undefined {
+    const formColId = `col-form-${field.id}`;
+    const byId = columns.find(c => !usedColIds.has(c.id) && (c.id === field.id || c.id === formColId));
+    if (byId) return byId;
+
+    const normalizedLabel = field.label.trim().toLowerCase();
+    const byLabel = columns.find(c => !usedColIds.has(c.id) && c.name.trim().toLowerCase() === normalizedLabel);
+    if (byLabel) return byLabel;
+
+    const firstTextField = fields.find(f => f.type === "text" || f.type === "textarea");
+    if (firstTextField && firstTextField.id === field.id) {
+        const titleCol =
+            columns.find(c => !usedColIds.has(c.id) && c.id === "c-title") ??
+            columns.find(c => !usedColIds.has(c.id) && c.type === "text");
+        if (titleCol) return titleCol;
+    }
+
+    return undefined;
+}
+
+function coerceFormAnswer(field: FormField, raw: unknown): string | number | boolean | null {
+    if (raw === undefined || raw === null || raw === "") {
+        return field.type === "checkbox" ? false : null;
+    }
+    if (field.type === "number" || field.type === "rating") {
+        const n = Number(raw);
+        return Number.isFinite(n) ? n : String(raw);
+    }
+    if (field.type === "checkbox") {
+        return Boolean(raw);
+    }
+    return String(raw);
+}
+
 function writeNativeFormNodes(unit: DocUnit, spec: FormSpec): void {
     const nodes = formSpecToSchemaNodes(spec, spec.title);
     const currentLen = unit.readModel().children?.length ?? 0;
@@ -234,6 +288,19 @@ export class FormFacade {
         return this.unit.kind === "form";
     }
 
+    private isDatabaseTargetId(targetId: string | undefined): boolean {
+        const trimmed = targetId?.trim();
+        if (!trimmed) return false;
+        const meta = this.workspace.getUnitMeta(trimmed);
+        if (meta) return meta.kind === "database";
+        return trimmed.startsWith("db-");
+    }
+
+    getTargetKind(): "sheet" | "database" {
+        const spec = this.getSpec();
+        return this.isDatabaseTargetId(spec.targetDatabaseId || spec.targetSheetId) ? "database" : "sheet";
+    }
+
     getSpec(): FormSpec {
         const meta = this.workspace.getUnitMeta(this.unit.id);
 
@@ -249,11 +316,13 @@ export class FormFacade {
                     typeof a.targetSheetId === "string" && a.targetSheetId.trim()
                         ? a.targetSheetId.trim()
                         : `sheet-${this.unit.id.replace(/^form-/, "")}-responses`;
+                const isDb = this.isDatabaseTargetId(targetSheetId);
                 return {
                     version: 2,
                     title,
                     description: typeof a.description === "string" ? a.description : "",
                     targetSheetId,
+                    ...(isDb ? {targetDatabaseId: targetSheetId} : {}),
                     submitLabel: typeof a.submitLabel === "string" && a.submitLabel ? a.submitLabel : "응답 제출",
                     fields: fieldNodes.map((n, idx) => parseFormFieldNode(n, idx)),
                 };
@@ -267,14 +336,22 @@ export class FormFacade {
             try {
                 const parsed = JSON.parse(raw.slice(FORM_SPEC_PREFIX.length)) as Partial<FormSpec>;
                 if (parsed && Array.isArray(parsed.fields)) {
+                    const explicitDb =
+                        typeof parsed.targetDatabaseId === "string" && parsed.targetDatabaseId.trim()
+                            ? parsed.targetDatabaseId.trim()
+                            : undefined;
+                    const targetSheetId =
+                        explicitDb ??
+                        (typeof parsed.targetSheetId === "string" && parsed.targetSheetId.trim()
+                            ? parsed.targetSheetId.trim()
+                            : `sheet-${this.unit.id.replace(/^form-/, "")}-responses`);
+                    const isDb = Boolean(explicitDb) || this.isDatabaseTargetId(targetSheetId);
                     return {
                         version: 1,
                         title: typeof parsed.title === "string" ? parsed.title : meta?.title ?? "새 입력 폼",
                         description: typeof parsed.description === "string" ? parsed.description : "",
-                        targetSheetId:
-                            typeof parsed.targetSheetId === "string" && parsed.targetSheetId.trim()
-                                ? parsed.targetSheetId.trim()
-                                : `sheet-${this.unit.id.replace(/^form-/, "")}-responses`,
+                        targetSheetId,
+                        ...(isDb ? {targetDatabaseId: explicitDb ?? targetSheetId} : {}),
                         submitLabel: typeof parsed.submitLabel === "string" && parsed.submitLabel ? parsed.submitLabel : "응답 제출",
                         fields: parsed.fields,
                     };
@@ -288,14 +365,22 @@ export class FormFacade {
 
     setSpec(patch: Partial<Omit<FormSpec, "version">>): FormSpec {
         const current = this.getSpec();
+        let nextTarget = current.targetSheetId;
+        if (patch.targetDatabaseId !== undefined && patch.targetDatabaseId.trim()) {
+            nextTarget = patch.targetDatabaseId.trim();
+        } else if (patch.targetSheetId !== undefined && patch.targetSheetId.trim()) {
+            nextTarget = patch.targetSheetId.trim();
+        }
+        const nextIsDb =
+            patch.targetDatabaseId !== undefined
+                ? Boolean(patch.targetDatabaseId.trim())
+                : this.isDatabaseTargetId(nextTarget);
         const next: FormSpec = {
             version: this.isNativeFormSchema ? 2 : 1,
             title: patch.title !== undefined ? patch.title : current.title,
             description: patch.description !== undefined ? patch.description : current.description,
-            targetSheetId:
-                patch.targetSheetId !== undefined && patch.targetSheetId.trim()
-                    ? patch.targetSheetId.trim()
-                    : current.targetSheetId,
+            targetSheetId: nextTarget,
+            ...(nextIsDb ? {targetDatabaseId: nextTarget} : {}),
             submitLabel: patch.submitLabel !== undefined ? patch.submitLabel : current.submitLabel,
             fields: patch.fields !== undefined ? patch.fields : current.fields,
         };
@@ -411,6 +496,25 @@ export class FormFacade {
         return sheet;
     }
 
+    ensureTargetDatabase(): DocUnit {
+        const spec = this.getSpec();
+        const targetId = spec.targetDatabaseId || spec.targetSheetId;
+        const existingMeta = this.workspace.getUnitMeta(targetId);
+        let dbUnit: DocUnit;
+        if (!existingMeta) {
+            dbUnit = this.workspace.createUnit({
+                id: targetId,
+                kind: "database",
+                title: `${spec.title} (응답 DB)`,
+            }) as DocUnit;
+        } else {
+            dbUnit = this.workspace.requireDocUnit(targetId);
+        }
+        const db = new DatabaseFacade(this.workspace, dbUnit);
+        db.ensureInitialized();
+        return dbUnit;
+    }
+
     submitResponse(
         answers: Record<string, string | number | boolean | null | undefined>,
         options: {timestamp?: string} = {},
@@ -440,6 +544,58 @@ export class FormFacade {
             }
         }
 
+        const timestamp = options.timestamp ?? new Date().toISOString().slice(0, 16).replace("T", " ");
+        const updatedBy = `form:${this.unit.id}`;
+
+        // Route directly to Database unit when target is a Database (v1.6.0)
+        const targetId = spec.targetDatabaseId || spec.targetSheetId;
+        if (this.isDatabaseTargetId(targetId)) {
+            const dbUnit = this.ensureTargetDatabase();
+            const db = new DatabaseFacade(this.workspace, dbUnit);
+            db.ensureInitialized();
+            let dbSpec = db.getSpec();
+
+            const usedColIds = new Set<string>();
+            const recordValues: Record<string, unknown> = {};
+
+            for (const field of spec.fields) {
+                let col = findMatchingDbColumn(spec.fields, field, dbSpec.columns, usedColIds);
+                if (!col) {
+                    col = db.addColumn({
+                        id: `col-form-${field.id}`,
+                        name: field.label,
+                        type: mapFormFieldTypeToDbColType(field.type),
+                        options: field.options ? [...field.options] : undefined,
+                    });
+                    dbSpec = db.getSpec();
+                }
+                usedColIds.add(col.id);
+
+                if (!isFieldVisible(field, byId)) {
+                    recordValues[col.id] = null;
+                    continue;
+                }
+                recordValues[col.id] = coerceFormAnswer(field, byId[field.id]);
+            }
+
+            // Default untouched status select column to first stage so Kanban renders cleanly
+            const statusCol = dbSpec.columns.find(c => c.id === "c-status" && c.type === "select");
+            if (statusCol && !usedColIds.has(statusCol.id) && statusCol.options?.length) {
+                recordValues[statusCol.id] = statusCol.options[0];
+            }
+
+            const record = db.addRecord(recordValues, {updatedBy});
+            const sync = syncCrossUnitBindings(this.workspace);
+            return {
+                rowIndex: db.getSpec().records.length,
+                targetSheetId: targetId,
+                targetDatabaseId: targetId,
+                recordId: record.id,
+                timestamp,
+                syncedBindings: sync.updatedCount,
+            };
+        }
+
         const sheet = this.ensureTargetSheet();
         const existingEntries = sheet.readRange({row: 1, column: 0, rowCount: 999, columnCount: spec.fields.length + 2, limit: 10_000});
         let maxRow = 0;
@@ -449,9 +605,7 @@ export class FormFacade {
             }
         }
         const targetRow = maxRow + 1;
-        const timestamp = options.timestamp ?? new Date().toISOString().slice(0, 16).replace("T", " ");
         const provenance = `Form submission (${spec.title})`;
-        const updatedBy = `form:${this.unit.id}`;
 
         sheet.setCell(targetRow, 0, {value: timestamp, updatedBy, provenance});
         spec.fields.forEach((field, idx) => {
@@ -459,18 +613,7 @@ export class FormFacade {
                 sheet.setCell(targetRow, idx + 1, {value: null, updatedBy, provenance});
                 return;
             }
-            const raw = byId[field.id];
-            let coerced: string | number | boolean | null = null;
-            if (raw === undefined || raw === null || raw === "") {
-                coerced = field.type === "checkbox" ? false : null;
-            } else if (field.type === "number" || field.type === "rating") {
-                const n = Number(raw);
-                coerced = Number.isFinite(n) ? n : String(raw);
-            } else if (field.type === "checkbox") {
-                coerced = Boolean(raw);
-            } else {
-                coerced = String(raw);
-            }
+            const coerced = coerceFormAnswer(field, byId[field.id]);
             sheet.setCell(targetRow, idx + 1, {
                 value: coerced,
                 align: field.type === "number" || field.type === "rating" ? "right" : field.type === "checkbox" ? "center" : "left",
@@ -490,7 +633,42 @@ export class FormFacade {
 
     listResponses(): FormResponseEntry[] {
         const spec = this.getSpec();
-        if (!this.workspace.getUnitMeta(spec.targetSheetId)) return [];
+        const targetId = spec.targetDatabaseId || spec.targetSheetId;
+        if (!this.workspace.getUnitMeta(targetId)) return [];
+
+        if (this.isDatabaseTargetId(targetId)) {
+            const dbUnit = this.workspace.requireDocUnit(targetId);
+            const dbSpec = new DatabaseFacade(this.workspace, dbUnit).getSpec();
+            const fieldToColId = new Map<string, string>();
+            const usedColIds = new Set<string>();
+            for (const field of spec.fields) {
+                const col = findMatchingDbColumn(spec.fields, field, dbSpec.columns, usedColIds);
+                if (col) {
+                    usedColIds.add(col.id);
+                    fieldToColId.set(field.id, col.id);
+                }
+            }
+            return dbSpec.records.map((rec, idx) => {
+                const answers: Record<string, string | number | boolean | null> = {};
+                for (const field of spec.fields) {
+                    const colId = fieldToColId.get(field.id);
+                    const raw = colId ? rec.values[colId] : null;
+                    if (raw === undefined || raw === null) {
+                        answers[field.id] = null;
+                    } else if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") {
+                        answers[field.id] = raw;
+                    } else {
+                        answers[field.id] = Array.isArray(raw) ? raw.join(", ") : String(raw);
+                    }
+                }
+                return {
+                    rowIndex: idx + 1,
+                    timestamp: rec.createdAt ? rec.createdAt.slice(0, 16).replace("T", " ") : "",
+                    answers,
+                };
+            });
+        }
+
         const sheet = this.workspace.requireSheetUnit(spec.targetSheetId);
         const entries = sheet.readRange({row: 1, column: 0, rowCount: 999, columnCount: spec.fields.length + 2, limit: 10_000});
         const rows = new Map<number, Map<number, string | number | boolean | null>>();

@@ -54,6 +54,7 @@ const FormStage = lazy(() => import("./components/FormStage.tsx"));
 const DatabaseStage = lazy(() => import("./components/DatabaseStage.tsx"));
 const NotebookStage = lazy(() => import("./components/NotebookStage.tsx"));
 const WorkspaceFilesModal = lazy(() => import("./components/WorkspaceFilesModal.tsx"));
+const WorktreeReviewModal = lazy(() => import("./components/WorktreeReviewModal.tsx"));
 const MultiAgentPopover = lazy(() => import("./components/MultiAgentPopover.tsx"));
 const LandingSite = lazy(() => import("./components/LandingSite.tsx"));
 const DocsSite = lazy(() => import("./components/DocsSite.tsx"));
@@ -847,6 +848,7 @@ export function App() {
     const [runtime, setRuntime] = useState<OfficeRuntime>(() => createOfficeRuntime("sync"));
     const [launcherOpen, setLauncherOpen] = useState(false);
     const [filesOpen, setFilesOpen] = useState(false);
+    const [reviewOpen, setReviewOpen] = useState(false);
     const [agentsOpen, setAgentsOpen] = useState(false);
     const [simRunning, setSimRunning] = useState(false);
     const [lintOpen, setLintOpen] = useState(false);
@@ -970,11 +972,15 @@ export function App() {
         return () => es.close();
     }, [runtime]);
 
-    const handleMergeWorktree = async (worktreeId: string) => {
-        const res = await fetch(`/api/worktrees/${encodeURIComponent(worktreeId)}/merge`, {method: "POST"});
+    const handleMergeWorktree = async (worktreeId: string, force = false) => {
+        const res = await fetch(`/api/worktrees/${encodeURIComponent(worktreeId)}/merge`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({force}),
+        });
         if (res.ok) {
             setWorktrees(prev => prev.filter(w => w.worktreeId !== worktreeId));
-            setNotice("AI Worktree 머지 완료 (SSE 실시간 반영)");
+            setNotice(force ? "AI Worktree 강제 머지 완료" : "AI Worktree 머지 완료 (SSE 실시간 반영)");
             bump();
         }
     };
@@ -1717,6 +1723,7 @@ export function App() {
                 },
             },
             {id: "open-files", label: t("워크스페이스 파일 매니저 열기 (생성 · 이름변경 · 삭제)", "Open Workspace File Manager (Create · Rename · Delete)"), hint: "⌘O", keywords: "files file manager 파일 생성 삭제 이름변경", run: () => setFilesOpen(true)},
+            {id: "open-pr-inbox", label: t(`AI Worktree PR 리뷰 인박스 열기 (${worktrees.length}건 대기)`, `Open AI Worktree PR Review Inbox (${worktrees.length} pending)`), hint: "PR Diff", keywords: "worktree pr review diff merge 인박스 리뷰 병합", run: () => setReviewOpen(true)},
             {
                 id: "run-multi-agent-demo",
                 label: t("AI: 3-에이전트 동시 편집 시뮬레이션 (Writer · Analyst · Reviewer)", "AI: Run 3-Agent Collaborative Editing Demo (Leases · Handoff · Rollback)"),
@@ -2258,6 +2265,14 @@ export function App() {
                                 <div className="worktree-pr-actions">
                                     <button
                                         type="button"
+                                        className="btn-xs"
+                                        style={{display: "inline-flex", alignItems: "center", gap: 4}}
+                                        onClick={() => setReviewOpen(true)}
+                                    >
+                                        <GitBranch size={12} /> 상세 Diff
+                                    </button>
+                                    <button
+                                        type="button"
                                         className="btn-xs btn-reject"
                                         style={{display: "inline-flex", alignItems: "center", gap: 4}}
                                         onClick={() => void handleDiscardWorktree(wt.worktreeId)}
@@ -2349,6 +2364,7 @@ export function App() {
                     workspace={runtime.ownerWs}
                     unit={activeUnit}
                     onOpenSheet={sheetId => navigateTo("sheet", sheetId)}
+                    onOpenDatabase={dbId => navigateTo("database", dbId)}
                     onMutated={bump}
                 />
             ) : route.kind === "board" && activeUnit instanceof DocUnit ? (
@@ -2371,6 +2387,8 @@ export function App() {
                 <SheetStage
                     key={`sheet-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     unit={activeUnit}
+                    workspace={runtime.ownerWs}
+                    onSelectSheet={sheetId => navigateTo("sheet", sheetId)}
                     look={look}
                     serverConnected={runtime.serverConnected}
                     activeLeases={createOffice(runtime.ownerWs).collab.listLeases(route.unitId)}
@@ -2525,6 +2543,25 @@ export function App() {
                         </div>
                     </div>
                 </div>
+            )}
+            {reviewOpen && (
+                <Suspense fallback={null}>
+                    <WorktreeReviewModal
+                        worktrees={worktrees}
+                        onMerge={(wtId, force) => void handleMergeWorktree(wtId, force)}
+                        onDiscard={wtId => void handleDiscardWorktree(wtId)}
+                        onRefresh={() => {
+                            if (!runtime.serverConnected) return;
+                            fetch("/api/worktrees")
+                                .then(r => (r.ok ? r.json() : null))
+                                .then(d => {
+                                    if (d && Array.isArray(d.worktrees)) setWorktrees(d.worktrees);
+                                })
+                                .catch(() => {});
+                        }}
+                        onClose={() => setReviewOpen(false)}
+                    />
+                </Suspense>
             )}
             {filesOpen && (
                 <Suspense fallback={null}>

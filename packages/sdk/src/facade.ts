@@ -3,6 +3,7 @@ import {DatabaseFacade} from "./database.js";
 import {FormFacade} from "./form.js";
 import {MultiAgentCoordinator} from "./multi-agent.js";
 import {NotebookFacade} from "./notebook.js";
+import {WorkspaceAutomationEngine, getAutomationEngine} from "./automations.js";
 import {
     documentToDocxBytes,
     documentToHtml,
@@ -1465,6 +1466,10 @@ export class OfficeSDK {
 
     get collab(): MultiAgentCoordinator {
         return new MultiAgentCoordinator(this.workspace);
+    }
+
+    get automations(): WorkspaceAutomationEngine {
+        return getAutomationEngine(this.workspace);
     }
 
     lintUnit(unitId: string): UnitLintReport {

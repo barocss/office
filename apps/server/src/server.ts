@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import type {IncomingMessage, ServerResponse} from "node:http";
@@ -10,6 +11,8 @@ import {ServerAuthGuard} from "./auth.ts";
 import type {ScopedAgentToken} from "./auth.ts";
 import {DurableCollabStore} from "./collab-store.ts";
 import {DurableSheetStore} from "./sheet-store.ts";
+import {SqliteWorkspaceStore} from "./sqlite-store.ts";
+import type {StorageMode, WorkspaceRecord} from "./sqlite-store.ts";
 import {DurableHubStore} from "./store.ts";
 
 export interface OfficeServerOptions {
@@ -17,6 +20,8 @@ export interface OfficeServerOptions {
     staticDir?: string | null;
     host?: string;
     port?: number;
+    /** Persistence engine: `"json"` (default) or `"sqlite"` (Node built-in `node:sqlite`). */
+    storage?: StorageMode;
     /** Optional Bearer/x-api-key admin secret (also reads `OFFICE_API_KEY` env var). */
     apiKey?: string | null;
     /** Optional per-agent scoped tokens (also reads `OFFICE_AGENT_TOKENS` env var). */
@@ -39,15 +44,40 @@ export interface OfficeServerHandle {
     readonly store: DurableHubStore;
     readonly sheets: DurableSheetStore;
     readonly mcp: OfficeMcpBridge;
+    readonly storage: StorageMode;
+    readonly sqlite: SqliteWorkspaceStore | null;
     readonly url: string;
     close(): Promise<void>;
 }
 
+interface ServerPeerPresence {
+    peerId: string;
+    name: string;
+    color: string;
+    unitId: string;
+    cursor?: {x: number; y: number};
+    cell?: {row: number; col: number; ref: string};
+    lastSeen: number;
+}
+
+interface WorkspaceRuntime {
+    readonly id: string;
+    readonly store: DurableHubStore;
+    readonly sheets: DurableSheetStore;
+    readonly collab: DurableCollabStore;
+    readonly mcp: OfficeMcpBridge;
+    readonly collabStreams: Set<ServerResponse>;
+    readonly presenceRooms: Map<string, Map<string, ServerPeerPresence>>;
+    readonly presenceListeners: Map<string, Set<ServerResponse>>;
+    readonly unsubscribeCollab: () => void;
+}
+
 const MAX_BODY_BYTES = 1_048_576;
+const VALID_WORKSPACE_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 
 function setCors(res: ServerResponse): void {
     res.setHeader("access-control-allow-origin", "*");
-    res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+    res.setHeader("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
     res.setHeader(
         "access-control-allow-headers",
         "content-type, authorization, x-api-key, x-mcp-toolset, x-doc-sync-protocol, x-doc-sync-epoch, x-doc-sync-schema",
@@ -73,42 +103,197 @@ async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
     return JSON.parse(text) as T;
 }
 
+function inferUnitKindFromId(unitId: string): string {
+    if (unitId.startsWith("slide-")) return "slide";
+    if (unitId.startsWith("board-")) return "board";
+    if (unitId.startsWith("form-")) return "form";
+    if (unitId.startsWith("db-")) return "database";
+    if (unitId.startsWith("nb-") || unitId.startsWith("notebook-")) return "notebook";
+    return "doc";
+}
+
+function deriveWorkspaceId(rawId: unknown, rawName: unknown): string {
+    if (typeof rawId === "string" && rawId.trim().length > 0) {
+        return rawId.trim();
+    }
+    if (typeof rawName === "string" && rawName.trim().length > 0) {
+        const slug = rawName
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9_-]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 48);
+        if (slug && VALID_WORKSPACE_ID.test(slug)) return slug;
+    }
+    return `ws-${crypto.randomUUID().slice(0, 8)}`;
+}
+
 /**
  * Persistent HTTP/SSE sync server supporting:
- * - /api/docs/:id/*   (DocHub Protocol v3 — wire-compatible with @barocss/doc-sync HttpTransport)
- * - /api/sheets/:id/* (StructuralSheet CRDT real-time SSE sync + JSONL durability)
- * - /api/mcp          (MCP JSON-RPC 2.0 endpoint for external AI agents)
+ * - /api/docs/:id/*          (DocHub Protocol v3 — wire-compatible with @barocss/doc-sync HttpTransport)
+ * - /api/sheets/:id/*        (StructuralSheet CRDT real-time SSE sync + JSONL/SQLite durability)
+ * - /api/mcp                 (MCP JSON-RPC 2.0 endpoint for external AI agents)
+ * - /api/workspaces          (Multi-workspace registry: list, create, delete)
+ * - /api/w/:workspaceId/*    (Multi-tenant workspace-scoped APIs)
  */
 export async function startOfficeServer(
     options: OfficeServerOptions = {},
 ): Promise<OfficeServerHandle> {
-    const store = new DurableHubStore(options.dataDir ?? null);
-    const sheets = new DurableSheetStore(options.dataDir ?? null);
-    const collab = new DurableCollabStore(options.dataDir ?? null);
+    const dataDir = options.dataDir ?? null;
+    const storage: StorageMode =
+        options.storage ?? (process.env.BAROCSS_STORAGE === "sqlite" ? "sqlite" : "json");
+    const sqliteStore = storage === "sqlite" ? new SqliteWorkspaceStore(dataDir) : null;
     const auth = new ServerAuthGuard({apiKey: options.apiKey, agentTokens: options.agentTokens});
-    const mcp = new OfficeMcpBridge(store, sheets, collab);
     const activeStreams = new Set<ServerResponse>();
-    const collabStreams = new Set<ServerResponse>();
-    collab.subscribe(snapshot => {
-        const frame = `data: ${JSON.stringify({type: "collab", snapshot})}\n\n`;
-        for (const stream of collabStreams) {
-            if (!stream.writableEnded) stream.write(frame);
-        }
-    });
-    type ServerPeerPresence = {
-        peerId: string;
-        name: string;
-        color: string;
-        unitId: string;
-        cursor?: {x: number; y: number};
-        cell?: {row: number; col: number; ref: string};
-        lastSeen: number;
-    };
-    const presenceRooms = new Map<string, Map<string, ServerPeerPresence>>();
-    const presenceListeners = new Map<string, Set<ServerResponse>>();
 
-    const listFreshPeers = (unitId: string): ServerPeerPresence[] => {
-        const room = presenceRooms.get(unitId);
+    // Workspace registry for JSON mode (SQLite mode uses SqliteWorkspaceStore directly)
+    const jsonRegistryFile = !sqliteStore && dataDir ? path.join(dataDir, "workspaces.json") : null;
+    const jsonWorkspaces = new Map<string, WorkspaceRecord>([
+        ["default", {id: "default", name: "Default Workspace", createdAt: new Date().toISOString()}],
+    ]);
+    if (jsonRegistryFile && fs.existsSync(jsonRegistryFile)) {
+        try {
+            const loaded = JSON.parse(fs.readFileSync(jsonRegistryFile, "utf8")) as WorkspaceRecord[];
+            if (Array.isArray(loaded)) {
+                for (const item of loaded) {
+                    if (item && typeof item.id === "string" && typeof item.name === "string") {
+                        jsonWorkspaces.set(item.id, {
+                            id: item.id,
+                            name: item.name,
+                            createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
+                        });
+                    }
+                }
+            }
+        } catch {
+            // Ignore malformed workspaces.json on startup
+        }
+    }
+
+    const persistJsonWorkspaces = () => {
+        if (!jsonRegistryFile || !dataDir) return;
+        fs.mkdirSync(dataDir, {recursive: true});
+        fs.writeFileSync(jsonRegistryFile, JSON.stringify([...jsonWorkspaces.values()], null, 2), "utf8");
+    };
+
+    const listWorkspaceRecords = (): WorkspaceRecord[] => {
+        if (sqliteStore) return sqliteStore.listWorkspaces();
+        return [...jsonWorkspaces.values()].sort((a, b) => {
+            if (a.id === "default") return -1;
+            if (b.id === "default") return 1;
+            return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+        });
+    };
+
+    const getWorkspaceRecord = (id: string): WorkspaceRecord | null => {
+        if (sqliteStore) return sqliteStore.getWorkspace(id);
+        return jsonWorkspaces.get(id) ?? null;
+    };
+
+    const registerWorkspaceRecord = (id: string, name: string): WorkspaceRecord => {
+        if (sqliteStore) return sqliteStore.ensureWorkspace(id, name);
+        const existing = jsonWorkspaces.get(id);
+        if (existing) return existing;
+        const rec: WorkspaceRecord = {id, name, createdAt: new Date().toISOString()};
+        jsonWorkspaces.set(id, rec);
+        persistJsonWorkspaces();
+        return rec;
+    };
+
+    const deleteWorkspaceRecord = (id: string): boolean => {
+        if (sqliteStore) return sqliteStore.deleteWorkspace(id);
+        const deleted = jsonWorkspaces.delete(id);
+        if (deleted) {
+            persistJsonWorkspaces();
+            if (dataDir) {
+                const wsDir = path.join(dataDir, "workspaces", id);
+                if (fs.existsSync(wsDir)) {
+                    fs.rmSync(wsDir, {recursive: true, force: true});
+                }
+            }
+        }
+        return deleted;
+    };
+
+    const runtimes = new Map<string, WorkspaceRuntime>();
+
+    const getOrCreateRuntime = (workspaceId: string): WorkspaceRuntime => {
+        const existing = runtimes.get(workspaceId);
+        if (existing) return existing;
+
+        let store: DurableHubStore;
+        let sheets: DurableSheetStore;
+        let collab: DurableCollabStore;
+
+        if (sqliteStore) {
+            const backend = {sqliteStore, workspaceId};
+            store = new DurableHubStore(null, backend);
+            sheets = new DurableSheetStore(null, backend);
+            collab = new DurableCollabStore(null, backend);
+        } else {
+            const wsDir = dataDir
+                ? (workspaceId === "default" ? dataDir : path.join(dataDir, "workspaces", workspaceId))
+                : null;
+            store = new DurableHubStore(wsDir);
+            sheets = new DurableSheetStore(wsDir);
+            collab = new DurableCollabStore(wsDir);
+        }
+
+        const mcp = new OfficeMcpBridge(store, sheets, collab);
+        const collabStreams = new Set<ServerResponse>();
+        const unsubscribeCollab = collab.subscribe(snapshot => {
+            const frame = `data: ${JSON.stringify({type: "collab", snapshot})}\n\n`;
+            for (const stream of collabStreams) {
+                if (!stream.writableEnded) stream.write(frame);
+            }
+        });
+
+        const runtime: WorkspaceRuntime = {
+            id: workspaceId,
+            store,
+            sheets,
+            collab,
+            mcp,
+            collabStreams,
+            presenceRooms: new Map(),
+            presenceListeners: new Map(),
+            unsubscribeCollab,
+        };
+        runtimes.set(workspaceId, runtime);
+        return runtime;
+    };
+
+    const countWorkspaceUnits = (workspaceId: string): number => {
+        const cached = runtimes.get(workspaceId);
+        if (cached) {
+            const docCount = cached.store.listDocIds().filter(id => id !== "__workspace_meta__").length;
+            const sheetCount = cached.sheets.listSheetIds().length;
+            return docCount + sheetCount;
+        }
+        if (sqliteStore) {
+            const docCount = sqliteStore
+                .listBlobKeys(workspaceId, "docs")
+                .filter(id => id !== "__workspace_meta__").length;
+            const sheetCount = sqliteStore.listBlobKeys(workspaceId, "sheets").length;
+            return docCount + sheetCount;
+        }
+        if (dataDir) {
+            const wsDir = workspaceId === "default" ? dataDir : path.join(dataDir, "workspaces", workspaceId);
+            if (fs.existsSync(wsDir)) {
+                let count = 0;
+                for (const entry of fs.readdirSync(wsDir)) {
+                    if (entry.endsWith(".jsonl") && entry !== "__workspace_meta__.jsonl") {
+                        count += 1;
+                    }
+                }
+                return count;
+            }
+        }
+        return 0;
+    };
+
+    const listFreshPeers = (runtime: WorkspaceRuntime, unitId: string): ServerPeerPresence[] => {
+        const room = runtime.presenceRooms.get(unitId);
         if (!room) return [];
         const cutoff = Date.now() - 12_000;
         const fresh: ServerPeerPresence[] = [];
@@ -119,14 +304,16 @@ export async function startOfficeServer(
         return fresh;
     };
 
-    const broadcastPresenceRoom = (unitId: string) => {
-        const subs = presenceListeners.get(unitId);
+    const broadcastPresenceRoom = (runtime: WorkspaceRuntime, unitId: string) => {
+        const subs = runtime.presenceListeners.get(unitId);
         if (!subs || subs.size === 0) return;
-        const payload = `data: ${JSON.stringify({type: "peers", unitId, peers: listFreshPeers(unitId)})}\n\n`;
+        const payload = `data: ${JSON.stringify({type: "peers", unitId, peers: listFreshPeers(runtime, unitId)})}\n\n`;
         for (const stream of subs) {
             if (!stream.writableEnded) stream.write(payload);
         }
     };
+
+    const defaultRuntime = getOrCreateRuntime("default");
 
     const server = http.createServer(async (req, res) => {
         setCors(res);
@@ -140,13 +327,17 @@ export async function startOfficeServer(
         if (req.method === "GET" && url.pathname === "/api/health") {
             sendJson(res, 200, {
                 ok: true,
+                storage,
                 authEnabled: auth.enabled,
-                docs: store.listDocIds(),
-                sheets: sheets.listSheetIds(),
+                docs: defaultRuntime.store.listDocIds(),
+                sheets: defaultRuntime.sheets.listSheetIds(),
                 mcp: "/api/mcp",
             });
             return;
         }
+
+        const tenantMatch = /^\/api\/w\/([^/]+)(\/.*)$/.exec(url.pathname);
+        const effectivePath = tenantMatch ? `/api${tenantMatch[2]}` : url.pathname;
 
         // Enforce Bearer / x-api-key / ?token auth on all /api/* endpoints when configured
         const principal = url.pathname.startsWith("/api/") ? auth.authenticate(req, url) : {actor: "public", role: "viewer" as const};
@@ -156,7 +347,7 @@ export async function startOfficeServer(
         }
         if (
             url.pathname.startsWith("/api/") &&
-            url.pathname !== "/api/mcp" &&
+            effectivePath !== "/api/mcp" &&
             req.method !== "GET" &&
             principal?.role === "viewer"
         ) {
@@ -164,8 +355,103 @@ export async function startOfficeServer(
             return;
         }
 
+        // ── Multi-Workspace Management Endpoints (/api/workspaces) ─
+        if (req.method === "GET" && url.pathname === "/api/workspaces") {
+            const workspaces = listWorkspaceRecords().map(ws => ({
+                ...ws,
+                unitCount: countWorkspaceUnits(ws.id),
+            }));
+            sendJson(res, 200, {storage, workspaces});
+            return;
+        }
+        if (req.method === "POST" && url.pathname === "/api/workspaces") {
+            try {
+                const body = await readJsonBody<{id?: string; name?: string}>(req);
+                const id = deriveWorkspaceId(body?.id, body?.name);
+                if (!VALID_WORKSPACE_ID.test(id)) {
+                    sendJson(res, 400, {
+                        error: "Invalid workspace id (must match /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/)",
+                    });
+                    return;
+                }
+                if (getWorkspaceRecord(id)) {
+                    sendJson(res, 409, {error: `Workspace already exists: ${id}`});
+                    return;
+                }
+                const name = typeof body?.name === "string" && body.name.trim() ? body.name.trim() : id;
+                const record = registerWorkspaceRecord(id, name);
+                const item = {...record, unitCount: countWorkspaceUnits(record.id)};
+                sendJson(res, 201, {ok: true, ...item, workspace: item});
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+        const wsDeleteMatch = /^\/api\/workspaces\/([^/]+)$/.exec(url.pathname);
+        if (wsDeleteMatch && req.method === "DELETE") {
+            const workspaceId = decodeURIComponent(wsDeleteMatch[1]);
+            if (workspaceId === "default") {
+                sendJson(res, 400, {error: "Cannot delete the default workspace"});
+                return;
+            }
+            if (!getWorkspaceRecord(workspaceId)) {
+                sendJson(res, 404, {error: `Workspace not found: ${workspaceId}`});
+                return;
+            }
+            const rt = runtimes.get(workspaceId);
+            if (rt) {
+                rt.unsubscribeCollab();
+                for (const stream of rt.collabStreams) {
+                    if (!stream.writableEnded) stream.end();
+                    activeStreams.delete(stream);
+                }
+                rt.collabStreams.clear();
+                for (const subs of rt.presenceListeners.values()) {
+                    for (const stream of subs) {
+                        if (!stream.writableEnded) stream.end();
+                        activeStreams.delete(stream);
+                    }
+                }
+                rt.presenceListeners.clear();
+                runtimes.delete(workspaceId);
+            }
+            deleteWorkspaceRecord(workspaceId);
+            sendJson(res, 200, {ok: true, deleted: workspaceId});
+            return;
+        }
+
+        // Resolve isolated WorkspaceRuntime (default or /api/w/:workspaceId/*)
+        let runtime = defaultRuntime;
+        if (tenantMatch) {
+            const workspaceId = decodeURIComponent(tenantMatch[1]);
+            if (!getWorkspaceRecord(workspaceId)) {
+                sendJson(res, 404, {error: `Workspace not found: ${workspaceId}`});
+                return;
+            }
+            runtime = getOrCreateRuntime(workspaceId);
+        }
+
+        const {store, sheets, collab, mcp, collabStreams, presenceRooms, presenceListeners} = runtime;
+
+        // ── Workspace Units Listing Endpoint ─────────────────────
+        if (req.method === "GET" && effectivePath === "/api/units") {
+            const docs = store.listDocIds().filter(id => id !== "__workspace_meta__");
+            const sheetIds = sheets.listSheetIds();
+            const units = [
+                ...docs.map(id => ({id, kind: inferUnitKindFromId(id)})),
+                ...sheetIds.map(id => ({id, kind: "sheet"})),
+            ];
+            sendJson(res, 200, {
+                workspaceId: runtime.id,
+                docs,
+                sheets: sheetIds,
+                units,
+            });
+            return;
+        }
+
         // ── Visual Preview SVG Endpoint (Docs, Sheets, Slides + Worktree) ──
-        const previewMatch = /^\/api\/preview\/([^/]+?)(?:\.svg)?$/.exec(url.pathname);
+        const previewMatch = /^\/api\/preview\/([^/]+?)(?:\.svg)?$/.exec(effectivePath);
         if (previewMatch && req.method === "GET") {
             const unitId = decodeURIComponent(previewMatch[1]);
             const worktreeId = url.searchParams.get("worktreeId") || undefined;
@@ -187,11 +473,11 @@ export async function startOfficeServer(
         }
 
         // ── AI Worktree PR Review Endpoints ──────────────────────
-        if (req.method === "GET" && url.pathname === "/api/worktrees") {
+        if (req.method === "GET" && effectivePath === "/api/worktrees") {
             sendJson(res, 200, {worktrees: mcp.listWorktrees()});
             return;
         }
-        const wtActionMatch = /^\/api\/worktrees\/([^/]+)\/(merge|discard)$/.exec(url.pathname);
+        const wtActionMatch = /^\/api\/worktrees\/([^/]+)\/(merge|discard)$/.exec(effectivePath);
         if (wtActionMatch && req.method === "POST") {
             const wtId = decodeURIComponent(wtActionMatch[1]);
             const action = wtActionMatch[2];
@@ -207,7 +493,7 @@ export async function startOfficeServer(
         }
 
         // ── Multi-Agent Coordination Endpoints (/api/collab/*) ───
-        if (url.pathname === "/api/collab/stream" && req.method === "GET") {
+        if (effectivePath === "/api/collab/stream" && req.method === "GET") {
             setCors(res);
             res.writeHead(200, {
                 "content-type": "text/event-stream; charset=utf-8",
@@ -227,11 +513,11 @@ export async function startOfficeServer(
             });
             return;
         }
-        if (url.pathname === "/api/collab/state" && req.method === "GET") {
+        if (effectivePath === "/api/collab/state" && req.method === "GET") {
             sendJson(res, 200, collab.snapshot());
             return;
         }
-        if (url.pathname === "/api/collab/leases/claim" && req.method === "POST") {
+        if (effectivePath === "/api/collab/leases/claim" && req.method === "POST") {
             try {
                 const body = await readJsonBody<{
                     unitId?: string;
@@ -259,7 +545,7 @@ export async function startOfficeServer(
             }
             return;
         }
-        if (url.pathname === "/api/collab/leases/release" && req.method === "POST") {
+        if (effectivePath === "/api/collab/leases/release" && req.method === "POST") {
             try {
                 const body = await readJsonBody<{leaseId?: string; unitId?: string; actor?: string; scope?: string}>(req);
                 const released = body.leaseId
@@ -271,7 +557,7 @@ export async function startOfficeServer(
             }
             return;
         }
-        if (url.pathname === "/api/collab/comments" && req.method === "POST") {
+        if (effectivePath === "/api/collab/comments" && req.method === "POST") {
             try {
                 const body = await readJsonBody<{unitId?: string; target?: string; author?: string; body?: string}>(req);
                 if (!body.unitId || !body.body) {
@@ -290,7 +576,7 @@ export async function startOfficeServer(
             }
             return;
         }
-        const collabCmtAction = /^\/api\/collab\/comments\/([^/]+)\/(reply|resolve)$/.exec(url.pathname);
+        const collabCmtAction = /^\/api\/collab\/comments\/([^/]+)\/(reply|resolve)$/.exec(effectivePath);
         if (collabCmtAction && req.method === "POST") {
             const commentId = decodeURIComponent(collabCmtAction[1]);
             const action = collabCmtAction[2];
@@ -308,7 +594,7 @@ export async function startOfficeServer(
         }
 
         // ── Real-Time Cross-Device Presence Endpoints ─────────────
-        const presenceStreamMatch = /^\/api\/presence\/([^/]+)\/stream$/.exec(url.pathname);
+        const presenceStreamMatch = /^\/api\/presence\/([^/]+)\/stream$/.exec(effectivePath);
         if (presenceStreamMatch && req.method === "GET") {
             const unitId = decodeURIComponent(presenceStreamMatch[1]);
             setCors(res);
@@ -324,7 +610,7 @@ export async function startOfficeServer(
                 presenceListeners.set(unitId, subs);
             }
             subs.add(res);
-            res.write(`data: ${JSON.stringify({type: "peers", unitId, peers: listFreshPeers(unitId)})}\n\n`);
+            res.write(`data: ${JSON.stringify({type: "peers", unitId, peers: listFreshPeers(runtime, unitId)})}\n\n`);
             const ka = setInterval(() => {
                 if (!res.writableEnded) res.write(": keepalive\n\n");
             }, 20_000);
@@ -336,11 +622,11 @@ export async function startOfficeServer(
             return;
         }
 
-        const presenceMatch = /^\/api\/presence\/([^/]+)$/.exec(url.pathname);
+        const presenceMatch = /^\/api\/presence\/([^/]+)$/.exec(effectivePath);
         if (presenceMatch) {
             const unitId = decodeURIComponent(presenceMatch[1]);
             if (req.method === "GET") {
-                sendJson(res, 200, {unitId, peers: listFreshPeers(unitId)});
+                sendJson(res, 200, {unitId, peers: listFreshPeers(runtime, unitId)});
                 return;
             }
             if (req.method === "POST") {
@@ -376,8 +662,8 @@ export async function startOfficeServer(
                             lastSeen: Date.now(),
                         });
                     }
-                    broadcastPresenceRoom(unitId);
-                    sendJson(res, 200, {ok: true, peers: listFreshPeers(unitId)});
+                    broadcastPresenceRoom(runtime, unitId);
+                    sendJson(res, 200, {ok: true, peers: listFreshPeers(runtime, unitId)});
                 } catch (error) {
                     sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
                 }
@@ -386,7 +672,7 @@ export async function startOfficeServer(
         }
 
         // ── Atomic Form Submission Endpoint ───────────────────────
-        const formSubmitMatch = /^\/api\/forms\/([^/]+)\/submit$/.exec(url.pathname);
+        const formSubmitMatch = /^\/api\/forms\/([^/]+)\/submit$/.exec(effectivePath);
         if (formSubmitMatch && req.method === "POST") {
             const formId = decodeURIComponent(formSubmitMatch[1]);
             try {
@@ -409,7 +695,7 @@ export async function startOfficeServer(
         }
 
         // ── MCP JSON-RPC 2.0 Endpoint ─────────────────────────────
-        if (req.method === "POST" && url.pathname === "/api/mcp") {
+        if (req.method === "POST" && effectivePath === "/api/mcp") {
             try {
                 const rpc = await readJsonBody<JsonRpcRequest>(req);
                 if (principal?.role === "viewer" && !auth.isReadOnlyMcpCall(rpc.method, rpc.params)) {
@@ -438,7 +724,7 @@ export async function startOfficeServer(
         }
 
         // ── StructuralSheet Sync Endpoints ────────────────────────
-        const sheetMatch = /^\/api\/sheets\/([^/]+)\/(stream|ops)$/.exec(url.pathname);
+        const sheetMatch = /^\/api\/sheets\/([^/]+)\/(stream|ops)$/.exec(effectivePath);
         if (sheetMatch) {
             const sheetId = decodeURIComponent(sheetMatch[1]);
             const action = sheetMatch[2];
@@ -486,7 +772,7 @@ export async function startOfficeServer(
         }
 
         // ── DocHub Sync Endpoints ─────────────────────────────────
-        const match = /^\/api\/docs\/([^/]+)\/(stream|changes|ack|presence|leave)$/.exec(url.pathname);
+        const match = /^\/api\/docs\/([^/]+)\/(stream|changes|ack|presence|leave)$/.exec(effectivePath);
         if (!match) {
             if (options.staticDir && req.method === "GET" && !url.pathname.startsWith("/api/")) {
                 const resolvedStatic = path.resolve(options.staticDir);
@@ -614,9 +900,11 @@ export async function startOfficeServer(
 
     return {
         server,
-        store,
-        sheets,
-        mcp,
+        store: defaultRuntime.store,
+        sheets: defaultRuntime.sheets,
+        mcp: defaultRuntime.mcp,
+        storage,
+        sqlite: sqliteStore,
         url,
         close: () =>
             new Promise<void>((resolve, reject) => {
@@ -624,7 +912,21 @@ export async function startOfficeServer(
                     if (!stream.writableEnded) stream.end();
                 }
                 activeStreams.clear();
-                server.close(err => (err ? reject(err) : resolve()));
+                for (const rt of runtimes.values()) {
+                    rt.unsubscribeCollab();
+                }
+                server.close(err => {
+                    try {
+                        sqliteStore?.close();
+                    } catch (closeErr) {
+                        if (!err) {
+                            reject(closeErr);
+                            return;
+                        }
+                    }
+                    if (err) reject(err);
+                    else resolve();
+                });
             }),
     };
 }

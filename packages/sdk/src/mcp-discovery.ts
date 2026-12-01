@@ -23,6 +23,7 @@ export type McpToolCategory =
     | "forms"
     | "database"
     | "notebook"
+    | "automations"
     | "collab"
     | "worktree"
     | "plugins";
@@ -149,6 +150,9 @@ const KOREAN_SYNONYMS: Record<string, string[]> = {
     레코드: ["db", "database", "record", "upsert", "query"],
     노트북: ["notebook", "sql", "js", "cell", "run"],
     쿼리: ["sql", "query", "notebook", "db"],
+    자동화: ["automation", "automations", "trigger", "webhook", "rule"],
+    트리거: ["automation", "trigger", "rule", "webhook"],
+    웹훅: ["webhook", "automation", "trigger"],
 };
 
 export function classifyMcpTool(name: string): McpToolCategory {
@@ -160,6 +164,7 @@ export function classifyMcpTool(name: string): McpToolCategory {
     if (name.startsWith("form_")) return "forms";
     if (name.startsWith("db_")) return "database";
     if (name.startsWith("notebook_")) return "notebook";
+    if (name.startsWith("automation_")) return "automations";
     if (name.startsWith("board_")) return "boards";
     if (name.startsWith("slide_")) return "slides";
     if (name.startsWith("sheet_") || name === "office_pivot") return "sheets";

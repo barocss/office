@@ -19,6 +19,7 @@ import {
     WORKSPACE_META_SCHEMA,
     WORKSPACE_META_SCHEMA_VERSION,
 } from "@barocss/office-schemas";
+import type {SqliteWorkspaceStore, StoreBackendOptions} from "./sqlite-store.ts";
 
 const SCHEMA_BY_VERSION = new Map<string, Schema>([
     [OFFICE_DOC_SCHEMA_VERSION, OFFICE_DOC_SCHEMA],
@@ -48,15 +49,19 @@ function safeFileName(docId: string): string {
 }
 
 /**
- * Append-only JSONL hub store: persists every accepted Envelope and replays on restart.
+ * Append-only JSONL or atomic SQLite hub store: persists every accepted Envelope and replays on restart.
  */
 export class DurableHubStore {
     private readonly dir: string | null;
+    private readonly sqliteStore: SqliteWorkspaceStore | null;
+    private readonly workspaceId: string;
     private readonly hubs = new Map<string, DocHub>();
 
-    constructor(dir: string | null = null) {
-        this.dir = dir;
-        if (dir) fs.mkdirSync(dir, {recursive: true});
+    constructor(dir: string | null = null, options: StoreBackendOptions = {}) {
+        this.sqliteStore = options.sqliteStore ?? null;
+        this.workspaceId = options.workspaceId ?? "default";
+        this.dir = this.sqliteStore ? null : dir;
+        if (this.dir) fs.mkdirSync(this.dir, {recursive: true});
     }
 
     getOrCreate(docId: string, requestedSchemaVersion?: string | null): DocHub {
@@ -68,23 +73,42 @@ export class DurableHubStore {
             ? createDataHub({generation: `gen-${docId}`})
             : new DocHub({schema, generation: `gen-${docId}`});
 
-        const file = this.dir ? path.join(this.dir, `${safeFileName(docId)}.jsonl`) : null;
-        if (file && fs.existsSync(file)) {
-            const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
-            for (const line of lines) {
-                const envelope = JSON.parse(line) as Envelope;
+        if (this.sqliteStore) {
+            const saved = this.sqliteStore.getBlob<Envelope[]>(this.workspaceId, "docs", docId) ?? [];
+            const envelopes: Envelope[] = [];
+            for (const envelope of saved) {
                 if (envelope.change) {
                     hub.submit(envelope.change);
                 } else if (envelope.gc !== undefined) {
                     hub.replayGc(envelope.gc);
                 }
+                envelopes.push(envelope);
             }
-        }
-
-        if (file) {
+            const sqlite = this.sqliteStore;
+            const wsId = this.workspaceId;
             hub.onAppend = envelope => {
-                fs.appendFileSync(file, `${JSON.stringify(envelope)}\n`, "utf8");
+                envelopes.push(envelope);
+                sqlite.setBlob(wsId, "docs", docId, envelopes);
             };
+        } else {
+            const file = this.dir ? path.join(this.dir, `${safeFileName(docId)}.jsonl`) : null;
+            if (file && fs.existsSync(file)) {
+                const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean);
+                for (const line of lines) {
+                    const envelope = JSON.parse(line) as Envelope;
+                    if (envelope.change) {
+                        hub.submit(envelope.change);
+                    } else if (envelope.gc !== undefined) {
+                        hub.replayGc(envelope.gc);
+                    }
+                }
+            }
+
+            if (file) {
+                hub.onAppend = envelope => {
+                    fs.appendFileSync(file, `${JSON.stringify(envelope)}\n`, "utf8");
+                };
+            }
         }
 
         this.hubs.set(docId, hub);
@@ -93,7 +117,11 @@ export class DurableHubStore {
 
     listDocIds(): string[] {
         const ids = new Set<string>(this.hubs.keys());
-        if (this.dir && fs.existsSync(this.dir)) {
+        if (this.sqliteStore) {
+            for (const key of this.sqliteStore.listBlobKeys(this.workspaceId, "docs")) {
+                ids.add(key);
+            }
+        } else if (this.dir && fs.existsSync(this.dir)) {
             for (const entry of fs.readdirSync(this.dir)) {
                 if (entry.endsWith(".jsonl") && !entry.startsWith("sheet_")) {
                     ids.add(entry.slice(0, -".jsonl".length));
@@ -103,3 +131,5 @@ export class DurableHubStore {
         return [...ids].sort();
     }
 }
+
+export {DurableHubStore as DurableDocStore};

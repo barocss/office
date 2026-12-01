@@ -10,6 +10,7 @@ import {
     AtSign,
     Bold,
     BookOpen,
+    Braces,
     Calendar,
     Check,
     CheckCircle2,
@@ -17,6 +18,7 @@ import {
     ChevronRightSquare,
     ChevronUp,
     Code,
+    Columns2,
     Columns3,
     Copy,
     Database,
@@ -66,6 +68,7 @@ import {
     Subscript,
     Superscript,
     Table,
+    Terminal,
     Trash2,
     Underline,
     Undo2,
@@ -75,6 +78,7 @@ import {
     ZoomIn,
     ZoomOut,
 } from "lucide-react";
+import type {EditOp, NodeJSON} from "@barocss/doc-sync";
 import type {EditProposal} from "@barocss/office-ai-harness";
 import {
     MARGIN_PRESETS,
@@ -85,6 +89,7 @@ import {
     documentToDocxBytes,
     documentToHtml,
     documentToMarkdown,
+    extractNodeText,
 } from "@barocss/office-doc";
 import type {
     DocEditMode,
@@ -96,9 +101,177 @@ import type {
     SlashMenuState,
     WikiLinkMenuState,
 } from "@barocss/office-doc";
+import {SheetUnit} from "@barocss/office-core";
 import type {DocUnit, Workspace} from "@barocss/office-core";
+import {SafeFormulaEvaluator, colIndexToLabel, formatCellValue} from "@barocss/office-sheet";
+import type {NumberFormatPreset} from "@barocss/office-sheet";
 import {createOffice} from "@barocss/office-sdk";
 import type {WikiGraphReport} from "@barocss/office-sdk";
+
+interface BindableTarget {
+    id: string;
+    kind: "sheet" | "notebook";
+    unitId: string;
+    unitTitle: string;
+    ref: string;
+    token: string;
+    label: string;
+    previewValue: string;
+    hasFormula?: boolean;
+    searchText: string;
+}
+
+interface BindingMenuState {
+    mode: "inline" | "manual";
+    query: string;
+    nodePath: number[];
+    triggerOffset: number;
+    cursorOffset: number;
+    x: number;
+    y: number;
+}
+
+function collectBindableTargets(workspace?: Workspace): BindableTarget[] {
+    if (!workspace) return [];
+    const results: BindableTarget[] = [];
+    const office = createOffice(workspace);
+    const units = workspace.listUnits();
+
+    // 1. Evaluated Sheet cells
+    for (const meta of units) {
+        if (meta.kind !== "sheet") continue;
+        try {
+            const opened = workspace.openUnit(meta.id);
+            if (!(opened instanceof SheetUnit)) continue;
+            const entries = opened.readRange({
+                row: 0,
+                column: 0,
+                rowCount: Math.min(opened.rows, 60),
+                columnCount: Math.min(opened.columns, 20),
+                limit: 500,
+            });
+            if (entries.length === 0) continue;
+
+            const evaluator = new SafeFormulaEvaluator(opened);
+            const colHeaders = new Map<number, string>();
+            const rowHeaders = new Map<number, string>();
+
+            for (const entry of entries) {
+                if (entry.row === 0) {
+                    const val = evaluator.evaluateCell(0, entry.column);
+                    if (val !== null && val !== undefined && String(val).trim()) {
+                        colHeaders.set(entry.column, String(val).trim());
+                    }
+                }
+                if (entry.column === 0 && entry.row > 0) {
+                    const val = evaluator.evaluateCell(entry.row, 0);
+                    if (val !== null && val !== undefined && String(val).trim()) {
+                        rowHeaders.set(entry.row, String(val).trim());
+                    }
+                }
+            }
+
+            const sheetItems: Array<BindableTarget & {score: number; row: number; col: number}> = [];
+            for (const entry of entries) {
+                if (entry.row === 0) continue;
+                const hasFormula = typeof entry.cell.formula === "string" && entry.cell.formula.trim().length > 0;
+                const rawVal = evaluator.evaluateCell(entry.row, entry.column);
+                if (rawVal === null || rawVal === undefined || String(rawVal).trim() === "") continue;
+
+                const numFmt =
+                    typeof entry.cell.numberFormat === "string" &&
+                    entry.cell.numberFormat &&
+                    entry.cell.numberFormat !== "general"
+                        ? entry.cell.numberFormat
+                        : "";
+                const previewValue = formatCellValue(rawVal, (numFmt || "general") as NumberFormatPreset) || String(rawVal);
+                const a1 = `${colIndexToLabel(entry.column)}${entry.row + 1}`;
+                const ref = numFmt ? `${a1}:${numFmt}` : a1;
+                const token = `{{${meta.id}!${ref}}}`;
+                const rowLabel = rowHeaders.get(entry.row) ?? "";
+                const colLabel = colHeaders.get(entry.column) ?? "";
+                const contextParts = [rowLabel && entry.column > 0 ? rowLabel : "", colLabel].filter(Boolean);
+                const label = contextParts.length > 0 ? contextParts.join(" · ") : meta.title;
+
+                const isNumeric = typeof rawVal === "number";
+                const score = (hasFormula ? 20 : 0) + (numFmt ? 10 : 0) + (isNumeric ? 5 : 0);
+
+                sheetItems.push({
+                    id: `sheet:${meta.id}:${ref}`,
+                    kind: "sheet",
+                    unitId: meta.id,
+                    unitTitle: meta.title,
+                    ref,
+                    token,
+                    label,
+                    previewValue,
+                    hasFormula,
+                    searchText: `${meta.id} ${meta.title} ${a1} ${ref} ${label} ${previewValue}`.toLowerCase(),
+                    score,
+                    row: entry.row,
+                    col: entry.column,
+                });
+            }
+
+            sheetItems.sort((a, b) => b.score - a.score || a.row - b.row || a.col - b.col);
+            for (const item of sheetItems.slice(0, 32)) {
+                results.push({
+                    id: item.id,
+                    kind: item.kind,
+                    unitId: item.unitId,
+                    unitTitle: item.unitTitle,
+                    ref: item.ref,
+                    token: item.token,
+                    label: item.label,
+                    previewValue: item.previewValue,
+                    hasFormula: item.hasFormula,
+                    searchText: item.searchText,
+                });
+            }
+        } catch {
+            // Skip unreadable sheet
+        }
+    }
+
+    // 2. Notebook cells
+    for (const meta of units) {
+        if (meta.kind !== "notebook") continue;
+        try {
+            const nb = office.notebook(meta.id);
+            const spec = nb.getSpec();
+            for (const cell of spec.cells) {
+                if (cell.type === "markdown" && !cell.name) continue;
+                const cellRef = (cell.name || cell.id).trim();
+                if (!cellRef) continue;
+                let previewValue = "";
+                try {
+                    const resolved = nb.readCellBindingValue(cellRef);
+                    previewValue = resolved.value;
+                } catch {
+                    previewValue = cell.outputKind !== "none" ? cell.outputKind : "미실행";
+                }
+                const kindLabel = cell.type === "sql" ? "SQL" : cell.type === "js" ? "JS" : "MD";
+                const token = `{{${meta.id}!${cellRef}}}`;
+                const label = `${meta.title} · ${kindLabel} 셀`;
+                results.push({
+                    id: `nb:${meta.id}:${cellRef}`,
+                    kind: "notebook",
+                    unitId: meta.id,
+                    unitTitle: meta.title,
+                    ref: cellRef,
+                    token,
+                    label,
+                    previewValue: previewValue.length > 34 ? `${previewValue.slice(0, 34)}…` : previewValue,
+                    searchText: `${meta.id} ${meta.title} ${cellRef} ${cell.type} ${previewValue}`.toLowerCase(),
+                });
+            }
+        } catch {
+            // Skip unreadable notebook
+        }
+    }
+
+    return results;
+}
 
 interface DocStageProps {
     unit: DocUnit;
@@ -340,6 +513,7 @@ export function DocStage({
             setActiveLink(null);
             setActiveSuggestion(null);
             setBlockMenu(null);
+            setBindingMenu(prev => (prev?.mode === "manual" ? null : prev));
         };
         container.addEventListener("pointerdown", onPointerDownCapture, true);
         return () => container.removeEventListener("pointerdown", onPointerDownCapture, true);
@@ -575,6 +749,38 @@ export function DocStage({
         ]);
         onSyncBindings?.();
     };
+
+    const handleInsertTwoColumns = () => {
+        const model = unit.readModel();
+        const curIdx = stats?.cursor.blockIndex ?? Math.max(0, (model.children?.length ?? 1) - 1);
+        const insertAt = Math.min(model.children?.length ?? 0, curIdx + 1);
+        unit.edit([
+            {
+                op: "insert",
+                at: [insertAt],
+                content: [
+                    {
+                        type: "columns",
+                        attrs: {count: 2},
+                        children: [
+                            {
+                                type: "column",
+                                children: [{type: "paragraph", runs: [{text: "좌측 컬럼 내용", marks: {}}]}],
+                            },
+                            {
+                                type: "column",
+                                children: [{type: "paragraph", runs: [{text: "우측 컬럼 내용", marks: {}}]}],
+                            },
+                        ],
+                    },
+                ],
+            },
+        ]);
+        editorRef.current?.render();
+        editorRef.current?.focus();
+        setOpenPopover(null);
+    };
+
     const [commentsOpen, setCommentsOpen] = useState(false);
     const [commentDraft, setCommentDraft] = useState("");
     const [findOpen, setFindOpen] = useState(false);
@@ -583,6 +789,9 @@ export function DocStage({
     const [slashMenu, setSlashMenu] = useState<SlashMenuState | null>(null);
     const [wikiMenu, setWikiMenu] = useState<WikiLinkMenuState | null>(null);
     const [wikiMenuIdx, setWikiMenuIdx] = useState(0);
+    const [bindingMenu, setBindingMenu] = useState<BindingMenuState | null>(null);
+    const [bindingMenuIdx, setBindingMenuIdx] = useState(0);
+    const bindingSearchRef = useRef<HTMLInputElement | null>(null);
     const [openPopover, setOpenPopover] = useState<"color" | "highlight" | "link" | "image" | "insert" | "page" | "export" | null>(null);
     const [linkInput, setLinkInput] = useState("https://");
     const [imageUrl, setImageUrl] = useState("");
@@ -690,21 +899,49 @@ export function DocStage({
 
     const [slashIdx, setSlashIdx] = useState(0);
 
+    const openBindingPicker = (anchorRect?: {left: number; bottom: number} | null) => {
+        const caret = mountRef.current?.querySelector<HTMLElement>("[data-active-caret='1']");
+        const caretRect = caret?.getBoundingClientRect();
+        const x = anchorRect ? anchorRect.left : caretRect ? caretRect.left : 220;
+        const y = anchorRect ? anchorRect.bottom + 8 : caretRect ? caretRect.bottom + 8 : 140;
+        const nodePath = stats?.activeNodePath?.length ? stats.activeNodePath : [stats?.cursor.blockIndex ?? 0];
+        const offset = stats?.cursor.offset ?? 0;
+        setOpenPopover(null);
+        setSlashMenu(null);
+        setWikiMenu(null);
+        setBindingMenu({
+            mode: "manual",
+            query: "",
+            nodePath,
+            triggerOffset: offset,
+            cursorOffset: offset,
+            x,
+            y,
+        });
+        setBindingMenuIdx(0);
+        setTimeout(() => bindingSearchRef.current?.focus(), 0);
+    };
+
     const slashItems = useMemo(() => {
         const all = [
             {id: "h1", label: "제목 1 (H1)", keywords: "h1 heading 제목", icon: Heading1, run: () => editorRef.current?.setBlockType("heading1")},
             {id: "h2", label: "제목 2 (H2)", keywords: "h2 heading 제목", icon: Heading2, run: () => editorRef.current?.setBlockType("heading2")},
+            {id: "columns", label: "2단 컬럼 (2 Columns)", keywords: "columns col 2단 컬럼 다단 분할 layout", icon: Columns2, run: handleInsertTwoColumns},
             {id: "table", label: "표 삽입 (3×3)", keywords: "table 표 grid", icon: Table, run: () => editorRef.current?.insertTable(3, 3)},
             {id: "callout", label: "콜아웃 박스", keywords: "callout 콜아웃 안내", icon: MessageSquareText, run: () => editorRef.current?.insertCallout("info")},
             {id: "task", label: "체크리스트", keywords: "task todo 체크", icon: ListTodo, run: () => editorRef.current?.setBlockType("task")},
             {
                 id: "binding",
-                label: "시트 실시간 바인딩 ({{sheet-q4-rev!B5}})",
-                keywords: "sheet binding 시트 연동 바인딩 kpi",
-                icon: Link2,
+                label: "{{ 실시간 바인딩 선택 (Sheets · Notebook)",
+                keywords: "sheet binding notebook 시트 노트북 연동 바인딩 kpi {{",
+                icon: Braces,
                 run: () => {
-                    editorRef.current?.insertText("{{sheet-q4-rev!B5:currency}}");
-                    onSyncBindings?.();
+                    if (workspace) {
+                        openBindingPicker();
+                    } else {
+                        editorRef.current?.insertText("{{sheet-q4-rev!B5:currency}} ");
+                        onSyncBindings?.();
+                    }
                 },
             },
             {
@@ -729,7 +966,7 @@ export function DocStage({
         const q = slashMenu?.query.trim().toLowerCase() ?? "";
         if (!q) return all;
         return all.filter(item => item.label.toLowerCase().includes(q) || item.keywords.includes(q));
-    }, [slashMenu, onSyncBindings]);
+    }, [slashMenu, onSyncBindings, workspace, stats]);
 
     useEffect(() => {
         setSlashIdx(0);
@@ -824,6 +1061,121 @@ export function DocStage({
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
     }, [wikiMenu, wikiCandidates, wikiMenuIdx]);
+
+    // Real-Time `{{` Cross-Unit Binding Autocomplete trigger detection
+    useEffect(() => {
+        if (!stats || !stats.selectionCollapsed || stats.editMode === "viewing") {
+            setBindingMenu(prev => (prev?.mode === "inline" ? null : prev));
+            return;
+        }
+        const nodePath = stats.activeNodePath.length > 0 ? stats.activeNodePath : [stats.cursor.blockIndex];
+        const model = unit.readModel();
+        let node: NodeJSON | undefined = model;
+        for (const idx of nodePath) {
+            node = node?.children?.[idx];
+        }
+        if (!node) {
+            setBindingMenu(prev => (prev?.mode === "inline" ? null : prev));
+            return;
+        }
+        const text = extractNodeText(node);
+        const offset = Math.max(0, Math.min(stats.cursor.offset, text.length));
+        const beforeCaret = text.slice(0, offset);
+        const m = /(\{\{[^{}\n]{0,48})$/.exec(beforeCaret);
+        if (!m) {
+            setBindingMenu(prev => (prev?.mode === "inline" ? null : prev));
+            return;
+        }
+        const token = m[1];
+        const triggerOffset = offset - token.length;
+        const caret = mountRef.current?.querySelector<HTMLElement>("[data-active-caret='1']");
+        const rect = caret?.getBoundingClientRect();
+        setBindingMenu({
+            mode: "inline",
+            query: token.slice(2),
+            nodePath,
+            triggerOffset,
+            cursorOffset: offset,
+            x: rect ? rect.left : 220,
+            y: rect ? rect.bottom + 8 : 220,
+        });
+    }, [stats, unit]);
+
+    const bindingMenuOpen = bindingMenu !== null;
+    const allBindableTargets = useMemo(() => {
+        if (!bindingMenuOpen || !workspace) return [];
+        return collectBindableTargets(workspace);
+    }, [bindingMenuOpen, workspace, staleBindingCount]);
+
+    const bindingCandidates = useMemo(() => {
+        if (!bindingMenu) return [];
+        const q = bindingMenu.query.trim().toLowerCase();
+        const filtered = q ? allBindableTargets.filter(item => item.searchText.includes(q)) : allBindableTargets;
+        return filtered.slice(0, 24);
+    }, [bindingMenu, allBindableTargets]);
+
+    useEffect(() => {
+        setBindingMenuIdx(0);
+    }, [bindingMenu?.query]);
+
+    const applyBindingCandidate = (cand: BindableTarget) => {
+        if (!bindingMenu) return;
+        const replacement = `${cand.token} `;
+        if (bindingMenu.mode === "inline") {
+            const count = Math.max(0, bindingMenu.cursorOffset - bindingMenu.triggerOffset);
+            const edits: EditOp[] = [];
+            if (count > 0) {
+                edits.push({op: "delete", at: [...bindingMenu.nodePath, bindingMenu.triggerOffset], count});
+            }
+            edits.push({op: "insert", at: [...bindingMenu.nodePath, bindingMenu.triggerOffset], content: replacement});
+            setBindingMenu(null);
+            unit.edit(edits);
+        } else {
+            setBindingMenu(null);
+            editorRef.current?.insertText(replacement);
+        }
+        if (onSyncBindings) {
+            onSyncBindings();
+        } else if (workspace) {
+            try {
+                createOffice(workspace).syncBindings(unit.id);
+            } catch {
+                // Ignore sync error
+            }
+        }
+        editorRef.current?.render();
+        editorRef.current?.focus();
+    };
+
+    useEffect(() => {
+        if (!bindingMenu) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                setBindingMenu(null);
+                editorRef.current?.focus();
+                return;
+            }
+            if (bindingCandidates.length === 0) return;
+            if (e.key === "ArrowDown") {
+                e.preventDefault();
+                e.stopPropagation();
+                setBindingMenuIdx(i => (i + 1) % bindingCandidates.length);
+            } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                e.stopPropagation();
+                setBindingMenuIdx(i => (i - 1 + bindingCandidates.length) % bindingCandidates.length);
+            } else if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                e.stopPropagation();
+                const picked = bindingCandidates[bindingMenuIdx % bindingCandidates.length];
+                if (picked) applyBindingCandidate(picked);
+            }
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [bindingMenu, bindingCandidates, bindingMenuIdx]);
 
     const activeMarks = stats?.activeMarks ?? {};
     const activeBlock = stats?.activeBlockType ?? "paragraph";
@@ -977,8 +1329,22 @@ export function DocStage({
                         <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.insertTable(3, 3)} title="표 삽입">
                             <Table size={14} />
                         </button>
+                        <button type="button" className="space-icon-btn" onClick={handleInsertTwoColumns} title="2단 컬럼 블록 삽입 (2 Columns)">
+                            <Columns2 size={14} />
+                        </button>
                         <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.insertCallout("ai")} title="AI 콜아웃 삽입">
                             <Sparkles size={14} />
+                        </button>
+                        <button
+                            type="button"
+                            className={`space-btn ${bindingMenu ? "active" : ""}`}
+                            onClick={e => {
+                                if (bindingMenu) setBindingMenu(null);
+                                else openBindingPicker(e.currentTarget.getBoundingClientRect());
+                            }}
+                            title="실시간 크로스 유닛 바인딩 선택 ({{Sheets / Notebook}})"
+                        >
+                            <Braces size={13} /><span>{"{{ 바인딩"}</span>
                         </button>
                         <button type="button" className="space-btn" onClick={handleInsertLiveSheetBinding} title="실시간 Sheets 셀 값 KPI 블록 삽입 ({{sheet-q4-rev!B5}})">
                             <Database size={13} /><span>시트 연동</span>
@@ -1332,11 +1698,26 @@ export function DocStage({
                         </div>
                     )}
                     <button type="button" className="tool-btn" onClick={() => editorRef.current?.insertDivider()} title="구분선 삽입"><Minus size={15} /></button>
+                    <button type="button" className="tool-btn" onClick={handleInsertTwoColumns} title="2단 컬럼 블록 삽입 (2 Columns)">
+                        <Columns2 size={15} />
+                    </button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${bindingMenu ? "active" : ""}`}
+                        onClick={e => {
+                            if (bindingMenu) setBindingMenu(null);
+                            else openBindingPicker(e.currentTarget.getBoundingClientRect());
+                        }}
+                        title="실시간 크로스 유닛 바인딩 삽입 ({{Sheets · Notebook}})"
+                    >
+                        <Braces size={14} />
+                        <span>{"{{ 바인딩"}</span>
+                    </button>
                     <button
                         type="button"
                         className={`tool-btn ${openPopover === "insert" ? "active" : ""}`}
                         onClick={() => setOpenPopover(p => (p === "insert" ? null : "insert"))}
-                        title="고급 워드 요소 삽입 (페이지 나누기 · 목차 · 수식 · 토글 · 각주)"
+                        title="고급 워드 요소 삽입 (2단 컬럼 · 바인딩 · 페이지 나누기 · 목차 · 수식 · 토글 · 각주)"
                     >
                         <Plus size={14} />
                         <span>삽입</span>
@@ -1344,6 +1725,17 @@ export function DocStage({
                     {openPopover === "insert" && (
                         <div className="ribbon-popover" style={{right: 0, width: 248}}>
                             <div className="popover-label">워드 요소 삽입</div>
+                            <button type="button" className="popover-menu-btn" style={{display: "flex", alignItems: "center", gap: 8}} onClick={handleInsertTwoColumns}>
+                                <Columns2 size={14} /> 2단 컬럼 (2 Columns)
+                            </button>
+                            <button
+                                type="button"
+                                className="popover-menu-btn"
+                                style={{display: "flex", alignItems: "center", gap: 8}}
+                                onClick={e => openBindingPicker(e.currentTarget.getBoundingClientRect())}
+                            >
+                                <Braces size={14} /> {"{{ 실시간 바인딩 (Sheets · NB)"}
+                            </button>
                             <button type="button" className="popover-menu-btn" style={{display: "flex", alignItems: "center", gap: 8}} onClick={() => { editorRef.current?.insertPageBreak(); setOpenPopover(null); }}>
                                 <FilePlus2 size={14} /> 페이지 나누기 (⌘Enter)
                             </button>
@@ -2204,7 +2596,7 @@ export function DocStage({
             )}
 
             {/* Floating Selection Bubble Toolbar (AI Space / Modern Editorial UX) */}
-            {selectionBubble && !slashMenu && (
+            {selectionBubble && !slashMenu && !bindingMenu && (
                 <div
                     className="doc-selection-bubble no-print"
                     style={{left: selectionBubble.x, top: selectionBubble.y}}
@@ -2350,12 +2742,247 @@ export function DocStage({
                 </div>
             )}
 
+            {/* Real-Time {{Cross-Unit Binding}} Autocomplete Picker */}
+            {bindingMenu && (
+                <div
+                    className="slash-menu no-print"
+                    style={{
+                        left: Math.max(16, Math.min(bindingMenu.x, window.innerWidth - 380)),
+                        top: Math.max(56, Math.min(bindingMenu.y, window.innerHeight - 360)),
+                        width: 364,
+                        maxHeight: 340,
+                        background: "#ffffff",
+                        border: "1px solid #e4e4e7",
+                        borderRadius: 10,
+                        boxShadow: "0 12px 32px rgba(9, 9, 11, 0.12)",
+                        padding: 8,
+                        zIndex: 90,
+                        overflow: "hidden",
+                    }}
+                    role="listbox"
+                    aria-label="실시간 크로스 유닛 바인딩 선택"
+                    onMouseDown={e => {
+                        if ((e.target as HTMLElement).tagName !== "INPUT") e.preventDefault();
+                    }}
+                >
+                    <div
+                        style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            padding: "2px 4px 6px",
+                            borderBottom: "1px solid #e4e4e7",
+                            marginBottom: 6,
+                        }}
+                    >
+                        <span
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                                fontSize: 11,
+                                fontWeight: 700,
+                                color: "#09090b",
+                                letterSpacing: "-0.01em",
+                            }}
+                        >
+                            <Braces size={12} />
+                            <span>{"{{ 실시간 바인딩"}</span>
+                            {bindingMenu.mode === "inline" && bindingMenu.query && (
+                                <code
+                                    style={{
+                                        fontSize: 10.5,
+                                        background: "#fafafa",
+                                        border: "1px solid #e4e4e7",
+                                        borderRadius: 4,
+                                        padding: "0 4px",
+                                        color: "#52525b",
+                                    }}
+                                >
+                                    {bindingMenu.query}
+                                </code>
+                            )}
+                        </span>
+                        <div style={{display: "inline-flex", alignItems: "center", gap: 6}}>
+                            <span style={{fontSize: 10, color: "#71717a"}}>↑↓ · Enter</span>
+                            <button
+                                type="button"
+                                className="tool-btn"
+                                style={{padding: 2, color: "#71717a"}}
+                                onClick={() => setBindingMenu(null)}
+                                title="닫기 (Esc)"
+                            >
+                                <X size={12} />
+                            </button>
+                        </div>
+                    </div>
+
+                    {bindingMenu.mode === "manual" && (
+                        <div style={{marginBottom: 6}}>
+                            <input
+                                ref={bindingSearchRef}
+                                type="text"
+                                value={bindingMenu.query}
+                                onChange={e =>
+                                    setBindingMenu(prev => (prev ? {...prev, query: e.target.value} : null))
+                                }
+                                placeholder="시트 셀(예: B5, 매출) 또는 노트북 셀 검색..."
+                                style={{
+                                    width: "100%",
+                                    boxSizing: "border-box",
+                                    height: 28,
+                                    padding: "0 8px",
+                                    fontSize: 12,
+                                    color: "#09090b",
+                                    background: "#fafafa",
+                                    border: "1px solid #e4e4e7",
+                                    borderRadius: 6,
+                                    outline: "none",
+                                }}
+                            />
+                        </div>
+                    )}
+
+                    <div style={{overflowY: "auto", maxHeight: 248, display: "flex", flexDirection: "column", gap: 2}}>
+                        {!workspace ? (
+                            <div style={{padding: "14px 8px", fontSize: 11.5, color: "#71717a", textAlign: "center"}}>
+                                연결된 워크스페이스가 없습니다.
+                            </div>
+                        ) : bindingCandidates.length === 0 ? (
+                            <div style={{padding: "14px 8px", fontSize: 11.5, color: "#71717a", textAlign: "center"}}>
+                                일치하는 시트 또는 노트북 바인딩 대상이 없습니다.
+                            </div>
+                        ) : (
+                            bindingCandidates.map((cand, idx) => {
+                                const active = idx === bindingMenuIdx % bindingCandidates.length;
+                                return (
+                                    <button
+                                        key={cand.id}
+                                        type="button"
+                                        role="option"
+                                        aria-selected={active}
+                                        onMouseEnter={() => setBindingMenuIdx(idx)}
+                                        onMouseDown={e => {
+                                            e.preventDefault();
+                                            applyBindingCandidate(cand);
+                                        }}
+                                        style={{
+                                            display: "flex",
+                                            alignItems: "center",
+                                            justifyContent: "space-between",
+                                            gap: 8,
+                                            width: "100%",
+                                            padding: "7px 8px",
+                                            borderRadius: 7,
+                                            border: active ? "1px solid #e4e4e7" : "1px solid transparent",
+                                            background: active ? "#fafafa" : "#ffffff",
+                                            color: "#09090b",
+                                            cursor: "pointer",
+                                            textAlign: "left",
+                                        }}
+                                    >
+                                        <div style={{display: "flex", alignItems: "center", gap: 7, minWidth: 0, flex: 1}}>
+                                            <span
+                                                style={{
+                                                    display: "inline-flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "center",
+                                                    width: 22,
+                                                    height: 22,
+                                                    borderRadius: 5,
+                                                    flexShrink: 0,
+                                                    background: cand.kind === "notebook" ? "#09090b" : "#fafafa",
+                                                    color: cand.kind === "notebook" ? "#ffffff" : "#09090b",
+                                                    border: "1px solid #e4e4e7",
+                                                }}
+                                            >
+                                                {cand.kind === "notebook" ? <Terminal size={11} /> : <Database size={11} />}
+                                            </span>
+                                            <div style={{minWidth: 0, flex: 1}}>
+                                                <div
+                                                    style={{
+                                                        fontFamily: "ui-monospace, Menlo, monospace",
+                                                        fontSize: 11.5,
+                                                        fontWeight: 600,
+                                                        color: "#09090b",
+                                                        whiteSpace: "nowrap",
+                                                        overflow: "hidden",
+                                                        textOverflow: "ellipsis",
+                                                    }}
+                                                >
+                                                    {cand.unitId}!{cand.ref}
+                                                </div>
+                                                <div
+                                                    style={{
+                                                        fontSize: 10.5,
+                                                        color: "#71717a",
+                                                        whiteSpace: "nowrap",
+                                                        overflow: "hidden",
+                                                        textOverflow: "ellipsis",
+                                                    }}
+                                                >
+                                                    {cand.label}
+                                                    {cand.hasFormula ? " · fx" : ""}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <span
+                                            style={{
+                                                flexShrink: 0,
+                                                maxWidth: 118,
+                                                overflow: "hidden",
+                                                textOverflow: "ellipsis",
+                                                whiteSpace: "nowrap",
+                                                fontSize: 11,
+                                                fontWeight: 600,
+                                                fontFamily: "ui-monospace, Menlo, monospace",
+                                                color: "#09090b",
+                                                background: "#fafafa",
+                                                border: "1px solid #e4e4e7",
+                                                borderRadius: 5,
+                                                padding: "2px 6px",
+                                            }}
+                                            title={cand.previewValue}
+                                        >
+                                            {cand.previewValue}
+                                        </span>
+                                    </button>
+                                );
+                            })
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* Scoped Swiss-minimal multi-column layout grid guarantee */}
+            <style>{`
+                .doc-columns-block {
+                    display: grid !important;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: 16px;
+                    margin: 12px 0;
+                    white-space: normal;
+                    align-items: stretch;
+                }
+                .doc-columns-block > div {
+                    min-width: 0;
+                    padding: 12px 14px;
+                    border: 1px solid #e4e4e7;
+                    border-radius: 8px;
+                    background: #fafafa;
+                }
+                .doc-columns-block > div:focus-within {
+                    border-color: #09090b;
+                    background: #ffffff;
+                }
+            `}</style>
+
             <div className="status-footer no-print">
                 <span>
                     {stats
                         ? `블록 ${stats.blocks} · 단어 ${stats.words} · 글자 ${stats.chars} · 약 ${Math.max(1, Math.ceil(stats.words / 200))}분 읽기 · ${
                             stats.layoutMode === "paged" ? `${paperSize.toUpperCase()} ${stats.pages}페이지` : "연속 스크롤"
-                        } · "/" 명령 · "[[" 위키링크 · "# " 마크다운`
+                        } · "/" 명령 · "{{" 바인딩 · "[[" 위키링크 · "# " 마크다운`
                         : "준비 중..."}
                 </span>
                 <div style={{display: "inline-flex", alignItems: "center", gap: 6}}>

@@ -1,0 +1,91 @@
+import path from "node:path";
+import {fileURLToPath} from "node:url";
+import {startOfficeServer} from "./server.ts";
+import type {StorageMode} from "./sqlite-store.ts";
+
+export interface ParsedServerCliOptions {
+    host: string;
+    port: number;
+    dataDir: string;
+    staticDir: string | null;
+    storage: StorageMode;
+}
+
+export function parseServerCliArgs(
+    argv: string[] = process.argv.slice(2),
+    env: NodeJS.ProcessEnv = process.env,
+    cwd: string = process.cwd(),
+): ParsedServerCliOptions {
+    let host = env.HOST ?? "127.0.0.1";
+    let port = Number(env.PORT ?? "5420");
+    let dataDir = env.DOC_OFFICE_DATA_DIR
+        ? path.resolve(env.DOC_OFFICE_DATA_DIR)
+        : path.resolve(cwd, ".doc-office-data");
+    let staticDir = env.STATIC_DIR ? path.resolve(env.STATIC_DIR) : null;
+    let storageRaw: string | undefined = env.BAROCSS_STORAGE;
+
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i];
+        if (arg === "--storage" && i + 1 < argv.length) {
+            storageRaw = argv[++i];
+        } else if (arg.startsWith("--storage=")) {
+            storageRaw = arg.slice("--storage=".length);
+        } else if (arg === "--port" && i + 1 < argv.length) {
+            port = Number(argv[++i]);
+        } else if (arg.startsWith("--port=")) {
+            port = Number(arg.slice("--port=".length));
+        } else if (arg === "--host" && i + 1 < argv.length) {
+            host = argv[++i];
+        } else if (arg.startsWith("--host=")) {
+            host = arg.slice("--host=".length);
+        } else if (arg === "--data-dir" && i + 1 < argv.length) {
+            dataDir = path.resolve(cwd, argv[++i]);
+        } else if (arg.startsWith("--data-dir=")) {
+            dataDir = path.resolve(cwd, arg.slice("--data-dir=".length));
+        } else if (arg === "--static-dir" && i + 1 < argv.length) {
+            staticDir = path.resolve(cwd, argv[++i]);
+        } else if (arg.startsWith("--static-dir=")) {
+            staticDir = path.resolve(cwd, arg.slice("--static-dir=".length));
+        }
+    }
+
+    const normalized = (storageRaw ?? "json").trim().toLowerCase();
+    if (normalized !== "json" && normalized !== "sqlite") {
+        throw new Error(`Invalid --storage value "${storageRaw}": expected "json" or "sqlite"`);
+    }
+
+    return {
+        host,
+        port,
+        dataDir,
+        staticDir,
+        storage: normalized,
+    };
+}
+
+export async function runServerCli(
+    argv: string[] = process.argv.slice(2),
+    env: NodeJS.ProcessEnv = process.env,
+    cwd: string = process.cwd(),
+): Promise<void> {
+    const opts = parseServerCliArgs(argv, env, cwd);
+    const handle = await startOfficeServer(opts);
+    console.log(
+        `[doc-office/server] listening on ${handle.url} (storage: ${handle.storage}, data: ${opts.dataDir}${opts.staticDir ? `, web: ${opts.staticDir}` : ""})`,
+    );
+
+    const shutdown = async () => {
+        await handle.close();
+        process.exit(0);
+    };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+}
+
+const isDirectEntry =
+    typeof process.argv[1] === "string" &&
+    path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isDirectEntry) {
+    await runServerCli();
+}
