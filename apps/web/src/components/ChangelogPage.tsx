@@ -24,6 +24,38 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "1.5.0",
+        date: "2026-12-02",
+        titleKo: "7대 오피스 앱 완성 — 6th App 관계형 Database · 7th App 실행형 SQL/JS Notebook · Phase 0 서버/SVG 고도화",
+        titleEn: "7 Integrated Office Apps — 6th App Relational Database · 7th App Executable SQL/JS Notebook · Phase 0 Hardening",
+        changes: [
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**6th App: 관계형 Database (`OFFICE_DATABASE_SCHEMA`, `/database/:id`)** — 9종 타입 컬럼(`text`/`number`/`select`/`multi_select`/`date`/`checkbox`/`person`/`url`/`rating`), **4대 뷰(Table · Kanban · Timeline · Calendar)**, 레코드 상세 드로어, 검색·필터·정렬 및 CSV 내보내기, `office.db(id)` Facade 및 `db_*` MCP 도구 4종 출시.",
+                en: "**6th App: Relational Database (`OFFICE_DATABASE_SCHEMA`, `/database/:id`)** — 9 typed column types, **4 native views (Table · Kanban · Timeline · Calendar)**, record detail drawer, query/sort/CSV export, `office.db(id)` Facade, and 4 `db_*` MCP tools.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**7th App: 실행형 Notebook (`OFFICE_NOTEBOOK_SCHEMA`, `/notebook/:id`)** — 제로 의존성 **SQL-over-Sheets/Database** 엔진 + 샌드박스 **JavaScript** 계산 셀 + Markdown 셀, KPI 스칼라/표/SVG 차트 출력, **`{{nb-id!cellName}}` 크로스유닛 라이브 바인딩** 및 `notebook_*` MCP 도구 3종 출시.",
+                en: "**7th App: Executable Notebook (`OFFICE_NOTEBOOK_SCHEMA`, `/notebook/:id`)** — zero-dependency **SQL-over-Sheets/Database** + sandboxed **JavaScript** + Markdown cells, KPI/Table/SVG chart outputs, live **`{{nb-id!cellName}}` cross-unit bindings**, and 3 `notebook_*` MCP tools.",
+            },
+            {
+                tag: "Infra",
+                group: "infra",
+                ko: "**Phase 0 구조 정합성 강화** — 서버 `SCHEMA_BY_VERSION`에 `Form`/`Database`/`Notebook` 스키마 정식 등록, 원자적 `POST /api/forms/:id/submit`, HTTP MCP `collab_*`·`form_*`·`sheet_set_validation` 패리티 완성, Worktree 7유닛 전체 지원, Board 무한 캔버스 Lint 오탐 제거, Headless SVG Slide `chart`/`table`·Doc `embed`/`columns` 렌더링 추가.",
+                en: "**Phase 0 Structural Hardening** — registered `Form`/`Database`/`Notebook` schemas on server, atomic `POST /api/forms/:id/submit`, full HTTP MCP `collab_*`/`form_*`/`sheet_set_validation` parity, 7-unit Worktree support, Board infinite-canvas lint bypass, and headless SVG rendering for Slide `chart`/`table` & Doc `embed`/`columns`.",
+            },
+            {
+                tag: "MCP",
+                group: "mcp",
+                ko: "5-Tool Compact MCP (`--toolset compact`)가 이제 **50+개 내장 도구(`db_*` + `notebook_*` 포함)**를 `office_discover_tools` 한/영 검색으로 즉시 탐색·호출하며, `⌘O` 파일 매니저 및 Playwright E2E가 7대 에디터 전체를 검증합니다.",
+                en: "5-Tool Compact MCP (`--toolset compact`) now discovers and invokes **50+ built-in capabilities** (including `db_*` & `notebook_*`) via EN/KO search, backed by Playwright E2E coverage across all 7 editors.",
+            },
+        ],
+    },
+    {
         version: "1.4.0",
         date: "2026-12-02",
         titleKo: "Schema v1.4 코어 업그레이드 · Forms Pro · Slides 라이브 시트 차트 · Docs/Sheets 고도화",

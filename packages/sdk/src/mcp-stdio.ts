@@ -27,7 +27,7 @@ export interface StdioJsonRpcResponse {
 interface SerializedWorkspaceFile {
     version: 1 | 2;
     units: Array<
-        | {id: string; kind: "doc" | "slide" | "board" | "form"; title: string; schemaVersion?: string; children: NodeJSON[]}
+        | {id: string; kind: "doc" | "slide" | "board" | "form" | "database" | "notebook"; title: string; schemaVersion?: string; children: NodeJSON[]}
         | {id: string; kind: "sheet"; title: string; schemaVersion?: string; cells: Array<{row: number; col: number; cell: Record<string, unknown>}>}
     >;
 }
@@ -35,18 +35,18 @@ interface SerializedWorkspaceFile {
 const LOCAL_MCP_TOOLS = [
     {
         name: "workspace_list",
-        description: "List all Docs, Sheets, and Slides in the workspace plus pending Worktrees.",
+        description: "List all Docs, Sheets, Slides, Boards, Forms, Databases, and Notebooks in the workspace plus pending Worktrees.",
         inputSchema: {type: "object", properties: {}},
     },
     {
         name: "unit_create",
-        description: "Create a new Doc, Sheet, Slide, Board, or Form unit in the standalone workspace.",
+        description: "Create a new Doc, Sheet, Slide, Board, Form, Database, or Notebook unit in the standalone workspace.",
         inputSchema: {
             type: "object",
             required: ["id", "kind"],
             properties: {
                 id: {type: "string"},
-                kind: {type: "string", enum: ["doc", "sheet", "slide", "board", "form"]},
+                kind: {type: "string", enum: ["doc", "sheet", "slide", "board", "form", "database", "notebook"]},
                 title: {type: "string"},
             },
         },
@@ -533,6 +533,102 @@ const LOCAL_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "db_get",
+        description: "Read a native Relational Database (Bases v2) schema, columns, views, and typed records.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {unitId: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "db_add_column",
+        description: "Add a typed column (text, number, select, multi_select, date, checkbox, person, url, rating) to a Database unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "name", "type"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                id: {type: "string"},
+                name: {type: "string"},
+                type: {type: "string", enum: ["text", "number", "select", "multi_select", "date", "checkbox", "person", "url", "rating"]},
+                options: {type: "array", items: {type: "string"}},
+                width: {type: "number"},
+                required: {type: "boolean"},
+            },
+        },
+    },
+    {
+        name: "db_upsert_record",
+        description: "Insert or update a typed record in a Database unit by optional record id.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "values"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                id: {type: "string"},
+                values: {type: "object"},
+                updatedBy: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "db_query",
+        description: "Query, filter (equals/contains/gt/lt), sort, and limit typed records in a Database unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                search: {type: "string"},
+                where: {type: "array"},
+                sortBy: {type: "object"},
+                limit: {type: "number"},
+            },
+        },
+    },
+    {
+        name: "notebook_get",
+        description: "Read an Executable Notebook unit (markdown, SQL, and JS cells + cached outputs + live workspace data sources).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {unitId: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "notebook_add_cell",
+        description: "Add a new Markdown, SQL (queries live Sheets/Databases), or sandboxed JS cell to a Notebook unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "type", "source"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                id: {type: "string"},
+                name: {type: "string"},
+                type: {type: "string", enum: ["markdown", "sql", "js"]},
+                source: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "notebook_run",
+        description: "Execute one cell (by cellId/name) or all cells in a Notebook unit, persisting outputs for {{nb-id!cellName}} live bindings.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                cellId: {type: "string"},
+            },
+        },
+    },
 ];
 
 const LOCAL_MCP_PROMPTS: Array<{
@@ -636,7 +732,7 @@ export function saveWorkspaceToFile(ws: Workspace, filePath: string): void {
         } else if (u instanceof DocUnit) {
             out.units.push({
                 id: meta.id,
-                kind: meta.kind as "doc" | "slide" | "board" | "form",
+                kind: meta.kind as "doc" | "slide" | "board" | "form" | "database" | "notebook",
                 title: meta.title,
                 schemaVersion: meta.schemaVersion,
                 children: structuredClone(u.readModel().children ?? []),
@@ -714,7 +810,7 @@ export class OfficeStdioMcpHandler {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.4.0"},
+                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.5.0"},
                     capabilities: {tools: {}, resources: {}, prompts: {}},
                 },
             };
@@ -810,6 +906,33 @@ export class OfficeStdioMcpHandler {
                                     text: JSON.stringify(sdk.sheet(unitId).readRangeEvaluated("A1:H25"), null, 2),
                                 },
                             ],
+                        },
+                    };
+                }
+                if (meta.kind === "database") {
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.db(unitId).getSpec(), null, 2)}],
+                        },
+                    };
+                }
+                if (meta.kind === "notebook") {
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.notebook(unitId).getSpec(), null, 2)}],
+                        },
+                    };
+                }
+                if (meta.kind === "form") {
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.form(unitId).getSpec(), null, 2)}],
                         },
                     };
                 }
@@ -910,9 +1033,9 @@ export class OfficeStdioMcpHandler {
         }
         if (name === "unit_create") {
             const id = String(args.id ?? "");
-            const kind = args.kind as "doc" | "sheet" | "slide" | "board" | "form";
-            if (!id || !["doc", "sheet", "slide", "board", "form"].includes(kind)) {
-                throw new Error("id and valid kind (doc|sheet|slide|board|form) are required");
+            const kind = args.kind as "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook";
+            if (!id || !["doc", "sheet", "slide", "board", "form", "database", "notebook"].includes(kind)) {
+                throw new Error("id and valid kind (doc|sheet|slide|board|form|database|notebook) are required");
             }
             ws.createUnit({id, kind, title: typeof args.title === "string" && args.title ? args.title : id});
             this.persist();
@@ -1349,6 +1472,68 @@ export class OfficeStdioMcpHandler {
             }
             if (!wtId) this.persist();
             return {unitId, worktreeId: wtId || undefined, rowIndex, updatedCols, records: targetSdk.bases(unitId).records};
+        }
+
+        if (name === "db_get") {
+            const db = targetSdk.db(unitId);
+            return {unitId, spec: db.getSpec()};
+        }
+
+        if (name === "db_add_column") {
+            const col = targetSdk.db(unitId).addColumn({
+                id: typeof args.id === "string" ? args.id : undefined,
+                name: String(args.name ?? "새 컬럼"),
+                type: (typeof args.type === "string" ? args.type : "text") as never,
+                options: Array.isArray(args.options) ? args.options.map(String) : undefined,
+                width: typeof args.width === "number" ? args.width : undefined,
+                required: typeof args.required === "boolean" ? args.required : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, column: col};
+        }
+
+        if (name === "db_upsert_record") {
+            const values = (args.values && typeof args.values === "object" ? args.values : {}) as Record<string, unknown>;
+            const record = targetSdk.db(unitId).upsertRecord({
+                id: typeof args.id === "string" ? args.id : undefined,
+                values,
+                updatedBy: typeof args.updatedBy === "string" ? args.updatedBy : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, record};
+        }
+
+        if (name === "db_query") {
+            const records = targetSdk.db(unitId).queryRecords({
+                search: typeof args.search === "string" ? args.search : undefined,
+                where: Array.isArray(args.where) ? (args.where as never) : undefined,
+                sortBy: args.sortBy && typeof args.sortBy === "object" ? (args.sortBy as never) : undefined,
+                limit: typeof args.limit === "number" ? args.limit : undefined,
+            });
+            return {unitId, count: records.length, records};
+        }
+
+        if (name === "notebook_get") {
+            const nb = targetSdk.notebook(unitId);
+            return {unitId, spec: nb.getSpec(), dataSources: nb.listDataSources()};
+        }
+
+        if (name === "notebook_add_cell") {
+            const cell = targetSdk.notebook(unitId).addCell({
+                id: typeof args.id === "string" ? args.id : undefined,
+                name: typeof args.name === "string" ? args.name : undefined,
+                type: (args.type === "markdown" || args.type === "js" ? args.type : "sql"),
+                source: String(args.source ?? ""),
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, cell};
+        }
+
+        if (name === "notebook_run") {
+            const nb = targetSdk.notebook(unitId);
+            const results = typeof args.cellId === "string" && args.cellId ? [nb.runCell(args.cellId)] : nb.runAll();
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, results};
         }
 
         throw new Error(`Unknown MCP tool: ${name}`);

@@ -1,6 +1,8 @@
 import type {EditOp, NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
+import {DatabaseFacade} from "./database.js";
 import {FormFacade} from "./form.js";
 import {MultiAgentCoordinator} from "./multi-agent.js";
+import {NotebookFacade} from "./notebook.js";
 import {
     documentToDocxBytes,
     documentToHtml,
@@ -1437,6 +1439,28 @@ export class OfficeSDK {
             throw new Error(`Unit ${unitId} is not a Form DocUnit("form" | "doc")`);
         }
         return new FormFacade(this.workspace, u);
+    }
+
+    db(unitId: string): DatabaseFacade {
+        if (!this.workspace.getUnitMeta(unitId)) {
+            this.workspace.createUnit({id: unitId, kind: "database", title: unitId});
+        }
+        const u = this.workspace.openUnit(unitId);
+        if (!(u instanceof DocUnit) || u.kind !== "database") {
+            throw new Error(`Unit ${unitId} is not a Database DocUnit("database")`);
+        }
+        return new DatabaseFacade(this.workspace, u);
+    }
+
+    notebook(unitId: string): NotebookFacade {
+        if (!this.workspace.getUnitMeta(unitId)) {
+            this.workspace.createUnit({id: unitId, kind: "notebook", title: unitId});
+        }
+        const u = this.workspace.openUnit(unitId);
+        if (!(u instanceof DocUnit) || u.kind !== "notebook") {
+            throw new Error(`Unit ${unitId} is not a Notebook DocUnit("notebook")`);
+        }
+        return new NotebookFacade(this.workspace, u);
     }
 
     get collab(): MultiAgentCoordinator {

@@ -1,0 +1,2020 @@
+import {useEffect, useMemo, useRef, useState} from "react";
+import {
+    ArrowUpDown,
+    Calendar,
+    ChevronLeft,
+    ChevronRight,
+    Clock,
+    Columns3,
+    Database,
+    Download,
+    ExternalLink,
+    Kanban,
+    Plus,
+    Search,
+    Sparkles,
+    Star,
+    Table2,
+    Trash2,
+    User,
+    X,
+} from "lucide-react";
+import type {DocUnit, Workspace} from "@barocss/office-core";
+import {DatabaseFacade} from "@barocss/office-sdk";
+import type {
+    DatabaseColumn,
+    DatabaseColumnType,
+    DatabaseRecord,
+    DatabaseViewType,
+} from "@barocss/office-sdk";
+import {useLocale} from "../lib/i18n.ts";
+
+export interface DatabaseStageProps {
+    workspace: Workspace;
+    unit: DocUnit;
+    onMutated?: () => void;
+}
+
+type ActiveView = Extract<DatabaseViewType, "table" | "kanban" | "timeline" | "calendar">;
+
+const COLUMN_TYPES: Array<{type: DatabaseColumnType; labelKo: string; labelEn: string}> = [
+    {type: "text", labelKo: "텍스트", labelEn: "Text"},
+    {type: "number", labelKo: "숫자", labelEn: "Number"},
+    {type: "select", labelKo: "단일 선택", labelEn: "Select"},
+    {type: "multi_select", labelKo: "다중 선택", labelEn: "Multi-select"},
+    {type: "date", labelKo: "날짜", labelEn: "Date"},
+    {type: "checkbox", labelKo: "체크박스", labelEn: "Checkbox"},
+    {type: "person", labelKo: "담당자", labelEn: "Person"},
+    {type: "url", labelKo: "URL 링크", labelEn: "URL"},
+    {type: "rating", labelKo: "중요도 (1-5)", labelEn: "Rating (1-5)"},
+];
+
+const MONO_FONT = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+
+function formatIsoDate(d: Date): string {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+}
+
+function parseIsoDate(raw: unknown): Date | null {
+    if (typeof raw !== "string") return null;
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw.trim());
+    if (!m) return null;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function shiftIsoDate(raw: unknown, deltaDays: number): string {
+    const base = parseIsoDate(raw) ?? new Date();
+    const next = new Date(base.getFullYear(), base.getMonth(), base.getDate() + deltaDays);
+    return formatIsoDate(next);
+}
+
+function diffDays(a: Date, b: Date): number {
+    const utcA = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+    const utcB = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+    return Math.round((utcB - utcA) / 86_400_000);
+}
+
+function statusPillStyle(value: string): {background: string; color: string; borderColor: string} {
+    const v = value.trim();
+    if (v === "완료" || v.toLowerCase() === "done") {
+        return {background: "#09090b", color: "#ffffff", borderColor: "#09090b"};
+    }
+    if (v === "진행 중" || v.toLowerCase() === "in progress") {
+        return {background: "#f4f4f5", color: "#09090b", borderColor: "#71717a"};
+    }
+    if (v === "검토" || v.toLowerCase() === "review") {
+        return {background: "#fafafa", color: "#27272a", borderColor: "#a1a1aa"};
+    }
+    return {background: "#ffffff", color: "#52525b", borderColor: "#e4e4e7"};
+}
+
+function personInitial(name: unknown): string {
+    const s = String(name ?? "").trim();
+    return s ? s.slice(0, 1).toUpperCase() : "?";
+}
+
+export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStageProps) {
+    const {locale, t} = useLocale();
+    const [rev, setRev] = useState(0);
+    const [activeView, setActiveView] = useState<ActiveView>("table");
+    const [search, setSearch] = useState("");
+    const [sortColId, setSortColId] = useState<string>("");
+    const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+    const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
+    const [addColOpen, setAddColOpen] = useState(false);
+    const [newColName, setNewColName] = useState("");
+    const [newColType, setNewColType] = useState<DatabaseColumnType>("text");
+    const [newColOptions, setNewColOptions] = useState("");
+    const [calMonth, setCalMonth] = useState<{year: number; month: number}>(() => {
+        const now = new Date();
+        return {year: now.getFullYear(), month: now.getMonth()};
+    });
+
+    const autoSeededRef = useRef<Set<string>>(new Set());
+
+    const db = useMemo(() => new DatabaseFacade(workspace, unit), [workspace, unit]);
+
+    // Auto-seed sample records once on brand-new uninitialized units so all 4 views are immediately rich.
+    useEffect(() => {
+        if (autoSeededRef.current.has(unit.id)) return;
+        const children = unit.readModel().children ?? [];
+        const hasColumns = children.some(c => c.type === "db-column");
+        const hasRecords = children.some(c => c.type === "db-record");
+        autoSeededRef.current.add(unit.id);
+        if (!hasColumns && !hasRecords) {
+            db.seedSampleRecords();
+            setRev(r => r + 1);
+            onMutated?.();
+        }
+    }, [db, unit, onMutated]);
+
+    // Keep state in sync with CRDT changes from peers/agents.
+    useEffect(() => {
+        const unsub = unit.client.subscribe({
+            update: () => setRev(r => r + 1),
+        });
+        return () => unsub();
+    }, [unit]);
+
+    const spec = useMemo(() => db.getSpec(), [db, rev]);
+
+    const records = useMemo(
+        () =>
+            db.queryRecords({
+                search: search.trim() || undefined,
+                sortBy: sortColId ? {colId: sortColId, dir: sortDir} : undefined,
+            }),
+        [db, rev, search, sortColId, sortDir],
+    );
+
+    const refresh = () => {
+        setRev(r => r + 1);
+        onMutated?.();
+    };
+
+    const titleCol = useMemo(
+        () => spec.columns.find(c => c.type === "text") ?? spec.columns[0],
+        [spec.columns],
+    );
+    const selectCol = useMemo(
+        () => spec.columns.find(c => c.type === "select"),
+        [spec.columns],
+    );
+    const personCol = useMemo(
+        () => spec.columns.find(c => c.type === "person"),
+        [spec.columns],
+    );
+    const ratingCol = useMemo(
+        () => spec.columns.find(c => c.type === "rating"),
+        [spec.columns],
+    );
+    const numberCol = useMemo(
+        () => spec.columns.find(c => c.type === "number"),
+        [spec.columns],
+    );
+    const dateCols = useMemo(
+        () => spec.columns.filter(c => c.type === "date"),
+        [spec.columns],
+    );
+    const startDateCol = dateCols[0];
+    const endDateCol = dateCols[1] ?? dateCols[0];
+
+    const selectedRecord = useMemo(
+        () => spec.records.find(r => r.id === selectedRecordId) ?? null,
+        [spec.records, selectedRecordId],
+    );
+
+    const handleAddRecord = (preset?: Record<string, unknown>) => {
+        const today = formatIsoDate(new Date());
+        const nextWeek = shiftIsoDate(today, 7);
+        const values: Record<string, unknown> = {};
+        if (titleCol) values[titleCol.id] = t("새 항목", "Untitled item");
+        if (selectCol && selectCol.options?.length) values[selectCol.id] = selectCol.options[0];
+        if (startDateCol) values[startDateCol.id] = today;
+        if (endDateCol && endDateCol.id !== startDateCol?.id) values[endDateCol.id] = nextWeek;
+        if (ratingCol) values[ratingCol.id] = 3;
+        Object.assign(values, preset ?? {});
+
+        const created = db.addRecord(values);
+        setSelectedRecordId(created.id);
+        refresh();
+    };
+
+    const handleUpdateCell = (recordId: string, colId: string, value: unknown) => {
+        db.updateRecord(recordId, {[colId]: value});
+        refresh();
+    };
+
+    const handleDeleteRecord = (recordId: string) => {
+        db.deleteRecord(recordId);
+        if (selectedRecordId === recordId) setSelectedRecordId(null);
+        refresh();
+    };
+
+    const handleAddColumnSubmit = (e: React.FormEvent) => {
+        e.preventDefault();
+        const name = newColName.trim();
+        if (!name) return;
+        const options =
+            newColType === "select" || newColType === "multi_select"
+                ? newColOptions
+                      .split(",")
+                      .map(s => s.trim())
+                      .filter(Boolean)
+                : undefined;
+        db.addColumn({
+            name,
+            type: newColType,
+            options: options && options.length > 0 ? options : undefined,
+        });
+        setNewColName("");
+        setNewColType("text");
+        setNewColOptions("");
+        setAddColOpen(false);
+        refresh();
+    };
+
+    const handleExportCsv = () => {
+        const csv = db.exportCsv();
+        const blob = new Blob([`\uFEFF${csv}`], {type: "text/csv;charset=utf-8"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${unit.id}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+    };
+
+    const handleShiftTimeline = (rec: DatabaseRecord, deltaDays: number) => {
+        if (!startDateCol) return;
+        const patch: Record<string, unknown> = {};
+        const curStart = rec.values[startDateCol.id];
+        patch[startDateCol.id] = shiftIsoDate(curStart, deltaDays);
+        if (endDateCol && endDateCol.id !== startDateCol.id) {
+            const curEnd = rec.values[endDateCol.id] ?? curStart;
+            patch[endDateCol.id] = shiftIsoDate(curEnd, deltaDays);
+        }
+        db.updateRecord(rec.id, patch);
+        refresh();
+    };
+
+    // Timeline span calculation
+    const timelineRange = useMemo(() => {
+        const dates: Date[] = [];
+        for (const rec of records) {
+            const s = startDateCol ? parseIsoDate(rec.values[startDateCol.id]) : null;
+            const e = endDateCol ? parseIsoDate(rec.values[endDateCol.id]) : null;
+            if (s) dates.push(s);
+            if (e) dates.push(e);
+        }
+        const now = new Date();
+        const minBase =
+            dates.length > 0
+                ? new Date(Math.min(...dates.map(d => d.getTime())))
+                : new Date(now.getFullYear(), now.getMonth(), 1);
+        const maxBase =
+            dates.length > 0
+                ? new Date(Math.max(...dates.map(d => d.getTime())))
+                : new Date(now.getFullYear(), now.getMonth(), 28);
+
+        const start = new Date(minBase.getFullYear(), minBase.getMonth(), minBase.getDate() - 2);
+        const end = new Date(maxBase.getFullYear(), maxBase.getMonth(), maxBase.getDate() + 3);
+        const totalDays = Math.max(14, diffDays(start, end) + 1);
+        const ticks: Date[] = [];
+        for (let i = 0; i < totalDays; i++) {
+            ticks.push(new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+        }
+        return {start, totalDays, ticks};
+    }, [records, startDateCol, endDateCol]);
+
+    // Calendar grid calculation
+    const calendarCells = useMemo(() => {
+        const firstDay = new Date(calMonth.year, calMonth.month, 1);
+        const startOffset = firstDay.getDay();
+        const daysInMonth = new Date(calMonth.year, calMonth.month + 1, 0).getDate();
+        const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
+        const cells: Array<{date: Date; iso: string; inMonth: boolean}> = [];
+        for (let i = 0; i < totalCells; i++) {
+            const d = new Date(calMonth.year, calMonth.month, 1 - startOffset + i);
+            cells.push({
+                date: d,
+                iso: formatIsoDate(d),
+                inMonth: d.getMonth() === calMonth.month,
+            });
+        }
+        return cells;
+    }, [calMonth]);
+
+    const recordsByDate = useMemo(() => {
+        const map = new Map<string, DatabaseRecord[]>();
+        for (const rec of records) {
+            const dueVal = endDateCol ? rec.values[endDateCol.id] : undefined;
+            const startVal = startDateCol ? rec.values[startDateCol.id] : undefined;
+            const parsed = parseIsoDate(dueVal) ?? parseIsoDate(startVal);
+            if (!parsed) continue;
+            const key = formatIsoDate(parsed);
+            const list = map.get(key) ?? [];
+            list.push(rec);
+            map.set(key, list);
+        }
+        return map;
+    }, [records, startDateCol, endDateCol]);
+
+    const kanbanLanes = useMemo(() => {
+        const baseStages = selectCol?.options?.length
+            ? [...selectCol.options]
+            : ["대기", "진행 중", "검토", "완료"];
+        const laneMap = new Map<string, DatabaseRecord[]>();
+        for (const stage of baseStages) laneMap.set(stage, []);
+        const unassigned: DatabaseRecord[] = [];
+
+        for (const rec of records) {
+            const val = selectCol ? String(rec.values[selectCol.id] ?? "").trim() : "";
+            if (val && laneMap.has(val)) {
+                laneMap.get(val)!.push(rec);
+            } else if (val) {
+                if (!laneMap.has(val)) laneMap.set(val, []);
+                laneMap.get(val)!.push(rec);
+            } else {
+                unassigned.push(rec);
+            }
+        }
+        const lanes = [...laneMap.entries()].map(([stage, items]) => ({stage, items}));
+        if (unassigned.length > 0) {
+            lanes.push({stage: t("미분류", "Unassigned"), items: unassigned});
+        }
+        return lanes;
+    }, [records, selectCol, t]);
+
+    const renderInlineCell = (rec: DatabaseRecord, col: DatabaseColumn) => {
+        const val = rec.values[col.id];
+        const baseInputStyle: React.CSSProperties = {
+            width: "100%",
+            height: 28,
+            padding: "0 6px",
+            border: "1px solid transparent",
+            borderRadius: 4,
+            background: "transparent",
+            color: "#09090b",
+            fontSize: 12.5,
+            outline: "none",
+            boxSizing: "border-box",
+        };
+
+        if (col.type === "checkbox") {
+            return (
+                <div
+                    style={{display: "flex", alignItems: "center", justifyContent: "center", height: 28}}
+                    onClick={e => e.stopPropagation()}
+                >
+                    <input
+                        type="checkbox"
+                        checked={Boolean(val)}
+                        onChange={e => handleUpdateCell(rec.id, col.id, e.target.checked)}
+                        style={{width: 14, height: 14, accentColor: "#09090b", cursor: "pointer"}}
+                    />
+                </div>
+            );
+        }
+
+        if (col.type === "rating") {
+            const score = typeof val === "number" ? val : Number(val) || 0;
+            return (
+                <div
+                    style={{display: "flex", alignItems: "center", gap: 2, height: 28, paddingLeft: 4}}
+                    onClick={e => e.stopPropagation()}
+                >
+                    {[1, 2, 3, 4, 5].map(n => (
+                        <button
+                            key={n}
+                            type="button"
+                            onClick={() => handleUpdateCell(rec.id, col.id, score === n ? 0 : n)}
+                            style={{
+                                border: "none",
+                                background: "transparent",
+                                padding: 1,
+                                cursor: "pointer",
+                                color: n <= score ? "#09090b" : "#d4d4d8",
+                                display: "inline-flex",
+                                alignItems: "center",
+                            }}
+                            title={`${n}/5`}
+                        >
+                            <Star size={12} fill={n <= score ? "#09090b" : "none"} />
+                        </button>
+                    ))}
+                </div>
+            );
+        }
+
+        if (col.type === "select") {
+            const strVal = String(val ?? "");
+            const pill = statusPillStyle(strVal);
+            return (
+                <div style={{display: "flex", alignItems: "center", height: 28}} onClick={e => e.stopPropagation()}>
+                    <select
+                        value={strVal}
+                        onChange={e => handleUpdateCell(rec.id, col.id, e.target.value)}
+                        style={{
+                            height: 24,
+                            padding: "0 8px",
+                            borderRadius: 999,
+                            border: `1px solid ${pill.borderColor}`,
+                            background: pill.background,
+                            color: pill.color,
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            maxWidth: "100%",
+                        }}
+                    >
+                        <option value="">{t("선택", "None")}</option>
+                        {(col.options ?? []).map(opt => (
+                            <option key={opt} value={opt} style={{background: "#ffffff", color: "#09090b"}}>
+                                {opt}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            );
+        }
+
+        if (col.type === "multi_select") {
+            const arr = Array.isArray(val) ? val.map(String) : val ? [String(val)] : [];
+            return (
+                <div
+                    style={{display: "flex", flexWrap: "wrap", gap: 4, alignItems: "center", minHeight: 28, padding: "2px 4px"}}
+                    onClick={e => e.stopPropagation()}
+                >
+                    {arr.map(tag => (
+                        <span
+                            key={tag}
+                            style={{
+                                fontSize: 11,
+                                padding: "1px 6px",
+                                borderRadius: 4,
+                                background: "#f4f4f5",
+                                border: "1px solid #e4e4e7",
+                                color: "#09090b",
+                            }}
+                        >
+                            {tag}
+                        </span>
+                    ))}
+                    <select
+                        value=""
+                        onChange={e => {
+                            const nextTag = e.target.value;
+                            if (!nextTag) return;
+                            const next = arr.includes(nextTag) ? arr.filter(x => x !== nextTag) : [...arr, nextTag];
+                            handleUpdateCell(rec.id, col.id, next);
+                        }}
+                        style={{
+                            height: 20,
+                            fontSize: 11,
+                            border: "1px dashed #d4d4d8",
+                            borderRadius: 4,
+                            background: "#ffffff",
+                            color: "#52525b",
+                            cursor: "pointer",
+                        }}
+                    >
+                        <option value="">+</option>
+                        {(col.options ?? []).map(opt => (
+                            <option key={opt} value={opt}>
+                                {arr.includes(opt) ? `✓ ${opt}` : opt}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+            );
+        }
+
+        if (col.type === "number") {
+            return (
+                <input
+                    type="number"
+                    value={val === null || val === undefined ? "" : String(val)}
+                    onClick={e => e.stopPropagation()}
+                    onChange={e => handleUpdateCell(rec.id, col.id, e.target.value === "" ? null : Number(e.target.value))}
+                    style={{...baseInputStyle, textAlign: "right", fontFamily: MONO_FONT}}
+                    placeholder="0"
+                />
+            );
+        }
+
+        if (col.type === "date") {
+            return (
+                <input
+                    type="date"
+                    value={typeof val === "string" ? val.slice(0, 10) : ""}
+                    onClick={e => e.stopPropagation()}
+                    onChange={e => handleUpdateCell(rec.id, col.id, e.target.value)}
+                    style={{...baseInputStyle, fontFamily: MONO_FONT, fontSize: 11.5}}
+                />
+            );
+        }
+
+        if (col.type === "person") {
+            const name = String(val ?? "");
+            return (
+                <div style={{display: "flex", alignItems: "center", gap: 6, height: 28}} onClick={e => e.stopPropagation()}>
+                    <span
+                        style={{
+                            width: 20,
+                            height: 20,
+                            borderRadius: 999,
+                            background: name ? "#09090b" : "#f4f4f5",
+                            color: name ? "#ffffff" : "#71717a",
+                            border: "1px solid #e4e4e7",
+                            fontSize: 10,
+                            fontWeight: 600,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                        }}
+                    >
+                        {name ? personInitial(name) : <User size={10} />}
+                    </span>
+                    <input
+                        type="text"
+                        value={name}
+                        onChange={e => handleUpdateCell(rec.id, col.id, e.target.value)}
+                        style={{...baseInputStyle, padding: "0 4px"}}
+                        placeholder={t("담당자", "Assignee")}
+                    />
+                </div>
+            );
+        }
+
+        if (col.type === "url") {
+            const href = String(val ?? "");
+            const validHref = /^https?:\/\//i.test(href);
+            return (
+                <div style={{display: "flex", alignItems: "center", gap: 4, height: 28}} onClick={e => e.stopPropagation()}>
+                    <input
+                        type="url"
+                        value={href}
+                        onChange={e => handleUpdateCell(rec.id, col.id, e.target.value)}
+                        style={{...baseInputStyle, fontFamily: MONO_FONT, fontSize: 11.5}}
+                        placeholder="https://..."
+                    />
+                    {validHref && (
+                        <a
+                            href={href}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{color: "#52525b", display: "inline-flex", padding: 3}}
+                            title={href}
+                        >
+                            <ExternalLink size={12} />
+                        </a>
+                    )}
+                </div>
+            );
+        }
+
+        // Default text input
+        return (
+            <input
+                type="text"
+                value={String(val ?? "")}
+                onClick={e => e.stopPropagation()}
+                onChange={e => handleUpdateCell(rec.id, col.id, e.target.value)}
+                style={{
+                    ...baseInputStyle,
+                    fontWeight: col.id === titleCol?.id ? 600 : 400,
+                }}
+                placeholder={col.name}
+            />
+        );
+    };
+
+    const todayIso = formatIsoDate(new Date());
+    const weekdays = locale === "en" ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] : ["일", "월", "화", "수", "목", "금", "토"];
+
+    return (
+        <div
+            style={{
+                flex: 1,
+                minHeight: 0,
+                display: "flex",
+                flexDirection: "column",
+                background: "#fafafa",
+                color: "#09090b",
+                position: "relative",
+                overflow: "hidden",
+            }}
+        >
+            {/* Monochrome Sub-header Bar */}
+            <div
+                style={{
+                    minHeight: 46,
+                    padding: "6px 18px",
+                    background: "#ffffff",
+                    borderBottom: "1px solid #e4e4e7",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    flexWrap: "wrap",
+                    flexShrink: 0,
+                }}
+            >
+                {/* Left: 4 View Switch Tabs */}
+                <div style={{display: "flex", alignItems: "center", gap: 4}} role="tablist">
+                    {(
+                        [
+                            {id: "table", labelKo: "표", labelEn: "Table", Icon: Table2},
+                            {id: "kanban", labelKo: "칸반", labelEn: "Kanban", Icon: Kanban},
+                            {id: "timeline", labelKo: "타임라인", labelEn: "Timeline", Icon: Clock},
+                            {id: "calendar", labelKo: "캘린더", labelEn: "Calendar", Icon: Calendar},
+                        ] as const
+                    ).map(({id, labelKo, labelEn, Icon}) => {
+                        const active = activeView === id;
+                        return (
+                            <button
+                                key={id}
+                                type="button"
+                                role="tab"
+                                aria-selected={active}
+                                onClick={() => setActiveView(id)}
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    height: 30,
+                                    padding: "0 11px",
+                                    borderRadius: 6,
+                                    border: active ? "1px solid #e4e4e7" : "1px solid transparent",
+                                    background: active ? "#f4f4f5" : "transparent",
+                                    color: active ? "#09090b" : "#52525b",
+                                    fontSize: 12.5,
+                                    fontWeight: active ? 600 : 500,
+                                    cursor: "pointer",
+                                }}
+                            >
+                                <Icon size={13} />
+                                <span>{locale === "en" ? labelEn : labelKo}</span>
+                            </button>
+                        );
+                    })}
+                    <span
+                        style={{
+                            marginLeft: 6,
+                            fontSize: 11,
+                            fontFamily: MONO_FONT,
+                            padding: "2px 7px",
+                            borderRadius: 999,
+                            border: "1px solid #e4e4e7",
+                            background: "#fafafa",
+                            color: "#52525b",
+                        }}
+                    >
+                        {records.length}/{spec.records.length}
+                    </span>
+                </div>
+
+                {/* Right: Search, Sort, CSV, +Column, +Record */}
+                <div style={{display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap"}}>
+                    {/* Search Input */}
+                    <div
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                            height: 28,
+                            padding: "0 8px",
+                            border: "1px solid #e4e4e7",
+                            borderRadius: 6,
+                            background: "#ffffff",
+                        }}
+                    >
+                        <Search size={12} color="#71717a" />
+                        <input
+                            type="text"
+                            value={search}
+                            onChange={e => setSearch(e.target.value)}
+                            placeholder={t("레코드 검색...", "Search records...")}
+                            style={{
+                                border: "none",
+                                outline: "none",
+                                background: "transparent",
+                                fontSize: 12,
+                                width: 130,
+                                color: "#09090b",
+                            }}
+                        />
+                        {search && (
+                            <button
+                                type="button"
+                                onClick={() => setSearch("")}
+                                style={{border: "none", background: "transparent", padding: 0, cursor: "pointer", color: "#71717a"}}
+                            >
+                                <X size={11} />
+                            </button>
+                        )}
+                    </div>
+
+                    {/* Sort Dropdown */}
+                    <div style={{display: "inline-flex", alignItems: "center", gap: 4}}>
+                        <select
+                            value={sortColId}
+                            onChange={e => setSortColId(e.target.value)}
+                            aria-label={t("정렬 기준", "Sort by")}
+                            style={{
+                                height: 28,
+                                padding: "0 8px",
+                                border: "1px solid #e4e4e7",
+                                borderRadius: 6,
+                                background: "#ffffff",
+                                color: "#09090b",
+                                fontSize: 12,
+                                cursor: "pointer",
+                            }}
+                        >
+                            <option value="">{t("정렬: 기본", "Sort: Default")}</option>
+                            {spec.columns.map(c => (
+                                <option key={c.id} value={c.id}>
+                                    {t(`정렬: ${c.name}`, `Sort: ${c.name}`)}
+                                </option>
+                            ))}
+                        </select>
+                        {sortColId && (
+                            <button
+                                type="button"
+                                onClick={() => setSortDir(d => (d === "asc" ? "desc" : "asc"))}
+                                title={sortDir === "asc" ? t("오름차순", "Ascending") : t("내림차순", "Descending")}
+                                style={{
+                                    height: 28,
+                                    padding: "0 7px",
+                                    border: "1px solid #e4e4e7",
+                                    borderRadius: 6,
+                                    background: "#ffffff",
+                                    color: "#09090b",
+                                    fontSize: 11,
+                                    fontFamily: MONO_FONT,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 4,
+                                    cursor: "pointer",
+                                }}
+                            >
+                                <ArrowUpDown size={11} />
+                                {sortDir.toUpperCase()}
+                            </button>
+                        )}
+                    </div>
+
+                    {/* CSV Download */}
+                    <button
+                        type="button"
+                        onClick={handleExportCsv}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            height: 28,
+                            padding: "0 10px",
+                            border: "1px solid #e4e4e7",
+                            borderRadius: 6,
+                            background: "#ffffff",
+                            color: "#09090b",
+                            fontSize: 12,
+                            fontWeight: 500,
+                            cursor: "pointer",
+                        }}
+                        title={t("UTF-8 BOM CSV 내보내기", "Export CSV (UTF-8 BOM)")}
+                    >
+                        <Download size={12} />
+                        <span>CSV</span>
+                    </button>
+
+                    {/* + Add Column Popover Trigger */}
+                    <div style={{position: "relative"}}>
+                        <button
+                            type="button"
+                            onClick={() => setAddColOpen(v => !v)}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                                height: 28,
+                                padding: "0 10px",
+                                border: addColOpen ? "1px solid #09090b" : "1px solid #e4e4e7",
+                                borderRadius: 6,
+                                background: "#ffffff",
+                                color: "#09090b",
+                                fontSize: 12,
+                                fontWeight: 500,
+                                cursor: "pointer",
+                            }}
+                        >
+                            <Columns3 size={12} />
+                            <span>{t("+ 컬럼 추가", "+ Column")}</span>
+                        </button>
+
+                        {addColOpen && (
+                            <form
+                                onSubmit={handleAddColumnSubmit}
+                                style={{
+                                    position: "absolute",
+                                    top: 34,
+                                    right: 0,
+                                    width: 270,
+                                    padding: 14,
+                                    background: "#ffffff",
+                                    border: "1px solid #e4e4e7",
+                                    borderRadius: 8,
+                                    boxShadow: "0 10px 30px rgba(9, 9, 11, 0.08)",
+                                    zIndex: 40,
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: 10,
+                                }}
+                            >
+                                <div style={{display: "flex", alignItems: "center", justifyContent: "space-between"}}>
+                                    <span style={{fontSize: 12.5, fontWeight: 600, color: "#09090b"}}>
+                                        {t("새 컬럼 추가", "Add Column")}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setAddColOpen(false)}
+                                        style={{border: "none", background: "transparent", cursor: "pointer", color: "#71717a"}}
+                                    >
+                                        <X size={13} />
+                                    </button>
+                                </div>
+                                <input
+                                    type="text"
+                                    value={newColName}
+                                    onChange={e => setNewColName(e.target.value)}
+                                    placeholder={t("컬럼 이름 (예: 고객사)", "Column name")}
+                                    required
+                                    style={{
+                                        height: 30,
+                                        padding: "0 8px",
+                                        border: "1px solid #e4e4e7",
+                                        borderRadius: 6,
+                                        fontSize: 12.5,
+                                        color: "#09090b",
+                                    }}
+                                />
+                                <select
+                                    value={newColType}
+                                    onChange={e => setNewColType(e.target.value as DatabaseColumnType)}
+                                    style={{
+                                        height: 30,
+                                        padding: "0 8px",
+                                        border: "1px solid #e4e4e7",
+                                        borderRadius: 6,
+                                        fontSize: 12.5,
+                                        background: "#ffffff",
+                                        color: "#09090b",
+                                    }}
+                                >
+                                    {COLUMN_TYPES.map(ct => (
+                                        <option key={ct.type} value={ct.type}>
+                                            {locale === "en" ? ct.labelEn : ct.labelKo}
+                                        </option>
+                                    ))}
+                                </select>
+                                {(newColType === "select" || newColType === "multi_select") && (
+                                    <input
+                                        type="text"
+                                        value={newColOptions}
+                                        onChange={e => setNewColOptions(e.target.value)}
+                                        placeholder={t("옵션 (쉼표 구분: 높음, 보통, 낮음)", "Options (comma-separated)")}
+                                        style={{
+                                            height: 30,
+                                            padding: "0 8px",
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 6,
+                                            fontSize: 12,
+                                            color: "#09090b",
+                                        }}
+                                    />
+                                )}
+                                <button
+                                    type="submit"
+                                    style={{
+                                        height: 30,
+                                        border: "1px solid #09090b",
+                                        borderRadius: 6,
+                                        background: "#09090b",
+                                        color: "#ffffff",
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    {t("컬럼 생성", "Create Column")}
+                                </button>
+                            </form>
+                        )}
+                    </div>
+
+                    {/* + Add Record Primary Button */}
+                    <button
+                        type="button"
+                        onClick={() => handleAddRecord()}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            height: 28,
+                            padding: "0 11px",
+                            border: "1px solid #09090b",
+                            borderRadius: 6,
+                            background: "#09090b",
+                            color: "#ffffff",
+                            fontSize: 12,
+                            fontWeight: 600,
+                            cursor: "pointer",
+                        }}
+                    >
+                        <Plus size={12} />
+                        <span>{t("+ 레코드 추가", "+ Record")}</span>
+                    </button>
+                </div>
+            </div>
+
+            {/* Database Header Banner */}
+            <div
+                style={{
+                    padding: "14px 20px 10px",
+                    background: "#fafafa",
+                    borderBottom: "1px solid #e4e4e7",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 16,
+                    flexShrink: 0,
+                }}
+            >
+                <div style={{display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1}}>
+                    <div
+                        style={{
+                            width: 32,
+                            height: 32,
+                            borderRadius: 6,
+                            border: "1px solid #e4e4e7",
+                            background: "#ffffff",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                        }}
+                    >
+                        <Database size={15} color="#09090b" />
+                    </div>
+                    <div style={{minWidth: 0, flex: 1}}>
+                        <input
+                            type="text"
+                            value={spec.title}
+                            onChange={e => {
+                                db.setHeader({title: e.target.value});
+                                refresh();
+                            }}
+                            style={{
+                                width: "100%",
+                                maxWidth: 460,
+                                border: "none",
+                                outline: "none",
+                                background: "transparent",
+                                fontSize: 15,
+                                fontWeight: 700,
+                                color: "#09090b",
+                                padding: 0,
+                            }}
+                        />
+                        <input
+                            type="text"
+                            value={spec.description}
+                            onChange={e => {
+                                db.setHeader({description: e.target.value});
+                                refresh();
+                            }}
+                            style={{
+                                width: "100%",
+                                maxWidth: 640,
+                                border: "none",
+                                outline: "none",
+                                background: "transparent",
+                                fontSize: 12,
+                                color: "#71717a",
+                                padding: 0,
+                                marginTop: 2,
+                                display: "block",
+                            }}
+                        />
+                    </div>
+                </div>
+                <span
+                    style={{
+                        fontSize: 10.5,
+                        fontFamily: MONO_FONT,
+                        padding: "3px 8px",
+                        borderRadius: 999,
+                        border: "1px solid #e4e4e7",
+                        background: "#ffffff",
+                        color: "#52525b",
+                        flexShrink: 0,
+                    }}
+                >
+                    CRDT Bases v2
+                </span>
+            </div>
+
+            {/* Main Viewport + Optional Side Drawer */}
+            <div style={{flex: 1, minHeight: 0, display: "flex", overflow: "hidden"}}>
+                <div style={{flex: 1, minWidth: 0, overflow: "auto", padding: 18}}>
+                    {/* Empty state helper when 0 records exist */}
+                    {spec.records.length === 0 && (
+                        <div
+                            style={{
+                                marginBottom: 14,
+                                padding: "14px 16px",
+                                borderRadius: 8,
+                                border: "1px dashed #d4d4d8",
+                                background: "#ffffff",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 12,
+                            }}
+                        >
+                            <span style={{fontSize: 12.5, color: "#52525b"}}>
+                                {t(
+                                    "아직 레코드가 없습니다. 직접 추가하거나 샘플 로드맵 데이터를 채울 수 있습니다.",
+                                    "No records yet. Add one manually or populate sample roadmap records.",
+                                )}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    db.seedSampleRecords();
+                                    refresh();
+                                }}
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 5,
+                                    height: 28,
+                                    padding: "0 10px",
+                                    borderRadius: 6,
+                                    border: "1px solid #e4e4e7",
+                                    background: "#fafafa",
+                                    color: "#09090b",
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    cursor: "pointer",
+                                }}
+                            >
+                                <Sparkles size={12} />
+                                <span>{t("샘플 6건 채우기", "Seed 6 Samples")}</span>
+                            </button>
+                        </div>
+                    )}
+
+                    {/* ── 1. TABLE VIEW ── */}
+                    {activeView === "table" && (
+                        <div
+                            style={{
+                                background: "#ffffff",
+                                border: "1px solid #e4e4e7",
+                                borderRadius: 8,
+                                overflowX: "auto",
+                            }}
+                        >
+                            <table
+                                style={{
+                                    width: "100%",
+                                    borderCollapse: "collapse",
+                                    tableLayout: "fixed",
+                                    minWidth: Math.max(680, spec.columns.reduce((sum, c) => sum + (c.width ?? 160), 92)),
+                                }}
+                            >
+                                <thead>
+                                    <tr style={{background: "#fafafa", borderBottom: "1px solid #e4e4e7"}}>
+                                        <th
+                                            style={{
+                                                width: 44,
+                                                padding: "8px 6px",
+                                                textAlign: "center",
+                                                fontSize: 11,
+                                                fontFamily: MONO_FONT,
+                                                color: "#71717a",
+                                                borderRight: "1px solid #e4e4e7",
+                                                fontWeight: 600,
+                                            }}
+                                        >
+                                            #
+                                        </th>
+                                        {spec.columns.map(col => (
+                                            <th
+                                                key={col.id}
+                                                style={{
+                                                    width: col.width ?? 160,
+                                                    padding: "8px 10px",
+                                                    textAlign: col.type === "number" ? "right" : "left",
+                                                    fontSize: 12,
+                                                    fontWeight: 600,
+                                                    color: "#3f3f46",
+                                                    borderRight: "1px solid #e4e4e7",
+                                                }}
+                                            >
+                                                <div
+                                                    style={{
+                                                        display: "flex",
+                                                        alignItems: "center",
+                                                        justifyContent: "space-between",
+                                                        gap: 6,
+                                                    }}
+                                                >
+                                                    <span style={{overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>
+                                                        {col.name}
+                                                    </span>
+                                                    <span
+                                                        style={{
+                                                            fontSize: 10,
+                                                            fontFamily: MONO_FONT,
+                                                            color: "#a1a1aa",
+                                                            fontWeight: 500,
+                                                            flexShrink: 0,
+                                                        }}
+                                                    >
+                                                        {col.type}
+                                                    </span>
+                                                </div>
+                                            </th>
+                                        ))}
+                                        <th
+                                            style={{
+                                                width: 48,
+                                                padding: "8px 6px",
+                                                textAlign: "center",
+                                                fontSize: 11,
+                                                color: "#71717a",
+                                            }}
+                                        />
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {records.map((rec, rowIdx) => {
+                                        const selected = rec.id === selectedRecordId;
+                                        return (
+                                            <tr
+                                                key={rec.id}
+                                                onClick={() => setSelectedRecordId(rec.id)}
+                                                style={{
+                                                    borderBottom: "1px solid #e4e4e7",
+                                                    background: selected ? "#f4f4f5" : "#ffffff",
+                                                    cursor: "pointer",
+                                                }}
+                                            >
+                                                <td
+                                                    style={{
+                                                        padding: "4px 6px",
+                                                        textAlign: "center",
+                                                        fontSize: 11,
+                                                        fontFamily: MONO_FONT,
+                                                        color: selected ? "#09090b" : "#a1a1aa",
+                                                        borderRight: "1px solid #e4e4e7",
+                                                        fontWeight: selected ? 700 : 500,
+                                                    }}
+                                                    title={t("클릭하여 레코드 상세 열기", "Click to open record drawer")}
+                                                >
+                                                    {rowIdx + 1}
+                                                </td>
+                                                {spec.columns.map(col => (
+                                                    <td
+                                                        key={col.id}
+                                                        style={{
+                                                            padding: "4px 6px",
+                                                            borderRight: "1px solid #e4e4e7",
+                                                            verticalAlign: "middle",
+                                                        }}
+                                                    >
+                                                        {renderInlineCell(rec, col)}
+                                                    </td>
+                                                ))}
+                                                <td
+                                                    style={{padding: "4px 6px", textAlign: "center"}}
+                                                    onClick={e => e.stopPropagation()}
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDeleteRecord(rec.id)}
+                                                        title={t("레코드 삭제", "Delete record")}
+                                                        style={{
+                                                            border: "none",
+                                                            background: "transparent",
+                                                            color: "#a1a1aa",
+                                                            cursor: "pointer",
+                                                            padding: 4,
+                                                            display: "inline-flex",
+                                                        }}
+                                                    >
+                                                        <Trash2 size={13} />
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+
+                            <button
+                                type="button"
+                                onClick={() => handleAddRecord()}
+                                style={{
+                                    width: "100%",
+                                    height: 36,
+                                    padding: "0 14px",
+                                    border: "none",
+                                    background: "#fafafa",
+                                    color: "#52525b",
+                                    fontSize: 12,
+                                    fontWeight: 500,
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    cursor: "pointer",
+                                }}
+                            >
+                                <Plus size={13} />
+                                <span>{t("새 레코드 추가", "New record")}</span>
+                            </button>
+                        </div>
+                    )}
+
+                    {/* ── 2. KANBAN VIEW ── */}
+                    {activeView === "kanban" && (
+                        <div
+                            style={{
+                                display: "grid",
+                                gridTemplateColumns: `repeat(${Math.max(1, kanbanLanes.length)}, minmax(240px, 1fr))`,
+                                gap: 12,
+                                alignItems: "start",
+                            }}
+                        >
+                            {kanbanLanes.map(lane => {
+                                const pill = statusPillStyle(lane.stage);
+                                const isKnownStage = selectCol?.options?.includes(lane.stage) ?? false;
+                                return (
+                                    <div
+                                        key={lane.stage}
+                                        style={{
+                                            background: "#ffffff",
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 8,
+                                            padding: 10,
+                                            display: "flex",
+                                            flexDirection: "column",
+                                            gap: 8,
+                                        }}
+                                    >
+                                        <div
+                                            style={{
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "space-between",
+                                                padding: "2px 4px 6px",
+                                                borderBottom: "1px solid #e4e4e7",
+                                            }}
+                                        >
+                                            <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                                <span
+                                                    style={{
+                                                        fontSize: 11.5,
+                                                        fontWeight: 600,
+                                                        padding: "2px 8px",
+                                                        borderRadius: 999,
+                                                        border: `1px solid ${pill.borderColor}`,
+                                                        background: pill.background,
+                                                        color: pill.color,
+                                                    }}
+                                                >
+                                                    {lane.stage}
+                                                </span>
+                                                <span style={{fontSize: 11, fontFamily: MONO_FONT, color: "#71717a"}}>
+                                                    {lane.items.length}
+                                                </span>
+                                            </div>
+                                            {selectCol && isKnownStage && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleAddRecord({[selectCol.id]: lane.stage})}
+                                                    title={t("이 단계에 카드 추가", "Add card to stage")}
+                                                    style={{
+                                                        border: "1px solid #e4e4e7",
+                                                        borderRadius: 4,
+                                                        background: "#fafafa",
+                                                        color: "#09090b",
+                                                        width: 22,
+                                                        height: 22,
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        justifyContent: "center",
+                                                        cursor: "pointer",
+                                                    }}
+                                                >
+                                                    <Plus size={12} />
+                                                </button>
+                                            )}
+                                        </div>
+
+                                        {lane.items.map(rec => {
+                                            const title = titleCol ? String(rec.values[titleCol.id] ?? "") : rec.id;
+                                            const owner = personCol ? String(rec.values[personCol.id] ?? "") : "";
+                                            const sDate = startDateCol ? String(rec.values[startDateCol.id] ?? "") : "";
+                                            const eDate = endDateCol ? String(rec.values[endDateCol.id] ?? "") : "";
+                                            const score = ratingCol ? Number(rec.values[ratingCol.id] ?? 0) : 0;
+                                            const budget = numberCol ? rec.values[numberCol.id] : undefined;
+                                            const selected = rec.id === selectedRecordId;
+                                            return (
+                                                <div
+                                                    key={rec.id}
+                                                    onClick={() => setSelectedRecordId(rec.id)}
+                                                    style={{
+                                                        padding: 10,
+                                                        borderRadius: 6,
+                                                        border: selected ? "1px solid #09090b" : "1px solid #e4e4e7",
+                                                        background: selected ? "#fafafa" : "#ffffff",
+                                                        cursor: "pointer",
+                                                        display: "flex",
+                                                        flexDirection: "column",
+                                                        gap: 8,
+                                                    }}
+                                                >
+                                                    <div style={{fontSize: 13, fontWeight: 600, color: "#09090b", lineHeight: 1.4}}>
+                                                        {title || t("(제목 없음)", "(Untitled)")}
+                                                    </div>
+
+                                                    <div style={{display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 11.5, color: "#52525b"}}>
+                                                        {owner && (
+                                                            <span style={{display: "inline-flex", alignItems: "center", gap: 4}}>
+                                                                <span
+                                                                    style={{
+                                                                        width: 18,
+                                                                        height: 18,
+                                                                        borderRadius: 999,
+                                                                        background: "#09090b",
+                                                                        color: "#ffffff",
+                                                                        fontSize: 9.5,
+                                                                        fontWeight: 600,
+                                                                        display: "inline-flex",
+                                                                        alignItems: "center",
+                                                                        justifyContent: "center",
+                                                                    }}
+                                                                >
+                                                                    {personInitial(owner)}
+                                                                </span>
+                                                                {owner}
+                                                            </span>
+                                                        )}
+                                                        {(sDate || eDate) && (
+                                                            <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "#71717a"}}>
+                                                                {sDate && eDate && sDate !== eDate ? `${sDate.slice(5)} → ${eDate.slice(5)}` : (eDate || sDate)}
+                                                            </span>
+                                                        )}
+                                                    </div>
+
+                                                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6}}>
+                                                        <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                                            {ratingCol && (
+                                                                <span style={{display: "inline-flex", gap: 1, color: "#09090b"}}>
+                                                                    {[1, 2, 3, 4, 5].map(n => (
+                                                                        <Star
+                                                                            key={n}
+                                                                            size={10}
+                                                                            color={n <= score ? "#09090b" : "#d4d4d8"}
+                                                                            fill={n <= score ? "#09090b" : "none"}
+                                                                        />
+                                                                    ))}
+                                                                </span>
+                                                            )}
+                                                            {budget !== undefined && budget !== null && budget !== "" && (
+                                                                <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "#52525b"}}>
+                                                                    {Number(budget).toLocaleString()}
+                                                                </span>
+                                                            )}
+                                                        </div>
+
+                                                        {selectCol && (
+                                                            <select
+                                                                value={String(rec.values[selectCol.id] ?? "")}
+                                                                onClick={e => e.stopPropagation()}
+                                                                onChange={e => handleUpdateCell(rec.id, selectCol.id, e.target.value)}
+                                                                aria-label={t("단계 이동", "Move stage")}
+                                                                style={{
+                                                                    height: 22,
+                                                                    padding: "0 6px",
+                                                                    border: "1px solid #e4e4e7",
+                                                                    borderRadius: 4,
+                                                                    background: "#fafafa",
+                                                                    color: "#09090b",
+                                                                    fontSize: 11,
+                                                                    cursor: "pointer",
+                                                                }}
+                                                            >
+                                                                {(selectCol.options ?? []).map(opt => (
+                                                                    <option key={opt} value={opt}>
+                                                                        {opt}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+
+                                        {selectCol && isKnownStage && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleAddRecord({[selectCol.id]: lane.stage})}
+                                                style={{
+                                                    height: 30,
+                                                    border: "1px dashed #d4d4d8",
+                                                    borderRadius: 6,
+                                                    background: "#fafafa",
+                                                    color: "#52525b",
+                                                    fontSize: 12,
+                                                    fontWeight: 500,
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "center",
+                                                    gap: 5,
+                                                    cursor: "pointer",
+                                                }}
+                                            >
+                                                <Plus size={12} />
+                                                <span>{t("+ 카드 추가", "+ Add card")}</span>
+                                            </button>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    {/* ── 3. TIMELINE VIEW ── */}
+                    {activeView === "timeline" && (
+                        <div
+                            style={{
+                                background: "#ffffff",
+                                border: "1px solid #e4e4e7",
+                                borderRadius: 8,
+                                overflow: "hidden",
+                            }}
+                        >
+                            {/* Timeline Header Ruler */}
+                            <div
+                                style={{
+                                    display: "grid",
+                                    gridTemplateColumns: "260px 1fr 96px",
+                                    borderBottom: "1px solid #e4e4e7",
+                                    background: "#fafafa",
+                                    fontSize: 11.5,
+                                    fontWeight: 600,
+                                    color: "#52525b",
+                                }}
+                            >
+                                <div style={{padding: "9px 12px", borderRight: "1px solid #e4e4e7"}}>
+                                    {t("항목", "Item")} ({startDateCol?.name ?? t("시작일", "Start")} → {endDateCol?.name ?? t("마감일", "End")})
+                                </div>
+                                <div style={{display: "flex", alignItems: "center", overflow: "hidden", padding: "0 8px"}}>
+                                    {timelineRange.ticks
+                                        .filter((_, i) => i % Math.max(1, Math.floor(timelineRange.totalDays / 8)) === 0)
+                                        .map(tick => (
+                                            <div
+                                                key={tick.toISOString()}
+                                                style={{
+                                                    flex: 1,
+                                                    fontFamily: MONO_FONT,
+                                                    fontSize: 10.5,
+                                                    color: "#71717a",
+                                                    whiteSpace: "nowrap",
+                                                }}
+                                            >
+                                                {formatIsoDate(tick).slice(5)}
+                                            </div>
+                                        ))}
+                                </div>
+                                <div style={{padding: "9px 8px", borderLeft: "1px solid #e4e4e7", textAlign: "center"}}>
+                                    {t("일정 이동", "Shift")}
+                                </div>
+                            </div>
+
+                            {records.map(rec => {
+                                const title = titleCol ? String(rec.values[titleCol.id] ?? "") : rec.id;
+                                const status = selectCol ? String(rec.values[selectCol.id] ?? "") : "";
+                                const sDate = startDateCol ? parseIsoDate(rec.values[startDateCol.id]) : null;
+                                const eDate = endDateCol ? parseIsoDate(rec.values[endDateCol.id]) : null;
+                                const effectiveStart = sDate ?? eDate;
+                                const effectiveEnd = eDate ?? sDate;
+                                const selected = rec.id === selectedRecordId;
+
+                                let leftPct = 0;
+                                let widthPct = 0;
+                                if (effectiveStart && effectiveEnd) {
+                                    const lo = effectiveStart <= effectiveEnd ? effectiveStart : effectiveEnd;
+                                    const hi = effectiveStart <= effectiveEnd ? effectiveEnd : effectiveStart;
+                                    const startIdx = Math.max(0, diffDays(timelineRange.start, lo));
+                                    const spanDays = Math.max(1, diffDays(lo, hi) + 1);
+                                    leftPct = (startIdx / timelineRange.totalDays) * 100;
+                                    widthPct = Math.max(4, Math.min(100 - leftPct, (spanDays / timelineRange.totalDays) * 100));
+                                }
+
+                                return (
+                                    <div
+                                        key={rec.id}
+                                        onClick={() => setSelectedRecordId(rec.id)}
+                                        style={{
+                                            display: "grid",
+                                            gridTemplateColumns: "260px 1fr 96px",
+                                            borderBottom: "1px solid #e4e4e7",
+                                            background: selected ? "#f4f4f5" : "#ffffff",
+                                            cursor: "pointer",
+                                            alignItems: "center",
+                                            minHeight: 44,
+                                        }}
+                                    >
+                                        <div
+                                            style={{
+                                                padding: "8px 12px",
+                                                borderRight: "1px solid #e4e4e7",
+                                                overflow: "hidden",
+                                            }}
+                                        >
+                                            <div
+                                                style={{
+                                                    fontSize: 12.5,
+                                                    fontWeight: 600,
+                                                    color: "#09090b",
+                                                    whiteSpace: "nowrap",
+                                                    overflow: "hidden",
+                                                    textOverflow: "ellipsis",
+                                                }}
+                                            >
+                                                {title || t("(제목 없음)", "(Untitled)")}
+                                            </div>
+                                            <div style={{fontSize: 10.5, fontFamily: MONO_FONT, color: "#71717a", marginTop: 2}}>
+                                                {effectiveStart ? formatIsoDate(effectiveStart) : "—"} →{" "}
+                                                {effectiveEnd ? formatIsoDate(effectiveEnd) : "—"}
+                                                {status ? ` · ${status}` : ""}
+                                            </div>
+                                        </div>
+
+                                        <div style={{position: "relative", height: 34, margin: "0 8px"}}>
+                                            {effectiveStart && effectiveEnd ? (
+                                                <div
+                                                    style={{
+                                                        position: "absolute",
+                                                        top: 5,
+                                                        left: `${leftPct}%`,
+                                                        width: `${widthPct}%`,
+                                                        height: 24,
+                                                        borderRadius: 5,
+                                                        background: status === "완료" ? "#52525b" : "#09090b",
+                                                        color: "#ffffff",
+                                                        fontSize: 11,
+                                                        fontWeight: 500,
+                                                        padding: "0 8px",
+                                                        display: "flex",
+                                                        alignItems: "center",
+                                                        overflow: "hidden",
+                                                        whiteSpace: "nowrap",
+                                                        textOverflow: "ellipsis",
+                                                        boxSizing: "border-box",
+                                                    }}
+                                                    title={`${title} (${formatIsoDate(effectiveStart)} ~ ${formatIsoDate(effectiveEnd)})`}
+                                                >
+                                                    {title}
+                                                </div>
+                                            ) : (
+                                                <span style={{fontSize: 11, color: "#a1a1aa", lineHeight: "34px"}}>
+                                                    {t("날짜 미지정", "No dates set")}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <div
+                                            style={{
+                                                padding: "0 8px",
+                                                borderLeft: "1px solid #e4e4e7",
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "center",
+                                                gap: 4,
+                                            }}
+                                            onClick={e => e.stopPropagation()}
+                                        >
+                                            <button
+                                                type="button"
+                                                onClick={() => handleShiftTimeline(rec, -1)}
+                                                style={{
+                                                    height: 24,
+                                                    padding: "0 6px",
+                                                    border: "1px solid #e4e4e7",
+                                                    borderRadius: 4,
+                                                    background: "#ffffff",
+                                                    color: "#09090b",
+                                                    fontSize: 11,
+                                                    fontFamily: MONO_FONT,
+                                                    cursor: "pointer",
+                                                }}
+                                                title={t("1일 앞당기기", "Shift -1 day")}
+                                            >
+                                                -1d
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleShiftTimeline(rec, 1)}
+                                                style={{
+                                                    height: 24,
+                                                    padding: "0 6px",
+                                                    border: "1px solid #e4e4e7",
+                                                    borderRadius: 4,
+                                                    background: "#ffffff",
+                                                    color: "#09090b",
+                                                    fontSize: 11,
+                                                    fontFamily: MONO_FONT,
+                                                    cursor: "pointer",
+                                                }}
+                                                title={t("1일 미루기", "Shift +1 day")}
+                                            >
+                                                +1d
+                                            </button>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+
+                    {/* ── 4. CALENDAR VIEW ── */}
+                    {activeView === "calendar" && (
+                        <div
+                            style={{
+                                background: "#ffffff",
+                                border: "1px solid #e4e4e7",
+                                borderRadius: 8,
+                                overflow: "hidden",
+                            }}
+                        >
+                            {/* Calendar Month Header */}
+                            <div
+                                style={{
+                                    padding: "10px 14px",
+                                    borderBottom: "1px solid #e4e4e7",
+                                    background: "#fafafa",
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                }}
+                            >
+                                <div style={{fontSize: 14, fontWeight: 700, fontFamily: MONO_FONT, color: "#09090b"}}>
+                                    {calMonth.year}-{String(calMonth.month + 1).padStart(2, "0")}
+                                </div>
+                                <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setCalMonth(prev => {
+                                                const d = new Date(prev.year, prev.month - 1, 1);
+                                                return {year: d.getFullYear(), month: d.getMonth()};
+                                            })
+                                        }
+                                        style={{
+                                            height: 26,
+                                            padding: "0 8px",
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 6,
+                                            background: "#ffffff",
+                                            color: "#09090b",
+                                            fontSize: 12,
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: 4,
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        <ChevronLeft size={13} />
+                                        <span>{t("이전 달", "Prev Month")}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const now = new Date();
+                                            setCalMonth({year: now.getFullYear(), month: now.getMonth()});
+                                        }}
+                                        style={{
+                                            height: 26,
+                                            padding: "0 9px",
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 6,
+                                            background: "#ffffff",
+                                            color: "#09090b",
+                                            fontSize: 12,
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        {t("오늘", "Today")}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setCalMonth(prev => {
+                                                const d = new Date(prev.year, prev.month + 1, 1);
+                                                return {year: d.getFullYear(), month: d.getMonth()};
+                                            })
+                                        }
+                                        style={{
+                                            height: 26,
+                                            padding: "0 8px",
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 6,
+                                            background: "#ffffff",
+                                            color: "#09090b",
+                                            fontSize: 12,
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            gap: 4,
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        <span>{t("다음 달", "Next Month")}</span>
+                                        <ChevronRight size={13} />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Weekday Header */}
+                            <div
+                                style={{
+                                    display: "grid",
+                                    gridTemplateColumns: "repeat(7, 1fr)",
+                                    borderBottom: "1px solid #e4e4e7",
+                                    background: "#fafafa",
+                                }}
+                            >
+                                {weekdays.map(w => (
+                                    <div
+                                        key={w}
+                                        style={{
+                                            padding: "6px 8px",
+                                            fontSize: 11,
+                                            fontWeight: 600,
+                                            color: "#71717a",
+                                            textAlign: "center",
+                                            borderRight: "1px solid #e4e4e7",
+                                        }}
+                                    >
+                                        {w}
+                                    </div>
+                                ))}
+                            </div>
+
+                            {/* Days Grid */}
+                            <div style={{display: "grid", gridTemplateColumns: "repeat(7, 1fr)"}}>
+                                {calendarCells.map(cell => {
+                                    const dayRecords = recordsByDate.get(cell.iso) ?? [];
+                                    const isToday = cell.iso === todayIso;
+                                    return (
+                                        <div
+                                            key={cell.iso}
+                                            style={{
+                                                minHeight: 96,
+                                                padding: 6,
+                                                borderRight: "1px solid #e4e4e7",
+                                                borderBottom: "1px solid #e4e4e7",
+                                                background: cell.inMonth ? "#ffffff" : "#fafafa",
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                gap: 4,
+                                            }}
+                                        >
+                                            <div style={{display: "flex", alignItems: "center", justifyContent: "space-between"}}>
+                                                <span
+                                                    style={{
+                                                        fontSize: 11,
+                                                        fontFamily: MONO_FONT,
+                                                        fontWeight: isToday ? 700 : 500,
+                                                        padding: isToday ? "1px 6px" : "1px 2px",
+                                                        borderRadius: 999,
+                                                        background: isToday ? "#09090b" : "transparent",
+                                                        color: isToday ? "#ffffff" : cell.inMonth ? "#09090b" : "#a1a1aa",
+                                                    }}
+                                                >
+                                                    {cell.date.getDate()}
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        const preset: Record<string, unknown> = {};
+                                                        if (startDateCol) preset[startDateCol.id] = cell.iso;
+                                                        if (endDateCol) preset[endDateCol.id] = cell.iso;
+                                                        handleAddRecord(preset);
+                                                    }}
+                                                    title={t(`${cell.iso}에 레코드 추가`, `Add record on ${cell.iso}`)}
+                                                    style={{
+                                                        border: "none",
+                                                        background: "transparent",
+                                                        color: "#a1a1aa",
+                                                        cursor: "pointer",
+                                                        padding: 2,
+                                                        display: "inline-flex",
+                                                    }}
+                                                >
+                                                    <Plus size={11} />
+                                                </button>
+                                            </div>
+                                            {dayRecords.map(rec => {
+                                                const title = titleCol ? String(rec.values[titleCol.id] ?? "") : rec.id;
+                                                const selected = rec.id === selectedRecordId;
+                                                return (
+                                                    <button
+                                                        key={rec.id}
+                                                        type="button"
+                                                        onClick={() => setSelectedRecordId(rec.id)}
+                                                        style={{
+                                                            width: "100%",
+                                                            textAlign: "left",
+                                                            padding: "3px 6px",
+                                                            borderRadius: 4,
+                                                            border: selected ? "1px solid #09090b" : "1px solid #e4e4e7",
+                                                            background: selected ? "#09090b" : "#fafafa",
+                                                            color: selected ? "#ffffff" : "#09090b",
+                                                            fontSize: 11,
+                                                            fontWeight: 500,
+                                                            whiteSpace: "nowrap",
+                                                            overflow: "hidden",
+                                                            textOverflow: "ellipsis",
+                                                            cursor: "pointer",
+                                                        }}
+                                                        title={title}
+                                                    >
+                                                        {title || t("(제목 없음)", "(Untitled)")}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                {/* ── RECORD DETAIL SIDE DRAWER ── */}
+                {selectedRecord && (
+                    <aside
+                        style={{
+                            width: 360,
+                            flexShrink: 0,
+                            background: "#ffffff",
+                            borderLeft: "1px solid #e4e4e7",
+                            display: "flex",
+                            flexDirection: "column",
+                            overflow: "hidden",
+                        }}
+                    >
+                        <div
+                            style={{
+                                padding: "12px 16px",
+                                borderBottom: "1px solid #e4e4e7",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                background: "#fafafa",
+                            }}
+                        >
+                            <div>
+                                <div style={{fontSize: 13, fontWeight: 700, color: "#09090b"}}>
+                                    {t("레코드 상세", "Record Details")}
+                                </div>
+                                <div style={{fontSize: 10.5, fontFamily: MONO_FONT, color: "#71717a", marginTop: 2}}>
+                                    {selectedRecord.id}
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedRecordId(null)}
+                                style={{
+                                    border: "1px solid #e4e4e7",
+                                    borderRadius: 6,
+                                    background: "#ffffff",
+                                    width: 26,
+                                    height: 26,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    cursor: "pointer",
+                                    color: "#09090b",
+                                }}
+                                title={t("닫기", "Close")}
+                            >
+                                <X size={13} />
+                            </button>
+                        </div>
+
+                        <div
+                            style={{
+                                flex: 1,
+                                overflowY: "auto",
+                                padding: 16,
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 14,
+                            }}
+                        >
+                            {spec.columns.map(col => (
+                                <div key={col.id} style={{display: "flex", flexDirection: "column", gap: 5}}>
+                                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between"}}>
+                                        <label style={{fontSize: 11.5, fontWeight: 600, color: "#52525b"}}>
+                                            {col.name}
+                                        </label>
+                                        <span style={{fontSize: 10, fontFamily: MONO_FONT, color: "#a1a1aa"}}>
+                                            {col.type}
+                                        </span>
+                                    </div>
+                                    <div
+                                        style={{
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 6,
+                                            padding: "3px 6px",
+                                            background: "#fafafa",
+                                        }}
+                                    >
+                                        {renderInlineCell(selectedRecord, col)}
+                                    </div>
+                                </div>
+                            ))}
+
+                            <div
+                                style={{
+                                    marginTop: 8,
+                                    paddingTop: 12,
+                                    borderTop: "1px solid #e4e4e7",
+                                    fontSize: 11,
+                                    fontFamily: MONO_FONT,
+                                    color: "#71717a",
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: 4,
+                                }}
+                            >
+                                <div>
+                                    {t("수정자", "Updated by")}: {selectedRecord.updatedBy || "—"}
+                                </div>
+                                <div>
+                                    {t("수정 시각", "Updated at")}: {selectedRecord.updatedAt ? selectedRecord.updatedAt.slice(0, 19).replace("T", " ") : "—"}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div
+                            style={{
+                                padding: "10px 16px",
+                                borderTop: "1px solid #e4e4e7",
+                                background: "#fafafa",
+                                display: "flex",
+                                justifyContent: "flex-end",
+                            }}
+                        >
+                            <button
+                                type="button"
+                                onClick={() => handleDeleteRecord(selectedRecord.id)}
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    height: 30,
+                                    padding: "0 12px",
+                                    border: "1px solid #e4e4e7",
+                                    borderRadius: 6,
+                                    background: "#ffffff",
+                                    color: "#09090b",
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    cursor: "pointer",
+                                }}
+                            >
+                                <Trash2 size={12} />
+                                <span>{t("레코드 삭제", "Delete Record")}</span>
+                            </button>
+                        </div>
+                    </aside>
+                )}
+            </div>
+        </div>
+    );
+}

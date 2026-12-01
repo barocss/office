@@ -16,12 +16,12 @@ test("Public site, KO/EN switcher, and interactive Multi-Agent Docs Sandbox work
 
     // Changelog & Packages page
     await page.goto("/changelog");
-    await expect(page.locator("body")).toContainText("1.4.0");
+    await expect(page.locator("body")).toContainText("1.5.0");
 
     expect(pageErrors).toEqual([]);
 });
 
-test("All 5 Editors (Docs, Sheets, Slides, Boards, Forms) + Form Submit + Read-Only Share render cleanly", async ({page}) => {
+test("All 7 Editors (Docs, Sheets, Slides, Boards, Forms, Database, Notebook) + Form Submit + Read-Only Share render cleanly", async ({page}) => {
     const pageErrors: string[] = [];
     page.on("pageerror", err => pageErrors.push(err.message));
 
@@ -62,7 +62,21 @@ test("All 5 Editors (Docs, Sheets, Slides, Boards, Forms) + Form Submit + Read-O
     await page.locator("form.form-live-form button[type='submit']").click();
     await expect(page.locator(".form-submit-banner")).toBeVisible();
 
-    // 6. Read-only share mode (?access=view)
+    // 6. Database (6th App — Relational Database / Bases v2: Table, Kanban, Timeline, Calendar)
+    await page.goto("/database/db-roadmap");
+    await expect(page.locator("body")).toContainText("제품 로드맵");
+    await page.getByRole("tab", {name: /칸반|Kanban/}).click();
+    await expect(page.locator("body")).toContainText("진행 중");
+    await page.getByRole("tab", {name: /캘린더|Calendar/}).click();
+    await page.getByRole("tab", {name: /표|Table/}).click();
+
+    // 7. Notebook (7th App — Executable SQL + JS Data App)
+    await page.goto("/notebook/nb-q4-analysis");
+    await expect(page.locator("body")).toContainText("Q4 매출 분석 노트북");
+    await page.getByRole("button", {name: /모두 실행|Run All/}).click();
+    await expect(page.locator("body")).toContainText("Docs Word Engine");
+
+    // 8. Read-only share mode (?access=view)
     await page.goto("/doc/doc-q4-plan?access=view");
     await expect(page.locator("body")).toContainText("읽기 전용 공유 모드");
 

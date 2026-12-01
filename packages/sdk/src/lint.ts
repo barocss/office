@@ -210,6 +210,7 @@ function isContainedIn(inner: SlideObjectView["frame"], outer: SlideObjectView["
  * Detects out-of-canvas frames, colliding sibling objects, text overflow estimates, and contrast issues.
  */
 export function lintSlideUnit(unit: DocUnit): UnitLintReport {
+    const isInfiniteBoard = unit.id.startsWith("board-") || unit.kind === "board";
     const deck = extractSlideDeck(unit);
     const issues: LintIssue[] = [];
 
@@ -243,8 +244,8 @@ export function lintSlideUnit(unit: DocUnit): UnitLintReport {
 
         for (const obj of visible) {
             const f = obj.frame;
-            // 1. Out of canvas bounds
-            if (f.x < 0 || f.y < 0 || f.x + f.width > cw || f.y + f.height > ch) {
+            // 1. Out of canvas bounds (skip for infinite whiteboard/board units)
+            if (!isInfiniteBoard && (f.x < 0 || f.y < 0 || f.x + f.width > cw || f.y + f.height > ch)) {
                 issues.push({
                     unitId: unit.id,
                     kind: "slide",

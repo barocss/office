@@ -1,5 +1,7 @@
+export {OFFICE_DATABASE_SCHEMA, OFFICE_DATABASE_SCHEMA_VERSION} from "./database.js";
 export {OFFICE_DOC_SCHEMA, OFFICE_DOC_SCHEMA_VERSION} from "./doc.js";
 export {OFFICE_FORM_SCHEMA, OFFICE_FORM_SCHEMA_VERSION} from "./form.js";
+export {OFFICE_NOTEBOOK_SCHEMA, OFFICE_NOTEBOOK_SCHEMA_VERSION} from "./notebook.js";
 export {OFFICE_SHEET_SCHEMA, OFFICE_SHEET_SCHEMA_VERSION} from "./sheet.js";
 export {
     OFFICE_SLIDE_SCHEMA,
@@ -26,8 +28,10 @@ export type {
 } from "./migrate.js";
 
 import type {Schema} from "@barocss/doc-sync";
+import {OFFICE_DATABASE_SCHEMA, OFFICE_DATABASE_SCHEMA_VERSION} from "./database.js";
 import {OFFICE_DOC_SCHEMA, OFFICE_DOC_SCHEMA_VERSION} from "./doc.js";
 import {OFFICE_FORM_SCHEMA, OFFICE_FORM_SCHEMA_VERSION} from "./form.js";
+import {OFFICE_NOTEBOOK_SCHEMA, OFFICE_NOTEBOOK_SCHEMA_VERSION} from "./notebook.js";
 import {OFFICE_SHEET_SCHEMA_VERSION} from "./sheet.js";
 import {
     OFFICE_BOARD_SCHEMA,
@@ -41,6 +45,8 @@ export function treeSchemaForUnitKind(kind: Exclude<OfficeUnitKind, "sheet">): S
     if (kind === "doc") return OFFICE_DOC_SCHEMA;
     if (kind === "slide") return OFFICE_SLIDE_SCHEMA;
     if (kind === "form") return OFFICE_FORM_SCHEMA;
+    if (kind === "database") return OFFICE_DATABASE_SCHEMA;
+    if (kind === "notebook") return OFFICE_NOTEBOOK_SCHEMA;
     return OFFICE_BOARD_SCHEMA;
 }
 
@@ -49,5 +55,7 @@ export function schemaVersionForUnitKind(kind: OfficeUnitKind): string {
     if (kind === "sheet") return OFFICE_SHEET_SCHEMA_VERSION;
     if (kind === "slide") return OFFICE_SLIDE_SCHEMA_VERSION;
     if (kind === "form") return OFFICE_FORM_SCHEMA_VERSION;
+    if (kind === "database") return OFFICE_DATABASE_SCHEMA_VERSION;
+    if (kind === "notebook") return OFFICE_NOTEBOOK_SCHEMA_VERSION;
     return OFFICE_BOARD_SCHEMA_VERSION;
 }

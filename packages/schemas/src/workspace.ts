@@ -2,7 +2,7 @@ import {createDataSchema} from "@barocss/doc-sync/data";
 import {schemaVersion} from "@barocss/doc-sync";
 import type {Schema} from "@barocss/doc-sync";
 
-export type OfficeUnitKind = "doc" | "sheet" | "slide" | "board" | "form";
+export type OfficeUnitKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook";
 
 export interface OfficeUnitMeta {
     id: string;

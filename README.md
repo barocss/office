@@ -1,6 +1,6 @@
 # BaroCSS Office (`barocss/office`)
 
-**Open-Source Collaborative Office Suite & Multi-Agent AI Harness** — edit **Docs & Wiki**, **Sheets & Bases**, **Slides**, **Boards**, and **Forms** in the browser or directly from **Claude Code, OpenAI Codex, and Cursor** over standard MCP (`v1.4.0`).
+**Open-Source Collaborative Office Suite & Multi-Agent AI Harness** — edit **Docs & Wiki**, **Sheets & Bases**, **Slides**, **Boards**, **Forms**, **Relational Database**, and **Executable SQL/JS Notebook** in the browser or directly from **Claude Code, OpenAI Codex, and Cursor** over standard MCP (`v1.5.0`).
 
 - **Live Demo & Docs:** [https://barocss.github.io/office/](https://barocss.github.io/office/)
 - **Interactive SDK Playground:** [https://barocss.github.io/office/playground](https://barocss.github.io/office/playground)
@@ -29,23 +29,25 @@ npx @barocss/office-sdk mcp --file ./workspace.json
 ```
 
 **Built-in MCP Surface (Progressive Disclosure — 5 Tools by Default):**
-- **Compact 5-Tool Default (`--toolset compact`, ~88% fewer prompt tokens):** Exposes only `office_discover_tools`, `office_invoke`, `office_batch`, `workspace_list`, and `office_context_pack` in `tools/list`, letting agents search & invoke all **43+ built-in capabilities + `office.use()` plugin tools** on demand. Also supports `--toolset full` or role-scoped `--toolset sheets,collab`.
-- **43+ Discoverable Capabilities:** Docs, Wiki Graph (`wiki_graph`, `wiki_create_page`), Sheets & Bases (`bases_list_records`, `bases_update_record`, 64 formulas, Pivot), Slides (tables, charts, themes, auto-fix layout), Boards (sticky notes, mindmap branching, auto-layout), Forms (`form_get`, `form_configure`, `form_submit_response`), **Multi-Agent Collab (`collab_claim_lease`, `collab_release_lease`, `collab_list_leases`, `collab_add_comment`, `collab_list_comments`, `collab_resolve_comment`, `collab_audit_log`)**, Worktree isolation (`worktree_create` / `worktree_merge`), Live Bindings, Linter, and headless SVG Visual Preview.
+- **Compact 5-Tool Default (`--toolset compact`, ~90% fewer prompt tokens):** Exposes only `office_discover_tools`, `office_invoke`, `office_batch`, `workspace_list`, and `office_context_pack` in `tools/list`, letting agents search & invoke all **50+ built-in capabilities + `office.use()` plugin tools** on demand. Also supports `--toolset full` or role-scoped `--toolset sheets,collab`.
+- **50+ Discoverable Capabilities:** Docs, Wiki Graph (`wiki_graph`, `wiki_create_page`), Sheets & Bases (`bases_list_records`, `bases_update_record`, 64 formulas, Pivot), Slides (tables, live Sheet-bound charts, themes, auto-fix layout), Boards (sticky notes, mindmap branching, auto-layout), Forms (`form_get`, `form_configure`, `form_submit_response`), **Relational Database (`db_get`, `db_add_column`, `db_upsert_record`, `db_query`)**, **Executable Notebook (`notebook_get`, `notebook_add_cell`, `notebook_run`)**, **Multi-Agent Collab (`collab_claim_lease`, `collab_release_lease`, `collab_list_leases`, `collab_add_comment`, `collab_list_comments`, `collab_resolve_comment`, `collab_audit_log`)**, Worktree isolation (`worktree_create` / `worktree_merge`), Live Bindings (`{{sheet!A1}}` & `{{nb!cell}}`), Linter, and headless SVG Visual Preview.
 - **MCP Resources (`@mention` in chat):** `office://workspace/context`, `office://wiki/graph`, `office://bases/<sheetId>`, `office://unit/<unitId>`
 - **5 Built-in Slash Prompts:** `office-weekly-report`, `office-audit-sheet`, `office-sprint-plan`, `office-wiki-organize`, `office-mindmap-roadmap`
 - **Portable Agent Skill (`SKILL.md`):** `npx @barocss/office-sdk skill install --target claude|codex|cursor|antigravity`
 
 ---
 
-## Five Integrated Apps, One Real-Time Workspace
+## Seven Integrated Apps, One Real-Time Workspace
 
 | App | Key Capabilities | File Formats |
 | --- | --- | --- |
-| **Docs & Wiki** | A4 paginated & continuous web modes, Markdown instant input rules (`# `, `[] `, `> `, `` ``` ``), `/` slash menu, real-time `[[` wikilink autocomplete, clickable inline wiki chips, page tree & live backlinks, Track Changes, tables & comments | **DOCX** (Import & Export), Markdown, HTML, Print PDF |
-| **Sheets & Bases** | 1,000×52 virtual-scrolled Canvas 2D grid with live agent lease overlays, 64 spreadsheet functions (`XLOOKUP`, `SUMIFS`, `INDEX/MATCH`, `SPARKLINE`, `PMT`, etc.), Borders, Wrap Text, decimal controls, per-column checkbox filters (`▼`), Find & Replace (`⌘H`), right-click menu, Pivot tables, live charts, and **Bases 3-way view (`Grid \| Kanban \| Timeline Gantt` + Record Detail Drawer)** | **XLSX** (Import & Export), CSV, JSON |
-| **Slides** | 16:9 canvas with smart guides, tables, live SVG charts, 1-click 4 design themes, split-screen **Presenter Console** (live next slide, elapsed timer, adjustable speaker notes), and Docs-to-Deck synthesis | **PPTX** (Import & Export), 2× PNG, Print PDF, SVG |
+| **Docs & Wiki** | A4 paginated & continuous web modes, Markdown instant input rules (`# `, `[] `, `> `, `` ``` ``), `/` slash menu, real-time `[[` wikilink autocomplete, clickable inline wiki chips, page tree & live backlinks, Track Changes, CRDT `commentId` anchors, live Sheet embeds, tables | **DOCX** (Import & Export), Markdown, HTML, Print PDF |
+| **Sheets & Bases** | 1,000×52 virtual-scrolled Canvas 2D grid with live agent lease overlays & AI provenance badges, 64 spreadsheet functions (`XLOOKUP`, `SUMIFS`, `INDEX/MATCH`, `SPARKLINE`, `PMT`, etc.), Borders, Wrap Text, decimal controls, per-column checkbox filters (`▼`), Find & Replace (`⌘H`), Pivot tables, live charts | **XLSX** (Import & Export), CSV, JSON |
+| **Slides** | 16:9 canvas with smart guides, tables, live Sheet-bound SVG charts (`sourceUnitId`/`sourceRange`), 1-click 4 design themes, split-screen **Presenter Console**, and Docs-to-Deck synthesis | **PPTX** (Import & Export), 2× PNG, Print PDF, SVG |
 | **Boards** | Infinite dot-grid whiteboard & mindmap, marquee multi-select, **Section Frames** (group-drag), freehand pen drawing, shapes & text labels, interactive connector labels/styles, tidy tree Auto-Layout, minimap, and real-time collaborator cursors | **SVG**, 2× **PNG**, JSON |
-| **Forms** | Structured intake form builder (7 field types + required validation), live submission view, automatic row append into a linked `SheetUnit`, real-time response analytics, and automatic Docs/Slides binding refresh | Linked `SheetUnit` rows + Live Bindings |
+| **Forms Pro** | Native `OFFICE_FORM_SCHEMA` CRDT builder (7 field types, conditional branching, regex validation), standalone respondent link (`?mode=fill`), atomic row append into linked `SheetUnit`, live analytics charts & CSV export | Linked `SheetUnit` rows + CSV |
+| **Database (Bases v2)** | Native `OFFICE_DATABASE_SCHEMA` typed relational tables (9 column types), **4 interactive views (`Table · Kanban · Timeline · Calendar`)**, record detail drawer, live search/filter/sort & CSV export | Native CRDT `.db` + CSV |
+| **Notebook (SQL + JS)** | Native `OFFICE_NOTEBOOK_SCHEMA` executable data app: zero-dependency **SQL-over-Sheets/Database** + sandboxed **JS** + Markdown cells, KPI/table/SVG chart outputs, and live **`{{nb-id!cellName}}`** bindings into Docs & Slides | Native CRDT `.nb` + Live Bindings |
 
 - **Multi-Agent Collaborative Editing (`office.collab` + `/api/collab/*` SSE):** Multiple AI agents edit one document or sheet concurrently without semantic trampling using TTL **2D Region Leases** (`range:B2:B5`, `block:1-3`), **`@agent` Handoff Comment Threads**, **Per-Agent Selective Rollback (`rollbackEdit`)**, **Cell-Level 3-Way Sheet Worktree Auto-Merge**, and live colored lease frames rendered right on the Sheets Canvas.
 - **Cross-Unit Live Data Bindings:** Reference live sheet cells inside Docs and Slides with `{{sheet-q4-rev!B5:currency}}` — when numbers change in Sheets or new Form responses arrive, reports and slides update in 1 click without manual copy-paste.

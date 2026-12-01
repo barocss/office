@@ -1,5 +1,6 @@
 import type {NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
 import {computeProposalDiff} from "@barocss/office-doc";
+import type {OfficeUnitKind} from "@barocss/office-schemas";
 import {SafeFormulaEvaluator, colIndexToLabel} from "@barocss/office-sheet";
 import {extractSlideDeck} from "@barocss/office-slide";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
@@ -8,7 +9,7 @@ import type {WorkspaceLintReport} from "./lint.js";
 
 export interface WorktreeUnitDiff {
     unitId: string;
-    kind: "doc" | "sheet" | "slide";
+    kind: OfficeUnitKind;
     summary: string;
     changeCount: number;
     details: string[];
@@ -16,7 +17,7 @@ export interface WorktreeUnitDiff {
 
 export interface WorktreeConflict {
     unitId: string;
-    kind: "doc" | "sheet" | "slide";
+    kind: OfficeUnitKind;
     reason: string;
     baseFingerprint: string;
     liveFingerprint: string;
@@ -187,7 +188,7 @@ export class OfficeWorktree {
                 }
                 this.baseSheetValues.set(meta.id, snap);
                 this.baseFingerprints.set(meta.id, fingerprintSheet(liveUnit));
-            } else if (liveUnit instanceof DocUnit && (meta.kind === "doc" || meta.kind === "slide")) {
+            } else if (liveUnit instanceof DocUnit) {
                 const shadowDoc = this.shadowWorkspace.createUnit({
                     id: meta.id,
                     kind: meta.kind,
@@ -198,9 +199,10 @@ export class OfficeWorktree {
                 this.baseFingerprints.set(meta.id, fingerprintDoc(liveUnit));
                 const children = baseModel.children ?? [];
                 if (children.length > 0) {
+                    const curLen = shadowDoc.readModel().children?.length ?? 0;
                     shadowDoc.edit([
-                        {op: "delete", at: [0], count: shadowDoc.readModel().children?.length ?? 1},
                         {op: "insert", at: [0], content: structuredClone(children)},
+                        ...(curLen > 0 ? [{op: "delete" as const, at: [children.length], count: curLen}] : []),
                     ]);
                 }
                 if (meta.kind === "slide") {
@@ -299,6 +301,89 @@ export class OfficeWorktree {
                                   : `슬라이드 레이아웃 수정 (${afterDeck.length}장)`,
                         changeCount: Math.max(1, Math.abs(delta)),
                         details: details.slice(0, 8),
+                    });
+                }
+            } else if (
+                u instanceof DocUnit &&
+                (meta.kind === "form" || meta.kind === "board" || meta.kind === "database" || meta.kind === "notebook")
+            ) {
+                const before = this.baseDocModels.get(meta.id);
+                const after = u.readModel();
+                const isNew = !before;
+                if (isNew || JSON.stringify(before) !== JSON.stringify(after)) {
+                    const beforeChildren = before?.children ?? [];
+                    const afterChildren = after.children ?? [];
+                    const maxLen = Math.max(beforeChildren.length, afterChildren.length);
+                    let nodeDiffs = 0;
+                    for (let i = 0; i < maxLen; i++) {
+                        if (JSON.stringify(beforeChildren[i]) !== JSON.stringify(afterChildren[i])) {
+                            nodeDiffs++;
+                        }
+                    }
+                    const changeCount = Math.max(1, nodeDiffs);
+                    let summary = "";
+                    const details: string[] = [];
+
+                    if (meta.kind === "form") {
+                        const beforeFields = beforeChildren.filter(c => c.type === "form-field").length;
+                        const afterFields = afterChildren.filter(c => c.type === "form-field");
+                        const delta = afterFields.length - beforeFields;
+                        summary = isNew
+                            ? `폼 생성 (필드 ${afterFields.length}개)`
+                            : delta !== 0
+                              ? `폼 필드 ${delta > 0 ? `+${delta}` : delta}개 변경 (총 ${afterFields.length}개)`
+                              : `폼 구성 수정 (필드 ${afterFields.length}개)`;
+                        for (const f of afterFields.slice(0, 8)) {
+                            const lbl = String(f.attrs?.label ?? f.attrs?.fieldId ?? "필드");
+                            const fType = String(f.attrs?.fieldType ?? "text");
+                            details.push(`[${fType}] ${lbl}`);
+                        }
+                    } else if (meta.kind === "database") {
+                        const beforeRecs = beforeChildren.filter(c => c.type === "db-record").length;
+                        const afterCols = afterChildren.filter(c => c.type === "db-column");
+                        const afterRecs = afterChildren.filter(c => c.type === "db-record");
+                        const delta = afterRecs.length - beforeRecs;
+                        summary = isNew
+                            ? `데이터베이스 생성 (컬럼 ${afterCols.length}개, 레코드 ${afterRecs.length}개)`
+                            : delta !== 0
+                              ? `레코드 ${delta > 0 ? `+${delta}` : delta}건 변경 (총 ${afterRecs.length}건)`
+                              : `데이터베이스 수정 (컬럼 ${afterCols.length}개, 레코드 ${afterRecs.length}건)`;
+                        for (const r of afterRecs.slice(0, 8)) {
+                            const recId = String(r.attrs?.recordId ?? "record");
+                            details.push(`record:${recId}`);
+                        }
+                    } else if (meta.kind === "notebook") {
+                        const beforeCells = beforeChildren.filter(c => c.type === "nb-cell").length;
+                        const afterCells = afterChildren.filter(c => c.type === "nb-cell");
+                        const delta = afterCells.length - beforeCells;
+                        summary = isNew
+                            ? `노트북 생성 (셀 ${afterCells.length}개)`
+                            : delta !== 0
+                              ? `노트북 셀 ${delta > 0 ? `+${delta}` : delta}개 변경 (총 ${afterCells.length}개)`
+                              : `노트북 셀 수정 (총 ${afterCells.length}개)`;
+                        for (const cell of afterCells.slice(0, 8)) {
+                            const cType = String(cell.attrs?.cellType ?? "sql");
+                            const cName = String(cell.attrs?.name ?? cell.attrs?.cellId ?? "cell");
+                            details.push(`[${cType}] ${cName}`);
+                        }
+                    } else {
+                        const delta = afterChildren.length - beforeChildren.length;
+                        summary = isNew
+                            ? `보드 생성 (노드 ${afterChildren.length}개)`
+                            : delta !== 0
+                              ? `보드 노드 ${delta > 0 ? `+${delta}` : delta}개 변경 (총 ${afterChildren.length}개)`
+                              : `보드 수정 (노드 ${afterChildren.length}개)`;
+                        for (const node of afterChildren.slice(0, 8)) {
+                            details.push(`[${node.type}]`);
+                        }
+                    }
+
+                    unitDiffs.push({
+                        unitId: meta.id,
+                        kind: meta.kind,
+                        summary,
+                        changeCount,
+                        details,
                     });
                 }
             }
@@ -421,7 +506,13 @@ export class OfficeWorktree {
         for (const uDiff of report.unitDiffs) {
             if (allow && !allow.has(uDiff.unitId)) continue;
             const shadowUnit = this.shadowWorkspace.openUnit(uDiff.unitId);
-            const liveUnit = target.openUnit(uDiff.unitId);
+            const liveUnit = target.getUnitMeta(uDiff.unitId)
+                ? target.openUnit(uDiff.unitId)
+                : target.createUnit({
+                      id: uDiff.unitId,
+                      kind: uDiff.kind,
+                      title: this.shadowWorkspace.getUnitMeta(uDiff.unitId)?.title ?? uDiff.unitId,
+                  });
 
             if (uDiff.kind === "sheet" && shadowUnit instanceof SheetUnit && liveUnit instanceof SheetUnit) {
                 const baseMap = this.baseSheetValues.get(uDiff.unitId) ?? new Map<string, SheetCellSnapshot>();
@@ -444,20 +535,12 @@ export class OfficeWorktree {
                     }
                 }
                 mergedUnits.push(uDiff.unitId);
-            } else if (uDiff.kind === "slide" && shadowUnit instanceof DocUnit && liveUnit instanceof DocUnit) {
-                const shadowSlides = structuredClone(shadowUnit.readModel().children ?? []);
-                const liveCount = liveUnit.readModel().children?.length ?? 0;
-                liveUnit.edit([
-                    ...(liveCount > 0 ? [{op: "delete" as const, at: [0], count: liveCount}] : []),
-                    ...(shadowSlides.length > 0 ? [{op: "insert" as const, at: [0], content: shadowSlides}] : []),
-                ]);
-                mergedUnits.push(uDiff.unitId);
-            } else if (uDiff.kind === "doc" && shadowUnit instanceof DocUnit && liveUnit instanceof DocUnit) {
+            } else if (shadowUnit instanceof DocUnit && liveUnit instanceof DocUnit) {
                 const shadowChildren = structuredClone(shadowUnit.readModel().children ?? []);
                 const liveCount = liveUnit.readModel().children?.length ?? 0;
                 liveUnit.edit([
-                    ...(liveCount > 0 ? [{op: "delete" as const, at: [0], count: liveCount}] : []),
                     ...(shadowChildren.length > 0 ? [{op: "insert" as const, at: [0], content: shadowChildren}] : []),
+                    ...(liveCount > 0 ? [{op: "delete" as const, at: [shadowChildren.length], count: liveCount}] : []),
                 ]);
                 mergedUnits.push(uDiff.unitId);
             }

@@ -5,7 +5,9 @@ import {
     Check,
     CheckCircle2,
     ClipboardList,
+    Code2,
     Command,
+    Database,
     Download,
     ExternalLink,
     Eye,
@@ -49,6 +51,8 @@ const SheetStage = lazy(() => import("./components/SheetStage.tsx"));
 const SlideStage = lazy(() => import("./components/SlideStage.tsx"));
 const BoardStage = lazy(() => import("./components/BoardStage.tsx"));
 const FormStage = lazy(() => import("./components/FormStage.tsx"));
+const DatabaseStage = lazy(() => import("./components/DatabaseStage.tsx"));
+const NotebookStage = lazy(() => import("./components/NotebookStage.tsx"));
 const WorkspaceFilesModal = lazy(() => import("./components/WorkspaceFilesModal.tsx"));
 const MultiAgentPopover = lazy(() => import("./components/MultiAgentPopover.tsx"));
 const LandingSite = lazy(() => import("./components/LandingSite.tsx"));
@@ -133,26 +137,30 @@ const DEFAULT_ROUTES: Record<AppKind, {unitId: string; label: string; fileName: 
     slide: {unitId: "slide-exec", label: "Slides", fileName: "임원 보고 덱", color: "#d97706"},
     board: {unitId: "board-strategy", label: "Boards", fileName: "Q4 전략 마인드맵", color: "#7c3aed"},
     form: {unitId: "form-q4-feedback", label: "Forms", fileName: "고객 피드백 · 리드 접수", color: "#09090b"},
+    database: {unitId: "db-roadmap", label: "Database", fileName: "제품 로드맵 & CRM", color: "#0284c7"},
+    notebook: {unitId: "nb-q4-analysis", label: "Notebook", fileName: "Q4 매출 분석 노트북", color: "#0f766e"},
 };
 
-function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" | "form" {
+function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" | "form" | "database" | "notebook" {
     if (kind === "board") return "slide";
-    if (kind === "form") return "form";
     return kind;
 }
 
 function classifyUnitKind(meta: OfficeUnitMeta): AppKind {
     if (meta.kind === "sheet") return "sheet";
     if (meta.kind === "form") return "form";
+    if (meta.kind === "database") return "database";
+    if (meta.kind === "notebook") return "notebook";
     if (meta.kind === "slide") return meta.id.startsWith("board-") ? "board" : "slide";
     return meta.id.startsWith("form-") ? "form" : "doc";
 }
 
 function parseRoute(pathname: string): RouteState {
     const clean = stripBase(pathname);
-    const m = /^\/(doc|sheet|slide|board|form)(?:\/([^/]+))?/.exec(clean);
+    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb)(?:\/([^/]+))?/.exec(clean);
     if (m) {
-        const kind = m[1] as AppKind;
+        const rawKind = m[1];
+        const kind: AppKind = rawKind === "db" ? "database" : rawKind === "nb" ? "notebook" : (rawKind as AppKind);
         return {kind, unitId: m[2] ? decodeURIComponent(m[2]) : DEFAULT_ROUTES[kind].unitId};
     }
     return {kind: "doc", unitId: DEFAULT_ROUTES.doc.unitId};
@@ -715,6 +723,22 @@ function seedDefaultForm(ws: Workspace): void {
     }
 }
 
+function seedDefaultDatabaseAndNotebook(ws: Workspace): void {
+    const office = createOffice(ws);
+    if (!ws.getUnitMeta("db-roadmap")) {
+        ws.createUnit({id: "db-roadmap", kind: "database", title: "제품 로드맵 & CRM"});
+        office.db("db-roadmap").seedSampleRecords();
+    }
+    if (!ws.getUnitMeta("nb-q4-analysis")) {
+        ws.createUnit({id: "nb-q4-analysis", kind: "notebook", title: "Q4 매출 분석 노트북"});
+        try {
+            office.notebook("nb-q4-analysis").runAll();
+        } catch {
+            // Non-fatal during initial seed
+        }
+    }
+}
+
 function seedOfficeSuite(ws: Workspace): void {
     const doc = ws.createUnit({id: "doc-q4-plan", kind: "doc", title: "Q4 제품 전략 보고서"}) as DocUnit;
     seedDocContent(doc);
@@ -726,6 +750,7 @@ function seedOfficeSuite(ws: Workspace): void {
     const board = ws.createUnit({id: "board-strategy", kind: "slide", title: "Q4 전략 마인드맵"}) as DocUnit;
     seedBoardContent(board);
     seedDefaultForm(ws);
+    seedDefaultDatabaseAndNotebook(ws);
 }
 
 function createOfficeRuntime(mode: SessionMode): OfficeRuntime {
@@ -799,6 +824,8 @@ async function connectLiveServerRuntime(): Promise<OfficeRuntime | null> {
             if (!(slide.readModel().children ?? []).some(c => c.type === "slide")) seedSlideContent(slide);
             if (!(board.readModel().children ?? []).some(c => c.type === "slide")) seedBoardContent(board);
             seedSheetContent(sheet);
+            seedDefaultForm(ownerWs);
+            seedDefaultDatabaseAndNotebook(ownerWs);
 
             const harness = new AIWorkspaceHarness({workspace: ownerWs, autonomy: "proposal"});
             return {mode: "sync", serverConnected: true, ownerWs, harness, storage};
@@ -961,7 +988,7 @@ export function App() {
     };
 
     const activeLint: UnitLintReport | null = useMemo(() => {
-        if (route.kind === "board" || route.kind === "form") return null;
+        if (route.kind === "board" || route.kind === "form" || route.kind === "database" || route.kind === "notebook") return null;
         try {
             return createOffice(runtime.ownerWs).lintUnit(route.unitId);
         } catch {
@@ -1191,7 +1218,16 @@ export function App() {
             .replace(/[^a-z0-9가-힣]+/g, "-")
             .replace(/^-+|-+$/g, "")
             .slice(0, 24);
-        const prefix = kind === "board" ? "board" : kind === "form" ? "form" : kind;
+        const prefix =
+            kind === "board"
+                ? "board"
+                : kind === "form"
+                  ? "form"
+                  : kind === "database"
+                    ? "db"
+                    : kind === "notebook"
+                      ? "nb"
+                      : kind;
         const unitId = `${prefix}-${slug || "untitled"}-${Date.now().toString(36).slice(-4)}`;
         const created = runtime.ownerWs.createUnit({
             id: unitId,
@@ -1218,6 +1254,10 @@ export function App() {
         } else if (kind === "form" && created instanceof DocUnit) {
             createOffice(runtime.ownerWs).form(unitId).setSpec({title});
             createOffice(runtime.ownerWs).form(unitId).ensureTargetSheet();
+        } else if (kind === "database" && created instanceof DocUnit) {
+            createOffice(runtime.ownerWs).db(unitId).setHeader({title});
+        } else if (kind === "notebook" && created instanceof DocUnit) {
+            createOffice(runtime.ownerWs).notebook(unitId).setHeader({title});
         }
         setNotice(t(`'${title}' 파일을 생성했습니다.`, `Created '${title}'.`));
         setFilesOpen(false);
@@ -1448,7 +1488,11 @@ export function App() {
                 ? Workflow
                 : route.kind === "form"
                   ? ClipboardList
-                  : Presentation;
+                  : route.kind === "database"
+                    ? Database
+                    : route.kind === "notebook"
+                      ? Code2
+                      : Presentation;
 
     const paletteActions = useMemo(() => {
         const items: Array<{id: string; label: string; hint: string; keywords: string; run: () => void}> = [
@@ -1689,6 +1733,8 @@ export function App() {
             {id: "nav-slide", label: "Slides 열기 — 임원 보고 덱", hint: "/slide/slide-exec", keywords: "slides 슬라이드 발표 ppt", run: () => navigateTo("slide", "slide-exec")},
             {id: "nav-board", label: "Boards 열기 — Q4 전략 마인드맵", hint: "/board/board-strategy", keywords: "boards 보드 화이트보드 마인드맵 whiteboard mindmap", run: () => navigateTo("board", "board-strategy")},
             {id: "nav-form", label: "Forms 열기 — 고객 피드백 · 리드 접수", hint: "/form/form-q4-feedback", keywords: "forms 폼 설문 survey response sheet", run: () => navigateTo("form", "form-q4-feedback")},
+            {id: "nav-db", label: "Database 열기 — 제품 로드맵 & CRM (Table · Kanban · Timeline · Calendar)", hint: "/database/db-roadmap", keywords: "database bases db 데이터베이스 칸반 타임라인 캘린더 crm", run: () => navigateTo("database", "db-roadmap")},
+            {id: "nav-nb", label: "Notebook 열기 — Q4 매출 분석 노트북 (SQL · JS Data App)", hint: "/notebook/nb-q4-analysis", keywords: "notebook sql js 노트북 데이터 분석 차트", run: () => navigateTo("notebook", "nb-q4-analysis")},
             {id: "look-space", label: "AI Space 룩으로 전환", hint: "?look=space", keywords: "space 미니멀 ai claude", run: () => switchLook("space")},
             {id: "look-classic", label: "Classic Office 룩으로 전환", hint: "?look=classic", keywords: "classic 전통 리본 office", run: () => switchLook("classic")},
             {id: "open-svg", label: "AI Visual Feedback — SVG 프리뷰 열기", hint: "Headless SVG", keywords: "svg preview 미리보기 visual", run: () => setPreviewOpen(true)},
@@ -1822,8 +1868,8 @@ export function App() {
                         <>
                             <div className="launcher-backdrop" onClick={() => setLauncherOpen(false)} />
                             <div className="launcher-popover" role="menu">
-                                <div className="launcher-heading">{t("5대 오피스 앱", "Office Apps")}</div>
-                                {(["doc", "sheet", "slide", "board", "form"] as AppKind[]).map(k => {
+                                <div className="launcher-heading">{t("7대 오피스 앱", "7 Office Apps")}</div>
+                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook"] as AppKind[]).map(k => {
                                     const item = DEFAULT_ROUTES[k];
                                     const Icon =
                                         k === "doc"
@@ -1834,7 +1880,11 @@ export function App() {
                                                 ? Workflow
                                                 : k === "form"
                                                   ? ClipboardList
-                                                  : Presentation;
+                                                  : k === "database"
+                                                    ? Database
+                                                    : k === "notebook"
+                                                      ? Code2
+                                                      : Presentation;
                                     const href = `${withBase(`/${k}/${encodeURIComponent(item.unitId)}`)}?look=${look}`;
                                     return (
                                         <div key={k} className={`launcher-row ${route.kind === k ? "active" : ""}`}>
@@ -2279,7 +2329,21 @@ export function App() {
                 }
             >
             <Suspense fallback={<div className="stage-loading">에디터 모듈을 불러오는 중...</div>}>
-            {route.kind === "form" && activeUnit instanceof DocUnit ? (
+            {route.kind === "database" && activeUnit instanceof DocUnit ? (
+                <DatabaseStage
+                    key={`db-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onMutated={bump}
+                />
+            ) : route.kind === "notebook" && activeUnit instanceof DocUnit ? (
+                <NotebookStage
+                    key={`nb-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onMutated={bump}
+                />
+            ) : route.kind === "form" && activeUnit instanceof DocUnit ? (
                 <FormStage
                     key={`form-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     workspace={runtime.ownerWs}

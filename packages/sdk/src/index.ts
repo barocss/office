@@ -8,6 +8,31 @@ export {
 } from "./binding.js";
 export type {BindingSyncReport, LiveBindingEntry} from "./binding.js";
 export {BoardFacade, DocFacade, OfficeSDK, SheetFacade, SheetRangeFacade, SlideFacade, createOffice} from "./facade.js";
+export {DatabaseFacade} from "./database.js";
+export type {
+    DatabaseColumn,
+    DatabaseColumnType,
+    DatabaseQueryOptions,
+    DatabaseRecord,
+    DatabaseSortSpec,
+    DatabaseSpec,
+    DatabaseView,
+    DatabaseViewType,
+    DatabaseWhereClause,
+} from "./database.js";
+export {NotebookFacade} from "./notebook.js";
+export type {
+    NotebookCell,
+    NotebookCellType,
+    NotebookChartOutput,
+    NotebookDataSourceInfo,
+    NotebookOutputKind,
+    NotebookRow,
+    NotebookRunResult,
+    NotebookScalarValue,
+    NotebookSpec,
+    NotebookTableOutput,
+} from "./notebook.js";
 export {FORM_SPEC_PREFIX, FormFacade, isFieldVisible} from "./form.js";
 export type {
     FormConditionOp,

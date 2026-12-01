@@ -4,6 +4,8 @@ import type {EditOp, SliceQuery, SparseCellPatch} from "@barocss/doc-sync";
 import {createOffice, createOfficeWorktree, discoverMcpTools, resolveExposedMcpTools} from "@barocss/office-sdk";
 import type {DiscoverToolsQuery, OfficeWorktree, RenderPreviewOptions, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
+import type {OfficeUnitKind} from "@barocss/office-schemas";
+import {DurableCollabStore} from "./collab-store.ts";
 import type {DurableHubStore} from "./store.ts";
 import type {DurableSheetStore} from "./sheet-store.ts";
 
@@ -367,6 +369,153 @@ const SEMANTIC_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "form_get",
+        description: "Read a Form definition (fields, targetSheetId) and live response summary from its linked SheetUnit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {unitId: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "form_configure",
+        description: "Create or update a Form (title, description, targetSheetId, fields) linked to a SheetUnit for automatic response collection.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                title: {type: "string"},
+                description: {type: "string"},
+                targetSheetId: {type: "string"},
+                submitLabel: {type: "string"},
+                fields: {
+                    type: "array",
+                    items: {
+                        type: "object",
+                        required: ["id", "label", "type"],
+                        properties: {
+                            id: {type: "string"},
+                            label: {type: "string"},
+                            type: {type: "string", enum: ["text", "textarea", "number", "select", "checkbox", "date", "rating"]},
+                            required: {type: "boolean"},
+                            placeholder: {type: "string"},
+                            options: {type: "array", items: {type: "string"}},
+                            pattern: {type: "string"},
+                            defaultValue: {type: "string"},
+                            conditionFieldId: {type: "string"},
+                            conditionOp: {type: "string", enum: ["equals", "not_equals", "lte", "gte", "contains"]},
+                            conditionValue: {type: "string"},
+                        },
+                    },
+                },
+            },
+        },
+    },
+    {
+        name: "form_submit_response",
+        description: "Submit a structured response to a Form, atomically appending a new row into its linked SheetUnit and syncing cross-unit bindings.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "answers"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                answers: {type: "object"},
+                timestamp: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "collab_claim_lease",
+        description: "Claim a semantic region lease (e.g. 'section:2', 'block:3-5', 'range:B2:D10', 'slide:1') before editing so multiple agents never trample each other.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "scope", "actor", "intent"],
+            properties: {
+                unitId: {type: "string"},
+                scope: {type: "string"},
+                actor: {type: "string"},
+                intent: {type: "string"},
+                ttlMs: {type: "number"},
+                color: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "collab_release_lease",
+        description: "Release a held semantic region lease by leaseId or (unitId, actor, scope).",
+        inputSchema: {
+            type: "object",
+            properties: {
+                leaseId: {type: "string"},
+                unitId: {type: "string"},
+                actor: {type: "string"},
+                scope: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "collab_list_leases",
+        description: "List all active semantic region leases held by agents across the workspace or a specific unit.",
+        inputSchema: {
+            type: "object",
+            properties: {unitId: {type: "string"}},
+        },
+    },
+    {
+        name: "collab_add_comment",
+        description: "Leave an inline handoff comment thread on a document/sheet/slide with optional @agent mentions.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "target", "author", "body"],
+            properties: {
+                unitId: {type: "string"},
+                target: {type: "string"},
+                author: {type: "string"},
+                body: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "collab_list_comments",
+        description: "List inline handoff comment threads filterable by unitId, status ('open' | 'resolved'), or @mention target actor.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                unitId: {type: "string"},
+                status: {type: "string", enum: ["open", "resolved"]},
+                mention: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "collab_resolve_comment",
+        description: "Mark an inline handoff comment thread as resolved (optionally adding a final reply).",
+        inputSchema: {
+            type: "object",
+            required: ["commentId", "resolvedBy"],
+            properties: {
+                commentId: {type: "string"},
+                resolvedBy: {type: "string"},
+                replyBody: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "collab_audit_log",
+        description: "Inspect per-agent edit attribution timeline, or selectively roll back a single agent edit via rollbackEditId.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                unitId: {type: "string"},
+                actor: {type: "string"},
+                rollbackEditId: {type: "string"},
+            },
+        },
+    },
 ];
 
 /**
@@ -375,13 +524,29 @@ const SEMANTIC_MCP_TOOLS = [
 export class OfficeMcpBridge {
     private readonly docs: DurableHubStore;
     private readonly sheets: DurableSheetStore;
+    private readonly collab: DurableCollabStore;
     private readonly actorSeq = new Map<string, number>();
     private readonly worktrees = new Map<string, OfficeWorktree>();
     readonly proposals = new ProposalManager();
 
-    constructor(docs: DurableHubStore, sheets: DurableSheetStore) {
+    constructor(docs: DurableHubStore, sheets: DurableSheetStore, collab?: DurableCollabStore) {
         this.docs = docs;
         this.sheets = sheets;
+        this.collab = collab ?? new DurableCollabStore(null);
+    }
+
+    private inferDocKind(docId: string, rootType?: string): Exclude<OfficeUnitKind, "sheet"> {
+        if (rootType === "office-deck") return "slide";
+        if (rootType === "office-form") return "form";
+        if (rootType === "office-database") return "database";
+        if (rootType === "office-notebook") return "notebook";
+        if (rootType === "office-doc") return "doc";
+        if (docId.startsWith("slide-")) return "slide";
+        if (docId.startsWith("form-")) return "form";
+        if (docId.startsWith("db-")) return "database";
+        if (docId.startsWith("nb-") || docId.startsWith("notebook-")) return "notebook";
+        if (docId.startsWith("board-")) return "board";
+        return "doc";
     }
 
     /** Materializes a temporary shadow Workspace from all live server DocHubs & Sheets. */
@@ -389,14 +554,16 @@ export class OfficeMcpBridge {
         const ws = new Workspace({actor});
         for (const docId of this.docs.listDocIds()) {
             if (docId === "__workspace_meta__") continue;
-            const kind = docId.startsWith("slide-") ? "slide" : "doc";
             const hub = this.docs.getOrCreate(docId);
+            const json = hub.doc.toJSON();
+            const kind = this.inferDocKind(docId, json.type);
             const u = ws.createUnit({id: docId, kind, title: docId}) as DocUnit;
-            const children = structuredClone(hub.doc.toJSON().children ?? []);
+            const children = structuredClone(json.children ?? []);
             if (children.length > 0) {
+                const curLen = u.readModel().children?.length ?? 0;
                 u.edit([
-                    {op: "delete", at: [0], count: u.readModel().children?.length ?? 1},
                     {op: "insert", at: [0], content: children},
+                    ...(curLen > 0 ? [{op: "delete" as const, at: [children.length], count: curLen}] : []),
                 ]);
             }
         }
@@ -409,19 +576,91 @@ export class OfficeMcpBridge {
         return ws;
     }
 
-    private commitDocChildrenToHub(unitId: string, children: unknown[], actor: string): number {
-        const hub = this.docs.getOrCreate(unitId);
+    private commitDocChildrenToHub(
+        unitId: string,
+        children: unknown[],
+        actor: string,
+        requestedSchemaVersion?: string,
+    ): number {
+        const hub = this.docs.getOrCreate(unitId, requestedSchemaVersion);
         const seq = (this.actorSeq.get(actor) ?? 0) + 1;
         this.actorSeq.set(actor, seq);
         const detached = Doc.fromSnapshot(actor, hub.doc.snapshot(), hub.doc.schema);
         const liveCount = detached.toJSON().children?.length ?? 0;
         const edits: EditOp[] = [
-            ...(liveCount > 0 ? [{op: "delete" as const, at: [0], count: liveCount}] : []),
             ...(children.length > 0 ? [{op: "insert" as const, at: [0], content: structuredClone(children) as never}] : []),
+            ...(liveCount > 0 ? [{op: "delete" as const, at: [children.length], count: liveCount}] : []),
         ];
         const {ops} = detached.edit(edits);
         const env = hub.submit({actor, seq, ops});
         return env?.serverSeq ?? hub.serverSeq;
+    }
+
+    private syncSheetUnitToStore(sheetId: string, sheetUnit: SheetUnit): number {
+        const room = this.sheets.getOrCreate(sheetId);
+        const entries = sheetUnit.readRange({
+            row: 0,
+            column: 0,
+            rowCount: Math.max(200, sheetUnit.rows),
+            columnCount: Math.max(52, sheetUnit.columns),
+            limit: 50_000,
+        });
+        const ops = [];
+        for (const e of entries) {
+            ops.push(...room.sheet.setCell(e.row, e.column, {...e.cell} as SparseCellPatch));
+        }
+        if (ops.length > 0) this.sheets.submitOps(sheetId, ops);
+        return ops.length;
+    }
+
+    /**
+     * Atomically validates and appends a Form submission row directly into DurableSheetStore.
+     * Shared by HTTP `POST /api/forms/:id/submit` and MCP `form_submit_response`.
+     */
+    submitFormResponse(
+        unitId: string,
+        answers: Record<string, string | number | boolean | null | undefined>,
+        options: {timestamp?: string} = {},
+    ): {
+        unitId: string;
+        rowIndex: number;
+        targetSheetId: string;
+        timestamp: string;
+        syncedBindings: number;
+    } {
+        const snapWs = this.snapshotServerWorkspace("form_submit");
+        try {
+            const sdk = createOffice(snapWs);
+            const form = sdk.form(unitId);
+            const spec = form.getSpec();
+            const result = form.submitResponse(answers, options);
+            const targetSheet = snapWs.requireSheetUnit(result.targetSheetId);
+            const room = this.sheets.getOrCreate(result.targetSheetId);
+            const ops = [];
+            const colCount = spec.fields.length + 1;
+            for (let c = 0; c < colCount; c++) {
+                const hdrCell = targetSheet.getCell(0, c);
+                ops.push(...room.sheet.setCell(0, c, {...hdrCell} as SparseCellPatch));
+                const rowCell = targetSheet.getCell(result.rowIndex, c);
+                ops.push(...room.sheet.setCell(result.rowIndex, c, {...rowCell} as SparseCellPatch));
+            }
+            if (ops.length > 0) {
+                this.sheets.submitOps(result.targetSheetId, ops);
+            }
+            if (result.syncedBindings > 0) {
+                const bindings = sdk.listBindings();
+                const touched = new Set(bindings.bindings.map(b => b.targetUnitId));
+                for (const uid of touched) {
+                    const u = snapWs.openUnit(uid);
+                    if (u instanceof DocUnit) {
+                        this.commitDocChildrenToHub(uid, u.readModel().children ?? [], "form_submit", u.schemaVersion);
+                    }
+                }
+            }
+            return {unitId, ...result};
+        } finally {
+            snapWs.dispose({discardHistory: true});
+        }
     }
 
     listWorktrees(): WorktreeDiffReport[] {
@@ -479,7 +718,7 @@ export class OfficeMcpBridge {
                 mergedUnits.push(uDiff.unitId);
             } else if (shadowUnit instanceof DocUnit) {
                 const children = shadowUnit.readModel().children ?? [];
-                this.commitDocChildrenToHub(uDiff.unitId, children, wt.author);
+                this.commitDocChildrenToHub(uDiff.unitId, children, wt.author, shadowUnit.schemaVersion);
                 mergedUnits.push(uDiff.unitId);
             }
         }
@@ -505,7 +744,7 @@ export class OfficeMcpBridge {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "doc-office-mcp", version: "1.4.0"},
+                    serverInfo: {name: "doc-office-mcp", version: "1.5.0"},
                     capabilities: {tools: {}},
                 },
             };
@@ -584,12 +823,87 @@ export class OfficeMcpBridge {
         }
         if (name === "workspace_list") {
             return {
-                docs: this.docs.listDocIds().filter(id => id !== "__workspace_meta__").map(id => ({
-                    id,
-                    kind: id.startsWith("slide-") ? "slide" : "doc",
-                })),
+                docs: this.docs.listDocIds().filter(id => id !== "__workspace_meta__").map(id => {
+                    const hub = this.docs.getOrCreate(id);
+                    return {
+                        id,
+                        kind: this.inferDocKind(id, hub.doc.toJSON().type),
+                    };
+                }),
                 sheets: this.sheets.listSheetIds().map(id => ({id, kind: "sheet"})),
                 pendingWorktrees: this.worktrees.size,
+            };
+        }
+
+        // ── Multi-Agent Coordination Tools (DurableCollabStore) ──────────
+        if (name === "collab_claim_lease") {
+            const targetUnitId = String(args.unitId ?? "");
+            if (!targetUnitId) throw new Error("unitId is required");
+            return this.collab.claimLease({
+                unitId: targetUnitId,
+                scope: String(args.scope ?? "all"),
+                actor: String(args.actor ?? "ai-agent"),
+                intent: String(args.intent ?? "Editing"),
+                ttlMs: typeof args.ttlMs === "number" ? args.ttlMs : undefined,
+                color: typeof args.color === "string" ? args.color : undefined,
+            });
+        }
+        if (name === "collab_release_lease") {
+            const targetUnitId = String(args.unitId ?? "");
+            const released =
+                typeof args.leaseId === "string" && args.leaseId
+                    ? this.collab.releaseLease(args.leaseId)
+                    : this.collab.releaseLease({
+                          unitId: targetUnitId,
+                          actor: String(args.actor ?? ""),
+                          scope: typeof args.scope === "string" ? args.scope : undefined,
+                      });
+            return {released};
+        }
+        if (name === "collab_list_leases") {
+            const targetUnitId = typeof args.unitId === "string" && args.unitId ? args.unitId : undefined;
+            return {leases: this.collab.listLeases(targetUnitId)};
+        }
+        if (name === "collab_add_comment") {
+            const targetUnitId = String(args.unitId ?? "");
+            if (!targetUnitId) throw new Error("unitId is required");
+            const comment = this.collab.addComment({
+                unitId: targetUnitId,
+                target: String(args.target ?? "document"),
+                author: String(args.author ?? "ai-agent"),
+                body: String(args.body ?? ""),
+            });
+            return {comment};
+        }
+        if (name === "collab_list_comments") {
+            const targetUnitId = typeof args.unitId === "string" && args.unitId ? args.unitId : undefined;
+            const comments = this.collab.listComments({
+                unitId: targetUnitId,
+                status: args.status === "open" || args.status === "resolved" ? args.status : undefined,
+                mention: typeof args.mention === "string" ? args.mention : undefined,
+            });
+            return {comments};
+        }
+        if (name === "collab_resolve_comment") {
+            const commentId = String(args.commentId ?? "");
+            if (!commentId) throw new Error("commentId is required");
+            const resolvedBy = String(args.resolvedBy ?? "ai-agent");
+            if (typeof args.replyBody === "string" && args.replyBody.trim()) {
+                this.collab.replyComment(commentId, {author: resolvedBy, body: args.replyBody.trim()});
+            }
+            const comment = this.collab.resolveComment(commentId, resolvedBy);
+            return {comment};
+        }
+        if (name === "collab_audit_log") {
+            const targetUnitId = typeof args.unitId === "string" && args.unitId ? args.unitId : undefined;
+            if (typeof args.rollbackEditId === "string" && args.rollbackEditId) {
+                return this.collab.coordinator.rollbackEdit(args.rollbackEditId);
+            }
+            return {
+                audit: this.collab.coordinator.listAudit({
+                    unitId: targetUnitId,
+                    actor: typeof args.actor === "string" ? args.actor : undefined,
+                }),
             };
         }
 
@@ -1016,14 +1330,103 @@ export class OfficeMcpBridge {
                 wt.sdk.sheet(unitId).range(range).setValidation(rule);
                 return {worktreeId: wtId, unitId, range, rule, diff: wt.diff()};
             }
+            this.sheets.getOrCreate(unitId);
             const snapWs = this.snapshotServerWorkspace("mcp-sheet-validation");
             try {
                 const sdk = createOffice(snapWs);
-                sdk.sheet(unitId).range(range).setValidation(rule);
+                const sheetRange = sdk.sheet(unitId).range(range);
+                sheetRange.setValidation(rule);
+                const room = this.sheets.getOrCreate(unitId);
+                const ops = [];
+                for (let r = sheetRange.r0; r <= sheetRange.r1; r++) {
+                    for (let c = sheetRange.c0; c <= sheetRange.c1; c++) {
+                        const cell = sdk.sheet(unitId).unit.getCell(r, c);
+                        ops.push(...room.sheet.setCell(r, c, {validation: cell.validation ?? ""} as SparseCellPatch));
+                    }
+                }
+                if (ops.length > 0) this.sheets.submitOps(unitId, ops);
                 return {unitId, applied: true, range, rule};
             } finally {
                 snapWs.dispose({discardHistory: true});
             }
+        }
+
+        if (name === "form_get") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const form = wt.sdk.form(unitId);
+                return {
+                    unitId,
+                    worktreeId: wtId,
+                    spec: form.getSpec(),
+                    summary: form.getSummary(),
+                    responses: form.listResponses(),
+                };
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-form-get");
+            try {
+                const form = createOffice(snapWs).form(unitId);
+                return {
+                    unitId,
+                    spec: form.getSpec(),
+                    summary: form.getSummary(),
+                    responses: form.listResponses(),
+                };
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "form_configure") {
+            const patch = {
+                ...(typeof args.title === "string" ? {title: args.title} : {}),
+                ...(typeof args.description === "string" ? {description: args.description} : {}),
+                ...(typeof args.targetSheetId === "string" ? {targetSheetId: args.targetSheetId} : {}),
+                ...(typeof args.submitLabel === "string" ? {submitLabel: args.submitLabel} : {}),
+                ...(Array.isArray(args.fields) ? {fields: args.fields as never} : {}),
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const form = wt.sdk.form(unitId);
+                const spec = form.setSpec(patch);
+                form.ensureTargetSheet();
+                return {worktreeId: wtId, unitId, spec, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-form-config");
+            try {
+                const sdk = createOffice(snapWs);
+                const form = sdk.form(unitId);
+                const spec = form.setSpec(patch);
+                const targetSheet = form.ensureTargetSheet();
+                const seq = this.commitDocChildrenToHub(
+                    unitId,
+                    form.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    form.unit.schemaVersion,
+                );
+                this.syncSheetUnitToStore(spec.targetSheetId, targetSheet);
+                return {unitId, applied: true, seq, spec};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "form_submit_response") {
+            const answers = (args.answers && typeof args.answers === "object" ? args.answers : {}) as Record<
+                string,
+                string | number | boolean | null | undefined
+            >;
+            const timestamp = typeof args.timestamp === "string" ? args.timestamp : undefined;
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const result = wt.sdk.form(unitId).submitResponse(answers, {timestamp});
+                return {worktreeId: wtId, unitId, ...result, diff: wt.diff()};
+            }
+            const result = this.submitFormResponse(unitId, answers, {timestamp});
+            return {applied: true, ...result};
         }
 
         if (name === "board_add_sticky" || name === "board_add_mindmap_node" || name === "board_connect" || name === "board_auto_layout") {

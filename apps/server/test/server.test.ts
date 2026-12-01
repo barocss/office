@@ -362,3 +362,148 @@ test("startOfficeServer enforces Bearer API key, viewer read-only access, and sc
         fs.rmSync(dataDir, {recursive: true, force: true});
     }
 });
+
+test("HTTP /api/mcp supports collab_* tools, form_configure, live sheet_set_validation, and atomic POST /api/forms/:id/submit", async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "doc-office-phase0-"));
+    const srv = await startOfficeServer({port: 0, dataDir});
+
+    const callMcp = async <T = unknown>(id: number, name: string, args: Record<string, unknown>): Promise<T> => {
+        const res = await fetch(`${srv.url}/api/mcp`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({jsonrpc: "2.0", id, method: "tools/call", params: {name, arguments: args}}),
+        });
+        assert.equal(res.status, 200);
+        const json = (await res.json()) as {result: {isError?: boolean; structuredContent?: T; content?: Array<{text?: string}>}};
+        assert.ok(!json.result.isError, `MCP tool ${name} failed: ${json.result.content?.[0]?.text ?? ""}`);
+        return json.result.structuredContent as T;
+    };
+
+    try {
+        // 1. MCP collab_claim_lease + collab_list_leases backed by shared DurableCollabStore
+        const claim = await callMcp<{ok: boolean; lease: {leaseId: string; unitId: string; actor: string; scope: string}}>(
+            1,
+            "collab_claim_lease",
+            {unitId: "sheet-budget", scope: "range:A1:C5", actor: "agent-alpha", intent: "Budget update"},
+        );
+        assert.equal(claim.ok, true);
+        assert.equal(claim.lease.actor, "agent-alpha");
+
+        const listed = await callMcp<{leases: Array<{leaseId: string; unitId: string; actor: string}>}>(
+            2,
+            "collab_list_leases",
+            {unitId: "sheet-budget"},
+        );
+        assert.equal(listed.leases.length, 1);
+        assert.equal(listed.leases[0].leaseId, claim.lease.leaseId);
+
+        // Verify HTTP /api/collab/state sees the exact same lease claimed via MCP
+        const stateRes = await fetch(`${srv.url}/api/collab/state`);
+        assert.equal(stateRes.status, 200);
+        const stateJson = (await stateRes.json()) as {leases: Array<{leaseId: string}>};
+        assert.ok(stateJson.leases.some(l => l.leaseId === claim.lease.leaseId));
+
+        // Comments + audit + release via MCP
+        const addedCmt = await callMcp<{comment: {id: string; mentions: string[]}}>(3, "collab_add_comment", {
+            unitId: "sheet-budget",
+            target: "range:A1:C5",
+            author: "agent-alpha",
+            body: "@agent-beta please verify Q4 numbers",
+        });
+        assert.deepEqual(addedCmt.comment.mentions, ["agent-beta"]);
+
+        const resolvedCmt = await callMcp<{comment: {status: string; replies: unknown[]}}>(4, "collab_resolve_comment", {
+            commentId: addedCmt.comment.id,
+            resolvedBy: "agent-beta",
+            replyBody: "Verified!",
+        });
+        assert.equal(resolvedCmt.comment.status, "resolved");
+        assert.equal(resolvedCmt.comment.replies.length, 1);
+
+        const auditRes = await callMcp<{audit: unknown[]}>(5, "collab_audit_log", {});
+        assert.ok(Array.isArray(auditRes.audit));
+
+        const rel = await callMcp<{released: number}>(6, "collab_release_lease", {leaseId: claim.lease.leaseId});
+        assert.equal(rel.released, 1);
+
+        // 2. MCP form_configure -> persists OFFICE_FORM_SCHEMA hub + linked target sheet headers
+        const configured = await callMcp<{applied: boolean; spec: {title: string; targetSheetId: string; fields: unknown[]}}>(
+            7,
+            "form_configure",
+            {
+                unitId: "form-nps",
+                title: "고객 만족도 설문",
+                targetSheetId: "sheet-nps-responses",
+                fields: [
+                    {id: "f-name", label: "이름", type: "text", required: true},
+                    {id: "f-score", label: "점수", type: "rating", required: true},
+                    {id: "f-note", label: "메모", type: "textarea"},
+                ],
+            },
+        );
+        assert.equal(configured.applied, true);
+        assert.equal(configured.spec.targetSheetId, "sheet-nps-responses");
+        assert.equal(configured.spec.fields.length, 3);
+
+        // 3. Atomic POST /api/forms/:id/submit — rejects missing required fields with 400
+        const badSubmit = await fetch(`${srv.url}/api/forms/form-nps/submit`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({answers: {"f-score": 5}}),
+        });
+        assert.equal(badSubmit.status, 400);
+
+        // 4. Atomic POST /api/forms/:id/submit — writes row 1 and row 2 sequentially into DurableSheetStore
+        const submit1Res = await fetch(`${srv.url}/api/forms/form-nps/submit`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({answers: {"f-name": "Alice", "f-score": 5, "f-note": "Great"}}),
+        });
+        assert.equal(submit1Res.status, 200);
+        const submit1 = (await submit1Res.json()) as {ok: boolean; rowIndex: number; targetSheetId: string};
+        assert.equal(submit1.ok, true);
+        assert.equal(submit1.rowIndex, 1);
+        assert.equal(submit1.targetSheetId, "sheet-nps-responses");
+
+        const submit2Res = await fetch(`${srv.url}/api/forms/form-nps/submit`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({answers: {"f-name": "Bob", "f-score": 4, "f-note": "Solid"}}),
+        });
+        assert.equal(submit2Res.status, 200);
+        const submit2 = (await submit2Res.json()) as {ok: boolean; rowIndex: number};
+        assert.equal(submit2.rowIndex, 2);
+
+        // Verify DurableSheetStore persisted both rows atomically
+        const sheetRoom = srv.sheets.getOrCreate("sheet-nps-responses");
+        assert.equal(sheetRoom.sheet.getCell(0, 1).value, "이름");
+        assert.equal(sheetRoom.sheet.getCell(1, 1).value, "Alice");
+        assert.equal(sheetRoom.sheet.getCell(1, 2).value, 5);
+        assert.equal(sheetRoom.sheet.getCell(2, 1).value, "Bob");
+        assert.equal(sheetRoom.sheet.getCell(2, 2).value, 4);
+
+        // Verify MCP form_get reflects both responses
+        const formGet = await callMcp<{summary: {totalResponses: number}; responses: Array<{rowIndex: number}>}>(
+            8,
+            "form_get",
+            {unitId: "form-nps"},
+        );
+        assert.equal(formGet.summary.totalResponses, 2);
+        assert.equal(formGet.responses.length, 2);
+
+        // 5. Verify live-mode sheet_set_validation persists validation ops to DurableSheetStore
+        const valRes = await callMcp<{applied: boolean}>(9, "sheet_set_validation", {
+            unitId: "sheet-nps-responses",
+            range: "C2:C3",
+            type: "number",
+            min: 1,
+            max: 5,
+        });
+        assert.equal(valRes.applied, true);
+        const persistedVal = srv.sheets.getOrCreate("sheet-nps-responses").sheet.getCell(1, 2).validation;
+        assert.ok(typeof persistedVal === "string" && persistedVal.length > 0, "Validation rule should persist in DurableSheetStore");
+    } finally {
+        await srv.close();
+        fs.rmSync(dataDir, {recursive: true, force: true});
+    }
+});

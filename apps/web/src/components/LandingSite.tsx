@@ -14,8 +14,8 @@ import {
 } from "lucide-react";
 import {useLocale} from "../lib/i18n.ts";
 
-type EditorKind = "doc" | "sheet" | "slide" | "board" | "form";
-type PreviewTab = "sync" | EditorKind;
+type EditorKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook";
+type PreviewTab = "sync" | "doc" | "sheet" | "slide" | "board" | "form";
 
 interface LandingSiteProps {
     onLaunchEditor: (kind: EditorKind) => void;
@@ -381,6 +381,12 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                         </button>
                         <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("form")}>
                             {t("폼 열기", "Forms")}
+                        </button>
+                        <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("database")}>
+                            {t("데이터베이스", "Database")}
+                        </button>
+                        <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("notebook")}>
+                            {t("노트북", "Notebook")}
                         </button>
                     </div>
 
@@ -937,6 +943,8 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                         <button type="button" onClick={() => onLaunchEditor("slide")}>Slides</button>
                         <button type="button" onClick={() => onLaunchEditor("board")}>Boards</button>
                         <button type="button" onClick={() => onLaunchEditor("form")}>Forms</button>
+                        <button type="button" onClick={() => onLaunchEditor("database")}>Database</button>
+                        <button type="button" onClick={() => onLaunchEditor("notebook")}>Notebook</button>
                         <a href="https://github.com/barocss/office" target="_blank" rel="noreferrer">GitHub</a>
                     </div>
                 </div>

@@ -3,6 +3,7 @@ import {SafeFormulaEvaluator, formatCellValue, parseCellRef} from "@barocss/offi
 import type {NumberFormatPreset} from "@barocss/office-sheet";
 import {DocUnit, SheetUnit} from "@barocss/office-core";
 import type {Workspace} from "@barocss/office-core";
+import {NotebookFacade} from "./notebook.js";
 
 export interface LiveBindingEntry {
     targetUnitId: string;
@@ -33,7 +34,7 @@ export interface BindingSyncReport {
  *   {{sheet-q4-rev!B5:percent => 42.8%}}
  */
 export const BINDING_TOKEN_RE =
-    /\{\{([a-zA-Z0-9._-]+)!([A-Za-z]{1,3}\d{1,5})(?::([a-zA-Z]+))?(?:\s*=>\s*([^}]*))?\}\}/g;
+    /\{\{([a-zA-Z0-9._-]+)!([A-Za-z0-9_-]{1,48})(?::([a-zA-Z]+))?(?:\s*=>\s*([^}]*))?\}\}/g;
 
 /**
  * Formats text containing `{{sheet!A1 => value}}` tokens for clean presentation display
@@ -56,7 +57,18 @@ export function resolveSheetBinding(
     formatOverride?: string,
 ): {value: string; error?: string} {
     const meta = workspace.getUnitMeta(sheetId);
-    if (!meta || meta.kind !== "sheet") {
+    if (!meta) {
+        return {value: "#REF!", error: `Source unit not found: ${sheetId}`};
+    }
+    // Support live Executable Notebook cell bindings (`{{nb-q4!total_rev}}`, v1.5.0)
+    if (meta.kind === "notebook") {
+        const unit = workspace.openUnit(sheetId);
+        if (!(unit instanceof DocUnit)) {
+            return {value: "#REF!", error: `Unit ${sheetId} is not a Notebook DocUnit`};
+        }
+        return new NotebookFacade(workspace, unit).readCellBindingValue(cellRef, formatOverride);
+    }
+    if (meta.kind !== "sheet") {
         return {value: "#REF!", error: `Sheet unit not found: ${sheetId}`};
     }
     const unit = workspace.openUnit(sheetId);
@@ -133,7 +145,8 @@ function rewriteTextBindings(
     const nextText = text.replace(
         BINDING_TOKEN_RE,
         (fullMatch, sheetId: string, cellRef: string, fmt: string | undefined, cached: string | undefined) => {
-            const normalizedRef = cellRef.toUpperCase();
+            const meta = workspace.getUnitMeta(sheetId);
+            const normalizedRef = meta?.kind === "notebook" ? cellRef : cellRef.toUpperCase();
             const resolved = resolveSheetBinding(workspace, sheetId, normalizedRef, fmt);
             const prevVal = cached !== undefined ? cached.trim() : null;
             const stale = prevVal !== resolved.value;

@@ -187,6 +187,186 @@ function renderSlideObjectToSvg(obj: SlideObjectView): string {
                 `<text x="${cx}" y="${cy + 5}" text-anchor="middle" font-family="${FONT_STACK}" font-size="16" fill="#64748b">${escXml(obj.alt || "Image")}</text>`,
             );
         }
+    } else if (obj.type === "chart") {
+        const accent = obj.accentColor || "#2563eb";
+        const kind = obj.chartKind ?? "bar";
+        const title = obj.chartTitle ? formatBindingDisplay(obj.chartTitle.trim()) : "";
+        const hasLiveSource = Boolean(obj.chartSourceUnitId && obj.chartSourceRange);
+        const liveBadge = hasLiveSource ? `⚡ ${obj.chartSourceUnitId}!${obj.chartSourceRange}` : "";
+        const data = (obj.chartData ?? []).map(d => ({
+            label: formatBindingDisplay(String(d.label ?? "")),
+            value: Number.isFinite(Number(d.value)) ? Number(d.value) : 0,
+        }));
+
+        parts.push(
+            `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>`,
+        );
+
+        const hasHeader = Boolean(title || liveBadge);
+        if (title) {
+            parts.push(
+                `<text x="${x + 16}" y="${y + 26}" font-family="${FONT_STACK}" font-size="14" font-weight="700" fill="#0f172a">${escXml(title)}</text>`,
+            );
+        }
+        if (liveBadge) {
+            const badgeW = Math.min(w * 0.58, Math.max(96, liveBadge.length * 6.8 + 18));
+            const bx = x + w - badgeW - 12;
+            const by = y + 10;
+            parts.push(
+                `<rect x="${bx.toFixed(1)}" y="${by}" width="${badgeW.toFixed(1)}" height="22" rx="11" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1"/>`,
+                `<text x="${(bx + badgeW / 2).toFixed(1)}" y="${by + 14.5}" text-anchor="middle" font-family="${FONT_STACK}" font-size="10.5" font-weight="600" fill="#1d4ed8">${escXml(liveBadge)}</text>`,
+            );
+        }
+
+        const plotX = x + 20;
+        const plotY = y + (hasHeader ? 44 : 18);
+        const plotW = Math.max(40, w - 40);
+        const plotH = Math.max(40, h - (plotY - y) - 32);
+
+        if (data.length === 0) {
+            parts.push(
+                `<text x="${cx}" y="${(plotY + plotH / 2).toFixed(1)}" text-anchor="middle" font-family="${FONT_STACK}" font-size="13" fill="#94a3b8">No chart data</text>`,
+            );
+        } else if (kind === "pie") {
+            const palette = [accent, "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#06b6d4", "#64748b"];
+            const values = data.map(d => Math.max(0, d.value));
+            const total = values.reduce((a, b) => a + b, 0);
+            const pieR = Math.max(18, Math.min(plotW * 0.28, plotH * 0.44));
+            const pieCx = plotX + pieR + 12;
+            const pieCy = plotY + plotH / 2;
+
+            if (total <= 0) {
+                parts.push(
+                    `<circle cx="${pieCx.toFixed(1)}" cy="${pieCy.toFixed(1)}" r="${pieR.toFixed(1)}" fill="#e2e8f0"/>`,
+                );
+            } else {
+                const nonZero = values.filter(v => v > 0);
+                if (nonZero.length === 1) {
+                    const idx = values.findIndex(v => v > 0);
+                    parts.push(
+                        `<circle cx="${pieCx.toFixed(1)}" cy="${pieCy.toFixed(1)}" r="${pieR.toFixed(1)}" fill="${escXml(palette[idx % palette.length])}" stroke="#ffffff" stroke-width="1.5"/>`,
+                    );
+                } else {
+                    let angle = -Math.PI / 2;
+                    values.forEach((v, idx) => {
+                        if (v <= 0) return;
+                        const sweep = (v / total) * Math.PI * 2;
+                        const x1 = pieCx + pieR * Math.cos(angle);
+                        const y1 = pieCy + pieR * Math.sin(angle);
+                        const nextAngle = angle + sweep;
+                        const x2 = pieCx + pieR * Math.cos(nextAngle);
+                        const y2 = pieCy + pieR * Math.sin(nextAngle);
+                        const largeArc = sweep > Math.PI ? 1 : 0;
+                        parts.push(
+                            `<path d="M ${pieCx.toFixed(1)} ${pieCy.toFixed(1)} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${pieR.toFixed(1)} ${pieR.toFixed(1)} 0 ${largeArc} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="${escXml(palette[idx % palette.length])}" stroke="#ffffff" stroke-width="1.5"/>`,
+                        );
+                        angle = nextAngle;
+                    });
+                }
+            }
+
+            const legendX = pieCx + pieR + 22;
+            const maxLegendRows = Math.max(1, Math.min(data.length, Math.floor(plotH / 20)));
+            const legendStartY = plotY + Math.max(4, (plotH - maxLegendRows * 20) / 2);
+            data.slice(0, maxLegendRows).forEach((d, idx) => {
+                const ly = legendStartY + idx * 20;
+                const color = palette[idx % palette.length];
+                const lbl = `${d.label}: ${d.value}`;
+                const clipped = lbl.length > 22 ? `${lbl.slice(0, 21)}…` : lbl;
+                parts.push(
+                    `<rect x="${legendX.toFixed(1)}" y="${(ly + 2).toFixed(1)}" width="10" height="10" rx="2" fill="${escXml(color)}"/>`,
+                    `<text x="${(legendX + 16).toFixed(1)}" y="${(ly + 11).toFixed(1)}" font-family="${FONT_STACK}" font-size="11" fill="#334155">${escXml(clipped)}</text>`,
+                );
+            });
+        } else if (kind === "line") {
+            const maxVal = Math.max(1, ...data.map(d => Math.abs(d.value)));
+            const baseY = plotY + plotH;
+            const midY = plotY + plotH / 2;
+            parts.push(
+                `<line x1="${plotX}" y1="${midY.toFixed(1)}" x2="${plotX + plotW}" y2="${midY.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 3"/>`,
+                `<line x1="${plotX}" y1="${baseY.toFixed(1)}" x2="${plotX + plotW}" y2="${baseY.toFixed(1)}" stroke="#cbd5e1" stroke-width="1.2"/>`,
+            );
+            const pts = data.map((d, idx) => {
+                const px =
+                    data.length === 1
+                        ? plotX + plotW / 2
+                        : plotX + 14 + (idx / (data.length - 1)) * Math.max(1, plotW - 28);
+                const py = baseY - (Math.max(0, d.value) / maxVal) * Math.max(12, plotH - 18);
+                return {px, py, datum: d};
+            });
+            if (pts.length >= 2) {
+                const lineStr = pts.map(p => `${p.px.toFixed(1)},${p.py.toFixed(1)}`).join(" ");
+                const areaStr = `${pts[0].px.toFixed(1)},${baseY.toFixed(1)} ${lineStr} ${pts[pts.length - 1].px.toFixed(1)},${baseY.toFixed(1)}`;
+                parts.push(
+                    `<polygon points="${areaStr}" fill="${escXml(accent)}" opacity="0.12"/>`,
+                    `<polyline points="${lineStr}" fill="none" stroke="${escXml(accent)}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`,
+                );
+            }
+            pts.forEach(({px, py, datum}) => {
+                const lbl = datum.label.length > 10 ? `${datum.label.slice(0, 9)}…` : datum.label;
+                parts.push(
+                    `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4" fill="#ffffff" stroke="${escXml(accent)}" stroke-width="2.2"/>`,
+                    `<text x="${px.toFixed(1)}" y="${(py - 8).toFixed(1)}" text-anchor="middle" font-family="${FONT_STACK}" font-size="10" font-weight="600" fill="#334155">${escXml(String(datum.value))}</text>`,
+                    `<text x="${px.toFixed(1)}" y="${(baseY + 16).toFixed(1)}" text-anchor="middle" font-family="${FONT_STACK}" font-size="10.5" fill="#64748b">${escXml(lbl)}</text>`,
+                );
+            });
+        } else {
+            // Bar chart (default)
+            const maxVal = Math.max(1, ...data.map(d => Math.abs(d.value)));
+            const baseY = plotY + plotH;
+            const midY = plotY + plotH / 2;
+            parts.push(
+                `<line x1="${plotX}" y1="${midY.toFixed(1)}" x2="${plotX + plotW}" y2="${midY.toFixed(1)}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 3"/>`,
+                `<line x1="${plotX}" y1="${baseY.toFixed(1)}" x2="${plotX + plotW}" y2="${baseY.toFixed(1)}" stroke="#cbd5e1" stroke-width="1.2"/>`,
+            );
+            const slotW = plotW / data.length;
+            const barW = Math.max(8, Math.min(48, slotW * 0.6));
+            data.forEach((d, idx) => {
+                const barH = Math.max(2, (Math.max(0, d.value) / maxVal) * Math.max(12, plotH - 18));
+                const bx = plotX + idx * slotW + (slotW - barW) / 2;
+                const by = baseY - barH;
+                const bCx = bx + barW / 2;
+                const lbl = d.label.length > 10 ? `${d.label.slice(0, 9)}…` : d.label;
+                parts.push(
+                    `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="4" fill="${escXml(accent)}"/>`,
+                    `<text x="${bCx.toFixed(1)}" y="${(by - 6).toFixed(1)}" text-anchor="middle" font-family="${FONT_STACK}" font-size="10" font-weight="600" fill="#334155">${escXml(String(d.value))}</text>`,
+                    `<text x="${bCx.toFixed(1)}" y="${(baseY + 16).toFixed(1)}" text-anchor="middle" font-family="${FONT_STACK}" font-size="10.5" fill="#64748b">${escXml(lbl)}</text>`,
+                );
+            });
+        }
+    } else if (obj.type === "table") {
+        const rows = obj.tableRows && obj.tableRows.length > 0 ? obj.tableRows : [["Column 1", "Column 2"]];
+        const rowCount = rows.length;
+        const colCount = Math.max(1, ...rows.map(r => r.length));
+        const rowH = h / rowCount;
+        const colW = w / colCount;
+        const hdrFill = obj.headerFill || "#eff6ff";
+        const fs = Math.max(10, Math.min(13, rowH * 0.42));
+
+        parts.push(
+            `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>`,
+        );
+        rows.forEach((row, rIdx) => {
+            const ry = y + rIdx * rowH;
+            const fill = rIdx === 0 ? hdrFill : rIdx % 2 === 1 ? "#ffffff" : "#f8fafc";
+            parts.push(
+                `<rect x="${x}" y="${ry.toFixed(1)}" width="${w}" height="${rowH.toFixed(1)}" fill="${escXml(fill)}" stroke="#cbd5e1" stroke-width="1"/>`,
+            );
+            for (let cIdx = 0; cIdx < colCount; cIdx++) {
+                const cellX = x + cIdx * colW;
+                if (cIdx > 0) {
+                    parts.push(
+                        `<line x1="${cellX.toFixed(1)}" y1="${ry.toFixed(1)}" x2="${cellX.toFixed(1)}" y2="${(ry + rowH).toFixed(1)}" stroke="#cbd5e1" stroke-width="1"/>`,
+                    );
+                }
+                const cellText = formatBindingDisplay(String(row[cIdx] ?? "").trim());
+                const maxChars = Math.max(4, Math.floor((colW - 16) / (fs * 0.65)));
+                const clipped = cellText.length > maxChars ? `${cellText.slice(0, maxChars - 1)}…` : cellText;
+                parts.push(
+                    `<text x="${(cellX + 10).toFixed(1)}" y="${(ry + rowH / 2 + fs * 0.35).toFixed(1)}" font-family="${FONT_STACK}" font-size="${fs.toFixed(1)}" font-weight="${rIdx === 0 ? 700 : 400}" fill="#0f172a">${escXml(clipped)}</text>`,
+                );
+            }
+        });
     }
 
     parts.push("</g>");
@@ -510,6 +690,61 @@ export function renderDocUnitSvg(unit: DocUnit, options: RenderPreviewOptions = 
                 );
             });
             cursorY += boxH + 12;
+            continue;
+        }
+
+        if (node.type === "embed") {
+            const kind = String(node.attrs?.kind ?? "sheet");
+            const targetUnitId = String(node.attrs?.unitId ?? "").trim();
+            const targetRange = String(node.attrs?.range ?? "").trim();
+            const embedTitle = String(node.attrs?.title ?? "").trim();
+            const embedSrc = String(node.attrs?.src ?? "").trim();
+            const rangeRef = targetUnitId ? `${targetUnitId}${targetRange ? `!${targetRange}` : ""}` : targetRange;
+            const headline =
+                kind === "sheet" || (targetUnitId && targetRange)
+                    ? `⚡ Live Sheet Embed: ${rangeRef || "sheet"}`
+                    : `⚡ Live Embed (${kind}): ${embedTitle || rangeRef || embedSrc || "Embedded Content"}`;
+            const showSubtitle = Boolean(embedTitle && embedTitle !== rangeRef);
+            const boxH = showSubtitle ? 58 : 44;
+            elements.push(
+                `<rect x="${padX}" y="${cursorY - 6}" width="${contentW}" height="${boxH}" rx="10" fill="#f8fafc" stroke="#93c5fd" stroke-width="1.5"/>`,
+                `<rect x="${padX}" y="${cursorY - 6}" width="5" height="${boxH}" rx="2" fill="#2563eb"/>`,
+                `<text x="${padX + 18}" y="${cursorY + 18}" font-family="${FONT_STACK}" font-size="13" font-weight="700" fill="#1e3a8a">${escXml(headline)}</text>`,
+            );
+            if (showSubtitle) {
+                elements.push(
+                    `<text x="${padX + 18}" y="${cursorY + 38}" font-family="${FONT_STACK}" font-size="11.5" fill="#475569">${escXml(embedTitle)}</text>`,
+                );
+            }
+            cursorY += boxH + 14;
+            continue;
+        }
+
+        if (node.type === "columns") {
+            const cols = Array.isArray(node.children) ? node.children : [];
+            const colCount = Math.max(1, Math.min(3, cols.length || Number(node.attrs?.count ?? 2)));
+            const gap = 14;
+            const colW = (contentW - gap * (colCount - 1)) / colCount;
+            const colLinesList = Array.from({length: colCount}, (_, idx) => {
+                const colNode = cols[idx];
+                const colText = colNode ? formatBindingDisplay(extractNodeText(colNode).trim()) : "";
+                return wrapTextLines(colText || " ", colW - 24, 12.5, 8);
+            });
+            const maxLines = Math.max(1, ...colLinesList.map(ls => ls.length));
+            const boxH = Math.max(48, maxLines * 19 + 24);
+            for (let i = 0; i < colCount; i++) {
+                const colX = padX + i * (colW + gap);
+                elements.push(
+                    `<rect x="${colX.toFixed(1)}" y="${cursorY - 6}" width="${colW.toFixed(1)}" height="${boxH}" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2"/>`,
+                );
+                const lines = colLinesList[i] ?? [];
+                lines.forEach((line, lIdx) => {
+                    elements.push(
+                        `<text x="${(colX + 12).toFixed(1)}" y="${cursorY + 14 + lIdx * 19}" font-family="${FONT_STACK}" font-size="12.5" fill="#334155">${escXml(line)}</text>`,
+                    );
+                });
+            }
+            cursorY += boxH + 14;
             continue;
         }
 

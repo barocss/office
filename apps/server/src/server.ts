@@ -86,7 +86,7 @@ export async function startOfficeServer(
     const sheets = new DurableSheetStore(options.dataDir ?? null);
     const collab = new DurableCollabStore(options.dataDir ?? null);
     const auth = new ServerAuthGuard({apiKey: options.apiKey, agentTokens: options.agentTokens});
-    const mcp = new OfficeMcpBridge(store, sheets);
+    const mcp = new OfficeMcpBridge(store, sheets, collab);
     const activeStreams = new Set<ServerResponse>();
     const collabStreams = new Set<ServerResponse>();
     collab.subscribe(snapshot => {
@@ -383,6 +383,29 @@ export async function startOfficeServer(
                 }
                 return;
             }
+        }
+
+        // ── Atomic Form Submission Endpoint ───────────────────────
+        const formSubmitMatch = /^\/api\/forms\/([^/]+)\/submit$/.exec(url.pathname);
+        if (formSubmitMatch && req.method === "POST") {
+            const formId = decodeURIComponent(formSubmitMatch[1]);
+            try {
+                const body = await readJsonBody<{
+                    answers?: Record<string, string | number | boolean | null | undefined>;
+                    timestamp?: string;
+                }>(req);
+                if (!body || typeof body !== "object" || !body.answers || typeof body.answers !== "object" || Array.isArray(body.answers)) {
+                    sendJson(res, 400, {error: "answers object is required"});
+                    return;
+                }
+                const result = mcp.submitFormResponse(formId, body.answers, {
+                    timestamp: typeof body.timestamp === "string" ? body.timestamp : undefined,
+                });
+                sendJson(res, 200, {ok: true, ...result});
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : String(error)});
+            }
+            return;
         }
 
         // ── MCP JSON-RPC 2.0 Endpoint ─────────────────────────────
