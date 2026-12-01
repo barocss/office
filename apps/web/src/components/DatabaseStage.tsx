@@ -2,6 +2,7 @@ import {useEffect, useMemo, useRef, useState} from "react";
 import {
     ArrowUpDown,
     Calendar,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     Clock,
@@ -78,18 +79,26 @@ function diffDays(a: Date, b: Date): number {
     return Math.round((utcB - utcA) / 86_400_000);
 }
 
-function statusPillStyle(value: string): {background: string; color: string; borderColor: string} {
+function statusPillStyle(value: string): {background: string; color: string; borderColor: string; dot: string} {
     const v = value.trim();
     if (v === "완료" || v.toLowerCase() === "done") {
-        return {background: "#09090b", color: "#ffffff", borderColor: "#09090b"};
+        return {background: "#ecfdf5", color: "#065f46", borderColor: "#a7f3d0", dot: "#10b981"};
     }
     if (v === "진행 중" || v.toLowerCase() === "in progress") {
-        return {background: "#f4f4f5", color: "#09090b", borderColor: "#71717a"};
+        return {background: "#eff6ff", color: "#1e40af", borderColor: "#bfdbfe", dot: "#3b82f6"};
     }
     if (v === "검토" || v.toLowerCase() === "review") {
-        return {background: "#fafafa", color: "#27272a", borderColor: "#a1a1aa"};
+        return {background: "#fffbeb", color: "#92400e", borderColor: "#fde68a", dot: "#f59e0b"};
     }
-    return {background: "#ffffff", color: "#52525b", borderColor: "#e4e4e7"};
+    return {background: "#f4f4f5", color: "#3f3f46", borderColor: "#e4e4e7", dot: "#71717a"};
+}
+
+function timelineBarColor(status: string): string {
+    const v = status.trim();
+    if (v === "완료" || v.toLowerCase() === "done") return "#059669";
+    if (v === "진행 중" || v.toLowerCase() === "in progress") return "#18181b";
+    if (v === "검토" || v.toLowerCase() === "review") return "#52525b";
+    return "#71717a";
 }
 
 function personInitial(name: unknown): string {
@@ -105,6 +114,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
     const [sortColId, setSortColId] = useState<string>("");
     const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
     const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
+    const [focusedCellKey, setFocusedCellKey] = useState<string | null>(null);
     const [addColOpen, setAddColOpen] = useState(false);
     const [newColName, setNewColName] = useState("");
     const [newColType, setNewColType] = useState<DatabaseColumnType>("text");
@@ -416,29 +426,49 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
             const pill = statusPillStyle(strVal);
             return (
                 <div style={{display: "flex", alignItems: "center", height: 28}} onClick={e => e.stopPropagation()}>
-                    <select
-                        value={strVal}
-                        onChange={e => handleUpdateCell(rec.id, col.id, e.target.value)}
-                        style={{
-                            height: 24,
-                            padding: "0 8px",
-                            borderRadius: 999,
-                            border: `1px solid ${pill.borderColor}`,
-                            background: pill.background,
-                            color: pill.color,
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            cursor: "pointer",
-                            maxWidth: "100%",
-                        }}
-                    >
-                        <option value="">{t("선택", "None")}</option>
-                        {(col.options ?? []).map(opt => (
-                            <option key={opt} value={opt} style={{background: "#ffffff", color: "#09090b"}}>
-                                {opt}
-                            </option>
-                        ))}
-                    </select>
+                    <div style={{position: "relative", display: "inline-flex", alignItems: "center", maxWidth: "100%"}}>
+                        <span
+                            style={{
+                                position: "absolute",
+                                left: 8,
+                                width: 6,
+                                height: 6,
+                                borderRadius: 999,
+                                background: pill.dot,
+                                pointerEvents: "none",
+                            }}
+                        />
+                        <select
+                            value={strVal}
+                            onChange={e => handleUpdateCell(rec.id, col.id, e.target.value)}
+                            style={{
+                                appearance: "none",
+                                WebkitAppearance: "none",
+                                height: 24,
+                                padding: "0 22px 0 19px",
+                                borderRadius: 999,
+                                border: `1px solid ${pill.borderColor}`,
+                                background: pill.background,
+                                color: pill.color,
+                                fontSize: 11.5,
+                                fontWeight: 600,
+                                cursor: "pointer",
+                                maxWidth: "100%",
+                            }}
+                        >
+                            <option value="" style={{background: "#ffffff", color: "#52525b"}}>{t("선택", "None")}</option>
+                            {(col.options ?? []).map(opt => (
+                                <option key={opt} value={opt} style={{background: "#ffffff", color: "#09090b"}}>
+                                    {opt}
+                                </option>
+                            ))}
+                        </select>
+                        <ChevronDown
+                            size={11}
+                            color={pill.color}
+                            style={{position: "absolute", right: 7, pointerEvents: "none", opacity: 0.75}}
+                        />
+                    </div>
                 </div>
             );
         }
@@ -495,26 +525,96 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
         }
 
         if (col.type === "number") {
+            const cellKey = `${rec.id}:${col.id}`;
+            const isEditing = focusedCellKey === cellKey;
+            const numVal = typeof val === "number" ? val : val !== null && val !== undefined && val !== "" ? Number(val) : null;
+            if (!isEditing) {
+                return (
+                    <div
+                        tabIndex={0}
+                        onClick={e => {
+                            e.stopPropagation();
+                            setFocusedCellKey(cellKey);
+                        }}
+                        onFocus={() => setFocusedCellKey(cellKey)}
+                        style={{
+                            ...baseInputStyle,
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "flex-end",
+                            fontFamily: MONO_FONT,
+                            fontVariantNumeric: "tabular-nums",
+                            color: numVal === null || !Number.isFinite(numVal) ? "#a1a1aa" : "#18181b",
+                            cursor: "text",
+                        }}
+                    >
+                        {numVal === null || !Number.isFinite(numVal) ? "—" : numVal.toLocaleString("ko-KR")}
+                    </div>
+                );
+            }
             return (
                 <input
                     type="number"
+                    autoFocus
                     value={val === null || val === undefined ? "" : String(val)}
                     onClick={e => e.stopPropagation()}
+                    onBlur={() => setFocusedCellKey(null)}
                     onChange={e => handleUpdateCell(rec.id, col.id, e.target.value === "" ? null : Number(e.target.value))}
-                    style={{...baseInputStyle, textAlign: "right", fontFamily: MONO_FONT}}
+                    style={{
+                        ...baseInputStyle,
+                        textAlign: "right",
+                        fontFamily: MONO_FONT,
+                        background: "#ffffff",
+                        borderColor: "#a1a1aa",
+                    }}
                     placeholder="0"
                 />
             );
         }
 
         if (col.type === "date") {
+            const cellKey = `${rec.id}:${col.id}`;
+            const isEditing = focusedCellKey === cellKey;
+            const iso = typeof val === "string" ? val.slice(0, 10) : "";
+            if (!isEditing) {
+                return (
+                    <div
+                        tabIndex={0}
+                        onClick={e => {
+                            e.stopPropagation();
+                            setFocusedCellKey(cellKey);
+                        }}
+                        onFocus={() => setFocusedCellKey(cellKey)}
+                        style={{
+                            ...baseInputStyle,
+                            display: "flex",
+                            alignItems: "center",
+                            fontFamily: MONO_FONT,
+                            fontSize: 11.5,
+                            fontVariantNumeric: "tabular-nums",
+                            color: iso ? "#3f3f46" : "#a1a1aa",
+                            cursor: "pointer",
+                        }}
+                    >
+                        {iso || "—"}
+                    </div>
+                );
+            }
             return (
                 <input
                     type="date"
-                    value={typeof val === "string" ? val.slice(0, 10) : ""}
+                    autoFocus
+                    value={iso}
                     onClick={e => e.stopPropagation()}
+                    onBlur={() => setFocusedCellKey(null)}
                     onChange={e => handleUpdateCell(rec.id, col.id, e.target.value)}
-                    style={{...baseInputStyle, fontFamily: MONO_FONT, fontSize: 11.5}}
+                    style={{
+                        ...baseInputStyle,
+                        fontFamily: MONO_FONT,
+                        fontSize: 11.5,
+                        background: "#ffffff",
+                        borderColor: "#a1a1aa",
+                    }}
                 />
             );
         }
@@ -723,28 +823,37 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
 
                     {/* Sort Dropdown */}
                     <div style={{display: "inline-flex", alignItems: "center", gap: 4}}>
-                        <select
-                            value={sortColId}
-                            onChange={e => setSortColId(e.target.value)}
-                            aria-label={t("정렬 기준", "Sort by")}
-                            style={{
-                                height: 28,
-                                padding: "0 8px",
-                                border: "1px solid #e4e4e7",
-                                borderRadius: 6,
-                                background: "#ffffff",
-                                color: "#09090b",
-                                fontSize: 12,
-                                cursor: "pointer",
-                            }}
-                        >
-                            <option value="">{t("정렬: 기본", "Sort: Default")}</option>
-                            {spec.columns.map(c => (
-                                <option key={c.id} value={c.id}>
-                                    {t(`정렬: ${c.name}`, `Sort: ${c.name}`)}
-                                </option>
-                            ))}
-                        </select>
+                        <div style={{position: "relative", display: "inline-flex", alignItems: "center"}}>
+                            <select
+                                value={sortColId}
+                                onChange={e => setSortColId(e.target.value)}
+                                aria-label={t("정렬 기준", "Sort by")}
+                                style={{
+                                    appearance: "none",
+                                    WebkitAppearance: "none",
+                                    height: 28,
+                                    padding: "0 24px 0 9px",
+                                    border: "1px solid #e4e4e7",
+                                    borderRadius: 6,
+                                    background: "#ffffff",
+                                    color: "#27272a",
+                                    fontSize: 12,
+                                    cursor: "pointer",
+                                }}
+                            >
+                                <option value="">{t("정렬: 기본", "Sort: Default")}</option>
+                                {spec.columns.map(c => (
+                                    <option key={c.id} value={c.id}>
+                                        {t(`정렬: ${c.name}`, `Sort: ${c.name}`)}
+                                    </option>
+                                ))}
+                            </select>
+                            <ChevronDown
+                                size={12}
+                                color="#71717a"
+                                style={{position: "absolute", right: 7, pointerEvents: "none"}}
+                            />
+                        </div>
                         {sortColId && (
                             <button
                                 type="button"
@@ -816,7 +925,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             }}
                         >
                             <Columns3 size={12} />
-                            <span>{t("+ 컬럼 추가", "+ Column")}</span>
+                            <span>{t("컬럼 추가", "Add Column")}</span>
                         </button>
 
                         {addColOpen && (
@@ -939,101 +1048,84 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         }}
                     >
                         <Plus size={12} />
-                        <span>{t("+ 레코드 추가", "+ Record")}</span>
+                        <span>{t("레코드 추가", "New Record")}</span>
                     </button>
                 </div>
             </div>
 
-            {/* Database Header Banner */}
-            <div
-                style={{
-                    padding: "14px 20px 10px",
-                    background: "#fafafa",
-                    borderBottom: "1px solid #e4e4e7",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 16,
-                    flexShrink: 0,
-                }}
-            >
-                <div style={{display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1}}>
+            {/* Main Viewport + Optional Side Drawer */}
+            <div style={{flex: 1, minHeight: 0, display: "flex", overflow: "hidden", background: "#ffffff"}}>
+                <div style={{flex: 1, minWidth: 0, overflow: "auto", padding: "22px 24px 40px"}}>
+                    {/* Compact Borderless Editorial Heading */}
                     <div
                         style={{
-                            width: 32,
-                            height: 32,
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
                             display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            flexShrink: 0,
+                            alignItems: "flex-end",
+                            justifyContent: "space-between",
+                            gap: 16,
+                            marginBottom: 16,
                         }}
                     >
-                        <Database size={15} color="#09090b" />
-                    </div>
-                    <div style={{minWidth: 0, flex: 1}}>
-                        <input
-                            type="text"
-                            value={spec.title}
-                            onChange={e => {
-                                db.setHeader({title: e.target.value});
-                                refresh();
-                            }}
+                        <div style={{minWidth: 0, flex: 1}}>
+                            <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                                <Database size={16} color="#52525b" style={{flexShrink: 0}} />
+                                <input
+                                    type="text"
+                                    value={spec.title}
+                                    onChange={e => {
+                                        db.setHeader({title: e.target.value});
+                                        refresh();
+                                    }}
+                                    style={{
+                                        width: "100%",
+                                        maxWidth: 480,
+                                        border: "none",
+                                        outline: "none",
+                                        background: "transparent",
+                                        fontSize: 20,
+                                        fontWeight: 700,
+                                        letterSpacing: "-0.02em",
+                                        color: "#09090b",
+                                        padding: 0,
+                                    }}
+                                />
+                            </div>
+                            <input
+                                type="text"
+                                value={spec.description}
+                                onChange={e => {
+                                    db.setHeader({description: e.target.value});
+                                    refresh();
+                                }}
+                                style={{
+                                    width: "100%",
+                                    maxWidth: 640,
+                                    border: "none",
+                                    outline: "none",
+                                    background: "transparent",
+                                    fontSize: 12.5,
+                                    color: "#71717a",
+                                    padding: 0,
+                                    marginTop: 4,
+                                    display: "block",
+                                }}
+                            />
+                        </div>
+                        <span
                             style={{
-                                width: "100%",
-                                maxWidth: 460,
-                                border: "none",
-                                outline: "none",
-                                background: "transparent",
-                                fontSize: 15,
-                                fontWeight: 700,
-                                color: "#09090b",
-                                padding: 0,
-                            }}
-                        />
-                        <input
-                            type="text"
-                            value={spec.description}
-                            onChange={e => {
-                                db.setHeader({description: e.target.value});
-                                refresh();
-                            }}
-                            style={{
-                                width: "100%",
-                                maxWidth: 640,
-                                border: "none",
-                                outline: "none",
-                                background: "transparent",
-                                fontSize: 12,
+                                fontSize: 10.5,
+                                fontFamily: MONO_FONT,
+                                padding: "3px 8px",
+                                borderRadius: 999,
+                                border: "1px solid #e4e4e7",
+                                background: "#fafafa",
                                 color: "#71717a",
-                                padding: 0,
-                                marginTop: 2,
-                                display: "block",
+                                flexShrink: 0,
                             }}
-                        />
+                        >
+                            CRDT Bases v2
+                        </span>
                     </div>
-                </div>
-                <span
-                    style={{
-                        fontSize: 10.5,
-                        fontFamily: MONO_FONT,
-                        padding: "3px 8px",
-                        borderRadius: 999,
-                        border: "1px solid #e4e4e7",
-                        background: "#ffffff",
-                        color: "#52525b",
-                        flexShrink: 0,
-                    }}
-                >
-                    CRDT Bases v2
-                </span>
-            </div>
-
-            {/* Main Viewport + Optional Side Drawer */}
-            <div style={{flex: 1, minHeight: 0, display: "flex", overflow: "hidden"}}>
-                <div style={{flex: 1, minWidth: 0, overflow: "auto", padding: 18}}>
                     {/* Empty state helper when 0 records exist */}
                     {spec.records.length === 0 && (
                         <div
@@ -1132,6 +1224,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                 <div
                                                     style={{
                                                         display: "flex",
+                                                        flexDirection: col.type === "number" ? "row-reverse" : "row",
                                                         alignItems: "center",
                                                         justifyContent: "space-between",
                                                         gap: 6,
@@ -1271,9 +1364,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     <div
                                         key={lane.stage}
                                         style={{
-                                            background: "#ffffff",
+                                            background: "#fafafa",
                                             border: "1px solid #e4e4e7",
-                                            borderRadius: 8,
+                                            borderRadius: 10,
                                             padding: 10,
                                             display: "flex",
                                             flexDirection: "column",
@@ -1286,12 +1379,14 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                 alignItems: "center",
                                                 justifyContent: "space-between",
                                                 padding: "2px 4px 6px",
-                                                borderBottom: "1px solid #e4e4e7",
                                             }}
                                         >
                                             <div style={{display: "flex", alignItems: "center", gap: 6}}>
                                                 <span
                                                     style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        gap: 5,
                                                         fontSize: 11.5,
                                                         fontWeight: 600,
                                                         padding: "2px 8px",
@@ -1301,6 +1396,14 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         color: pill.color,
                                                     }}
                                                 >
+                                                    <span
+                                                        style={{
+                                                            width: 6,
+                                                            height: 6,
+                                                            borderRadius: 999,
+                                                            background: pill.dot,
+                                                        }}
+                                                    />
                                                     {lane.stage}
                                                 </span>
                                                 <span style={{fontSize: 11, fontFamily: MONO_FONT, color: "#71717a"}}>
@@ -1408,28 +1511,40 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         </div>
 
                                                         {selectCol && (
-                                                            <select
-                                                                value={String(rec.values[selectCol.id] ?? "")}
+                                                            <div
+                                                                style={{position: "relative", display: "inline-flex", alignItems: "center"}}
                                                                 onClick={e => e.stopPropagation()}
-                                                                onChange={e => handleUpdateCell(rec.id, selectCol.id, e.target.value)}
-                                                                aria-label={t("단계 이동", "Move stage")}
-                                                                style={{
-                                                                    height: 22,
-                                                                    padding: "0 6px",
-                                                                    border: "1px solid #e4e4e7",
-                                                                    borderRadius: 4,
-                                                                    background: "#fafafa",
-                                                                    color: "#09090b",
-                                                                    fontSize: 11,
-                                                                    cursor: "pointer",
-                                                                }}
                                                             >
-                                                                {(selectCol.options ?? []).map(opt => (
-                                                                    <option key={opt} value={opt}>
-                                                                        {opt}
-                                                                    </option>
-                                                                ))}
-                                                            </select>
+                                                                <select
+                                                                    value={String(rec.values[selectCol.id] ?? "")}
+                                                                    onChange={e => handleUpdateCell(rec.id, selectCol.id, e.target.value)}
+                                                                    aria-label={t("단계 이동", "Move stage")}
+                                                                    style={{
+                                                                        appearance: "none",
+                                                                        WebkitAppearance: "none",
+                                                                        height: 22,
+                                                                        padding: "0 20px 0 8px",
+                                                                        border: "1px solid #e4e4e7",
+                                                                        borderRadius: 5,
+                                                                        background: "#fafafa",
+                                                                        color: "#3f3f46",
+                                                                        fontSize: 11,
+                                                                        fontWeight: 500,
+                                                                        cursor: "pointer",
+                                                                    }}
+                                                                >
+                                                                    {(selectCol.options ?? []).map(opt => (
+                                                                        <option key={opt} value={opt}>
+                                                                            {opt}
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
+                                                                <ChevronDown
+                                                                    size={10}
+                                                                    color="#71717a"
+                                                                    style={{position: "absolute", right: 6, pointerEvents: "none"}}
+                                                                />
+                                                            </div>
                                                         )}
                                                     </div>
                                                 </div>
@@ -1444,7 +1559,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                     height: 30,
                                                     border: "1px dashed #d4d4d8",
                                                     borderRadius: 6,
-                                                    background: "#fafafa",
+                                                    background: "#ffffff",
                                                     color: "#52525b",
                                                     fontSize: 12,
                                                     fontWeight: 500,
@@ -1456,7 +1571,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                 }}
                                             >
                                                 <Plus size={12} />
-                                                <span>{t("+ 카드 추가", "+ Add card")}</span>
+                                                <span>{t("카드 추가", "Add card")}</span>
                                             </button>
                                         )}
                                     </div>
@@ -1574,6 +1689,21 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         </div>
 
                                         <div style={{position: "relative", height: 34, margin: "0 8px"}}>
+                                            {/* Subtle vertical reference gridlines */}
+                                            {[20, 40, 60, 80].map(pct => (
+                                                <div
+                                                    key={pct}
+                                                    style={{
+                                                        position: "absolute",
+                                                        top: 0,
+                                                        bottom: 0,
+                                                        left: `${pct}%`,
+                                                        width: 1,
+                                                        background: "#f4f4f5",
+                                                        pointerEvents: "none",
+                                                    }}
+                                                />
+                                            ))}
                                             {effectiveStart && effectiveEnd ? (
                                                 <div
                                                     style={{
@@ -1582,12 +1712,12 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         left: `${leftPct}%`,
                                                         width: `${widthPct}%`,
                                                         height: 24,
-                                                        borderRadius: 5,
-                                                        background: status === "완료" ? "#52525b" : "#09090b",
+                                                        borderRadius: 6,
+                                                        background: timelineBarColor(status),
                                                         color: "#ffffff",
                                                         fontSize: 11,
-                                                        fontWeight: 500,
-                                                        padding: "0 8px",
+                                                        fontWeight: 550,
+                                                        padding: "0 9px",
                                                         display: "flex",
                                                         alignItems: "center",
                                                         overflow: "hidden",

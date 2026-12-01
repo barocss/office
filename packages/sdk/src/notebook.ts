@@ -90,9 +90,9 @@ function defaultNotebookSpec(title?: string): NotebookSpec {
                 name: "overview",
                 type: "markdown",
                 source: [
-                    "# Q4 매출 분석 노트북",
+                    "### 분석 개요",
                     "실시간 `sheet-q4-rev` 시트 데이터를 SQL로 필터링하고, JavaScript 셀에서 제품군별 매출 합계와 차트를 산출합니다.",
-                    "계산된 셀은 문서·슬라이드에서 `{{nb-q4!cellName}}` 바인딩으로 즉시 참조할 수 있습니다.",
+                    "계산된 셀은 문서·슬라이드에서 `{{nb-q4-analysis!q4_products}}` 바인딩으로 즉시 참조할 수 있습니다.",
                 ].join("\n"),
                 outputKind: "none",
                 outputJson: "",
