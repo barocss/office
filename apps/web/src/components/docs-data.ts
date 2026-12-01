@@ -8,7 +8,7 @@ export type DocsDiagramId =
     | "mcp-topology"
     | "package-graph"
     | "multi-agent-collab";
-export type DocsInteractiveId = "unit-inspector" | "binding-sandbox";
+export type DocsInteractiveId = "unit-inspector" | "binding-sandbox" | "multi-agent-sandbox";
 
 export type DocEditorTarget = "doc" | "sheet" | "slide" | "board" | "form";
 
@@ -154,7 +154,7 @@ console.log(office.doc("doc-q4").readText());`,
                     {
                         label: "Claude Code",
                         lang: "bash",
-                        body: `# .mcp.json 자동 생성 (33 Tools · 4 Resources · 5 Prompts)
+                        body: `# .mcp.json 자동 생성 (43 Tools · 4 Resources · 5 Prompts)
 npx @barocss/office-sdk setup --client claude --write`,
                     },
                     {
@@ -212,7 +212,7 @@ docker compose up -d`,
                 ],
                 diagram: {
                     id: "architecture",
-                    caption: "단일 Workspace 네임스페이스 내부의 4개 Unit 계층과 3가지 전송/영속 어댑터",
+                    caption: "단일 Workspace 네임스페이스 내부의 5개 앱 계층(Docs/Sheets/Slides/Boards/Forms)과 멀티 에이전트 코디네이터·전송 어댑터",
                 },
                 cards: [
                     {
@@ -252,6 +252,7 @@ docker compose up -d`,
                         ["Sheets & Bases", "`SheetUnit` (희소 셀 + 구조 연산)", "1,000×52 가상 Canvas 2D · 칸반 · 간트", "XLSX (OpenXML), CSV, JSON"],
                         ["Slides", "`DocUnit` (슬라이드 프레임 + 도형/표/차트)", "절대 좌표 캔버스 · 분할 발표자 콘솔", "PPTX (OpenXML), 2× PNG, PDF, SVG"],
                         ["Boards", "`DocUnit` (프레임·스티커·펜·연결선)", "무한 줌/팬 캔버스 · 마인드맵 트리", "SVG 벡터, 2× PNG, JSON"],
+                        ["Forms", "`DocUnit` (스펙) → `SheetUnit` (응답 행)", "빌더 · 실시간 제출 · 응답 요약 분석", "연결 시트 자동 적재 + Live Bindings"],
                     ],
                 },
             },
@@ -265,7 +266,7 @@ docker compose up -d`,
                     headers: ["모드", "전송 계층", "영속 저장소", "적합한 시나리오"],
                     rows: [
                         ["Local (Browser)", "`BroadcastChannel` (동일 오리진 멀티탭)", "`BrowserLocalStorageAdapter`", "로그인 없는 즉시 체험 · 오프라인 초안"],
-                        ["Live Server", "HTTP POST + SSE (`/api/docs`, `/api/sheets`, `/api/presence`)", "JSONL Append-Only 로그 (`DATA_DIR`)", "팀 실시간 협업 · 원격 기기 동기화"],
+                        ["Live Server", "HTTP POST + SSE (`/api/docs`, `/api/sheets`, `/api/presence`, `/api/collab`)", "JSONL Append-Only 로그 + `collab-state.json`", "팀 실시간 협업 · 멀티 에이전트 Lease 브로드캐스트"],
                         ["Headless MCP", "Stdio JSON-RPC 2.0 또는 `/api/mcp`", "단일 JSON 파일 (`--file workspace.json`)", "Claude Code · Codex · CI 자동화 파이프라인"],
                     ],
                 },
@@ -590,7 +591,7 @@ console.log(res.rowIndex, form.getSummary().fieldStats);`,
         group: "AI 에이전트 & MCP",
         badge: "Protocol · MCP 2025",
         title: "Claude · Codex MCP 연동",
-        description: "36개 도구, 4종 실시간 Resources, 5종 정형 Prompts를 Stdio 또는 HTTP JSON-RPC 2.0으로 노출합니다.",
+        description: "43개 도구, 4종 실시간 Resources, 5종 정형 Prompts를 Stdio 또는 HTTP JSON-RPC 2.0으로 노출합니다.",
         sections: [
             {
                 id: "mcp-architecture",
@@ -631,7 +632,7 @@ PORT=5420 npm run dev:server`,
             },
             {
                 id: "mcp-inventory",
-                heading: "노출 표면: 33 Tools · 4 Resources · 5 Prompts",
+                heading: "노출 표면: 43 Tools · 4 Resources · 5 Prompts",
                 table: {
                     headers: ["영역", "식별자", "동작 계약"],
                     rows: [
@@ -640,6 +641,7 @@ PORT=5420 npm run dev:server`,
                         ["Docs & Sheets", "`doc_read`, `doc_append_section`, `doc_replace_text`, `sheet_read_range`, `sheet_set_range`, `sheet_set_validation`, `office_pivot`", "문서 구조 편집, 64개 수식 계산, 데이터 유효성 검사 및 피벗 집계"],
                         ["Slides & Boards", "`slide_add_table`, `slide_add_chart`, `slide_autofix`, `board_add_sticky`, `board_add_mindmap_node`, `board_connect`, `board_auto_layout`", "슬라이드 표·차트 삽입, 겹침 자동 보정, 보드·마인드맵 트리 배치"],
                         ["Forms", "`form_get`, `form_configure`, `form_submit_response`", "입력 폼 스키마 구성, 연결된 시트 응답 행 추가 및 바인딩 자동 갱신"],
+                        ["Multi-Agent Collab", "`collab_claim_lease`, `collab_release_lease`, `collab_list_leases`, `collab_add_comment`, `collab_list_comments`, `collab_resolve_comment`, `collab_audit_log`", "2D 셀·블록 영역 잠금 선점/해제, `@agent` 핸드오프 코멘트, 에이전트 감사 로그 조회"],
                         ["Safety & Visual", "`worktree_create`, `worktree_merge`, `office_sync_bindings`, `office_lint`, `office_render_preview`, `office_list_plugins`", "격리 초안 병합, 바인딩 동기화, Lint 진단, 헤드리스 SVG 스냅샷"],
                         ["MCP Resources", "`office://workspace/context`, `office://wiki/graph`, `office://bases/<id>`, `office://unit/<id>`", "클라이언트 채팅창에서 `@` 멘션으로 직접 첨부하는 읽기 전용 리소스"],
                         ["MCP Prompts", "`office-weekly-report`, `office-audit-sheet`, `office-sprint-plan`, `office-wiki-organize`, `office-mindmap-roadmap`", "클라이언트 슬래시 메뉴에서 즉시 실행하는 5종 멀티스텝 프롬프트"],
@@ -717,6 +719,7 @@ if (report.lint.ok) {
                     id: "multi-agent-collab",
                     caption: "Finance Analyst, Writer Agent, Reviewer Agent가 office.collab을 통해 단일 워크스페이스를 충돌 없이 협업",
                 },
+                interactive: "multi-agent-sandbox",
                 cards: [
                     {
                         label: "REGION LEASES",
@@ -768,6 +771,11 @@ const thread = office.collab.addComment({
 
 // 3. 필요 시 다른 에이전트 작업은 유지한 채 finance-agent 수정만 롤백
 office.collab.rollbackEdit(record.id);`,
+                },
+                callout: {
+                    tone: "tip",
+                    title: "멀티 프로세스 HTTP/SSE 브로드캐스트 & 실시간 캔버스 오버레이",
+                    body: "실시간 서버 모드(`apps/server`)에서는 `/api/collab/leases/claim`, `/api/collab/comments`, `/api/collab/stream`(SSE)을 통해 서로 다른 터미널의 에이전트들이 잠금을 공유하며, 브라우저 Sheets 캔버스 위에 에이전트별 점선 잠금 프레임과 배지가 실시간 표시됩니다.",
                 },
             },
         ],
@@ -833,9 +841,14 @@ npx @barocss/office-sdk skill install --target antigravity`,
                         summary: "주어진 `Workspace` 인스턴스를 감싸는 통합 Facade를 생성합니다.",
                     },
                     {
-                        signature: "office.doc(unitId) / office.sheet(unitId) / office.slide(unitId) / office.board(unitId)",
+                        signature: "office.doc(id) / sheet(id) / slide(id) / board(id) / form(id)",
                         returns: "DomainFacade",
                         summary: "각 유닛 ID에 바인딩된 고수준 편집 Facade를 반환합니다.",
+                    },
+                    {
+                        signature: "office.collab",
+                        returns: "MultiAgentCoordinator",
+                        summary: "멀티 에이전트 영역 잠금(`claimLease`), `@agent` 핸드오프 코멘트, `runAsAgent()` 및 선택적 롤백(`rollbackEdit`)을 제어합니다.",
                     },
                     {
                         signature: "office.syncBindings()",
@@ -996,7 +1009,7 @@ const office = createOffice(ws).use(financePlugin);`,
     {
         slug: "sdk/packages",
         group: "SDK & 확장",
-        badge: "npm · v1.2.0",
+        badge: "npm · v1.3.0",
         title: "패키지 구성",
         description: "모노레포를 구성하는 7개 `@barocss/office-*` 패키지의 계층형 의존 구조와 개별 설치 기준.",
         sections: [
@@ -1010,17 +1023,17 @@ const office = createOffice(ws).use(financePlugin);`,
             },
             {
                 id: "package-matrix",
-                heading: "배포 패키지 목록 (v1.2.0)",
+                heading: "배포 패키지 목록 (v1.3.0)",
                 table: {
                     headers: ["패키지", "버전", "책임 범위"],
                     rows: [
-                        ["`@barocss/office-sdk`", "1.2.0", "통합 Facade(Docs/Sheets/Slides/Boards/Forms), Worktree, Bindings, Wiki, Bases, Plugin API, 36-Tool MCP CLI"],
-                        ["`@barocss/office-core`", "1.2.0", "`Workspace`, `DocUnit`, `SheetUnit`, Local/HTTP/SSE 동기화 어댑터"],
-                        ["`@barocss/office-schemas`", "1.2.0", "Docs, Sheets(`border`/`wrapText`), Slides/Boards(`frame`/`freehand`/`connector`) 스키마"],
-                        ["`@barocss/office-doc`", "1.2.0", "문서 연산, 마크다운 입력 규칙, `[[` 위키 자동완성, A4 분할, Track Changes, DOCX I/O"],
-                        ["`@barocss/office-sheet`", "1.2.0", "64개 AST 수식 엔진, 1,000×52 가상 그리드, Bases 3중 뷰, 피벗, XLSX I/O"],
-                        ["`@barocss/office-slide`", "1.2.0", "슬라이드/보드 모델, 표·차트·자석 연결선, OpenXML PPTX 양방향 입출력"],
-                        ["`@barocss/office-ai-harness`", "1.2.0", "AI 수정 제안 미리보기, 승인 워크플로, LLM Tool Loop 실행기"],
+                        ["`@barocss/office-sdk`", "1.3.0", "통합 Facade(5개 앱), Multi-Agent Collab(`office.collab`), 셀 단위 3-Way Worktree, Bindings, Wiki, Bases, Plugin API, 43-Tool MCP CLI"],
+                        ["`@barocss/office-core`", "1.3.0", "`Workspace`, `DocUnit`, `SheetUnit`, Local/HTTP/SSE 동기화 어댑터"],
+                        ["`@barocss/office-schemas`", "1.3.0", "Docs, Sheets(`border`/`wrapText`), Slides/Boards(`frame`/`freehand`/`connector`) 스키마"],
+                        ["`@barocss/office-doc`", "1.3.0", "문서 연산, 마크다운 입력 규칙, `[[` 위키 자동완성, A4 분할, Track Changes, DOCX I/O"],
+                        ["`@barocss/office-sheet`", "1.3.0", "64개 AST 수식 엔진, 1,000×52 가상 그리드, Bases 3중 뷰, 피벗, XLSX I/O"],
+                        ["`@barocss/office-slide`", "1.3.0", "슬라이드/보드 모델, 표·차트·자석 연결선, OpenXML PPTX 양방향 입출력"],
+                        ["`@barocss/office-ai-harness`", "1.3.0", "AI 수정 제안 미리보기, 승인 워크플로, LLM Tool Loop 실행기"],
                     ],
                 },
             },

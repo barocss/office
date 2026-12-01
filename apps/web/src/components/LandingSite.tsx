@@ -34,7 +34,7 @@ const CODE_TABS: Array<{id: string; labelKo: string; labelEn: string; code: stri
 npx @barocss/office-sdk setup --client claude --write
 npx @barocss/office-sdk setup --client codex --write
 
-# 2. Or connect directly (33 Tools + Resources + 5 Prompts)
+# 2. Or connect directly (43 Tools + Resources + 5 Prompts)
 claude mcp add barocss-office -- npx -y @barocss/office-sdk mcp --file ./workspace.json`,
     },
     {
@@ -112,8 +112,8 @@ Live Q4 Total Revenue: {{sheet-q4-rev!B5:currency => ₩145,000,000}}
 const PACKAGES = [
     {
         name: "@barocss/office-sdk",
-        descKo: "문서·시트·슬라이드 통합 SDK, 초안 병합, 플러그인 확장, MCP CLI",
-        descEn: "Unified Docs/Sheets/Slides SDK, draft worktrees, plugins, and MCP CLI",
+        descKo: "5개 앱 통합 SDK, 멀티 에이전트 협업, 초안 병합, 플러그인 확장, 43-Tool MCP CLI",
+        descEn: "5-App Unified SDK, Multi-Agent Collab, Worktrees, Plugins, and 43-Tool MCP CLI",
     },
     {
         name: "@barocss/office-core",
@@ -132,8 +132,8 @@ const PACKAGES = [
     },
     {
         name: "@barocss/office-sheet",
-        descKo: "수식 계산(33+ 함수), 가상 스크롤 시트, 칸반/간트, 피벗 요약, XLSX 입출력",
-        descEn: "Formula engine (33+ funcs), virtual grid, Kanban/Gantt views, pivot, XLSX I/O",
+        descKo: "수식 계산(64 함수), 가상 스크롤 시트, 칸반/간트, 피벗 요약, XLSX 입출력",
+        descEn: "Formula engine (64 funcs), virtual grid, Kanban/Gantt views, pivot, XLSX I/O",
     },
     {
         name: "@barocss/office-slide",
@@ -840,7 +840,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                                 </tr>
                                 <tr>
                                     <td>{t("AI 에이전트 연동", "AI Agent Integration")}</td>
-                                    <td className="primary-col">{t("MCP 33 도구 + Resources + Prompts (Claude/Codex 원클릭)", "33 MCP tools + Resources + Prompts (1-line Claude/Codex setup)")}</td>
+                                    <td className="primary-col">{t("MCP 43 도구 + 멀티 에이전트 협업 + Resources/Prompts", "43 MCP tools + Multi-Agent Collab + Resources/Prompts")}</td>
                                     <td>{t("별도 API 연동 개발 필요", "Custom glue code required")}</td>
                                     <td>{t("원본 파일 직접 덮어쓰기 위험", "Risk of overwriting files")}</td>
                                 </tr>

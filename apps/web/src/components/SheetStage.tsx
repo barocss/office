@@ -75,6 +75,7 @@ import {
     xlsxBytesToCellPatches,
 } from "@barocss/office-sheet";
 import type {CellCoord, NumberFormatPreset, SheetBorderPreset} from "@barocss/office-sheet";
+import type {RegionLease} from "@barocss/office-sdk";
 import {SheetUnit} from "@barocss/office-core";
 import {useUnitPresence} from "../lib/presence.ts";
 
@@ -82,6 +83,7 @@ interface SheetStageProps {
     unit: SheetUnit;
     look?: "space" | "classic";
     serverConnected?: boolean;
+    activeLeases?: RegionLease[];
     pendingProposals: EditProposal[];
     version: number;
     onApproveProposal: (id: string) => void;
@@ -224,6 +226,7 @@ export function SheetStage({
     unit: primaryUnit,
     look = "classic",
     serverConnected = false,
+    activeLeases = [],
     pendingProposals,
     version,
     onApproveProposal,
@@ -1056,6 +1059,44 @@ export function SheetStage({
         ctx.fillStyle = "#2563eb";
         ctx.fillRect(sx + sw - 5, sy + sh - 5, 7, 7);
 
+        // Live Multi-Agent Semantic Region Leases Overlay (e.g. range:B2:B5)
+        for (const lease of activeLeases) {
+            const m = /^range:([A-Za-z]+[0-9]+)(?::([A-Za-z]+[0-9]+))?$/i.exec(lease.scope.trim());
+            if (!m) continue;
+            const a = parseCellRef(m[1].toUpperCase());
+            const b = m[2] ? parseCellRef(m[2].toUpperCase()) : a;
+            if (!a || !b) continue;
+            const r0 = Math.max(0, Math.min(VISIBLE_ROWS - 1, Math.min(a.row, b.row)));
+            const r1 = Math.max(0, Math.min(VISIBLE_ROWS - 1, Math.max(a.row, b.row)));
+            const c0 = Math.max(0, Math.min(VISIBLE_COLS - 1, Math.min(a.col, b.col)));
+            const c1 = Math.max(0, Math.min(VISIBLE_COLS - 1, Math.max(a.col, b.col)));
+            const lx = colOffsets[c0];
+            const ly = rowOffsets[r0];
+            const lw = colOffsets[c1 + 1] - lx;
+            const lh = rowOffsets[r1 + 1] - ly;
+            ctx.save();
+            ctx.fillStyle = `${lease.color}16`;
+            ctx.fillRect(lx + 1, ly + 1, lw - 2, lh - 2);
+            ctx.strokeStyle = lease.color;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([6, 3]);
+            ctx.strokeRect(lx + 1.5, ly + 1.5, lw - 3, lh - 3);
+            ctx.setLineDash([]);
+            const label = `🤖 ${lease.actor} · ${lease.scope.replace(/^range:/i, "")}`;
+            ctx.font = "600 10.5px Inter, sans-serif";
+            const badgeW = Math.min(Math.max(lw, 120), ctx.measureText(label).width + 14);
+            const badgeY = Math.max(COL_HEADER_H + 2, ly - 18);
+            ctx.fillStyle = lease.color;
+            ctx.beginPath();
+            ctx.roundRect(lx, badgeY, badgeW, 17, 4);
+            ctx.fill();
+            ctx.fillStyle = "#ffffff";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(label, lx + 6, badgeY + 8.5, badgeW - 10);
+            ctx.restore();
+        }
+
         // Remote Collaborator Cell Selections (Multi-Tab Presence)
         for (const peer of sheetPeers) {
             if (!peer.cell) continue;
@@ -1252,7 +1293,7 @@ export function SheetStage({
         ctx.strokeRect(scrollLeft + 0.5, scrollTop + 0.5, ROW_HEADER_W, COL_HEADER_H);
 
         ctx.restore();
-    }, [unit, selection, normSel, selected, version, proposedCells, evaluator, colWidths, rowHeights, colOffsets, rowOffsets, totalWidth, totalHeight, viewportBox, findRowAt, findColAt, fillTarget, freezeTopRow, freezeFirstCol, scrollTop, scrollLeft, rowFilterText, filterOpen, columnFilters, formulaHighlights, sheetView, sheetPeers]);
+    }, [unit, selection, normSel, selected, version, proposedCells, evaluator, colWidths, rowHeights, colOffsets, rowOffsets, totalWidth, totalHeight, viewportBox, findRowAt, findColAt, fillTarget, freezeTopRow, freezeFirstCol, scrollTop, scrollLeft, rowFilterText, filterOpen, columnFilters, formulaHighlights, sheetView, sheetPeers, activeLeases]);
 
     // ── Cell Mutations & Bulk Formatting ─────────────────────────────────
     const commitCell = useCallback(

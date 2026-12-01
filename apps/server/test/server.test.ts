@@ -137,6 +137,40 @@ test("HTTP/SSE office server syncs two peers, serves MCP JSON-RPC, and persists 
         const presAfterLeave = (await (await fetch(`${srv1.url}/api/presence/doc-live`)).json()) as {peers: unknown[]};
         assert.equal(presAfterLeave.peers.length, 0);
 
+        // Verify Multi-Agent Coordination endpoints (/api/collab/*) with overlap 409 conflict & @mention handoff
+        const claimA = await fetch(`${srv1.url}/api/collab/leases/claim`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({unitId: "sheet-q4", scope: "range:B2:B5", actor: "finance-agent", intent: "Update Q4"}),
+        });
+        assert.equal(claimA.status, 200);
+        const claimB = await fetch(`${srv1.url}/api/collab/leases/claim`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({unitId: "sheet-q4", scope: "range:B3:C4", actor: "rogue-bot", intent: "Overwrite"}),
+        });
+        assert.equal(claimB.status, 409);
+        const cmtRes = await fetch(`${srv1.url}/api/collab/comments`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({unitId: "doc-live", target: "section:1", author: "finance-agent", body: "@writer-agent please review"}),
+        });
+        assert.equal(cmtRes.status, 200);
+        const cmtJson = (await cmtRes.json()) as {comment: {id: string; mentions: string[]}};
+        assert.deepEqual(cmtJson.comment.mentions, ["writer-agent"]);
+        const resCmt = await fetch(`${srv1.url}/api/collab/comments/${encodeURIComponent(cmtJson.comment.id)}/resolve`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({resolvedBy: "writer-agent"}),
+        });
+        assert.equal(resCmt.status, 200);
+        const collabState = (await (await fetch(`${srv1.url}/api/collab/state`)).json()) as {
+            leases: unknown[];
+            comments: Array<{status: string}>;
+        };
+        assert.equal(collabState.leases.length, 1);
+        assert.equal(collabState.comments[0].status, "resolved");
+
         alice.clearHistory();
         bob.clearHistory();
         alice.dispose();

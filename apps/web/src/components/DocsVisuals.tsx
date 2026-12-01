@@ -37,31 +37,32 @@ function ArchitectureDiagram() {
                 WORKSPACE (single CRDT namespace · actor-scoped undo)
             </text>
 
-            {/* 4 Unit Cards */}
+            {/* 5 Unit Cards */}
             {[
-                {x: 28, title: "DocUnit", sub: "kind: 'doc'", meta: "Blocks · Wiki · DOCX"},
-                {x: 198, title: "SheetUnit", sub: "kind: 'sheet'", meta: "1000×52 · 64 Fns · XLSX"},
-                {x: 368, title: "SlideUnit", sub: "kind: 'slide'", meta: "Canvas · Charts · PPTX"},
-                {x: 538, title: "BoardUnit", sub: "kind: 'doc' (board)", meta: "Frames · Pen · Mindmap"},
+                {x: 24, title: "DocUnit", sub: "Docs · Wiki", meta: "DOCX · Backlinks"},
+                {x: 160, title: "SheetUnit", sub: "1000×52 · Bases", meta: "64 Fns · XLSX"},
+                {x: 296, title: "SlideUnit", sub: "Slides · Charts", meta: "Presenter · PPTX"},
+                {x: 432, title: "BoardUnit", sub: "Canvas · Tree", meta: "Frames · Pen"},
+                {x: 568, title: "FormUnit", sub: "Forms → Sheet", meta: "7 Fields · Sync"},
             ].map(u => (
                 <g key={u.title}>
-                    <rect x={u.x} y="46" width="154" height="68" rx="6" fill="#fafafa" stroke="#18181b" strokeWidth="1.25" />
-                    <text x={u.x + 12} y="66" fontSize="12" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                    <rect x={u.x} y="46" width="128" height="68" rx="6" fill="#fafafa" stroke="#18181b" strokeWidth="1.25" />
+                    <text x={u.x + 10} y="66" fontSize="11.5" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
                         {u.title}
                     </text>
-                    <text x={u.x + 12} y="82" fontSize="10.5" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                    <text x={u.x + 10} y="82" fontSize="9.5" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
                         {u.sub}
                     </text>
-                    <text x={u.x + 12} y="100" fontSize="10" fill="#71717a" fontFamily="Inter, sans-serif">
+                    <text x={u.x + 10} y="100" fontSize="9.5" fill="#71717a" fontFamily="Inter, sans-serif">
                         {u.meta}
                     </text>
                 </g>
             ))}
 
-            {/* Cross-unit live binding bar */}
-            <rect x="28" y="128" width="664" height="28" rx="5" fill="#f4f4f5" stroke="#d4d4d8" strokeWidth="1" />
-            <text x="360" y="146" textAnchor="middle" fontSize="11" fontWeight="600" fill="#18181b" fontFamily="ui-monospace, Menlo, monospace">
-                Cross-Unit Graph: {"{{sheet!B5:currency}}"} live bindings  ·  [[wikilink]] backlinks  ·  search()
+            {/* Cross-unit live binding & Multi-Agent bar */}
+            <rect x="24" y="128" width="672" height="28" rx="5" fill="#f4f4f5" stroke="#d4d4d8" strokeWidth="1" />
+            <text x="360" y="146" textAnchor="middle" fontSize="10.5" fontWeight="600" fill="#18181b" fontFamily="ui-monospace, Menlo, monospace">
+                Cross-Unit Graph: {"{{sheet!B5}}"} bindings  ·  [[wikilinks]]  ·  Multi-Agent Leases &amp; Rollback
             </text>
 
             {/* Connectors to persistence / sync layer */}
@@ -71,9 +72,9 @@ function ArchitectureDiagram() {
 
             {/* 3 Transport / Storage Adapters */}
             {[
-                {x: 28, w: 204, title: "Browser LocalStorage", sub: "Offline-first · zero server"},
-                {x: 258, w: 204, title: "HTTP/SSE Sync Server", sub: "JSONL log · multi-user Presence"},
-                {x: 488, w: 204, title: "MCP Stdio / JSON-RPC", sub: "Claude · Codex · Cursor (33 tools)"},
+                {x: 24, w: 210, title: "Browser LocalStorage", sub: "Offline-first · zero server"},
+                {x: 255, w: 210, title: "HTTP/SSE Sync Server", sub: "JSONL · Presence · /api/collab"},
+                {x: 486, w: 210, title: "MCP Stdio / JSON-RPC", sub: "Claude · Codex · Cursor (43 tools)"},
             ].map(t => (
                 <g key={t.title}>
                     <rect x={t.x} y="198" width={t.w} height="40" rx="6" fill="#09090b" />
@@ -250,7 +251,7 @@ function McpTopologyDiagram() {
             </text>
             <rect x="270" y="84" width="180" height="20" rx="4" fill="#18181b" stroke="#3f3f46" />
             <text x="360" y="98" textAnchor="middle" fontSize="10" fill="#e4e4e7" fontFamily="ui-monospace, Menlo, monospace">
-                33 Tools (read/write/lint)
+                43 Tools (read/write/collab)
             </text>
             <rect x="270" y="109" width="180" height="20" rx="4" fill="#18181b" stroke="#3f3f46" />
             <text x="360" y="123" textAnchor="middle" fontSize="10" fill="#e4e4e7" fontFamily="ui-monospace, Menlo, monospace">
@@ -289,7 +290,7 @@ function PackageGraphDiagram() {
                 @barocss/office-sdk
             </text>
             <text x="360" y="46" textAnchor="middle" fontSize="10" fill="#a1a1aa" fontFamily="Inter, sans-serif">
-                Unified Facades · Worktree · Live Bindings · Wiki · Bases · Plugin API · 33-Tool MCP CLI
+                5-App Facades · Multi-Agent Collab · Worktree · Live Bindings · 43-Tool MCP CLI
             </text>
 
             {/* Layer 2: Domain Packages */}
@@ -689,8 +690,97 @@ function BindingSandboxWidget() {
     );
 }
 
+function MultiAgentSandboxWidget() {
+    const [b2, setB2] = useState(48_000_000);
+    const [c2, setC2] = useState("Alice");
+    const [leaseHeld, setLeaseHeld] = useState(false);
+    const [conflictMsg, setConflictMsg] = useState<string | null>(null);
+    const [financeEdited, setFinanceEdited] = useState(false);
+
+    const handleClaimAndEdit = () => {
+        setLeaseHeld(true);
+        setB2(56_000_000);
+        setFinanceEdited(true);
+        setConflictMsg(null);
+    };
+
+    const handleRogueAttempt = () => {
+        if (leaseHeld) {
+            setConflictMsg('409 Conflict: range:B2:B2 overlaps active lease "range:B2:B5" held by finance-agent');
+        } else {
+            setConflictMsg("No active lease held — claim finance-agent lease first to test overlap rejection.");
+        }
+    };
+
+    const handleOpsDisjoint = () => {
+        setC2(prev => (prev === "Alice" ? "Minji" : "Alice"));
+        setConflictMsg(null);
+    };
+
+    const handleSelectiveRollback = () => {
+        setB2(48_000_000);
+        setFinanceEdited(false);
+        setLeaseHeld(false);
+        setConflictMsg(null);
+    };
+
+    return (
+        <div className="docs-widget">
+            <div className="docs-widget-bar">
+                <span className="docs-widget-title">Interactive Multi-Agent Lease &amp; Rollback Simulator</span>
+                <span className={`docs-widget-status ${leaseHeld ? "stale" : "ok"}`}>
+                    {leaseHeld ? "lease: finance-agent (B2:B5)" : "leases: 0 active"}
+                </span>
+            </div>
+            <div className="docs-widget-binding-body">
+                <div style={{display: "flex", flexWrap: "wrap", gap: 6}}>
+                    <button type="button" className="site-btn-primary docs-widget-sync-btn" onClick={handleClaimAndEdit}>
+                        1. finance-agent: claim(B2:B5) &amp; set ₩56M
+                    </button>
+                    <button type="button" className="site-btn-ghost docs-widget-sync-btn" onClick={handleRogueAttempt}>
+                        2. rogue-bot: claim(B2:B2)
+                    </button>
+                    <button type="button" className="site-btn-ghost docs-widget-sync-btn" onClick={handleOpsDisjoint}>
+                        3. ops-agent: edit C2 (disjoint)
+                    </button>
+                    <button
+                        type="button"
+                        className={`site-btn-ghost docs-widget-sync-btn ${financeEdited ? "" : "muted"}`}
+                        disabled={!financeEdited}
+                        onClick={handleSelectiveRollback}
+                    >
+                        4. rollbackEdit(finance-agent)
+                    </button>
+                </div>
+
+                {conflictMsg && (
+                    <div
+                        style={{
+                            padding: "8px 11px",
+                            borderRadius: 6,
+                            border: "1px solid #fecaca",
+                            background: "#fef2f2",
+                            color: "#b91c1c",
+                            fontSize: 12,
+                            fontFamily: "ui-monospace, Menlo, monospace",
+                        }}
+                    >
+                        {conflictMsg}
+                    </div>
+                )}
+
+                <div className="docs-widget-token-out">
+                    <div className="docs-widget-pane-label">Live Sheet Cells (C2 preserved during B2 selective rollback)</div>
+                    <code>{`sheet-q4-rev!B2 = ₩${b2.toLocaleString("ko-KR")}   |   sheet-q4-rev!C2 = "${c2}"`}</code>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 export function DocsInteractiveWidget({id}: {id: DocsInteractiveId}) {
     if (id === "unit-inspector") return <UnitInspectorWidget />;
     if (id === "binding-sandbox") return <BindingSandboxWidget />;
+    if (id === "multi-agent-sandbox") return <MultiAgentSandboxWidget />;
     return null;
 }

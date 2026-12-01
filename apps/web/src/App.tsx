@@ -28,7 +28,7 @@ import {
 import {AIWorkspaceHarness} from "@barocss/office-ai-harness";
 import type {EditProposal} from "@barocss/office-ai-harness";
 import {createOffice} from "@barocss/office-sdk";
-import type {UnitLintReport, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
+import type {CollabSnapshot, UnitLintReport, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
 import {appendSlide, addChart, addTable, connectSlideObjects, createShapeNode, createTextBoxNode, extractSlideDeck} from "@barocss/office-slide";
 import type {OfficeUnitMeta} from "@barocss/office-schemas";
 import {
@@ -923,6 +923,24 @@ export function App() {
             clearInterval(timer);
         };
     }, [runtime.serverConnected]);
+
+    // Subscribe to live Multi-Agent Coordination SSE stream (/api/collab/stream) when server is connected
+    useEffect(() => {
+        if (!runtime.serverConnected || typeof EventSource === "undefined") return;
+        const es = new EventSource("/api/collab/stream");
+        es.onmessage = ev => {
+            try {
+                const payload = JSON.parse(ev.data) as {type?: string; snapshot?: CollabSnapshot};
+                if (payload.type === "collab" && payload.snapshot) {
+                    createOffice(runtime.ownerWs).collab.importSnapshot(payload.snapshot);
+                    setTick(t => t + 1);
+                }
+            } catch {
+                // Ignore malformed SSE frame
+            }
+        };
+        return () => es.close();
+    }, [runtime]);
 
     const handleMergeWorktree = async (worktreeId: string) => {
         const res = await fetch(`/api/worktrees/${encodeURIComponent(worktreeId)}/merge`, {method: "POST"});
@@ -2250,6 +2268,7 @@ export function App() {
                     unit={activeUnit}
                     look={look}
                     serverConnected={runtime.serverConnected}
+                    activeLeases={createOffice(runtime.ownerWs).collab.listLeases(route.unitId)}
                     pendingProposals={pendingProposals}
                     version={tick}
                     onApproveProposal={handleApprove}

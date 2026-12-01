@@ -6,6 +6,7 @@ import type {StructuralSheetOp} from "@barocss/doc-sync";
 import type {Ack, Change, Presence, ServerEvent} from "@barocss/doc-sync/sync";
 import {OfficeMcpBridge} from "./mcp.ts";
 import type {JsonRpcRequest} from "./mcp.ts";
+import {DurableCollabStore} from "./collab-store.ts";
 import {DurableSheetStore} from "./sheet-store.ts";
 import {DurableHubStore} from "./store.ts";
 
@@ -77,8 +78,16 @@ export async function startOfficeServer(
 ): Promise<OfficeServerHandle> {
     const store = new DurableHubStore(options.dataDir ?? null);
     const sheets = new DurableSheetStore(options.dataDir ?? null);
+    const collab = new DurableCollabStore(options.dataDir ?? null);
     const mcp = new OfficeMcpBridge(store, sheets);
     const activeStreams = new Set<ServerResponse>();
+    const collabStreams = new Set<ServerResponse>();
+    collab.subscribe(snapshot => {
+        const frame = `data: ${JSON.stringify({type: "collab", snapshot})}\n\n`;
+        for (const stream of collabStreams) {
+            if (!stream.writableEnded) stream.write(frame);
+        }
+    });
     type ServerPeerPresence = {
         peerId: string;
         name: string;
@@ -169,6 +178,107 @@ export async function startOfficeServer(
             } catch (error) {
                 const msg = error instanceof Error ? error.message : String(error);
                 sendJson(res, msg.includes("conflict") ? 409 : 404, {error: msg});
+            }
+            return;
+        }
+
+        // ── Multi-Agent Coordination Endpoints (/api/collab/*) ───
+        if (url.pathname === "/api/collab/stream" && req.method === "GET") {
+            setCors(res);
+            res.writeHead(200, {
+                "content-type": "text/event-stream; charset=utf-8",
+                "cache-control": "no-cache, no-transform",
+                connection: "keep-alive",
+            });
+            activeStreams.add(res);
+            collabStreams.add(res);
+            res.write(`data: ${JSON.stringify({type: "collab", snapshot: collab.snapshot()})}\n\n`);
+            const ka = setInterval(() => {
+                if (!res.writableEnded) res.write(": keepalive\n\n");
+            }, 20_000);
+            req.on("close", () => {
+                clearInterval(ka);
+                collabStreams.delete(res);
+                activeStreams.delete(res);
+            });
+            return;
+        }
+        if (url.pathname === "/api/collab/state" && req.method === "GET") {
+            sendJson(res, 200, collab.snapshot());
+            return;
+        }
+        if (url.pathname === "/api/collab/leases/claim" && req.method === "POST") {
+            try {
+                const body = await readJsonBody<{
+                    unitId?: string;
+                    scope?: string;
+                    actor?: string;
+                    intent?: string;
+                    ttlMs?: number;
+                    color?: string;
+                }>(req);
+                if (!body.unitId || !body.actor) {
+                    sendJson(res, 400, {error: "unitId and actor are required"});
+                    return;
+                }
+                const result = collab.claimLease({
+                    unitId: body.unitId,
+                    scope: body.scope ?? "all",
+                    actor: body.actor,
+                    intent: body.intent ?? "Editing",
+                    ttlMs: body.ttlMs,
+                    color: body.color,
+                });
+                sendJson(res, result.ok ? 200 : 409, result);
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+        if (url.pathname === "/api/collab/leases/release" && req.method === "POST") {
+            try {
+                const body = await readJsonBody<{leaseId?: string; unitId?: string; actor?: string; scope?: string}>(req);
+                const released = body.leaseId
+                    ? collab.releaseLease(body.leaseId)
+                    : collab.releaseLease({unitId: body.unitId ?? "", actor: body.actor ?? "", scope: body.scope});
+                sendJson(res, 200, {ok: true, released});
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+        if (url.pathname === "/api/collab/comments" && req.method === "POST") {
+            try {
+                const body = await readJsonBody<{unitId?: string; target?: string; author?: string; body?: string}>(req);
+                if (!body.unitId || !body.body) {
+                    sendJson(res, 400, {error: "unitId and body are required"});
+                    return;
+                }
+                const comment = collab.addComment({
+                    unitId: body.unitId,
+                    target: body.target ?? "document",
+                    author: body.author ?? "ai-agent",
+                    body: body.body,
+                });
+                sendJson(res, 200, {ok: true, comment});
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+        const collabCmtAction = /^\/api\/collab\/comments\/([^/]+)\/(reply|resolve)$/.exec(url.pathname);
+        if (collabCmtAction && req.method === "POST") {
+            const commentId = decodeURIComponent(collabCmtAction[1]);
+            const action = collabCmtAction[2];
+            try {
+                const body = await readJsonBody<{author?: string; body?: string; resolvedBy?: string}>(req);
+                const comment =
+                    action === "reply"
+                        ? collab.replyComment(commentId, {author: body.author ?? "ai-agent", body: body.body ?? ""})
+                        : collab.resolveComment(commentId, body.resolvedBy ?? body.author ?? "ai-agent");
+                sendJson(res, 200, {ok: true, comment});
+            } catch (error) {
+                sendJson(res, 404, {error: error instanceof Error ? error.message : "Not found"});
             }
             return;
         }

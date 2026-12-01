@@ -68,7 +68,7 @@ console.log(office.doc("doc-q4").readText());`,
                     {
                         label: "Claude Code",
                         lang: "bash",
-                        body: `# Write .mcp.json (36 Tools · 4 Resources · 5 Prompts)
+                        body: `# Write .mcp.json (43 Tools · 4 Resources · 5 Prompts)
 npx @barocss/office-sdk setup --client claude --write`,
                     },
                     {
@@ -126,7 +126,7 @@ docker compose up -d`,
                 ],
                 diagram: {
                     id: "architecture",
-                    caption: "Four core unit layers inside a single Workspace namespace with three transport/storage adapters",
+                    caption: "Five app unit layers (Docs/Sheets/Slides/Boards/Forms) inside one Workspace namespace with Multi-Agent Collab and three transport adapters",
                 },
                 cards: [
                     {
@@ -180,7 +180,7 @@ docker compose up -d`,
                     headers: ["Mode", "Transport", "Persistence", "Best fit"],
                     rows: [
                         ["Local (Browser)", "`BroadcastChannel` (same-origin tabs)", "`BrowserLocalStorageAdapter`", "Zero-login browser editing · offline drafts"],
-                        ["Live Server", "HTTP POST + SSE (`/api/docs`, `/api/sheets`, `/api/presence`)", "Append-only JSONL log (`DATA_DIR`)", "Real-time multi-user team collaboration"],
+                        ["Live Server", "HTTP POST + SSE (`/api/docs`, `/api/sheets`, `/api/presence`, `/api/collab`)", "Append-only JSONL log + `collab-state.json`", "Real-time team collaboration · multi-agent lease broadcasts"],
                         ["Headless MCP", "Stdio JSON-RPC 2.0 or `/api/mcp`", "Single JSON file (`--file workspace.json`)", "Claude Code · Codex · CI automation"],
                     ],
                 },
@@ -505,7 +505,7 @@ console.log(res.rowIndex, form.getSummary().fieldStats);`,
         group: "AI Agents & MCP",
         badge: "Protocol · MCP 2025",
         title: "Claude · Codex MCP",
-        description: "Expose 36 tools, 4 live Resources, and 5 Prompts over Stdio or HTTP JSON-RPC 2.0.",
+        description: "Expose 43 tools, 4 live Resources, and 5 Prompts over Stdio or HTTP JSON-RPC 2.0.",
         sections: [
             {
                 id: "mcp-architecture",
@@ -546,7 +546,7 @@ PORT=5420 npm run dev:server`,
             },
             {
                 id: "mcp-inventory",
-                heading: "Surface area: 36 Tools · 4 Resources · 5 Prompts",
+                heading: "Surface area: 43 Tools · 4 Resources · 5 Prompts",
                 table: {
                     headers: ["Domain", "Identifiers", "Contract"],
                     rows: [
@@ -555,6 +555,7 @@ PORT=5420 npm run dev:server`,
                         ["Docs & Sheets", "`doc_read`, `doc_append_section`, `doc_replace_text`, `sheet_read_range`, `sheet_set_range`, `sheet_set_validation`, `office_pivot`", "Edit documents, evaluate 64 formulas, enforce validation rules, compute pivots"],
                         ["Slides & Boards", "`slide_add_table`, `slide_add_chart`, `slide_autofix`, `board_add_sticky`, `board_add_mindmap_node`, `board_connect`, `board_auto_layout`", "Add tables/charts, fix overlaps, branch mindmaps and run tidy tree layout"],
                         ["Forms", "`form_get`, `form_configure`, `form_submit_response`", "Configure intake forms, append structured responses to linked sheets, and sync bindings"],
+                        ["Multi-Agent Collab", "`collab_claim_lease`, `collab_release_lease`, `collab_list_leases`, `collab_add_comment`, `collab_list_comments`, `collab_resolve_comment`, `collab_audit_log`", "2D cell/block lease claiming & release, `@agent` handoff threads, and per-agent audit log"],
                         ["Safety & Visual", "`worktree_create`, `worktree_merge`, `office_sync_bindings`, `office_lint`, `office_render_preview`, `office_list_plugins`", "Isolated draft merges, binding sync, lint diagnostics, headless SVG previews"],
                         ["MCP Resources", "`office://workspace/context`, `office://wiki/graph`, `office://bases/<id>`, `office://unit/<id>`", "Read-only resources attachable via `@` mentions in Claude and Cursor"],
                         ["MCP Prompts", "`office-weekly-report`, `office-audit-sheet`, `office-sprint-plan`, `office-wiki-organize`, `office-mindmap-roadmap`", "Built-in multi-step slash prompts exposed to MCP clients"],
@@ -632,6 +633,7 @@ if (report.lint.ok) {
                     id: "multi-agent-collab",
                     caption: "Finance Analyst, Writer Agent, and Reviewer Agent coordinating on one shared workspace via office.collab",
                 },
+                interactive: "multi-agent-sandbox",
                 cards: [
                     {
                         label: "REGION LEASES",
@@ -683,6 +685,11 @@ office.collab.addComment({
 
 // 3. Selectively roll back ONLY finance-agent without touching other actors
 office.collab.rollbackEdit(record.id);`,
+                },
+                callout: {
+                    tone: "tip",
+                    title: "Multi-process HTTP/SSE broadcasts & live canvas overlays",
+                    body: "In Live Server mode (`apps/server`), separate agent processes share durable leases via `/api/collab/leases/claim`, `/api/collab/comments`, and `/api/collab/stream` (SSE), while the browser renders colored dashed region frames directly onto the Sheets Canvas 2D grid.",
                 },
             },
         ],
@@ -751,6 +758,11 @@ npx @barocss/office-sdk skill install --target antigravity`,
                         signature: "office.doc(id) / sheet(id) / slide(id) / board(id) / form(id)",
                         returns: "DomainFacade",
                         summary: "Returns the high-level domain facade bound to the specified unit ID.",
+                    },
+                    {
+                        signature: "office.collab",
+                        returns: "MultiAgentCoordinator",
+                        summary: "Coordinates region leases (`claimLease`), `@agent` handoff threads, `runAsAgent()`, and per-agent `rollbackEdit()`.",
                     },
                     {
                         signature: "office.syncBindings()",
@@ -911,7 +923,7 @@ const office = createOffice(ws).use(financePlugin);`,
     {
         slug: "sdk/packages",
         group: "SDK & Extensions",
-        badge: "npm · v1.2.0",
+        badge: "npm · v1.3.0",
         title: "Packages",
         description: "Layered dependency graph and responsibilities across all 7 published `@barocss/office-*` packages.",
         sections: [
@@ -925,17 +937,17 @@ const office = createOffice(ws).use(financePlugin);`,
             },
             {
                 id: "package-matrix",
-                heading: "Published packages (v1.2.0)",
+                heading: "Published packages (v1.3.0)",
                 table: {
                     headers: ["Package", "Version", "Scope"],
                     rows: [
-                        ["`@barocss/office-sdk`", "1.2.0", "Unified Facades (Docs/Sheets/Slides/Boards/Forms), Worktree, Bindings, Wiki, Bases, Plugin API, 36-Tool MCP CLI"],
-                        ["`@barocss/office-core`", "1.2.0", "`Workspace`, `DocUnit`, `SheetUnit`, Local & HTTP/SSE sync adapters"],
-                        ["`@barocss/office-schemas`", "1.2.0", "Deterministic CRDT schemas for Docs, Sheets, Slides, and Boards"],
-                        ["`@barocss/office-doc`", "1.2.0", "Block editing, Markdown input rules, `[[` wikilinks, A4 pagination, Track Changes, DOCX I/O"],
-                        ["`@barocss/office-sheet`", "1.2.0", "64-function AST engine, 1,000×52 virtual grid, Bases 3 views, pivot, XLSX I/O"],
-                        ["`@barocss/office-slide`", "1.2.0", "Slide/Board model, tables, charts, smart connectors, OpenXML PPTX import & export"],
-                        ["`@barocss/office-ai-harness`", "1.2.0", "AI edit proposal preview, approval workflow, LLM tool loop"],
+                        ["`@barocss/office-sdk`", "1.3.0", "Unified Facades (5 Apps), Multi-Agent Collab (`office.collab`), cell-level 3-Way Worktree, Bindings, Wiki, Bases, Plugin API, 43-Tool MCP CLI"],
+                        ["`@barocss/office-core`", "1.3.0", "`Workspace`, `DocUnit`, `SheetUnit`, Local & HTTP/SSE sync adapters"],
+                        ["`@barocss/office-schemas`", "1.3.0", "Deterministic CRDT schemas for Docs, Sheets, Slides, and Boards"],
+                        ["`@barocss/office-doc`", "1.3.0", "Block editing, Markdown input rules, `[[` wikilinks, A4 pagination, Track Changes, DOCX I/O"],
+                        ["`@barocss/office-sheet`", "1.3.0", "64-function AST engine, 1,000×52 virtual grid, Bases 3 views, pivot, XLSX I/O"],
+                        ["`@barocss/office-slide`", "1.3.0", "Slide/Board model, tables, charts, smart connectors, OpenXML PPTX import & export"],
+                        ["`@barocss/office-ai-harness`", "1.3.0", "AI edit proposal preview, approval workflow, LLM tool loop"],
                     ],
                 },
             },
