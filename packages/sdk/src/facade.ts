@@ -34,7 +34,9 @@ import {
     syncSlideConnectors,
     updateObjectFrame,
     updateShapeStyle,
+    updateSlideBackground,
     updateTextBoxContent,
+    updateTextBoxStyle,
 } from "@barocss/office-slide";
 import type {SlideChartDatum, SlideChartKind, SlideTemplateId, SlideView} from "@barocss/office-slide";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
@@ -649,6 +651,35 @@ export class SlideFacade {
             }
         }
         return fixes;
+    }
+
+    applyTheme(
+        themeId: "clean-paper" | "executive-navy" | "warm-editorial" | "tech-violet",
+        slideIndex?: number,
+    ): number {
+        const themes: Record<
+            "clean-paper" | "executive-navy" | "warm-editorial" | "tech-violet",
+            {background: string; textColor: string; cardFill: string; cardStroke: string}
+        > = {
+            "clean-paper": {background: "#ffffff", textColor: "#0f172a", cardFill: "#f8fafc", cardStroke: "#2563eb"},
+            "executive-navy": {background: "#0f172a", textColor: "#f8fafc", cardFill: "#1e293b", cardStroke: "#38bdf8"},
+            "warm-editorial": {background: "#fafaf9", textColor: "#1c1917", cardFill: "#fef3c7", cardStroke: "#d97706"},
+            "tech-violet": {background: "#1e1b4b", textColor: "#eef2ff", cardFill: "#312e81", cardStroke: "#a78bfa"},
+        };
+        const t = themes[themeId] ?? themes["clean-paper"];
+        const deck = this.listSlides();
+        const targets = slideIndex !== undefined ? (deck[slideIndex] ? [deck[slideIndex]] : []) : deck;
+        for (const s of targets) {
+            updateSlideBackground(this.unit, s.rootIndex, t.background);
+            for (const obj of s.objects) {
+                if (obj.type === "text-box") {
+                    updateTextBoxStyle(this.unit, obj.path, {textColor: t.textColor});
+                } else if (obj.type === "shape" && obj.shapeKind !== "line" && obj.shapeKind !== "arrow") {
+                    updateShapeStyle(this.unit, obj.path, {fill: t.cardFill, stroke: t.cardStroke});
+                }
+            }
+        }
+        return targets.length;
     }
 
     exportPptxBytes(): Uint8Array {

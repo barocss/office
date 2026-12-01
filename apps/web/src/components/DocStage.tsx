@@ -94,6 +94,7 @@ import type {
     PaperSizeKey,
     ParagraphAlign,
     SlashMenuState,
+    WikiLinkMenuState,
 } from "@barocss/office-doc";
 import type {DocUnit} from "@barocss/office-core";
 import type {WikiGraphReport} from "@barocss/office-sdk";
@@ -236,6 +237,25 @@ export function DocStage({
         };
         const onPointerDownCapture = (ev: PointerEvent) => {
             const target = ev.target as HTMLElement | null;
+            // 0. Inline Clickable [[WikiLink]] Chip
+            const wikiChip = target?.closest?.(".doc-wikilink-chip") as HTMLElement | null;
+            if (wikiChip) {
+                if (ev.altKey) return; // Alt+click edits raw [[...]] token
+                ev.preventDefault();
+                ev.stopPropagation();
+                const targetTitle = (wikiChip.dataset.wikilinkTarget ?? "").trim();
+                if (targetTitle) {
+                    const match = wikiGraph?.pages.find(
+                        p => p.title.toLowerCase() === targetTitle.toLowerCase() || p.unitId === targetTitle,
+                    );
+                    if (match) {
+                        onJumpToUnit?.("doc", match.unitId);
+                    } else if (onCreateWikiPage) {
+                        onCreateWikiPage(targetTitle, title);
+                    }
+                }
+                return;
+            }
             // 1. Live Sheet Binding Chip
             const chip = target?.closest?.(".doc-binding-chip") as HTMLElement | null;
             if (chip) {
@@ -320,7 +340,7 @@ export function DocStage({
         };
         container.addEventListener("pointerdown", onPointerDownCapture, true);
         return () => container.removeEventListener("pointerdown", onPointerDownCapture, true);
-    }, [onInspectBinding]);
+    }, [onInspectBinding, wikiGraph, onJumpToUnit, onCreateWikiPage, title]);
 
     // Hover tracking for Notion-style left Block Gutter Handle (+ / ⋮⋮)
     useEffect(() => {
@@ -558,6 +578,8 @@ export function DocStage({
     const [findQuery, setFindQuery] = useState("");
     const [replaceText, setReplaceText] = useState("");
     const [slashMenu, setSlashMenu] = useState<SlashMenuState | null>(null);
+    const [wikiMenu, setWikiMenu] = useState<WikiLinkMenuState | null>(null);
+    const [wikiMenuIdx, setWikiMenuIdx] = useState(0);
     const [openPopover, setOpenPopover] = useState<"color" | "highlight" | "link" | "image" | "insert" | "page" | "export" | null>(null);
     const [linkInput, setLinkInput] = useState("https://");
     const [imageUrl, setImageUrl] = useState("");
@@ -591,6 +613,7 @@ export function DocStage({
             userProfile: {name: "Owner", color: "#2563eb"},
             onStateChange: next => setStats(next),
             onSlashMenuChange: next => setSlashMenu(next),
+            onWikiLinkMenuChange: next => setWikiMenu(next),
             onRequestFind: () => {
                 setFindOpen(true);
                 setTimeout(() => findInputRef.current?.focus(), 0);
@@ -730,6 +753,64 @@ export function DocStage({
         fn();
         setSlashMenu(null);
     };
+
+    const wikiCandidates = useMemo(() => {
+        if (!wikiMenu) return [];
+        const q = wikiMenu.query.trim().toLowerCase();
+        const pages = wikiGraph?.pages ?? [];
+        const filtered = q
+            ? pages.filter(p => p.title.toLowerCase().includes(q) || p.unitId.toLowerCase().includes(q))
+            : pages;
+        const items: Array<{id: string; title: string; isNew?: boolean; backlinks?: number}> = filtered.map(p => ({
+            id: p.unitId,
+            title: p.title,
+            backlinks: p.backlinks.length,
+        }));
+        const exactMatch = q && pages.some(p => p.title.toLowerCase() === q);
+        if (q && !exactMatch) {
+            items.push({id: "__new__", title: wikiMenu.query.trim(), isNew: true});
+        }
+        return items;
+    }, [wikiMenu, wikiGraph]);
+
+    useEffect(() => {
+        setWikiMenuIdx(0);
+    }, [wikiMenu?.query]);
+
+    const applyWikiCandidate = (cand: {id: string; title: string; isNew?: boolean}) => {
+        editorRef.current?.completeWikiLink(cand.title);
+        setWikiMenu(null);
+        if (cand.isNew && onCreateWikiPage) {
+            onCreateWikiPage(cand.title, title);
+        }
+    };
+
+    useEffect(() => {
+        if (!wikiMenu || wikiCandidates.length === 0) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "ArrowDown") {
+                e.preventDefault();
+                e.stopPropagation();
+                setWikiMenuIdx(i => (i + 1) % wikiCandidates.length);
+            } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                e.stopPropagation();
+                setWikiMenuIdx(i => (i - 1 + wikiCandidates.length) % wikiCandidates.length);
+            } else if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                e.stopPropagation();
+                const picked = wikiCandidates[wikiMenuIdx % wikiCandidates.length];
+                if (picked) applyWikiCandidate(picked);
+            } else if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                editorRef.current?.closeWikiLinkMenu();
+                setWikiMenu(null);
+            }
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [wikiMenu, wikiCandidates, wikiMenuIdx]);
 
     const activeMarks = stats?.activeMarks ?? {};
     const activeBlock = stats?.activeBlockType ?? "paragraph";
@@ -2178,12 +2259,52 @@ export function DocStage({
                 </div>
             )}
 
+            {/* Real-Time [[WikiLink]] Autocomplete Popover */}
+            {wikiMenu && wikiCandidates.length > 0 && (
+                <div
+                    className="slash-menu no-print"
+                    style={{
+                        left: Math.min(wikiMenu.x, window.innerWidth - 280),
+                        top: Math.min(wikiMenu.y, window.innerHeight - 260),
+                        minWidth: 256,
+                    }}
+                    role="listbox"
+                    aria-label="위키 페이지 링크 자동완성"
+                >
+                    <div className="popover-label">[[위키링크]] 연결 · ↑↓ 선택 · Enter 삽입</div>
+                    {wikiCandidates.map((cand, idx) => {
+                        const active = idx === wikiMenuIdx % wikiCandidates.length;
+                        return (
+                            <button
+                                key={cand.id}
+                                type="button"
+                                className={`slash-item ${active ? "active" : ""}`}
+                                style={active ? {background: "#f1f5f9", color: "#0f172a", fontWeight: 600} : undefined}
+                                onMouseEnter={() => setWikiMenuIdx(idx)}
+                                onMouseDown={e => {
+                                    e.preventDefault();
+                                    applyWikiCandidate(cand);
+                                }}
+                            >
+                                {cand.isNew ? <FilePlus2 size={14} color="#4f46e5" /> : <BookOpen size={14} color="#4f46e5" />}
+                                <span style={{flex: 1, textAlign: "left"}}>
+                                    {cand.isNew ? `"${cand.title}" 새 위키 페이지 생성` : cand.title}
+                                </span>
+                                {!cand.isNew && typeof cand.backlinks === "number" && (
+                                    <span style={{fontSize: 10.5, color: "#94a3b8"}}>역링크 {cand.backlinks}</span>
+                                )}
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+
             <div className="status-footer no-print">
                 <span>
                     {stats
                         ? `블록 ${stats.blocks} · 단어 ${stats.words} · 글자 ${stats.chars} · 약 ${Math.max(1, Math.ceil(stats.words / 200))}분 읽기 · ${
                             stats.layoutMode === "paged" ? `${paperSize.toUpperCase()} ${stats.pages}페이지` : "연속 스크롤"
-                        } · "/" 입력으로 빠른 삽입`
+                        } · "/" 명령 · "[[" 위키링크 · "# " 마크다운`
                         : "준비 중..."}
                 </span>
                 <div style={{display: "inline-flex", alignItems: "center", gap: 6}}>

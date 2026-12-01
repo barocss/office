@@ -165,9 +165,9 @@ npx @barocss/office-sdk skill install --target claude`,
             },
             {
                 id: "office-wiki",
-                heading: "팀 위키 (Wiki), [[위키링크]] & 백링크",
+                heading: "팀 위키 (Wiki), [[ 실시간 자동완성 · 마크다운 즉시 변환",
                 paragraphs: [
-                    "문서 본문에 [[페이지 제목]]을 입력하거나 / 메뉴에서 위키 링크를 넣으면 모든 문서가 자동으로 지식 그래프로 연결됩니다. 상단 툴바의 '위키' 버튼을 열면 계층형 페이지 트리, 이 문서를 참조하는 역방향 백링크, 아직 생성되지 않은 깨진 링크 원클릭 생성을 바로 사용할 수 있습니다.",
+                    "본문에서 [[를 입력하면 위키 페이지 검색 팝업이 즉시 열려 엔터 한 번으로 연결하거나 새 페이지를 바로 생성할 수 있습니다. 삽입된 [[페이지 제목]]은 클릭 가능한 인라인 위키 칩으로 렌더링되며, 줄 맨 앞에서 # , ## , - , 1. , [] , > , ``` , --- 입력 후 스페이스바를 누르면 마크다운 블록으로 자동 변환됩니다.",
                 ],
             },
             {
@@ -249,6 +249,14 @@ sheet.setCell("B5", "=SUM(Q4_REV)", { numberFormat: "currency", bold: true });`,
                     "슬라이드 안에 표를 넣고 셀을 더블클릭해 직접 수정할 수 있으며, PPTX 내보내기 시 네이티브 파워포인트 표로 저장됩니다.",
                     "막대(bar), 선(line), 도넛(pie) 차트를 슬라이드에 배치하고 항목/수치를 인스펙터에서 즉시 편집할 수 있습니다.",
                     "개체를 드래그하면 중앙 정렬선과 등간격 거리(px) 가이드가 자동으로 나타나 깔끔하게 배치됩니다.",
+                ],
+            },
+            {
+                id: "presenter-and-themes",
+                heading: "발표자 콘솔 (Presenter View), 4종 테마 & 2× PNG / PDF 내보내기",
+                bullets: [
+                    "발표 모드에서 '발표자 보기(P)'를 켜면 왼쪽에 현재 슬라이드, 오른쪽에 다음 슬라이드 실시간 미리보기·경과 타이머·현재 시각·글자 크기(A-/A+) 조절 가능한 발표자 노트가 분할 표시됩니다.",
+                    "AI Space 독과 Classic 리본 모두에서 4종 디자인 테마를 1클릭으로 현재 슬라이드 또는 전체 덱에 적용할 수 있으며, PPTX 외에 2× PNG 이미지와 PDF 인쇄를 지원합니다.",
                 ],
             },
             {
@@ -536,7 +544,7 @@ const office = createOffice(ws).use(financePlugin);`,
     {
         slug: "sdk/packages",
         group: "SDK & 확장",
-        title: "패키지 구성 (v0.8.0)",
+        title: "패키지 구성 (v0.9.0)",
         description: "npm에 배포된 7개 @barocss/office-* 패키지의 역할과 의존 관계를 정리했습니다.",
         sections: [
             {
@@ -545,13 +553,13 @@ const office = createOffice(ws).use(financePlugin);`,
                 table: {
                     headers: ["패키지", "버전", "역할"],
                     rows: [
-                        ["@barocss/office-sdk", "0.8.0", "통합 SDK, Wiki Graph, Bases, Boards Pro(프레임/펜/SVG), Worktree, Plugin API, 33-Tool MCP & setup CLI"],
-                        ["@barocss/office-core", "0.8.0", "Workspace, DocUnit, SheetUnit, HTTP/Local 저장소 동기화"],
-                        ["@barocss/office-schemas", "0.8.0", "Docs, Sheets(border/wrapText), Slides/Boards(frame/freehand/connector) 스키마"],
-                        ["@barocss/office-doc", "0.8.0", "문서 편집 엔진, A4 페이지네이션, 변경 추적, DOCX 입출력"],
-                        ["@barocss/office-sheet", "0.8.0", "수식 엔진(64개 함수), 소수점 서식, Bases 타임라인/레코드 추출, 피벗, XLSX 입출력"],
-                        ["@barocss/office-slide", "0.8.0", "슬라이드/보드 모델(프레임·자유 드로잉·연결선 스타일), 표/차트, PPTX 내보내기"],
-                        ["@barocss/office-ai-harness", "0.8.0", "AI 수정 제안 미리보기, 승인 워크플로, LLM Tool Loop"],
+                        ["@barocss/office-sdk", "0.9.0", "통합 SDK, Wiki Graph, Bases, Boards Pro, SlideFacade.applyTheme, Worktree, Plugin API, 33-Tool MCP & setup CLI"],
+                        ["@barocss/office-core", "0.9.0", "Workspace, DocUnit, SheetUnit, HTTP/Local 저장소 동기화"],
+                        ["@barocss/office-schemas", "0.9.0", "Docs, Sheets(border/wrapText), Slides/Boards(frame/freehand/connector) 스키마"],
+                        ["@barocss/office-doc", "0.9.0", "문서 편집 엔진, 마크다운 즉시 입력 규칙, [[ 위키링크 자동완성, A4 페이지네이션, 변경 추적, DOCX 입출력"],
+                        ["@barocss/office-sheet", "0.9.0", "수식 엔진(64개 함수), 소수점 서식, Bases 타임라인/레코드 추출, 피벗, XLSX 입출력"],
+                        ["@barocss/office-slide", "0.9.0", "슬라이드/보드 모델(프레임·자유 드로잉·연결선 스타일), 표/차트, PPTX 내보내기"],
+                        ["@barocss/office-ai-harness", "0.9.0", "AI 수정 제안 미리보기, 승인 워크플로, LLM Tool Loop"],
                     ],
                 },
             },

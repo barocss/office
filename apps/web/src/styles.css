@@ -7504,3 +7504,142 @@ body,
     color: #a1a1aa;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+
+
+/* ── v0.9.0 Docs Inline [[WikiLink]] Chip ───────────────────────────────── */
+.doc-wikilink-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 7px;
+    margin: 0 1px;
+    border-radius: 5px;
+    background: #eef2ff;
+    border: 1px solid #c7d2fe;
+    color: #3730a3;
+    font-weight: 600;
+    font-size: 0.93em;
+    cursor: pointer;
+    text-decoration: none;
+    transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.doc-wikilink-chip:hover {
+    background: #e0e7ff;
+    border-color: #818cf8;
+}
+
+/* ── v0.9.0 Slides Split-Screen Presenter Console ───────────────────────── */
+.present-stage.is-console {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 34%);
+    gap: 24px;
+    width: 100%;
+    height: calc(100vh - 84px);
+    padding: 20px 28px 10px;
+    box-sizing: border-box;
+    align-items: center;
+}
+
+.present-main-col {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+}
+
+.present-console-side {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    height: 100%;
+    max-height: calc(100vh - 110px);
+    overflow: hidden;
+}
+
+.present-clock-card,
+.present-next-card,
+.present-notes-card {
+    background: rgba(24, 24, 27, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px;
+    padding: 12px 14px;
+    color: #f4f4f5;
+}
+
+.present-clock-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.present-card-eyebrow {
+    font-size: 11px;
+    font-weight: 600;
+    color: #a1a1aa;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 4px;
+}
+
+.present-clock-big {
+    font-size: 28px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+    color: #ffffff;
+}
+
+.present-clock-sub {
+    font-size: 15px;
+    font-weight: 600;
+    color: #e4e4e7;
+    font-variant-numeric: tabular-nums;
+}
+
+.present-next-thumb {
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    cursor: pointer;
+    margin-top: 6px;
+}
+
+.present-next-end {
+    font-size: 12.5px;
+    color: #a1a1aa;
+    padding: 18px 0 8px;
+}
+
+.present-notes-card {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.present-notes-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.present-notes-textarea {
+    flex: 1;
+    width: 100%;
+    box-sizing: border-box;
+    resize: none;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    background: rgba(9, 9, 11, 0.55);
+    color: #fafafa;
+    padding: 10px 12px;
+    line-height: 1.65;
+    font-family: inherit;
+    outline: none;
+}
+
+.present-notes-textarea:focus {
+    border-color: rgba(255, 255, 255, 0.3);
+}

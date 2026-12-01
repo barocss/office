@@ -47,14 +47,16 @@ export {
     findContiguousSuggestionSpan,
 } from "./block-ops.js";
 export type {LinkSpanInfo, SuggestionSpanInfo} from "./block-ops.js";
-export {NativeDocEditor} from "./editor.js";
+export {NativeDocEditor, matchMarkdownInputRule} from "./editor.js";
 export type {
     DocComment,
     DocEditMode,
     DocEditorStats,
+    MarkdownInputRuleMatch,
     NativeDocEditorOptions,
     ParagraphAlign,
     ParagraphStyleState,
     SlashMenuState,
     TableContextState,
+    WikiLinkMenuState,
 } from "./editor.js";

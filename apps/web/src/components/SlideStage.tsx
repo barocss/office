@@ -17,6 +17,7 @@ import {
     ChevronLeft,
     ChevronRight,
     Circle,
+    Columns2,
     Copy,
     Database,
     Diamond,
@@ -25,6 +26,7 @@ import {
     EyeOff,
     FileText,
     Group,
+    Image as ImageIcon,
     ImagePlus,
     Layers,
     LayoutGrid,
@@ -37,6 +39,7 @@ import {
     PieChart,
     Play,
     Plus,
+    Printer,
     Redo2,
     RotateCcw,
     RotateCw,
@@ -59,6 +62,7 @@ import {
     ZoomOut,
 } from "lucide-react";
 import type {NodeJSON} from "@barocss/doc-sync";
+import {renderSlideUnitSvg} from "@barocss/office-sdk";
 import {
     SLIDE_LAYOUT_TEMPLATES,
     addChart,
@@ -556,6 +560,8 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
     const [dragSlideIdx, setDragSlideIdx] = useState<number | null>(null);
     const [imageUrl, setImageUrl] = useState("");
     const [presenting, setPresenting] = useState(false);
+    const [presentConsoleMode, setPresentConsoleMode] = useState(false);
+    const [presentNotesFontSize, setPresentNotesFontSize] = useState(16);
     const [presentNotesOpen, setPresentNotesOpen] = useState(false);
     const [presentGridOpen, setPresentGridOpen] = useState(false);
     const [presentSeconds, setPresentSeconds] = useState(0);
@@ -629,10 +635,16 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
             if (presenting) {
+                const tag = (e.target as HTMLElement | null)?.tagName;
+                if (tag === "TEXTAREA" || tag === "INPUT") {
+                    if (e.key === "Escape") (e.target as HTMLElement).blur();
+                    return;
+                }
                 if (e.key === "Escape") { e.preventDefault(); setPresenting(false); }
                 else if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); setActiveSlideIdx(i => Math.min(deck.length - 1, i + 1)); }
                 else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); setActiveSlideIdx(i => Math.max(0, i - 1)); }
                 else if (e.key.toLowerCase() === "n") { e.preventDefault(); setPresentNotesOpen(o => !o); }
+                else if (e.key.toLowerCase() === "p") { e.preventDefault(); setPresentConsoleMode(o => !o); }
                 return;
             }
 
@@ -1084,11 +1096,45 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
         );
     }
 
+    const handleExportSlidePng = () => {
+        const preview = renderSlideUnitSvg(unit, {slideIndex: safeSlideIdx, showLintOverlay: false});
+        const blob = new Blob([preview.svg], {type: "image/svg+xml;charset=utf-8"});
+        const url = URL.createObjectURL(blob);
+        const img = new window.Image();
+        img.onload = () => {
+            const scale = 2;
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1280, preview.width * scale);
+            canvas.height = Math.max(720, preview.height * scale);
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+                ctx.scale(scale, scale);
+                ctx.drawImage(img, 0, 0);
+                canvas.toBlob(pngBlob => {
+                    if (!pngBlob) return;
+                    const pngUrl = URL.createObjectURL(pngBlob);
+                    const a = document.createElement("a");
+                    a.href = pngUrl;
+                    a.download = `${unit.id}-slide-${safeSlideIdx + 1}.png`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    URL.revokeObjectURL(pngUrl);
+                }, "image/png");
+            }
+            URL.revokeObjectURL(url);
+        };
+        img.onerror = () => URL.revokeObjectURL(url);
+        img.src = url;
+    };
+
     const activeFrame = primaryObj ? effectiveFrame(primaryObj) : null;
     const presentScale = Math.min(
-        (viewportSize.w - 64) / currentSlide.canvas.width,
-        (viewportSize.h - (presentNotesOpen ? 190 : 96)) / currentSlide.canvas.height,
+        (viewportSize.w - (presentConsoleMode ? Math.max(360, viewportSize.w * 0.34) + 72 : 64)) / currentSlide.canvas.width,
+        (viewportSize.h - (presentConsoleMode ? 120 : presentNotesOpen ? 190 : 96)) / currentSlide.canvas.height,
     );
+    const nextSlide = deck[safeSlideIdx + 1] ?? null;
+    const nextPreviewScale = nextSlide ? Math.min(310 / nextSlide.canvas.width, 174 / nextSlide.canvas.height) : 0.24;
     const layersOrdered = [...currentSlide.objects].reverse();
     const showInspector = look === "classic" || spaceInspectorPinned || selectedObjects.length > 0;
 
@@ -1131,6 +1177,47 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
                                     <span style={{fontWeight: 700, fontSize: 12}}>{tpl.label}</span>
                                     <span style={{fontSize: 11, color: "#64748b"}}>{tpl.desc}</span>
                                 </button>
+                            ))}
+                        </div>
+                    )}
+                    <button
+                        type="button"
+                        className={`tool-btn ${openPopover === "theme" ? "active" : ""}`}
+                        onClick={() => setOpenPopover(p => (p === "theme" ? null : "theme"))}
+                        title="1클릭 디자인 테마 적용"
+                    >
+                        <Palette size={14} /><span>테마</span>
+                    </button>
+                    {openPopover === "theme" && (
+                        <div className="ribbon-popover" style={{left: 88, width: 264}}>
+                            <div className="popover-label">슬라이드 디자인 테마</div>
+                            {SLIDE_THEMES.map(theme => (
+                                <div key={theme.id} className="theme-option-row">
+                                    <button
+                                        type="button"
+                                        className="theme-option-main"
+                                        onClick={() => handleApplyTheme(theme, false)}
+                                    >
+                                        <span
+                                            className="theme-swatch-preview"
+                                            style={{background: theme.background, borderColor: theme.cards[0].stroke}}
+                                        >
+                                            <span style={{background: theme.cards[0].stroke}} />
+                                        </span>
+                                        <div style={{textAlign: "left"}}>
+                                            <div style={{fontWeight: 700, fontSize: 12}}>{theme.name}</div>
+                                            <div style={{fontSize: 10.5, color: "#64748b"}}>{theme.desc}</div>
+                                        </div>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn-xs"
+                                        title="모든 슬라이드에 일괄 적용"
+                                        onClick={() => handleApplyTheme(theme, true)}
+                                    >
+                                        전체
+                                    </button>
+                                </div>
                             ))}
                         </div>
                     )}
@@ -1238,6 +1325,22 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
                 )}
 
                 <div className="ribbon-group" style={{marginLeft: "auto"}}>
+                    <button
+                        type="button"
+                        className="tool-btn"
+                        onClick={handleExportSlidePng}
+                        title="현재 슬라이드를 고해상도 2× PNG 이미지로 저장"
+                    >
+                        <ImageIcon size={14} /><span>PNG</span>
+                    </button>
+                    <button
+                        type="button"
+                        className="tool-btn"
+                        onClick={() => window.print()}
+                        title="슬라이드 PDF 인쇄"
+                    >
+                        <Printer size={14} />
+                    </button>
                     <button
                         type="button"
                         className="tool-btn"
@@ -1605,6 +1708,22 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
                                 title="속성 · 레이어 패널 토글"
                             >
                                 <SlidersHorizontal size={13} /><span>속성</span>
+                            </button>
+                            <button
+                                type="button"
+                                className="space-icon-btn"
+                                onClick={handleExportSlidePng}
+                                title="현재 슬라이드 2× PNG 내보내기"
+                            >
+                                <ImageIcon size={14} />
+                            </button>
+                            <button
+                                type="button"
+                                className="space-icon-btn"
+                                onClick={() => window.print()}
+                                title="슬라이드 PDF 인쇄"
+                            >
+                                <Printer size={14} />
                             </button>
                             <button
                                 type="button"
@@ -2067,46 +2186,152 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
                             style={{width: `${Math.round((currentSlide.slideNumber / Math.max(1, deck.length)) * 100)}%`}}
                         />
                     </div>
-                    <div className="present-stage">
-                        <div
-                            key={`${currentSlide.rootIndex}-${currentSlide.transition}`}
-                            className={`present-slide-box present-tr-${currentSlide.transition}`}
-                            style={{width: currentSlide.canvas.width * presentScale, height: currentSlide.canvas.height * presentScale}}
-                        >
+                    <div className={`present-stage ${presentConsoleMode ? "is-console" : ""}`}>
+                        <div className="present-main-col">
                             <div
-                                style={{
-                                    width: currentSlide.canvas.width,
-                                    height: currentSlide.canvas.height,
-                                    background: currentSlide.canvas.background,
-                                    transform: `scale(${presentScale})`,
-                                    transformOrigin: "top left",
-                                    position: "relative",
-                                    overflow: "hidden",
-                                    borderRadius: 8,
-                                    boxShadow: "0 24px 64px rgba(0, 0, 0, 0.55)",
-                                }}
+                                key={`${currentSlide.rootIndex}-${currentSlide.transition}`}
+                                className={`present-slide-box present-tr-${currentSlide.transition}`}
+                                style={{width: currentSlide.canvas.width * presentScale, height: currentSlide.canvas.height * presentScale}}
                             >
-                                {currentSlide.objects.filter(o => !o.hidden).map(obj => (
-                                    <div
-                                        key={obj.id}
-                                        style={{
-                                            position: "absolute",
-                                            left: obj.frame.x,
-                                            top: obj.frame.y,
-                                            width: obj.frame.width,
-                                            height: obj.frame.height,
-                                            zIndex: obj.frame.z,
-                                            transform: `rotate(${obj.frame.rotation}deg)`,
-                                        }}
-                                    >
-                                        {renderObjectBody(obj, currentSlide.canvas.background)}
-                                    </div>
-                                ))}
+                                <div
+                                    style={{
+                                        width: currentSlide.canvas.width,
+                                        height: currentSlide.canvas.height,
+                                        background: currentSlide.canvas.background,
+                                        transform: `scale(${presentScale})`,
+                                        transformOrigin: "top left",
+                                        position: "relative",
+                                        overflow: "hidden",
+                                        borderRadius: 8,
+                                        boxShadow: "0 24px 64px rgba(0, 0, 0, 0.55)",
+                                    }}
+                                >
+                                    {currentSlide.objects.filter(o => !o.hidden).map(obj => (
+                                        <div
+                                            key={obj.id}
+                                            style={{
+                                                position: "absolute",
+                                                left: obj.frame.x,
+                                                top: obj.frame.y,
+                                                width: obj.frame.width,
+                                                height: obj.frame.height,
+                                                zIndex: obj.frame.z,
+                                                transform: `rotate(${obj.frame.rotation}deg)`,
+                                            }}
+                                        >
+                                            {renderObjectBody(obj, currentSlide.canvas.background)}
+                                        </div>
+                                    ))}
+                                </div>
                             </div>
                         </div>
+
+                        {presentConsoleMode && (
+                            <aside className="present-console-side" aria-label="발표자 콘솔">
+                                <div className="present-clock-card">
+                                    <div>
+                                        <div className="present-card-eyebrow">경과 시간</div>
+                                        <div className="present-clock-big">
+                                            {String(Math.floor(presentSeconds / 60)).padStart(2, "0")}:
+                                            {String(presentSeconds % 60).padStart(2, "0")}
+                                        </div>
+                                    </div>
+                                    <div style={{textAlign: "right"}}>
+                                        <div className="present-card-eyebrow">현재 시각</div>
+                                        <div className="present-clock-sub">
+                                            {new Date().toLocaleTimeString("ko-KR", {hour: "2-digit", minute: "2-digit"})}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="present-next-card">
+                                    <div className="present-card-eyebrow">
+                                        다음 슬라이드 {nextSlide ? `(#${nextSlide.slideNumber} · ${nextSlide.title || "제목 없음"})` : "(마지막)"}
+                                    </div>
+                                    {nextSlide ? (
+                                        <div
+                                            className="present-next-thumb"
+                                            style={{
+                                                width: Math.round(nextSlide.canvas.width * nextPreviewScale),
+                                                height: Math.round(nextSlide.canvas.height * nextPreviewScale),
+                                            }}
+                                            onClick={() => setActiveSlideIdx(i => Math.min(deck.length - 1, i + 1))}
+                                            title="클릭하여 다음 슬라이드로 이동"
+                                        >
+                                            <div
+                                                style={{
+                                                    width: nextSlide.canvas.width,
+                                                    height: nextSlide.canvas.height,
+                                                    background: nextSlide.canvas.background,
+                                                    transform: `scale(${nextPreviewScale})`,
+                                                    transformOrigin: "top left",
+                                                    position: "relative",
+                                                    overflow: "hidden",
+                                                }}
+                                            >
+                                                {nextSlide.objects.filter(o => !o.hidden).map(obj => (
+                                                    <div
+                                                        key={obj.id}
+                                                        style={{
+                                                            position: "absolute",
+                                                            left: obj.frame.x,
+                                                            top: obj.frame.y,
+                                                            width: obj.frame.width,
+                                                            height: obj.frame.height,
+                                                            zIndex: obj.frame.z,
+                                                            transform: `rotate(${obj.frame.rotation}deg)`,
+                                                        }}
+                                                    >
+                                                        {renderObjectBody(obj, nextSlide.canvas.background)}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <div className="present-next-end">발표의 마지막 슬라이드입니다.</div>
+                                    )}
+                                </div>
+
+                                <div className="present-notes-card">
+                                    <div className="present-notes-card-head">
+                                        <span className="present-card-eyebrow">발표자 노트 ({currentSlide.slideNumber}/{deck.length})</span>
+                                        <div style={{display: "inline-flex", gap: 4}}>
+                                            <button
+                                                type="button"
+                                                className="present-hud-btn"
+                                                style={{padding: "2px 6px", fontSize: 11}}
+                                                onClick={() => setPresentNotesFontSize(s => Math.max(13, s - 2))}
+                                                title="노트 글자 작게"
+                                            >
+                                                A-
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="present-hud-btn"
+                                                style={{padding: "2px 6px", fontSize: 11}}
+                                                onClick={() => setPresentNotesFontSize(s => Math.min(26, s + 2))}
+                                                title="노트 글자 크게"
+                                            >
+                                                A+
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <textarea
+                                        className="present-notes-textarea"
+                                        style={{fontSize: presentNotesFontSize}}
+                                        value={currentSlide.notes}
+                                        onChange={e => {
+                                            updateSlideNotes(unit, currentSlide.rootIndex, e.target.value);
+                                            bump();
+                                        }}
+                                        placeholder="이 슬라이드의 발표자 노트를 입력하거나 읽으세요..."
+                                    />
+                                </div>
+                            </aside>
+                        )}
                     </div>
 
-                    {presentNotesOpen && (
+                    {presentNotesOpen && !presentConsoleMode && (
                         <div className="present-notes-drawer">
                             <div style={{flex: 1}}>
                                 <strong>발표자 노트 ({currentSlide.slideNumber}/{deck.length}):</strong>{" "}
@@ -2167,6 +2392,14 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
                             <RotateCcw size={13} />
                         </button>
                         <span className="present-hud-sep" />
+                        <button
+                            type="button"
+                            className={`present-hud-btn ${presentConsoleMode ? "active" : ""}`}
+                            onClick={() => setPresentConsoleMode(o => !o)}
+                            title="발표자 콘솔 (현재 + 다음 슬라이드 + 타이머 + 노트, 단축키 P)"
+                        >
+                            <Columns2 size={14} /> 발표자 보기
+                        </button>
                         <button type="button" className={`present-hud-btn ${presentGridOpen ? "active" : ""}`} onClick={() => setPresentGridOpen(o => !o)} title="전체 슬라이드 그리드 점프"><LayoutGrid size={14} /> 목차</button>
                         <button type="button" className={`present-hud-btn ${presentNotesOpen ? "active" : ""}`} onClick={() => setPresentNotesOpen(o => !o)} title="발표자 노트 보기 (N)"><FileText size={14} /> 노트</button>
                         <button type="button" className="present-hud-btn exit" onClick={() => setPresenting(false)} title="프레젠테이션 종료 (ESC)"><X size={14} /> 종료</button>

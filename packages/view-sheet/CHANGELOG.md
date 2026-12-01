@@ -1,5 +1,18 @@
 # @barocss/office-sheet
 
+## 0.9.0
+
+### Minor Changes
+
+- Release BaroCSS Office 0.9.0 (Docs Writing Flow + Slides Presenter Pro):
+  - **Docs Writing Flow**: Markdown instant input rules (`# `, `## `, `### `, `- `, `* `, `1. `, `[] `, `> `, `` ``` ``, `--- ` + `matchMarkdownInputRule` export), real-time `[[` wikilink autocomplete popup with instant new-page creation (`WikiLinkMenuState` & `completeWikiLink`), and clickable inline `.doc-wikilink-chip` pills inside document prose.
+  - **Slides Presenter Pro**: Split-screen Presenter Console (`발표자 보기 (P)`) featuring live scaled Next Slide preview, Elapsed Timer & Wall Clock, and live-editable Speaker Notes with `A-`/`A+` font scaling; 1-click 4-theme switcher in Classic ribbon & `SlideFacade.applyTheme()`; plus 2× high-DPI PNG slide export and Print/PDF deck export.
+
+### Patch Changes
+
+- Updated dependencies
+  - @barocss/office-core@0.9.0
+
 ## 0.8.0
 
 ### Minor Changes

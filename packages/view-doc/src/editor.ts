@@ -73,6 +73,51 @@ export interface SlashMenuState {
     y: number;
 }
 
+export interface WikiLinkMenuState {
+    open: boolean;
+    query: string;
+    blockIndex: number;
+    triggerOffset: number;
+    x: number;
+    y: number;
+}
+
+export type MarkdownInputRuleMatch =
+    | {action: "block"; blockType: "heading1" | "heading2" | "heading3" | "task" | "quote" | "code-block"; triggerLength: number}
+    | {action: "list"; listStyle: "bullet" | "numbered"; triggerLength: number}
+    | {action: "divider"; triggerLength: number};
+
+/**
+ * Pure Markdown instant input rule matcher (triggered when Space is pressed after a prefix at line start).
+ */
+export function matchMarkdownInputRule(textBeforeCaret: string): MarkdownInputRuleMatch | null {
+    switch (textBeforeCaret) {
+        case "#":
+            return {action: "block", blockType: "heading1", triggerLength: 1};
+        case "##":
+            return {action: "block", blockType: "heading2", triggerLength: 2};
+        case "###":
+            return {action: "block", blockType: "heading3", triggerLength: 3};
+        case "-":
+        case "*":
+            return {action: "list", listStyle: "bullet", triggerLength: 1};
+        case "1.":
+            return {action: "list", listStyle: "numbered", triggerLength: 2};
+        case "[]":
+            return {action: "block", blockType: "task", triggerLength: 2};
+        case "[ ]":
+            return {action: "block", blockType: "task", triggerLength: 3};
+        case ">":
+            return {action: "block", blockType: "quote", triggerLength: 1};
+        case "```":
+            return {action: "block", blockType: "code-block", triggerLength: 3};
+        case "---":
+            return {action: "divider", triggerLength: 3};
+        default:
+            return null;
+    }
+}
+
 export interface DocEditorStats {
     blocks: number;
     words: number;
@@ -104,6 +149,7 @@ export interface NativeDocEditorOptions {
     onStateChange?: (stats: DocEditorStats) => void;
     onRequestFind?: () => void;
     onSlashMenuChange?: (state: SlashMenuState | null) => void;
+    onWikiLinkMenuChange?: (state: WikiLinkMenuState | null) => void;
 }
 
 const BLOCK_TAGS: Record<string, string> = {
@@ -306,6 +352,7 @@ export class NativeDocEditor {
     private readonly onStateChange?: (stats: DocEditorStats) => void;
     private readonly onRequestFind?: () => void;
     private readonly onSlashMenuChange?: (state: SlashMenuState | null) => void;
+    private readonly onWikiLinkMenuChange?: (state: WikiLinkMenuState | null) => void;
 
     private layoutMode: DocLayoutMode;
     private editMode: DocEditMode = "editing";
@@ -340,6 +387,7 @@ export class NativeDocEditor {
     private activeFindIndex = -1;
     private comments: DocComment[] = [];
     private slashMenu: SlashMenuState | null = null;
+    private wikiLinkMenu: WikiLinkMenuState | null = null;
     private selectedFigureIndex: number | null = null;
     private footnoteCounter = 0;
     private currentPageFootnotes: Array<{number: number; content: string}> = [];
@@ -355,6 +403,7 @@ export class NativeDocEditor {
         this.onStateChange = options.onStateChange;
         this.onRequestFind = options.onRequestFind;
         this.onSlashMenuChange = options.onSlashMenuChange;
+        this.onWikiLinkMenuChange = options.onWikiLinkMenuChange;
 
         this.container.innerHTML = "";
         this.container.classList.add("doc-native-root");
@@ -560,6 +609,27 @@ export class NativeDocEditor {
         }
 
         const range = this.currentRange();
+        if (text === " " && isCollapsed(range) && !isSuggesting) {
+            const curBlock = model.children?.[this.cursor.blockIndex];
+            if (curBlock && curBlock.type === "paragraph") {
+                const before = extractNodeText(curBlock).slice(0, this.cursor.offset);
+                const rule = matchMarkdownInputRule(before);
+                if (rule) {
+                    this.unit.edit([{op: "delete", at: [this.cursor.blockIndex, 0], count: rule.triggerLength}]);
+                    this.setSelection({blockIndex: this.cursor.blockIndex, offset: 0});
+                    if (rule.action === "block") {
+                        this.setBlockType(rule.blockType);
+                    } else if (rule.action === "list") {
+                        this.toggleList(rule.listStyle);
+                    } else if (rule.action === "divider") {
+                        this.insertDivider();
+                    }
+                    this.closeSlashMenu();
+                    this.closeWikiLinkMenu();
+                    return;
+                }
+            }
+        }
         const edits: EditOp[] = [];
         let target = this.cursor;
 
@@ -602,7 +672,60 @@ export class NativeDocEditor {
             this.unit.edit(edits);
             this.setSelection(target);
             this.detectSlashTrigger();
+            this.detectWikiLinkTrigger();
         }
+    }
+
+    private detectWikiLinkTrigger(): void {
+        if (this.isNestedActive() || !isCollapsed(this.currentRange())) {
+            this.closeWikiLinkMenu();
+            return;
+        }
+        const model = this.unit.readModel();
+        const block = model.children?.[this.cursor.blockIndex];
+        if (!block) {
+            this.closeWikiLinkMenu();
+            return;
+        }
+        const beforeCaret = extractNodeText(block).slice(0, this.cursor.offset);
+        const m = /(\[\[[^[\]\n]{0,40})$/.exec(beforeCaret);
+        if (!m) {
+            this.closeWikiLinkMenu();
+            return;
+        }
+        const token = m[1];
+        const triggerOffset = this.cursor.offset - token.length;
+        const caret = this.surface.querySelector<HTMLElement>("[data-active-caret='1']");
+        const rect = caret?.getBoundingClientRect();
+        this.wikiLinkMenu = {
+            open: true,
+            query: token.slice(2),
+            blockIndex: this.cursor.blockIndex,
+            triggerOffset,
+            x: rect ? rect.left : 220,
+            y: rect ? rect.bottom + 6 : 220,
+        };
+        this.onWikiLinkMenuChange?.({...this.wikiLinkMenu});
+    }
+
+    closeWikiLinkMenu(): void {
+        if (!this.wikiLinkMenu) return;
+        this.wikiLinkMenu = null;
+        this.onWikiLinkMenuChange?.(null);
+    }
+
+    /** Replaces the typed `[[query` token with `[[pageTitle]] ` cleanly in CRDT. */
+    completeWikiLink(pageTitle: string): void {
+        if (!this.wikiLinkMenu) return;
+        const {blockIndex, triggerOffset} = this.wikiLinkMenu;
+        const count = Math.max(0, this.cursor.offset - triggerOffset);
+        this.closeWikiLinkMenu();
+        const replacement = `[[${pageTitle.trim()}]] `;
+        const edits: EditOp[] = [];
+        if (count > 0) edits.push({op: "delete", at: [blockIndex, triggerOffset], count});
+        edits.push({op: "insert", at: [blockIndex, triggerOffset], content: replacement});
+        this.unit.edit(edits);
+        this.setSelection({blockIndex, offset: triggerOffset + replacement.length});
     }
 
     private detectSlashTrigger(): void {
@@ -765,6 +888,11 @@ export class NativeDocEditor {
         if (this.slashMenu && e.key === "Escape") {
             e.preventDefault();
             this.closeSlashMenu();
+            return;
+        }
+        if (this.wikiLinkMenu && e.key === "Escape") {
+            e.preventDefault();
+            this.closeWikiLinkMenu();
             return;
         }
         const mod = e.metaKey || e.ctrlKey;
@@ -2363,6 +2491,7 @@ export class NativeDocEditor {
             const runEnd = offset + run.text.length;
             const cuts = new Set<number>([runStart, runEnd]);
             const bindingSpans: Array<{start: number; end: number; ref: string; display: string}> = [];
+            const wikiSpans: Array<{start: number; end: number; target: string}> = [];
             if (run.text.includes("{{")) {
                 const re = /\{\{([a-zA-Z0-9._-]+)!([A-Za-z]{1,3}\d{1,5})(?::([a-zA-Z]+))?(?:\s*=>\s*([^}]*))?\}\}/g;
                 for (const m of run.text.matchAll(re)) {
@@ -2371,6 +2500,18 @@ export class NativeDocEditor {
                     const ref = `${m[1]}!${m[2].toUpperCase()}`;
                     const display = m[4]?.trim() || ref;
                     bindingSpans.push({start: s, end: ePos, ref, display});
+                    cuts.add(s);
+                    cuts.add(ePos);
+                }
+            }
+            if (run.text.includes("[[")) {
+                const wre = /\[\[([^[\]\n]+?)\]\]/g;
+                for (const m of run.text.matchAll(wre)) {
+                    const s = runStart + (m.index ?? 0);
+                    const ePos = s + m[0].length;
+                    const target = m[1].trim();
+                    if (!target) continue;
+                    wikiSpans.push({start: s, end: ePos, target});
                     cuts.add(s);
                     cuts.add(ePos);
                 }
@@ -2414,6 +2555,22 @@ export class NativeDocEditor {
                         chip.classList.add("doc-selected");
                     }
                     el.appendChild(chip);
+                    continue;
+                }
+                const wikiHit = wikiSpans.find(w => w.start === pos && w.end === nextPos);
+                if (wikiHit && !caretInsideBinding) {
+                    const wchip = document.createElement("span");
+                    wchip.className = "doc-wikilink-chip";
+                    wchip.dataset.nodePath = encoded;
+                    wchip.dataset.runStart = String(pos);
+                    wchip.dataset.runEnd = String(nextPos);
+                    wchip.dataset.wikilinkTarget = wikiHit.target;
+                    wchip.title = `위키 페이지 열기: ${wikiHit.target}`;
+                    wchip.textContent = wikiHit.target;
+                    if (selStart >= 0 && pos >= selStart && nextPos <= selEnd) {
+                        wchip.classList.add("doc-selected");
+                    }
+                    el.appendChild(wchip);
                     continue;
                 }
                 const linkUrl = typeof run.marks.link === "string" && run.marks.link ? run.marks.link : null;

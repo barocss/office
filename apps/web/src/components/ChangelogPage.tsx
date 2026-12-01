@@ -10,6 +10,17 @@ interface ChangelogPageProps {
 
 const RELEASES = [
     {
+        version: "0.9.0",
+        date: "2026-12-01",
+        title: "Docs Writing Flow (마크다운 즉시 변환·[[ 위키링크 자동완성·인라인 칩) & Slides Presenter Pro (발표자 콘솔·테마·PNG/PDF)",
+        items: [
+            "Docs 마크다운 즉시 입력 규칙(Input Rules): 줄 맨 앞에서 # / ## / ### / - / 1. / [] / > / ``` / --- 입력 후 스페이스바로 즉시 블록 자동 변환",
+            "Docs 실시간 [[ 위키링크 자동완성 & 인라인 칩: 본문에 [[를 입력하면 위키 페이지 검색 팝업(↑↓·Enter·새 페이지 즉시 생성)이 열리고, 완료된 [[페이지]]는 클릭 가능한 위키 링크 칩으로 렌더링",
+            "Slides 발표자 콘솔(Presenter View): 발표 모드에서 '발표자 보기(P)'로 현재 슬라이드 + 다음 슬라이드 실시간 미리보기 + 경과 타이머·시각 + 글자 크기(A-/A+) 조절 가능한 발표자 노트 분할 화면 제공",
+            "Slides 1클릭 디자인 테마 & 내보내기 확장: Classic 리본에도 4종 디자인 테마 피커 및 SlideFacade.applyTheme() 추가, 고해상도 2× PNG 슬라이드 저장 및 PDF 인쇄 버튼 지원",
+        ],
+    },
+    {
         version: "0.8.0",
         date: "2026-12-01",
         title: "Boards Pro v2 (마키 다중 선택·프레임·펜·연결선 라벨·PNG) & Sheets Excel-Grade v2 (테두리·줄바꿈·열 필터·우클릭·바꾸기)",
