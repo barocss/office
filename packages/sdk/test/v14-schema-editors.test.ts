@@ -5,7 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {DocUnit, Workspace} from "@barocss/office-core";
 import {LEGACY_FORM_SPEC_PREFIX} from "@barocss/office-schemas";
-import {createOffice, isFieldVisible, resolveSheetChartData} from "../dist/index.js";
+import {createOffice, exportWorkspaceSnapshot, importWorkspaceSnapshot, isFieldVisible, resolveSheetChartData} from "../dist/index.js";
 import {loadWorkspaceFromFile, saveWorkspaceToFile} from "../dist/mcp-stdio.js";
 
 test("v1.4.0: Native CRDT Form schema (conditional logic, regex, rating distribution, CSV), Live Slide Charts, Doc embeds/columns & Sheet AI provenance", () => {
@@ -192,6 +192,14 @@ test("v1.4.0: Native CRDT Form schema (conditional logic, regex, rating distribu
         const reloadedWs = loadWorkspaceFromFile(v2Path);
         assert.equal(reloadedWs.getUnitMeta("form-csat")?.kind, "form");
         assert.equal(createOffice(reloadedWs).form("form-csat").getSpec().fields.length, 3);
+
+        // Isomorphic exportWorkspaceSnapshot / importWorkspaceSnapshot (Browser <-> CLI round-trip)
+        const exported = exportWorkspaceSnapshot(ws);
+        const targetWs = new Workspace({actor: "browser-restore"});
+        const imported = importWorkspaceSnapshot(targetWs, exported, {replace: true});
+        assert.equal(imported.importedUnits, exported.units.length);
+        assert.equal(createOffice(targetWs).form("form-csat").getSpec().title, "Customer CSAT");
+        assert.equal(createOffice(targetWs).sheet("sheet-q4").evaluateCell("A2"), "Docs");
     } finally {
         rmSync(dir, {recursive: true, force: true});
     }

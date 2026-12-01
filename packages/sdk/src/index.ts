@@ -67,5 +67,7 @@ export type {
     McpToolCategory,
     McpToolDefinition,
 } from "./mcp-discovery.js";
+export {exportWorkspaceSnapshot, importWorkspaceSnapshot} from "./snapshot.js";
+export type {ImportWorkspaceSnapshotResult, WorkspaceCheckpoint} from "./snapshot.js";
 export {OfficeWorktree, WorktreeConflictError, createOfficeWorktree} from "./worktree.js";
 export type {WorktreeConflict, WorktreeDiffReport, WorktreeMergeOptions, WorktreeUnitDiff} from "./worktree.js";

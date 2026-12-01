@@ -1,0 +1,70 @@
+import {expect, test} from "@playwright/test";
+
+test("Public site, KO/EN switcher, and interactive Multi-Agent Docs Sandbox work with zero runtime errors", async ({page}) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", err => pageErrors.push(err.message));
+
+    await page.goto("/");
+    await expect(page.locator("body")).toContainText("BaroCSS Office");
+
+    // Multi-Agent Docs page + interactive 409 Conflict sandbox
+    await page.goto("/docs/ai/multi-agent");
+    await expect(page.locator("h1")).toContainText("멀티 에이전트 동시 편집");
+    await page.getByRole("button", {name: /finance-agent: claim/}).click();
+    await page.getByRole("button", {name: /rogue-bot: claim/}).click();
+    await expect(page.locator("body")).toContainText("409");
+
+    // Changelog & Packages page
+    await page.goto("/changelog");
+    await expect(page.locator("body")).toContainText("1.4.0");
+
+    expect(pageErrors).toEqual([]);
+});
+
+test("All 5 Editors (Docs, Sheets, Slides, Boards, Forms) + Form Submit + Read-Only Share render cleanly", async ({page}) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", err => pageErrors.push(err.message));
+
+    // 1. Docs
+    await page.goto("/doc/doc-q4-plan");
+    await expect(page.locator(".doc-page-sheet, .doc-editor-host, [data-block-index]").first()).toBeVisible();
+
+    // 2. Sheets (Canvas 2D grid + formula bar)
+    await page.goto("/sheet/sheet-q4-rev");
+    const canvas = page.locator("canvas").first();
+    await expect(canvas).toBeVisible();
+    const box = await canvas.boundingBox();
+    expect((box?.width ?? 0) > 200 && (box?.height ?? 0) > 150).toBeTruthy();
+
+    // 3. Slides
+    await page.goto("/slide/slide-exec");
+    await expect(page.locator(".slide-notes-bar, .slide-stage-body").first()).toBeVisible();
+
+    // 4. Boards
+    await page.goto("/board/board-strategy");
+    await expect(page.locator(".board-stage").first()).toBeVisible();
+
+    // 5. Forms Pro: switch to Live Preview, fill & submit response -> saved banner appears
+    await page.goto("/form/form-q4-feedback");
+    await page.getByRole("tab", {name: /미리보기|Live Preview/}).click();
+    const firstInput = page.locator("form.form-live-form input[type='text']").first();
+    if (await firstInput.isVisible()) {
+        await firstInput.fill("Playwright E2E Tester");
+    }
+    const selectEl = page.locator("form.form-live-form select").first();
+    if (await selectEl.isVisible()) {
+        await selectEl.selectOption({index: 1});
+    }
+    const star5 = page.locator("form.form-live-form .form-star-btn").last();
+    if (await star5.isVisible()) {
+        await star5.click();
+    }
+    await page.locator("form.form-live-form button[type='submit']").click();
+    await expect(page.locator(".form-submit-banner")).toBeVisible();
+
+    // 6. Read-only share mode (?access=view)
+    await page.goto("/doc/doc-q4-plan?access=view");
+    await expect(page.locator("body")).toContainText("읽기 전용 공유 모드");
+
+    expect(pageErrors).toEqual([]);
+});

@@ -2239,6 +2239,45 @@ export function App() {
                 </div>
             )}
 
+            {typeof window !== "undefined" && new URLSearchParams(window.location.search).get("access") === "view" && (
+                <div
+                    className="no-print"
+                    style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        padding: "6px 16px",
+                        background: "#fafafa",
+                        borderBottom: "1px solid #e4e4e7",
+                        fontSize: 12,
+                        color: "#3f3f46",
+                    }}
+                >
+                    <span>
+                        🔒 읽기 전용 공유 모드 (<code>?access=view</code>) — 보기·복사만 가능합니다.
+                    </span>
+                    <button
+                        type="button"
+                        className="btn-xs"
+                        onClick={() => {
+                            const next = new URL(window.location.href);
+                            next.searchParams.delete("access");
+                            window.history.replaceState({}, "", next.toString());
+                            bump();
+                        }}
+                    >
+                        편집 모드로 전환
+                    </button>
+                </div>
+            )}
+
+            <div
+                style={
+                    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("access") === "view"
+                        ? {flex: 1, minHeight: 0, display: "flex", flexDirection: "column", pointerEvents: "none", userSelect: "text"}
+                        : {flex: 1, minHeight: 0, display: "flex", flexDirection: "column"}
+                }
+            >
             <Suspense fallback={<div className="stage-loading">에디터 모듈을 불러오는 중...</div>}>
             {route.kind === "form" && activeUnit instanceof DocUnit ? (
                 <FormStage
@@ -2297,6 +2336,7 @@ export function App() {
                 />
             ) : null}
             </Suspense>
+            </div>
 
             {/* Universal ⌘K Command Palette */}
             {cmdkOpen && (
@@ -2425,6 +2465,7 @@ export function App() {
             {filesOpen && (
                 <Suspense fallback={null}>
                     <WorkspaceFilesModal
+                        workspace={runtime.ownerWs}
                         units={runtime.ownerWs.listUnits()}
                         activeUnitId={route.unitId}
                         classifyUnit={classifyUnitKind}
@@ -2434,6 +2475,10 @@ export function App() {
                         onRenameUnit={handleRenameWorkspaceFile}
                         onDuplicateUnit={handleDuplicateWorkspaceFile}
                         onDeleteUnit={handleDeleteWorkspaceFile}
+                        onWorkspaceRestored={msg => {
+                            bump();
+                            setNotice(msg);
+                        }}
                         onClose={() => setFilesOpen(false)}
                     />
                 </Suspense>

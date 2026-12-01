@@ -282,3 +282,83 @@ test("startOfficeServer serves static SPA files and index.html fallback when sta
         fs.rmSync(staticDir, {recursive: true, force: true});
     }
 });
+
+test("startOfficeServer enforces Bearer API key, viewer read-only access, and scoped agent MCP toolsets", async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "doc-office-auth-"));
+    const srv = await startOfficeServer({
+        port: 0,
+        dataDir,
+        apiKey: "admin-secret",
+        agentTokens: [
+            {token: "viewer-tok", actor: "auditor", role: "viewer", toolset: "compact"},
+            {token: "finance-tok", actor: "finance-agent", role: "editor", toolset: "sheets,collab"},
+        ],
+    });
+    try {
+        // /api/health remains open and reports authEnabled: true
+        const healthRes = await fetch(`${srv.url}/api/health`);
+        assert.equal(healthRes.status, 200);
+        assert.equal(((await healthRes.json()) as {authEnabled: boolean}).authEnabled, true);
+
+        // Missing token -> 401
+        const unauthRes = await fetch(`${srv.url}/api/collab/state`);
+        assert.equal(unauthRes.status, 401);
+
+        // Viewer token -> GET allowed (200), POST collab blocked (403)
+        const viewerGet = await fetch(`${srv.url}/api/collab/state`, {
+            headers: {authorization: "Bearer viewer-tok"},
+        });
+        assert.equal(viewerGet.status, 200);
+
+        const viewerPost = await fetch(`${srv.url}/api/collab/leases/claim`, {
+            method: "POST",
+            headers: {"content-type": "application/json", authorization: "Bearer viewer-tok"},
+            body: JSON.stringify({unitId: "sheet-1", actor: "auditor", scope: "range:A1:A1"}),
+        });
+        assert.equal(viewerPost.status, 403);
+
+        // Viewer token -> MCP read-only allowed, MCP mutating tool blocked (403)
+        const viewerMcpList = await fetch(`${srv.url}/api/mcp`, {
+            method: "POST",
+            headers: {"content-type": "application/json", authorization: "Bearer viewer-tok"},
+            body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "tools/list"}),
+        });
+        assert.equal(viewerMcpList.status, 200);
+        const viewerTools = ((await viewerMcpList.json()) as {result: {tools: Array<{name: string}>}}).result.tools;
+        assert.equal(viewerTools.length, 5, "Viewer token pinned to compact toolset");
+
+        const viewerMcpMutate = await fetch(`${srv.url}/api/mcp`, {
+            method: "POST",
+            headers: {"content-type": "application/json", authorization: "Bearer viewer-tok"},
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 2,
+                method: "tools/call",
+                params: {name: "sheet_set_range", arguments: {unitId: "sheet-1", cells: {A1: 1}}},
+            }),
+        });
+        assert.equal(viewerMcpMutate.status, 403);
+
+        // Scoped finance editor token -> MCP tools/list scoped to sheets + collab + meta
+        const finList = await fetch(`${srv.url}/api/mcp`, {
+            method: "POST",
+            headers: {"content-type": "application/json", "x-api-key": "finance-tok"},
+            body: JSON.stringify({jsonrpc: "2.0", id: 3, method: "tools/list"}),
+        });
+        assert.equal(finList.status, 200);
+        const finNames = ((await finList.json()) as {result: {tools: Array<{name: string}>}}).result.tools.map(t => t.name);
+        assert.ok(finNames.includes("sheet_set_range"));
+        assert.ok(!finNames.includes("board_add_sticky"));
+
+        // Admin API key -> full POST access
+        const adminClaim = await fetch(`${srv.url}/api/collab/leases/claim`, {
+            method: "POST",
+            headers: {"content-type": "application/json", authorization: "Bearer admin-secret"},
+            body: JSON.stringify({unitId: "sheet-1", actor: "admin", scope: "range:A1:A5"}),
+        });
+        assert.equal(adminClaim.status, 200);
+    } finally {
+        await srv.close();
+        fs.rmSync(dataDir, {recursive: true, force: true});
+    }
+});

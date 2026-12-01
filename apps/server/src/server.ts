@@ -6,6 +6,8 @@ import type {StructuralSheetOp} from "@barocss/doc-sync";
 import type {Ack, Change, Presence, ServerEvent} from "@barocss/doc-sync/sync";
 import {OfficeMcpBridge} from "./mcp.ts";
 import type {JsonRpcRequest} from "./mcp.ts";
+import {ServerAuthGuard} from "./auth.ts";
+import type {ScopedAgentToken} from "./auth.ts";
 import {DurableCollabStore} from "./collab-store.ts";
 import {DurableSheetStore} from "./sheet-store.ts";
 import {DurableHubStore} from "./store.ts";
@@ -15,6 +17,10 @@ export interface OfficeServerOptions {
     staticDir?: string | null;
     host?: string;
     port?: number;
+    /** Optional Bearer/x-api-key admin secret (also reads `OFFICE_API_KEY` env var). */
+    apiKey?: string | null;
+    /** Optional per-agent scoped tokens (also reads `OFFICE_AGENT_TOKENS` env var). */
+    agentTokens?: ScopedAgentToken[];
 }
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -44,7 +50,7 @@ function setCors(res: ServerResponse): void {
     res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
     res.setHeader(
         "access-control-allow-headers",
-        "content-type, x-doc-sync-protocol, x-doc-sync-epoch, x-doc-sync-schema",
+        "content-type, authorization, x-api-key, x-mcp-toolset, x-doc-sync-protocol, x-doc-sync-epoch, x-doc-sync-schema",
     );
 }
 
@@ -79,6 +85,7 @@ export async function startOfficeServer(
     const store = new DurableHubStore(options.dataDir ?? null);
     const sheets = new DurableSheetStore(options.dataDir ?? null);
     const collab = new DurableCollabStore(options.dataDir ?? null);
+    const auth = new ServerAuthGuard({apiKey: options.apiKey, agentTokens: options.agentTokens});
     const mcp = new OfficeMcpBridge(store, sheets);
     const activeStreams = new Set<ServerResponse>();
     const collabStreams = new Set<ServerResponse>();
@@ -133,10 +140,27 @@ export async function startOfficeServer(
         if (req.method === "GET" && url.pathname === "/api/health") {
             sendJson(res, 200, {
                 ok: true,
+                authEnabled: auth.enabled,
                 docs: store.listDocIds(),
                 sheets: sheets.listSheetIds(),
                 mcp: "/api/mcp",
             });
+            return;
+        }
+
+        // Enforce Bearer / x-api-key / ?token auth on all /api/* endpoints when configured
+        const principal = url.pathname.startsWith("/api/") ? auth.authenticate(req, url) : {actor: "public", role: "viewer" as const};
+        if (url.pathname.startsWith("/api/") && !principal) {
+            sendJson(res, 401, {error: "Unauthorized: valid Bearer token or x-api-key required"});
+            return;
+        }
+        if (
+            url.pathname.startsWith("/api/") &&
+            url.pathname !== "/api/mcp" &&
+            req.method !== "GET" &&
+            principal?.role === "viewer"
+        ) {
+            sendJson(res, 403, {error: "Forbidden: viewer token has read-only access"});
             return;
         }
 
@@ -365,7 +389,16 @@ export async function startOfficeServer(
         if (req.method === "POST" && url.pathname === "/api/mcp") {
             try {
                 const rpc = await readJsonBody<JsonRpcRequest>(req);
+                if (principal?.role === "viewer" && !auth.isReadOnlyMcpCall(rpc.method, rpc.params)) {
+                    sendJson(res, 403, {
+                        jsonrpc: "2.0",
+                        id: rpc.id ?? null,
+                        error: {code: -32003, message: "Forbidden: viewer token cannot execute mutating MCP tools"},
+                    });
+                    return;
+                }
                 const toolset =
+                    principal?.toolset ??
                     url.searchParams.get("toolset") ??
                     (typeof req.headers["x-mcp-toolset"] === "string" ? req.headers["x-mcp-toolset"] : undefined) ??
                     process.env.OFFICE_MCP_TOOLSET ??
