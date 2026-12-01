@@ -24,6 +24,38 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "1.3.1",
+        date: "2026-12-01",
+        titleKo: "Progressive Disclosure MCP (5-Tool Compact) · /api/collab SSE · Sheets 잠금 오버레이",
+        titleEn: "Progressive Disclosure MCP (5-Tool Compact) · /api/collab SSE · Live Sheets Lease Overlays",
+        changes: [
+            {
+                tag: "MCP",
+                group: "mcp",
+                ko: "`office_discover_tools`(한/영 키워드·카테고리·플러그인 검색) + `office_invoke` 추가. 기본 `--toolset compact` 모드에서 `tools/list`를 **43개 → 5개 핵심 도구**로 축소해 초기 프롬프트 토큰을 ~88% 절감.",
+                en: "Added `office_discover_tools` (EN/KO keyword, category & plugin search) and `office_invoke`. Default `--toolset compact` shrinks `tools/list` from **43 → 5 core tools** (~88% fewer prompt tokens).",
+            },
+            {
+                tag: "MCP",
+                group: "mcp",
+                ko: "`--toolset compact | full | sheets,collab` 프로파일을 Stdio CLI, `setup` 생성기, 그리고 HTTP `/api/mcp?toolset=...`에 통합 지원해 멀티 에이전트 역할별 도메인 슬라이싱 지원.",
+                en: "Unified `--toolset compact | full | sheets,collab` across Stdio CLI, `setup` config generator, and HTTP `/api/mcp?toolset=...` for role-scoped multi-agent workers.",
+            },
+            {
+                tag: "Infra",
+                group: "infra",
+                ko: "멀티 프로세스 영속 협업 엔드포인트(`/api/collab/stream` SSE, `/api/collab/leases/claim` `409 Conflict`, `/api/collab/comments`)와 `collab-state.json` 저장소 추가.",
+                en: "Added durable multi-process `/api/collab/*` endpoints (`/api/collab/stream` SSE, `/api/collab/leases/claim` with `409 Conflict`, `/api/collab/comments`) persisted to `collab-state.json`.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "Sheets Canvas 2D 위에 활성 에이전트 영역 잠금(`range:B2:B5`)을 점선 프레임과 배지로 실시간 렌더링하고, `/docs/ai/multi-agent`에 인터랙티브 멀티 에이전트 샌드박스 위젯 추가.",
+                en: "Rendered live agent region leases (`range:B2:B5`) directly onto the Sheets Canvas 2D grid and embedded an interactive Multi-Agent Sandbox widget on `/docs/ai/multi-agent`.",
+            },
+        ],
+    },
+    {
         version: "1.3.0",
         date: "2026-12-01",
         titleKo: "멀티 에이전트 동시 편집 — 영역 잠금(Leases) · @핸드오프 · 에이전트별 롤백",

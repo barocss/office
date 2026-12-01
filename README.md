@@ -1,6 +1,6 @@
 # BaroCSS Office (`barocss/office`)
 
-**Open-Source Collaborative Office Suite & Multi-Agent AI Harness** — edit **Docs & Wiki**, **Sheets & Bases**, **Slides**, **Boards**, and **Forms** in the browser or directly from **Claude Code, OpenAI Codex, and Cursor** over standard MCP (`v1.3.0`).
+**Open-Source Collaborative Office Suite & Multi-Agent AI Harness** — edit **Docs & Wiki**, **Sheets & Bases**, **Slides**, **Boards**, and **Forms** in the browser or directly from **Claude Code, OpenAI Codex, and Cursor** over standard MCP (`v1.3.1`).
 
 - **Live Demo & Docs:** [https://barocss.github.io/office/](https://barocss.github.io/office/)
 - **Interactive SDK Playground:** [https://barocss.github.io/office/playground](https://barocss.github.io/office/playground)
@@ -103,7 +103,7 @@ if (report.lint.ok) draft.merge();
 
 ---
 
-## Published npm Packages (`v1.3.0`)
+## Published npm Packages (`v1.3.1`)
 
 | Package | Role |
 | --- | --- |

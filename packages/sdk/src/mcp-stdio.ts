@@ -709,7 +709,7 @@ export class OfficeStdioMcpHandler {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.3.0"},
+                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.3.1"},
                     capabilities: {tools: {}, resources: {}, prompts: {}},
                 },
             };

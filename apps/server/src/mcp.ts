@@ -505,7 +505,7 @@ export class OfficeMcpBridge {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "doc-office-mcp", version: "1.3.0"},
+                    serverInfo: {name: "doc-office-mcp", version: "1.3.1"},
                     capabilities: {tools: {}},
                 },
             };
