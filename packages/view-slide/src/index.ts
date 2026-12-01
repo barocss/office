@@ -54,4 +54,4 @@ export type {
     SnapResult,
     SpacingGuide,
 } from "./model.js";
-export {slidesToPptxBytes} from "./pptx.js";
+export {pptxBytesToSlideNodes, slidesToPptxBytes} from "./pptx.js";

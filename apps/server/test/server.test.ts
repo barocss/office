@@ -117,6 +117,26 @@ test("HTTP/SSE office server syncs two peers, serves MCP JSON-RPC, and persists 
         });
         assert.equal(postSheet.status, 200);
 
+        // Verify cross-device real-time Presence endpoint (/api/presence/:unitId)
+        const presPost = await fetch(`${srv1.url}/api/presence/doc-live`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({peerId: "peer-alice", name: "Alice", color: "#2563eb", cursor: {x: 120, y: 80}}),
+        });
+        assert.equal(presPost.status, 200);
+        const presGet = (await (await fetch(`${srv1.url}/api/presence/doc-live`)).json()) as {
+            peers: Array<{peerId: string; name: string}>;
+        };
+        assert.equal(presGet.peers.length, 1);
+        assert.equal(presGet.peers[0].name, "Alice");
+        await fetch(`${srv1.url}/api/presence/doc-live`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({peerId: "peer-alice", leave: true}),
+        });
+        const presAfterLeave = (await (await fetch(`${srv1.url}/api/presence/doc-live`)).json()) as {peers: unknown[]};
+        assert.equal(presAfterLeave.peers.length, 0);
+
         alice.clearHistory();
         bob.clearHistory();
         alice.dispose();

@@ -30,6 +30,7 @@ import {
     createShapeNode,
     createTextBoxNode,
     extractSlideDeck,
+    pptxBytesToSlideNodes,
     slidesToPptxBytes,
     syncSlideConnectors,
     updateObjectFrame,
@@ -684,6 +685,21 @@ export class SlideFacade {
 
     exportPptxBytes(): Uint8Array {
         return slidesToPptxBytes(this.listSlides());
+    }
+
+    async importPptxBytes(bytes: Uint8Array, options: {replace?: boolean} = {}): Promise<number> {
+        const imported = await pptxBytesToSlideNodes(bytes);
+        if (imported.length === 0) return 0;
+        const rootChildren = this.unit.readModel().children ?? [];
+        if (options.replace && rootChildren.length > 0) {
+            this.unit.edit([
+                {op: "delete", at: [0], count: rootChildren.length},
+                {op: "insert", at: [0], content: imported},
+            ]);
+        } else {
+            this.unit.edit([{op: "insert", at: [rootChildren.length], content: imported}]);
+        }
+        return imported.length;
     }
 
     lint(): UnitLintReport {

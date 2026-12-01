@@ -12,16 +12,19 @@ export interface PeerPresence {
 
 const PEER_COLORS = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2"];
 const PEER_NAMES = ["민수", "지연", "현우", "서연", "준호", "유진"];
+const CUSTOM_NAME_KEY = "barocss-office-peer-name";
 
 function createLocalIdentity(): {peerId: string; name: string; color: string} {
     const key = "barocss-office-peer-id";
     let peerId = "";
+    let customName = "";
     try {
         peerId = window.sessionStorage.getItem(key) ?? "";
         if (!peerId) {
             peerId = `peer_${Math.random().toString(36).slice(2, 8)}`;
             window.sessionStorage.setItem(key, peerId);
         }
+        customName = window.localStorage.getItem(CUSTOM_NAME_KEY)?.trim() ?? "";
     } catch {
         peerId = `peer_${Math.random().toString(36).slice(2, 8)}`;
     }
@@ -29,21 +32,40 @@ function createLocalIdentity(): {peerId: string; name: string; color: string} {
     for (let i = 0; i < peerId.length; i++) hash = (hash * 31 + peerId.charCodeAt(i)) >>> 0;
     return {
         peerId,
-        name: PEER_NAMES[hash % PEER_NAMES.length],
+        name: customName || PEER_NAMES[hash % PEER_NAMES.length],
         color: PEER_COLORS[hash % PEER_COLORS.length],
     };
 }
 
 /**
- * Zero-config real-time collaborator presence across browser tabs on the same origin
- * using BroadcastChannel (automatically cleans up disconnected/stale tabs).
+ * Dual-transport real-time collaborator presence:
+ * 1. Instant zero-config BroadcastChannel across same-origin tabs
+ * 2. Live HTTP/SSE `/api/presence/:unitId` bridge across browsers & devices when connected to sync server
  */
-export function useUnitPresence(unitId: string) {
-    const identity = useMemo(() => createLocalIdentity(), []);
+export function useUnitPresence(unitId: string, serverConnected = false) {
+    const baseIdentity = useMemo(() => createLocalIdentity(), []);
+    const [displayName, setDisplayNameState] = useState(baseIdentity.name);
+    const identity = useMemo(
+        () => ({...baseIdentity, name: displayName}),
+        [baseIdentity, displayName],
+    );
+
     const [peersMap, setPeersMap] = useState<Record<string, PeerPresence>>({});
     const channelRef = useRef<BroadcastChannel | null>(null);
     const lastStateRef = useRef<Partial<PeerPresence>>({});
     const lastSentAtRef = useRef(0);
+    const lastServerPostRef = useRef(0);
+
+    const setDisplayName = useCallback((next: string) => {
+        const clean = next.trim().slice(0, 24);
+        if (!clean) return;
+        setDisplayNameState(clean);
+        try {
+            window.localStorage.setItem(CUSTOM_NAME_KEY, clean);
+        } catch {
+            // Ignore storage errors
+        }
+    }, []);
 
     const postPresence = useCallback(
         (patch: Partial<PeerPresence>, force = false) => {
@@ -65,10 +87,19 @@ export function useUnitPresence(unitId: string) {
             } catch {
                 // Ignore closed channel
             }
+            if (serverConnected && (force || now - lastServerPostRef.current >= 140)) {
+                lastServerPostRef.current = now;
+                void fetch(`/api/presence/${encodeURIComponent(unitId)}`, {
+                    method: "POST",
+                    headers: {"content-type": "application/json"},
+                    body: JSON.stringify(payload),
+                }).catch(() => {});
+            }
         },
-        [identity, unitId],
+        [identity, unitId, serverConnected],
     );
 
+    // Local same-origin BroadcastChannel
     useEffect(() => {
         if (typeof BroadcastChannel === "undefined") return;
         const ch = new BroadcastChannel("barocss-office-presence-v1");
@@ -115,6 +146,12 @@ export function useUnitPresence(unitId: string) {
             } catch {
                 // Ignore
             }
+            if (serverConnected && typeof navigator.sendBeacon === "function") {
+                navigator.sendBeacon(
+                    `/api/presence/${encodeURIComponent(unitId)}`,
+                    new Blob([JSON.stringify({peerId: identity.peerId, leave: true})], {type: "application/json"}),
+                );
+            }
         };
         window.addEventListener("beforeunload", onUnload);
 
@@ -130,7 +167,38 @@ export function useUnitPresence(unitId: string) {
             ch.close();
             channelRef.current = null;
         };
-    }, [identity.peerId, postPresence]);
+    }, [identity.peerId, unitId, serverConnected, postPresence]);
+
+    // Cross-device SSE presence stream when connected to sync server
+    useEffect(() => {
+        if (!serverConnected || typeof EventSource === "undefined") return;
+        const es = new EventSource(`/api/presence/${encodeURIComponent(unitId)}/stream`);
+        es.onmessage = ev => {
+            try {
+                const msg = JSON.parse(ev.data) as {type?: string; peers?: PeerPresence[]};
+                if (msg.type === "peers" && Array.isArray(msg.peers)) {
+                    setPeersMap(prev => {
+                        const next = {...prev};
+                        for (const p of msg.peers!) {
+                            if (p.peerId === identity.peerId) continue;
+                            next[p.peerId] = {...p, lastSeen: Date.now()};
+                        }
+                        return next;
+                    });
+                }
+            } catch {
+                // Ignore parse errors
+            }
+        };
+        return () => {
+            es.close();
+            void fetch(`/api/presence/${encodeURIComponent(unitId)}`, {
+                method: "POST",
+                headers: {"content-type": "application/json"},
+                body: JSON.stringify({peerId: identity.peerId, leave: true}),
+            }).catch(() => {});
+        };
+    }, [unitId, serverConnected, identity.peerId]);
 
     const broadcastCursor = useCallback(
         (x: number, y: number) => {
@@ -157,6 +225,7 @@ export function useUnitPresence(unitId: string) {
         self: identity,
         peers,
         allPeers,
+        setDisplayName,
         broadcastCursor,
         broadcastCell,
     };

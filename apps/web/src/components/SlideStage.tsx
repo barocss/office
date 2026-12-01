@@ -83,6 +83,7 @@ import {
     extractSlideDeck,
     groupSlideObjects,
     pasteSlideObjectNodes,
+    pptxBytesToSlideNodes,
     reorderSlide,
     sendToBack,
     slidesToPptxBytes,
@@ -575,6 +576,22 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
     const dragRef = useRef<DragState | null>(null);
     const canvasElRef = useRef<HTMLDivElement | null>(null);
     const imageInputRef = useRef<HTMLInputElement | null>(null);
+    const pptxInputRef = useRef<HTMLInputElement | null>(null);
+
+    const handlePptxImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        void file.arrayBuffer().then(async buf => {
+            const imported = await pptxBytesToSlideNodes(new Uint8Array(buf));
+            if (imported.length === 0) return;
+            const rootLen = unit.readModel().children?.length ?? 0;
+            unit.edit([{op: "insert", at: [rootLen], content: imported}]);
+            setActiveSlideIdx(deck.length);
+            setSelectedIds([]);
+            bump();
+        });
+        e.target.value = "";
+    };
 
     const bump = () => setTick(t => t + 1);
 
@@ -1328,6 +1345,14 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
                     <button
                         type="button"
                         className="tool-btn"
+                        onClick={() => pptxInputRef.current?.click()}
+                        title="PowerPoint (.pptx) 파일 가져오기"
+                    >
+                        <Upload size={14} /><span>PPTX 열기</span>
+                    </button>
+                    <button
+                        type="button"
+                        className="tool-btn"
                         onClick={handleExportSlidePng}
                         title="현재 슬라이드를 고해상도 2× PNG 이미지로 저장"
                     >
@@ -1712,6 +1737,14 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
                             <button
                                 type="button"
                                 className="space-icon-btn"
+                                onClick={() => pptxInputRef.current?.click()}
+                                title="PowerPoint (.pptx) 파일 가져오기"
+                            >
+                                <Upload size={14} />
+                            </button>
+                            <button
+                                type="button"
+                                className="space-icon-btn"
                                 onClick={handleExportSlidePng}
                                 title="현재 슬라이드 2× PNG 내보내기"
                             >
@@ -1744,6 +1777,7 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
                         </div>
                     )}
 
+                    <input ref={pptxInputRef} type="file" accept=".pptx" style={{display: "none"}} onChange={handlePptxImportFile} />
                     {/* Speaker Notes Strip */}
                     <div className="slide-notes-bar">
                         <span className="slide-notes-label">발표자 노트</span>

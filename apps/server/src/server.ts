@@ -65,6 +65,38 @@ export async function startOfficeServer(
     const sheets = new DurableSheetStore(options.dataDir ?? null);
     const mcp = new OfficeMcpBridge(store, sheets);
     const activeStreams = new Set<ServerResponse>();
+    type ServerPeerPresence = {
+        peerId: string;
+        name: string;
+        color: string;
+        unitId: string;
+        cursor?: {x: number; y: number};
+        cell?: {row: number; col: number; ref: string};
+        lastSeen: number;
+    };
+    const presenceRooms = new Map<string, Map<string, ServerPeerPresence>>();
+    const presenceListeners = new Map<string, Set<ServerResponse>>();
+
+    const listFreshPeers = (unitId: string): ServerPeerPresence[] => {
+        const room = presenceRooms.get(unitId);
+        if (!room) return [];
+        const cutoff = Date.now() - 12_000;
+        const fresh: ServerPeerPresence[] = [];
+        for (const [id, p] of room.entries()) {
+            if (p.lastSeen >= cutoff) fresh.push(p);
+            else room.delete(id);
+        }
+        return fresh;
+    };
+
+    const broadcastPresenceRoom = (unitId: string) => {
+        const subs = presenceListeners.get(unitId);
+        if (!subs || subs.size === 0) return;
+        const payload = `data: ${JSON.stringify({type: "peers", unitId, peers: listFreshPeers(unitId)})}\n\n`;
+        for (const stream of subs) {
+            if (!stream.writableEnded) stream.write(payload);
+        }
+    };
 
     const server = http.createServer(async (req, res) => {
         setCors(res);
@@ -125,6 +157,84 @@ export async function startOfficeServer(
                 sendJson(res, msg.includes("conflict") ? 409 : 404, {error: msg});
             }
             return;
+        }
+
+        // ── Real-Time Cross-Device Presence Endpoints ─────────────
+        const presenceStreamMatch = /^\/api\/presence\/([^/]+)\/stream$/.exec(url.pathname);
+        if (presenceStreamMatch && req.method === "GET") {
+            const unitId = decodeURIComponent(presenceStreamMatch[1]);
+            setCors(res);
+            res.writeHead(200, {
+                "content-type": "text/event-stream; charset=utf-8",
+                "cache-control": "no-cache, no-transform",
+                connection: "keep-alive",
+            });
+            activeStreams.add(res);
+            let subs = presenceListeners.get(unitId);
+            if (!subs) {
+                subs = new Set();
+                presenceListeners.set(unitId, subs);
+            }
+            subs.add(res);
+            res.write(`data: ${JSON.stringify({type: "peers", unitId, peers: listFreshPeers(unitId)})}\n\n`);
+            const ka = setInterval(() => {
+                if (!res.writableEnded) res.write(": keepalive\n\n");
+            }, 20_000);
+            req.on("close", () => {
+                clearInterval(ka);
+                subs?.delete(res);
+                activeStreams.delete(res);
+            });
+            return;
+        }
+
+        const presenceMatch = /^\/api\/presence\/([^/]+)$/.exec(url.pathname);
+        if (presenceMatch) {
+            const unitId = decodeURIComponent(presenceMatch[1]);
+            if (req.method === "GET") {
+                sendJson(res, 200, {unitId, peers: listFreshPeers(unitId)});
+                return;
+            }
+            if (req.method === "POST") {
+                try {
+                    const body = await readJsonBody<{
+                        peerId?: string;
+                        name?: string;
+                        color?: string;
+                        cursor?: {x: number; y: number};
+                        cell?: {row: number; col: number; ref: string};
+                        leave?: boolean;
+                    }>(req);
+                    const peerId = String(body.peerId ?? "").trim();
+                    if (!peerId) {
+                        sendJson(res, 400, {error: "peerId is required"});
+                        return;
+                    }
+                    let room = presenceRooms.get(unitId);
+                    if (!room) {
+                        room = new Map();
+                        presenceRooms.set(unitId, room);
+                    }
+                    if (body.leave) {
+                        room.delete(peerId);
+                    } else {
+                        room.set(peerId, {
+                            peerId,
+                            name: String(body.name ?? "익명").slice(0, 24),
+                            color: String(body.color ?? "#2563eb").slice(0, 16),
+                            unitId,
+                            cursor: body.cursor,
+                            cell: body.cell,
+                            lastSeen: Date.now(),
+                        });
+                    }
+                    broadcastPresenceRoom(unitId);
+                    sendJson(res, 200, {ok: true, peers: listFreshPeers(unitId)});
+                } catch (error) {
+                    sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+                }
+                return;
+            }
         }
 
         // ── MCP JSON-RPC 2.0 Endpoint ─────────────────────────────

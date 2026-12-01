@@ -776,7 +776,9 @@ export function App() {
     const [worktrees, setWorktrees] = useState<WorktreeDiffReport[]>([]);
     const [tick, setTick] = useState(0);
     const [notice, setNotice] = useState("");
-    const {self: localPeer, peers: unitPeers} = useUnitPresence(route.unitId);
+    const [shareOpen, setShareOpen] = useState(false);
+    const [nameDraft, setNameDraft] = useState("");
+    const {self: localPeer, peers: unitPeers, setDisplayName} = useUnitPresence(route.unitId, runtime.serverConnected);
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -1165,6 +1167,176 @@ export function App() {
 
     const paletteActions = useMemo(() => {
         const items: Array<{id: string; label: string; hint: string; keywords: string; run: () => void}> = [
+            // Context-Aware AI Quick Workflows (non-intrusive, deterministic CRDT SDK)
+            ...(route.kind === "doc"
+                ? [
+                      {
+                          id: "ai-doc-summary",
+                          label: "AI: 현재 문서 핵심 요약 콜아웃 자동 삽입",
+                          hint: "AI Action · Docs",
+                          keywords: "ai 요약 summary callout 정리 자동",
+                          run: () => {
+                              try {
+                                  const office = createOffice(runtime.ownerWs);
+                                  const doc = office.doc(route.unitId);
+                                  const outline = doc.readOutline();
+                                  const text = doc.readText();
+                                  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+                                  const headings = outline.slice(0, 4).map(o => o.text).filter(Boolean).join(" · ");
+                                  doc.appendSection({
+                                      callout: {
+                                          tone: "ai",
+                                          text: `AI 요약 (${words}단어 · 목차 ${outline.length}개): ${headings || "본문 구조 분석 완료"} — 시트 연동 ${bindingStatus.totalBindings}건 확인됨`,
+                                      },
+                                  });
+                                  setNotice("AI 문서 핵심 요약 콜아웃을 삽입했습니다.");
+                                  bump();
+                              } catch {
+                                  // Ignore
+                              }
+                          },
+                      },
+                  ]
+                : []),
+            ...(route.kind === "sheet"
+                ? [
+                      {
+                          id: "ai-sheet-databar",
+                          label: "AI: 시트 숫자 열 데이터 막대 서식 자동 적용",
+                          hint: "AI Action · Sheets",
+                          keywords: "ai databar 시각화 서식 시트 자동",
+                          run: () => {
+                              try {
+                                  const office = createOffice(runtime.ownerWs);
+                                  const sheet = office.sheet(route.unitId);
+                                  sheet.range("B2:B4").setConditionalFormat("databar");
+                                  setNotice("AI가 B2:B4 범위에 데이터 막대 서식을 적용했습니다.");
+                                  bump();
+                              } catch {
+                                  // Ignore
+                              }
+                          },
+                      },
+                  ]
+                : []),
+            ...(route.kind === "slide"
+                ? [
+                      {
+                          id: "autofix-slide",
+                          label: "AI: 슬라이드 레이아웃 겹침 자동 보정 (Auto-Fix)",
+                          hint: "AI Action · Slides",
+                          keywords: "ai autofix 자동 수정 겹침 정렬",
+                          run: handleAutoFixLint,
+                      },
+                      {
+                          id: "ai-slide-navy",
+                          label: "AI: Executive Navy 디자인 테마 전체 적용",
+                          hint: "AI Action · Theme",
+                          keywords: "ai theme 테마 다크 네이비 디자인",
+                          run: () => {
+                              try {
+                                  const n = createOffice(runtime.ownerWs).slide(route.unitId).applyTheme("executive-navy");
+                                  setNotice(`Executive Navy 테마를 ${n}장 슬라이드에 적용했습니다.`);
+                                  bump();
+                              } catch {
+                                  // Ignore
+                              }
+                          },
+                      },
+                      {
+                          id: "ai-slide-paper",
+                          label: "AI: Clean Paper 디자인 테마 전체 적용",
+                          hint: "AI Action · Theme",
+                          keywords: "ai theme 테마 화이트 클린 디자인",
+                          run: () => {
+                              try {
+                                  const n = createOffice(runtime.ownerWs).slide(route.unitId).applyTheme("clean-paper");
+                                  setNotice(`Clean Paper 테마를 ${n}장 슬라이드에 적용했습니다.`);
+                                  bump();
+                              } catch {
+                                  // Ignore
+                              }
+                          },
+                      },
+                  ]
+                : []),
+            ...(route.kind === "board"
+                ? [
+                      {
+                          id: "ai-board-layout",
+                          label: "AI: 마인드맵 트리 자동 정렬 (Auto-Layout)",
+                          hint: "AI Action · Boards",
+                          keywords: "ai board auto layout 정렬 마인드맵",
+                          run: () => {
+                              try {
+                                  const moved = createOffice(runtime.ownerWs).board(route.unitId).autoLayout();
+                                  setNotice(`AI 마인드맵 자동 정렬 완료 (${moved}개 노드 정돈)`);
+                                  bump();
+                              } catch {
+                                  // Ignore
+                              }
+                          },
+                      },
+                      {
+                          id: "ai-board-frames",
+                          label: "AI: 브레인스토밍 3개 섹션 프레임 자동 배치",
+                          hint: "AI Action · Boards",
+                          keywords: "ai board frame 섹션 브레인스토밍 템플릿",
+                          run: () => {
+                              try {
+                                  const board = createOffice(runtime.ownerWs).board(route.unitId);
+                                  const existing = board.listCards();
+                                  const maxBottom = existing.reduce((acc, c) => Math.max(acc, c.y + c.height), 420);
+                                  const baseY = maxBottom + 48;
+                                  board.addFrame({label: "1. 문제 정의", x: 60, y: baseY, width: 320, height: 220, fill: "#eff6ff", stroke: "#93c5fd"});
+                                  board.addFrame({label: "2. 핵심 아이디어", x: 410, y: baseY, width: 320, height: 220, fill: "#ecfdf5", stroke: "#6ee7b7"});
+                                  board.addFrame({label: "3. 실행 액션", x: 760, y: baseY, width: 320, height: 220, fill: "#fffbeb", stroke: "#fcd34d"});
+                                  setNotice("3개 브레인스토밍 섹션 프레임을 배치했습니다.");
+                                  bump();
+                              } catch {
+                                  // Ignore
+                              }
+                          },
+                      },
+                  ]
+                : []),
+            {id: "sync-bindings", label: "AI: 시트 데이터 바인딩 전체 동기화 (Sheets → Docs/Slides)", hint: `${bindingStatus.totalBindings}개 연동`, keywords: "ai binding sync 시트 연동 동기화 kpi", run: handleSyncBindings},
+            {id: "doc-to-deck", label: "AI: 문서에서 슬라이드 덱 자동 생성 (Docs → Slides)", hint: "AI Harness", keywords: "ai deck slide generate 문서 슬라이드 생성 자동", run: handleGenerateDeckFromDoc},
+            {
+                id: "ai-copy-context",
+                label: "AI: 전체 워크스페이스 Context Pack (JSON) 복사",
+                hint: "Claude · Codex",
+                keywords: "ai context pack json claude codex 복사",
+                run: () => {
+                    try {
+                        const pack = createOffice(runtime.ownerWs).contextPack();
+                        void navigator.clipboard?.writeText(JSON.stringify(pack, null, 2));
+                        setNotice("워크스페이스 Context Pack JSON을 클립보드에 복사했습니다.");
+                    } catch {
+                        // Ignore
+                    }
+                },
+            },
+            {
+                id: "ai-copy-claude",
+                label: "Claude Code MCP 1줄 연결 명령 복사",
+                hint: "setup --client claude",
+                keywords: "claude mcp cli setup 연결",
+                run: () => {
+                    void navigator.clipboard?.writeText("npx @barocss/office-sdk setup --client claude --write");
+                    setNotice("Claude Code MCP 설정 명령을 복사했습니다.");
+                },
+            },
+            {
+                id: "ai-copy-codex",
+                label: "OpenAI Codex MCP 1줄 연결 명령 복사",
+                hint: "setup --client codex",
+                keywords: "codex openai mcp cli setup 연결",
+                run: () => {
+                    void navigator.clipboard?.writeText("npx @barocss/office-sdk setup --client codex --write");
+                    setNotice("OpenAI Codex MCP 설정 명령을 복사했습니다.");
+                },
+            },
             {id: "nav-doc", label: "Docs 열기 — Q4 제품 전략 보고서", hint: "/doc/doc-q4-plan", keywords: "docs 문서 워드 word", run: () => navigateTo("doc", "doc-q4-plan")},
             {id: "nav-wiki", label: "Wiki 열기 — 팀 지식베이스 (페이지 트리 · 백링크)", hint: "/doc/doc-wiki-home", keywords: "wiki 위키 지식베이스 backlink", run: () => navigateTo("doc", "doc-wiki-home")},
             {id: "nav-sheet", label: "Sheets 열기 — Q4 매출 지표", hint: "/sheet/sheet-q4-rev", keywords: "sheets 시트 엑셀 excel bases kanban timeline", run: () => navigateTo("sheet", "sheet-q4-rev")},
@@ -1172,13 +1344,8 @@ export function App() {
             {id: "nav-board", label: "Boards 열기 — Q4 전략 마인드맵", hint: "/board/board-strategy", keywords: "boards 보드 화이트보드 마인드맵 whiteboard mindmap", run: () => navigateTo("board", "board-strategy")},
             {id: "look-space", label: "AI Space 룩으로 전환", hint: "?look=space", keywords: "space 미니멀 ai claude", run: () => switchLook("space")},
             {id: "look-classic", label: "Classic Office 룩으로 전환", hint: "?look=classic", keywords: "classic 전통 리본 office", run: () => switchLook("classic")},
-            {id: "sync-bindings", label: "시트 데이터 바인딩 동기화 (Sheets → Docs/Slides)", hint: `${bindingStatus.totalBindings}개 연동`, keywords: "binding sync 시트 연동 동기화 kpi", run: handleSyncBindings},
-            {id: "doc-to-deck", label: "문서에서 슬라이드 덱 자동 생성 (Docs → Slides)", hint: "AI Harness", keywords: "deck slide generate 문서 슬라이드 생성 자동", run: handleGenerateDeckFromDoc},
             {id: "open-svg", label: "AI Visual Feedback — SVG 프리뷰 열기", hint: "Headless SVG", keywords: "svg preview 미리보기 visual", run: () => setPreviewOpen(true)},
             {id: "open-lint", label: "Office Harness Lint 진단 보기", hint: activeLint?.ok ? "Lint OK" : `${activeLint?.issues.length ?? 0}건`, keywords: "lint 진단 검사 오류", run: () => setLintOpen(true)},
-            ...(route.kind === "slide"
-                ? [{id: "autofix-slide", label: "슬라이드 레이아웃 자동 수정 (Auto-Fix)", hint: "Slides", keywords: "autofix 자동 수정 겹침 정렬", run: handleAutoFixLint}]
-                : []),
             {id: "toggle-mode", label: mode === "sync" ? "단독 Local 모드로 전환" : "Live Sync 모드로 전환", hint: mode, keywords: "sync local 오프라인 서버", run: toggleMode},
         ];
         const q = cmdkQuery.trim().toLowerCase();
@@ -1380,16 +1547,111 @@ export function App() {
 
                 <div className="topbar-right" style={{position: "relative"}}>
                     {notice && <span style={{fontSize: 11, color: "#059669", fontWeight: 600}}>{notice}</span>}
-                    {unitPeers.length > 0 && (
-                        <div className="presence-avatars" title={`현재 이 파일에 ${unitPeers.length + 1}명 접속 중 (실시간 멀티탭 Presence)`}>
-                            <span className="presence-dot" style={{background: localPeer.color}}>나</span>
+                    <div style={{position: "relative"}}>
+                        <button
+                            type="button"
+                            className="presence-avatars"
+                            style={{border: "1px solid #e4e4e7", background: "#ffffff", borderRadius: 999, padding: "2px 7px 2px 3px", cursor: "pointer"}}
+                            onClick={() => {
+                                setNameDraft(localPeer.name);
+                                setShareOpen(o => !o);
+                            }}
+                            title={`협업자 ${unitPeers.length + 1}명 · 클릭하여 이름 설정 및 링크 공유`}
+                        >
+                            <span className="presence-dot" style={{background: localPeer.color}}>
+                                {localPeer.name.slice(0, 1)}
+                            </span>
                             {unitPeers.slice(0, 3).map(p => (
                                 <span key={p.peerId} className="presence-dot" style={{background: p.color}} title={`${p.name} 접속 중`}>
                                     {p.name.slice(0, 1)}
                                 </span>
                             ))}
-                        </div>
-                    )}
+                            <span style={{fontSize: 11, fontWeight: 600, color: "#3f3f46", marginLeft: 3}}>
+                                {unitPeers.length > 0 ? `${unitPeers.length + 1}명` : "공유"}
+                            </span>
+                        </button>
+                        {shareOpen && (
+                            <div
+                                className="ribbon-popover no-print"
+                                style={{right: 0, top: "calc(100% + 8px)", width: 280, zIndex: 9200, padding: 12}}
+                            >
+                                <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8}}>
+                                    <strong style={{fontSize: 12.5, color: "#09090b"}}>실시간 협업 · 공유</strong>
+                                    <span style={{fontSize: 11, color: runtime.serverConnected ? "#059669" : "#71717a", fontWeight: 600}}>
+                                        {runtime.serverConnected ? "SSE 서버 연동" : "로컬 멀티탭"}
+                                    </span>
+                                </div>
+                                <form
+                                    style={{display: "flex", gap: 6, marginBottom: 10}}
+                                    onSubmit={e => {
+                                        e.preventDefault();
+                                        if (nameDraft.trim()) {
+                                            setDisplayName(nameDraft);
+                                            setNotice(`협업자 표시 이름을 '${nameDraft.trim()}'으로 변경했습니다.`);
+                                        }
+                                    }}
+                                >
+                                    <input
+                                        className="formula-input"
+                                        style={{height: 28, fontSize: 12, padding: "0 8px", flex: 1}}
+                                        value={nameDraft}
+                                        onChange={e => setNameDraft(e.target.value)}
+                                        placeholder="내 표시 이름..."
+                                    />
+                                    <button type="submit" className="btn-xs active">
+                                        저장
+                                    </button>
+                                </form>
+                                <div style={{display: "flex", flexDirection: "column", gap: 5, marginBottom: 10}}>
+                                    <div style={{fontSize: 11, fontWeight: 600, color: "#71717a"}}>현재 접속 ({unitPeers.length + 1}명)</div>
+                                    <div style={{display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "#18181b"}}>
+                                        <span className="presence-dot" style={{background: localPeer.color, width: 20, height: 20, fontSize: 10}}>
+                                            {localPeer.name.slice(0, 1)}
+                                        </span>
+                                        <span style={{fontWeight: 600}}>{localPeer.name} (나)</span>
+                                    </div>
+                                    {unitPeers.map(p => (
+                                        <div key={p.peerId} style={{display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "#18181b"}}>
+                                            <span className="presence-dot" style={{background: p.color, width: 20, height: 20, fontSize: 10}}>
+                                                {p.name.slice(0, 1)}
+                                            </span>
+                                            <span>{p.name}</span>
+                                            {p.cell?.ref && (
+                                                <span style={{marginLeft: "auto", fontSize: 10.5, color: "#71717a", fontFamily: "monospace"}}>
+                                                    {p.cell.ref}
+                                                </span>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                                <div style={{display: "flex", gap: 6, borderTop: "1px solid #f4f4f5", paddingTop: 8}}>
+                                    <button
+                                        type="button"
+                                        className="btn-xs"
+                                        style={{flex: 1, justifyContent: "center"}}
+                                        onClick={() => {
+                                            void navigator.clipboard?.writeText(window.location.href);
+                                            setNotice("현재 문서 공유 링크를 복사했습니다.");
+                                            setShareOpen(false);
+                                        }}
+                                    >
+                                        링크 복사
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="btn-xs active"
+                                        style={{flex: 1, justifyContent: "center"}}
+                                        onClick={() => {
+                                            window.open(window.location.href, "_blank", "noopener");
+                                            setShareOpen(false);
+                                        }}
+                                    >
+                                        새 탭 동시 편집
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
                     {bindingStatus.staleCount > 0 && (
                         <button
                             type="button"

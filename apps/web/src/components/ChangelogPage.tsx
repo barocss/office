@@ -10,6 +10,16 @@ interface ChangelogPageProps {
 
 const RELEASES = [
     {
+        version: "1.0.0",
+        date: "2026-12-01",
+        title: "BaroCSS Office 1.0 GA — 서버 실시간 Presence · PPTX 양방향 가져오기 · ⌘K AI 명령 팔레트",
+        items: [
+            "실제 멀티유저 서버 Presence & 협업 공유 UI: apps/server에 /api/presence/:unitId(GET/POST/SSE) 추가, 동일 브라우저 탭 + 타 기기/브라우저 간 실시간 접속자·커서·셀 표시, 상단 '공유' 팝오버에서 표시 이름 변경·링크 복사·새 탭 동시 편집 지원",
+            "DOCX · XLSX · PPTX 3대 오피스 포맷 양방향 완성: 네이티브 OpenXML PPTX 가져오기(pptxBytesToSlideNodes, SlideFacade.importPptxBytes) 추가로 배경·텍스트·도형·네이티브 표·발표자 노트까지 손실 없이 라운드트립",
+            "⌘K 통합 AI 명령 팔레트: 에디터 화면을 가리지 않고 ⌘K로 현재 앱에 맞는 AI 요약 콜아웃 삽입, 데이터 막대 시각화, 슬라이드 자동 레이아웃·테마 적용, 마인드맵 자동 정렬·프레임 배치, Context Pack / Claude·Codex MCP 설정 복사를 즉시 실행",
+        ],
+    },
+    {
         version: "0.9.0",
         date: "2026-12-01",
         title: "Docs Writing Flow (마크다운 즉시 변환·[[ 위키링크 자동완성·인라인 칩) & Slides Presenter Pro (발표자 콘솔·테마·PNG/PDF)",

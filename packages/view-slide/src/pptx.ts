@@ -1,4 +1,6 @@
-import type {SlideObjectView, SlideView} from "./model.js";
+import type {NodeJSON} from "@barocss/doc-sync";
+import {createShapeNode, createSlideNode, createTextBoxNode} from "./model.js";
+import type {SlideObjectView, SlideShapeKind, SlideView} from "./model.js";
 
 const CRC32_TABLE = (() => {
     const table = new Uint32Array(256);
@@ -262,7 +264,248 @@ ${sldIdLst}
 </p:sld>`;
         entries.push({name: `ppt/slides/slide${idx + 1}.xml`, data: encodeUtf8(slideXml)});
         entries.push({name: `ppt/slides/_rels/slide${idx + 1}.xml.rels`, data: encodeUtf8(slideRelsXml)});
+        if (slide.notes && slide.notes.trim()) {
+            const notesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld><p:spTree><p:sp><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>${escapeXml(slide.notes)}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld>
+</p:notes>`;
+            entries.push({name: `ppt/notesSlides/notesSlide${idx + 1}.xml`, data: encodeUtf8(notesXml)});
+        }
     });
 
     return createZipStore(entries);
+}
+
+async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
+    if (typeof DecompressionStream !== "undefined") {
+        const ds = new DecompressionStream("deflate-raw");
+        const writer = ds.writable.getWriter();
+        const copy = new Uint8Array(compressed.byteLength);
+        copy.set(compressed);
+        void writer.write(copy).then(() => writer.close());
+        const chunks: Uint8Array[] = [];
+        const reader = ds.readable.getReader();
+        while (true) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            if (value) chunks.push(value);
+        }
+        const total = chunks.reduce((acc, c) => acc + c.length, 0);
+        const out = new Uint8Array(total);
+        let pos = 0;
+        for (const c of chunks) {
+            out.set(c, pos);
+            pos += c.length;
+        }
+        return out;
+    }
+    throw new Error("DecompressionStream('deflate-raw') is not available in this runtime");
+}
+
+async function readAllZipEntries(zip: Uint8Array): Promise<Map<string, Uint8Array>> {
+    const map = new Map<string, Uint8Array>();
+    const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+    let eocdOffset = -1;
+    for (let i = zip.byteLength - 22; i >= Math.max(0, zip.byteLength - 65557); i--) {
+        if (view.getUint32(i, true) === 0x06054b50) {
+            eocdOffset = i;
+            break;
+        }
+    }
+    if (eocdOffset < 0) return map;
+
+    const totalEntries = view.getUint16(eocdOffset + 10, true);
+    let ptr = view.getUint32(eocdOffset + 16, true);
+    const decoder = new TextDecoder("utf-8");
+
+    for (let i = 0; i < totalEntries && ptr + 46 <= zip.byteLength; i++) {
+        if (view.getUint32(ptr, true) !== 0x02014b50) break;
+        const method = view.getUint16(ptr + 10, true);
+        const compSize = view.getUint32(ptr + 20, true);
+        const nameLen = view.getUint16(ptr + 28, true);
+        const extraLen = view.getUint16(ptr + 30, true);
+        const commentLen = view.getUint16(ptr + 32, true);
+        const localOffset = view.getUint32(ptr + 42, true);
+        const name = decoder.decode(zip.subarray(ptr + 46, ptr + 46 + nameLen));
+        ptr += 46 + nameLen + extraLen + commentLen;
+
+        if (localOffset + 30 > zip.byteLength || view.getUint32(localOffset, true) !== 0x04034b50) continue;
+        const lNameLen = view.getUint16(localOffset + 26, true);
+        const lExtraLen = view.getUint16(localOffset + 28, true);
+        const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+        const raw = zip.subarray(dataStart, dataStart + compSize);
+        if (method === 0) {
+            map.set(name, raw);
+        } else if (method === 8) {
+            try {
+                map.set(name, await inflateRawBytes(raw));
+            } catch {
+                // Skip unreadable entry
+            }
+        }
+    }
+    return map;
+}
+
+function unescapeXml(text: string): string {
+    return text
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
+        .replace(/&amp;/g, "&");
+}
+
+function extractXmlParagraphs(xml: string): string {
+    const paras: string[] = [];
+    for (const pm of xml.matchAll(/<a:p\b[^>]*>([\s\S]*?)<\/a:p>/g)) {
+        const runs: string[] = [];
+        for (const tm of pm[1].matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g)) {
+            runs.push(unescapeXml(tm[1]));
+        }
+        if (runs.length > 0) paras.push(runs.join(""));
+    }
+    return paras.join("\n").trim();
+}
+
+function parseXfrmPx(xml: string): {x: number; y: number; width: number; height: number; rotation: number} {
+    const offM = /<a:off\b[^>]*\bx="(-?\d+)"[^>]*\by="(-?\d+)"/.exec(xml);
+    const extM = /<a:ext\b[^>]*\bcx="(\d+)"[^>]*\bcy="(\d+)"/.exec(xml);
+    const rotM = /<a:xfrm\b[^>]*\brot="(-?\d+)"/.exec(xml);
+    const x = offM ? Math.round(Number(offM[1]) / PX_TO_EMU) : 80;
+    const y = offM ? Math.round(Number(offM[2]) / PX_TO_EMU) : 80;
+    const width = extM ? Math.max(40, Math.round(Number(extM[1]) / PX_TO_EMU)) : 320;
+    const height = extM ? Math.max(28, Math.round(Number(extM[2]) / PX_TO_EMU)) : 120;
+    const rotation = rotM ? Math.round(Number(rotM[1]) / 60000) : 0;
+    return {x, y, width, height, rotation};
+}
+
+function presetToShapeKind(prst: string): SlideShapeKind {
+    if (prst === "ellipse" || prst === "oval") return "ellipse";
+    if (prst === "diamond") return "diamond";
+    if (prst === "triangle" || prst === "rtTriangle") return "triangle";
+    if (prst.toLowerCase().includes("arrow")) return "arrow";
+    if (prst === "line") return "line";
+    return "rectangle";
+}
+
+/**
+ * Parses a standard OpenXML `.pptx` PowerPoint archive (stored or deflate-raw compressed)
+ * into editable CRDT `slide` NodeJSON objects (backgrounds, text boxes, shapes, native tables, speaker notes).
+ */
+export async function pptxBytesToSlideNodes(bytes: Uint8Array): Promise<NodeJSON[]> {
+    const entries = await readAllZipEntries(bytes);
+    const decoder = new TextDecoder("utf-8");
+
+    const slideEntries: Array<{num: number; xml: string}> = [];
+    const notesByNum = new Map<number, string>();
+
+    for (const [path, data] of entries.entries()) {
+        const sm = /^ppt\/slides\/slide(\d+)\.xml$/i.exec(path);
+        if (sm) {
+            slideEntries.push({num: Number(sm[1]), xml: decoder.decode(data)});
+            continue;
+        }
+        const nm = /^ppt\/notesSlides\/notesSlide(\d+)\.xml$/i.exec(path);
+        if (nm) {
+            notesByNum.set(Number(nm[1]), extractXmlParagraphs(decoder.decode(data)));
+        }
+    }
+
+    slideEntries.sort((a, b) => a.num - b.num);
+    const result: NodeJSON[] = [];
+
+    for (const {num, xml} of slideEntries) {
+        const bgMatch = /<p:bg\b[\s\S]*?<a:srgbClr\s+val="([0-9A-Fa-f]{6})"/.exec(xml);
+        const background = bgMatch ? `#${bgMatch[1].toLowerCase()}` : "#ffffff";
+        const objects: NodeJSON[] = [];
+        let title = "";
+        let zCounter = 5;
+
+        // 1. Parse native PowerPoint tables (<p:graphicFrame> containing <a:tbl>)
+        for (const gf of xml.matchAll(/<p:graphicFrame\b[\s\S]*?<\/p:graphicFrame>/g)) {
+            const block = gf[0];
+            if (!block.includes("<a:tbl")) continue;
+            const frame = parseXfrmPx(block);
+            const rows: string[][] = [];
+            let headerFill = "#eff6ff";
+            for (const tr of block.matchAll(/<a:tr\b[^>]*>([\s\S]*?)<\/a:tr>/g)) {
+                const row: string[] = [];
+                for (const tc of tr[1].matchAll(/<a:tc\b[^>]*>([\s\S]*?)<\/a:tc>/g)) {
+                    if (rows.length === 0 && row.length === 0) {
+                        const hf = /<a:tcPr[\s\S]*?<a:srgbClr\s+val="([0-9A-Fa-f]{6})"/.exec(tc[1]);
+                        if (hf) headerFill = `#${hf[1].toLowerCase()}`;
+                    }
+                    row.push(extractXmlParagraphs(tc[1]));
+                }
+                if (row.length > 0) rows.push(row);
+            }
+            if (rows.length > 0) {
+                objects.push({
+                    type: "table",
+                    attrs: {
+                        rowsJson: JSON.stringify(rows),
+                        headerFill,
+                        accentColor: "#1d4ed8",
+                        frame: {...frame, z: zCounter++},
+                    },
+                });
+            }
+        }
+
+        // 2. Parse shapes and text boxes (<p:sp>)
+        for (const sp of xml.matchAll(/<p:sp\b[\s\S]*?<\/p:sp>/g)) {
+            const block = sp[0];
+            const frame = parseXfrmPx(block);
+            const text = extractXmlParagraphs(block);
+            const isTxBox = /txBox="1"/.test(block) || /<a:noFill\s*\/>/.test(block) || /name="TextBox/i.test(block);
+            const spPrMatch = /<p:spPr\b[^>]*>([\s\S]*?)<\/p:spPr>/.exec(block);
+            const spPr = spPrMatch?.[1] ?? "";
+            const prstMatch = /<a:prstGeom\s+prst="([^"]+)"/.exec(spPr);
+            const fillMatch = /<a:solidFill>\s*<a:srgbClr\s+val="([0-9A-Fa-f]{6})"/.exec(spPr);
+            const lnMatch = /<a:ln\b[\s\S]*?<a:srgbClr\s+val="([0-9A-Fa-f]{6})"/.exec(spPr);
+
+            if (isTxBox || (!fillMatch && !lnMatch && text)) {
+                if (!title && text) title = text.split("\n")[0].slice(0, 64);
+                const szMatch = /<a:rPr\b[^>]*\bsz="(\d+)"/.exec(block);
+                const fontSize = szMatch ? Math.max(10, Math.min(120, Math.round(Number(szMatch[1]) / 100))) : 20;
+                const tcMatch = /<a:rPr\b[\s\S]*?<a:srgbClr\s+val="([0-9A-Fa-f]{6})"/.exec(block);
+                const algnMatch = /<a:pPr\b[^>]*\balgn="(l|ctr|r)"/.exec(block);
+                const tb = createTextBoxNode({
+                    text: text || "텍스트",
+                    frame: {...frame, z: zCounter++},
+                    bold: fontSize >= 24,
+                });
+                tb.attrs = {
+                    ...(tb.attrs ?? {}),
+                    fontSize,
+                    textAlign: algnMatch?.[1] === "ctr" ? "center" : algnMatch?.[1] === "r" ? "right" : "left",
+                    ...(tcMatch ? {textColor: `#${tcMatch[1].toLowerCase()}`} : {}),
+                };
+                objects.push(tb);
+            } else {
+                const kind = presetToShapeKind(prstMatch?.[1] ?? "roundRect");
+                objects.push(
+                    createShapeNode({
+                        kind,
+                        label: text,
+                        fill: fillMatch ? `#${fillMatch[1].toLowerCase()}` : "#eff6ff",
+                        stroke: lnMatch ? `#${lnMatch[1].toLowerCase()}` : "#2563eb",
+                        frame: {...frame, z: zCounter++},
+                    }),
+                );
+            }
+        }
+
+        result.push(
+            createSlideNode({
+                title: title || `슬라이드 ${num}`,
+                background,
+                notes: notesByNum.get(num) ?? "",
+                objects,
+            }),
+        );
+    }
+
+    return result;
 }

@@ -1,5 +1,19 @@
 # @barocss/office-sheet
 
+## 1.0.0
+
+### Major Changes
+
+- Release BaroCSS Office 1.0.0 GA:
+  - **Multi-User Real-Time Collaboration & Presence**: Added `/api/presence/:unitId` (`GET`, `POST`, `SSE /stream`) in `@doc-office/server`, dual-transport `useUnitPresence` (BroadcastChannel + HTTP/SSE), editable collaborator display name, active peer list, share link copy, and 1-click side-by-side multi-tab test.
+  - **Complete Bidirectional Office Formats (DOCX · XLSX · PPTX)**: Added native OpenXML PowerPoint importer (`pptxBytesToSlideNodes` in `@barocss/office-slide`, `SlideFacade.importPptxBytes` in `@barocss/office-sdk`, and `PPTX 열기` in `SlideStage.tsx`) preserving slide backgrounds, text boxes, shapes, native tables, and speaker notes.
+  - **Context-Aware `⌘K` AI Command Palette**: Non-intrusive deterministic AI workflows tailored to each active app (Docs summary callout, Sheets data-bar styling, Slides auto-fix & themes, Boards auto-layout & brainstorming frames, Context Pack JSON copy, and Claude/Codex MCP setup commands).
+
+### Patch Changes
+
+- Updated dependencies
+  - @barocss/office-core@1.0.0
+
 ## 0.9.0
 
 ### Minor Changes

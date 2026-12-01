@@ -212,7 +212,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                     <a href="#top" className="site-brand">
                         <BrandMark />
                         <span className="site-brand-name">BaroCSS Office</span>
-                        <span className="site-version-pill">0.9.0</span>
+                        <span className="site-version-pill">1.0.0</span>
                     </a>
                     <nav className="site-nav-links" aria-label="사이트 탐색">
                         <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>
@@ -706,7 +706,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                             >
                                 <div className="site-pkg-row-head">
                                     <code>{pkg.name}</code>
-                                    <span className="site-pkg-ver">0.9.0</span>
+                                    <span className="site-pkg-ver">1.0.0</span>
                                     <ArrowUpRight size={13} className="site-pkg-arrow" />
                                 </div>
                                 <p>{pkg.desc}</p>
