@@ -777,6 +777,105 @@ export class BoardFacade {
         return connectSlideObjects(this.unit, slide.rootIndex, src, dst, stroke);
     }
 
+    addFrame(options: {
+        label: string;
+        x?: number;
+        y?: number;
+        width?: number;
+        height?: number;
+        fill?: string;
+        stroke?: string;
+    }): {id: string; path: number[]} {
+        const slide = this.ensureCanvasSlide();
+        const path = addShape(this.unit, slide.rootIndex, {
+            kind: "frame",
+            label: options.label,
+            fill: options.fill ?? "#f4f4f5",
+            stroke: options.stroke ?? "#a1a1aa",
+            strokeWidth: 1.5,
+            dashed: true,
+            radius: 14,
+            shadow: false,
+            frame: {
+                x: options.x ?? 60,
+                y: options.y ?? 60,
+                width: options.width ?? 520,
+                height: options.height ?? 340,
+                z: 0,
+            },
+        });
+        return {id: path.join("."), path};
+    }
+
+    addTextLabel(options: {
+        label: string;
+        x?: number;
+        y?: number;
+        width?: number;
+        height?: number;
+        stroke?: string;
+    }): {id: string; path: number[]} {
+        const slide = this.ensureCanvasSlide();
+        const path = addShape(this.unit, slide.rootIndex, {
+            kind: "text",
+            label: options.label,
+            fill: "#ffffff",
+            stroke: options.stroke ?? "#09090b",
+            strokeWidth: 0,
+            radius: 6,
+            shadow: false,
+            frame: {
+                x: options.x ?? 160,
+                y: options.y ?? 120,
+                width: options.width ?? 220,
+                height: options.height ?? 44,
+                z: slide.objects.length + 12,
+            },
+        });
+        return {id: path.join("."), path};
+    }
+
+    addFreehand(options: {
+        points: Array<{x: number; y: number}>;
+        stroke?: string;
+        strokeWidth?: number;
+    }): {id: string; path: number[]} {
+        const slide = this.ensureCanvasSlide();
+        const pts = options.points.length >= 2 ? options.points : [{x: 0, y: 0}, {x: 80, y: 20}];
+        const minX = Math.min(...pts.map(p => p.x));
+        const minY = Math.min(...pts.map(p => p.y));
+        const maxX = Math.max(...pts.map(p => p.x));
+        const maxY = Math.max(...pts.map(p => p.y));
+        const rel = pts.map(p => `${Math.round(p.x - minX)},${Math.round(p.y - minY)}`).join(" ");
+        const path = addShape(this.unit, slide.rootIndex, {
+            kind: "freehand",
+            points: rel,
+            fill: "#ffffff",
+            stroke: options.stroke ?? "#18181b",
+            strokeWidth: options.strokeWidth ?? 3,
+            radius: 0,
+            shadow: false,
+            frame: {
+                x: Math.round(minX),
+                y: Math.round(minY),
+                width: Math.max(24, Math.round(maxX - minX)),
+                height: Math.max(24, Math.round(maxY - minY)),
+                z: slide.objects.length + 14,
+            },
+        });
+        return {id: path.join("."), path};
+    }
+
+    updateConnector(
+        connectorId: string,
+        patch: {label?: string; dashed?: boolean; connectorStyle?: "curved" | "straight" | "elbow"; stroke?: string},
+    ): void {
+        const slide = this.ensureCanvasSlide();
+        const conn = slide.objects.find(o => o.id === connectorId && (o.shapeKind === "arrow" || o.shapeKind === "line"));
+        if (!conn) throw new Error(`Board connector not found: ${connectorId}`);
+        updateShapeStyle(this.unit, conn.path, patch);
+    }
+
     /**
      * Automatically arranges mindmap trees left-to-right with balanced vertical spacing
      * and places standalone sticky notes neatly without overlaps.
@@ -789,7 +888,13 @@ export class BoardFacade {
         const startY = options.startY ?? 72;
 
         const cards = slide.objects.filter(
-            o => o.type === "shape" && o.shapeKind !== "arrow" && o.shapeKind !== "line" && !o.hidden,
+            o =>
+                o.type === "shape" &&
+                o.shapeKind !== "arrow" &&
+                o.shapeKind !== "line" &&
+                o.shapeKind !== "frame" &&
+                o.shapeKind !== "freehand" &&
+                !o.hidden,
         );
         if (cards.length === 0) return 0;
 
@@ -883,33 +988,53 @@ export class BoardFacade {
     }
 
     /**
-     * Exports the entire infinite whiteboard/mindmap (cards + curved Bezier connectors) as a clean standalone SVG.
+     * Exports the entire infinite whiteboard/mindmap (frames, cards, shapes, freehand strokes, connectors + labels) as a standalone SVG.
      */
     exportSvg(): string {
         const slide = this.ensureCanvasSlide();
+        const frames = slide.objects.filter(o => o.type === "shape" && o.shapeKind === "frame" && !o.hidden);
+        const freehands = slide.objects.filter(o => o.type === "shape" && o.shapeKind === "freehand" && !o.hidden);
         const cards = slide.objects.filter(
-            o => o.type === "shape" && o.shapeKind !== "arrow" && o.shapeKind !== "line" && !o.hidden,
+            o =>
+                o.type === "shape" &&
+                o.shapeKind !== "arrow" &&
+                o.shapeKind !== "line" &&
+                o.shapeKind !== "frame" &&
+                o.shapeKind !== "freehand" &&
+                !o.hidden,
         );
         const connectors = slide.objects.filter(
             o => o.type === "shape" && (o.shapeKind === "arrow" || o.shapeKind === "line") && !o.hidden,
         );
         const cardById = new Map(cards.map(c => [c.id, c]));
+        const allBounds = [...frames, ...cards, ...freehands];
 
         let minX = 0;
         let minY = 0;
         let maxX = 960;
         let maxY = 560;
-        if (cards.length > 0) {
-            minX = Math.min(...cards.map(c => c.frame.x)) - 48;
-            minY = Math.min(...cards.map(c => c.frame.y)) - 48;
-            maxX = Math.max(...cards.map(c => c.frame.x + c.frame.width)) + 48;
-            maxY = Math.max(...cards.map(c => c.frame.y + c.frame.height)) + 48;
+        if (allBounds.length > 0) {
+            minX = Math.min(...allBounds.map(c => c.frame.x)) - 48;
+            minY = Math.min(...allBounds.map(c => c.frame.y)) - 48;
+            maxX = Math.max(...allBounds.map(c => c.frame.x + c.frame.width)) + 48;
+            maxY = Math.max(...allBounds.map(c => c.frame.y + c.frame.height)) + 48;
         }
         const width = Math.max(320, Math.round(maxX - minX));
         const height = Math.max(240, Math.round(maxY - minY));
 
         const esc = (s: string) =>
             s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+        const frameSvg = frames
+            .map(fr => {
+                const x = fr.frame.x - minX;
+                const y = fr.frame.y - minY;
+                return `<g>
+    <rect x="${x}" y="${y}" width="${fr.frame.width}" height="${fr.frame.height}" rx="14" fill="${esc(fr.fill || "#f4f4f5")}" fill-opacity="0.65" stroke="${esc(fr.stroke || "#a1a1aa")}" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="${x + 14}" y="${y + 22}" font-family="Inter, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#52525b">${esc(fr.label || "섹션")}</text>
+  </g>`;
+            })
+            .join("\n  ");
 
         const edgeSvg = connectors
             .map(conn => {
@@ -929,10 +1054,24 @@ export class BoardFacade {
                 const y2 = horizontal ? dCy : dCy >= sCy ? df.y - minY : df.y + df.height - minY;
                 const dx = Math.max(48, Math.abs(x2 - x1) * 0.45);
                 const dy = Math.max(48, Math.abs(y2 - y1) * 0.45);
-                const d = horizontal
-                    ? `M ${x1} ${y1} C ${x1 + (x2 >= x1 ? dx : -dx)} ${y1}, ${x2 + (x2 >= x1 ? -dx : dx)} ${y2}, ${x2} ${y2}`
-                    : `M ${x1} ${y1} C ${x1} ${y1 + (y2 >= y1 ? dy : -dy)}, ${x2} ${y2 + (y2 >= y1 ? -dy : dy)}, ${x2} ${y2}`;
-                return `<path d="${d}" fill="none" stroke="${esc(conn.stroke || "#4f46e5")}" stroke-width="2.2" stroke-linecap="round" marker-end="url(#b-arr)"/>`;
+                let d: string;
+                if (conn.connectorStyle === "straight") {
+                    d = `M ${x1} ${y1} L ${x2} ${y2}`;
+                } else if (conn.connectorStyle === "elbow") {
+                    const mx = (x1 + x2) / 2;
+                    d = horizontal ? `M ${x1} ${y1} L ${mx} ${y1} L ${mx} ${y2} L ${x2} ${y2}` : `M ${x1} ${y1} L ${x1} ${(y1 + y2) / 2} L ${x2} ${(y1 + y2) / 2} L ${x2} ${y2}`;
+                } else {
+                    d = horizontal
+                        ? `M ${x1} ${y1} C ${x1 + (x2 >= x1 ? dx : -dx)} ${y1}, ${x2 + (x2 >= x1 ? -dx : dx)} ${y2}, ${x2} ${y2}`
+                        : `M ${x1} ${y1} C ${x1} ${y1 + (y2 >= y1 ? dy : -dy)}, ${x2} ${y2 + (y2 >= y1 ? -dy : dy)}, ${x2} ${y2}`;
+                }
+                const dashAttr = conn.dashed ? ' stroke-dasharray="7 5"' : "";
+                const midX = Math.round((x1 + x2) / 2);
+                const midY = Math.round((y1 + y2) / 2);
+                const labelSvg = conn.label
+                    ? `<g><rect x="${midX - Math.max(24, conn.label.length * 5 + 10)}" y="${midY - 11}" width="${Math.max(48, conn.label.length * 10 + 20)}" height="22" rx="11" fill="#ffffff" stroke="${esc(conn.stroke || "#4f46e5")}" stroke-width="1"/><text x="${midX}" y="${midY + 4}" font-family="Inter, -apple-system, sans-serif" font-size="11" font-weight="600" fill="#18181b" text-anchor="middle">${esc(conn.label)}</text></g>`
+                    : "";
+                return `<g><path d="${d}" fill="none" stroke="${esc(conn.stroke || "#4f46e5")}" stroke-width="2.2" stroke-linecap="round"${dashAttr} marker-end="url(#b-arr)"/>${labelSvg}</g>`;
             })
             .join("\n  ");
 
@@ -940,20 +1079,49 @@ export class BoardFacade {
             .map(c => {
                 const x = c.frame.x - minX;
                 const y = c.frame.y - minY;
-                const rx = (c.radius ?? 12) >= 20 ? 22 : 10;
+                const w = c.frame.width;
+                const h = c.frame.height;
                 const lines = (c.label || "").split("\n");
                 const lineH = 19;
-                const startTextY = y + c.frame.height / 2 - ((lines.length - 1) * lineH) / 2 + 5;
+                const startTextY = y + h / 2 - ((lines.length - 1) * lineH) / 2 + 5;
                 const tspans = lines
-                    .map(
-                        (line, idx) =>
-                            `<tspan x="${x + c.frame.width / 2}" y="${Math.round(startTextY + idx * lineH)}">${esc(line)}</tspan>`,
-                    )
+                    .map((line, idx) => `<tspan x="${x + w / 2}" y="${Math.round(startTextY + idx * lineH)}">${esc(line)}</tspan>`)
                     .join("");
+                if (c.shapeKind === "text") {
+                    return `<g><text font-family="Inter, -apple-system, sans-serif" font-size="15" font-weight="700" fill="${esc(c.stroke || "#09090b")}" text-anchor="middle">${tspans}</text></g>`;
+                }
+                let shapeEl: string;
+                if (c.shapeKind === "ellipse") {
+                    shapeEl = `<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2}" ry="${h / 2}" fill="${esc(c.fill || "#eff6ff")}" stroke="${esc(c.stroke || "#2563eb")}" stroke-width="2"/>`;
+                } else if (c.shapeKind === "diamond") {
+                    const pts = `${x + w / 2},${y} ${x + w},${y + h / 2} ${x + w / 2},${y + h} ${x},${y + h / 2}`;
+                    shapeEl = `<polygon points="${pts}" fill="${esc(c.fill || "#fef3c7")}" stroke="${esc(c.stroke || "#d97706")}" stroke-width="2"/>`;
+                } else {
+                    const rx = (c.radius ?? 12) >= 20 ? 22 : 10;
+                    shapeEl = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${esc(c.fill || "#fef08a")}" stroke="${esc(c.stroke || "#cbd5e1")}" stroke-width="2"/>`;
+                }
                 return `<g>
-    <rect x="${x}" y="${y}" width="${c.frame.width}" height="${c.frame.height}" rx="${rx}" fill="${esc(c.fill || "#fef08a")}" stroke="${esc(c.stroke || "#cbd5e1")}" stroke-width="2"/>
+    ${shapeEl}
     <text font-family="Inter, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#09090b" text-anchor="middle">${tspans}</text>
   </g>`;
+            })
+            .join("\n  ");
+
+        const freehandSvg = freehands
+            .map(fh => {
+                if (!fh.points) return "";
+                const ox = fh.frame.x - minX;
+                const oy = fh.frame.y - minY;
+                const absPts = fh.points
+                    .split(/\s+/)
+                    .map(pair => {
+                        const [px, py] = pair.split(",").map(Number);
+                        if (Number.isNaN(px) || Number.isNaN(py)) return "";
+                        return `${Math.round(ox + px)},${Math.round(oy + py)}`;
+                    })
+                    .filter(Boolean)
+                    .join(" ");
+                return `<polyline points="${absPts}" fill="none" stroke="${esc(fh.stroke || "#18181b")}" stroke-width="${fh.strokeWidth ?? 3}" stroke-linecap="round" stroke-linejoin="round"/>`;
             })
             .join("\n  ");
 
@@ -968,8 +1136,10 @@ export class BoardFacade {
   </defs>
   <rect width="${width}" height="${height}" fill="#f8fafc"/>
   <rect width="${width}" height="${height}" fill="url(#b-dots)"/>
+  ${frameSvg}
   ${edgeSvg}
   ${cardSvg}
+  ${freehandSvg}
 </svg>`;
     }
 }

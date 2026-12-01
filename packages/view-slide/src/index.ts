@@ -44,6 +44,7 @@ export type {
     SlideAlignMode,
     SlideChartDatum,
     SlideChartKind,
+    SlideConnectorStyle,
     SlideFrame,
     SlideObjectView,
     SlideShapeKind,

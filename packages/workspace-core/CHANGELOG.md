@@ -1,5 +1,18 @@
 # @barocss/office-core
 
+## 0.8.0
+
+### Minor Changes
+
+- Release BaroCSS Office 0.8.0 (Boards Pro v2 + Sheets Excel-Grade v2):
+  - **Boards Pro v2**: Tool modes (`Select V`, `Hand H`, `Pen P`, `Connect C`), marquee multi-select + batch move/align/duplicate/copy-paste (`⌘C`/`⌘V`), CRDT Section Frames (moving a frame moves all cards inside), Freehand Pen Drawing, basic shapes (Rectangle/Ellipse/Diamond) & frameless Text labels, interactive connector mini-bar (inline label pills, curved/straight/elbow, dashed, delete), right-click context menu, and high-DPI 2× PNG export alongside upgraded SVG export.
+  - **Sheets Excel-Grade v2**: Cell Borders (`all`, `outer`, `bottom`, `bottom-double`, `top-bottom`), Canvas 2D multi-line Wrap Text, decimal precision controls (`.0←`/`.00→` + `adjustNumberFormatDecimals`), Find & Replace (`⌘H`), Excel-style per-column checkbox filter popover (`▼`), and 13-action right-click context menu for cells, rows, and columns.
+
+### Patch Changes
+
+- Updated dependencies
+  - @barocss/office-schemas@0.8.0
+
 ## 0.7.0
 
 ### Minor Changes

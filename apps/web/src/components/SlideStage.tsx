@@ -985,6 +985,9 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
             triangle: {fill: "#ecfdf5", stroke: "#059669"},
             arrow: {fill: "#2563eb", stroke: "#2563eb"},
             line: {fill: "#0f172a", stroke: "#0f172a"},
+            frame: {fill: "#f4f4f5", stroke: "#a1a1aa"},
+            freehand: {fill: "#ffffff", stroke: "#18181b"},
+            text: {fill: "#ffffff", stroke: "#09090b"},
         };
         const path = addShape(unit, currentSlide.rootIndex, {
             kind,

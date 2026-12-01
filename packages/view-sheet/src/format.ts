@@ -3,9 +3,38 @@ import {colIndexToLabel, colLabelToIndex, parseSparklineValue} from "./formula.j
 import type {EvalValue} from "./formula.js";
 
 export type NumberFormatPreset = "" | "number" | "integer" | "currency" | "usd" | "percent";
+export type SheetBorderPreset = "" | "all" | "outer" | "bottom" | "bottom-double" | "top-bottom";
+
+function parseNumberFormatSpec(numberFormat?: string): {base: string; decimals: number | null} {
+    const raw = (numberFormat ?? "").toLowerCase().trim();
+    if (!raw) return {base: "", decimals: null};
+    const [basePart, decPart] = raw.split(":");
+    const parsedDec = decPart !== undefined && /^\d+$/.test(decPart) ? Math.max(0, Math.min(6, Number(decPart))) : null;
+    return {base: basePart.trim(), decimals: parsedDec};
+}
 
 /**
- * Formats an evaluated spreadsheet cell value according to its numberFormat preset.
+ * Increments or decrements decimal precision on any cell numberFormat string
+ * (e.g. "currency" -> "currency:1", "percent:1" -> "percent:2", "" -> "number:1").
+ */
+export function adjustNumberFormatDecimals(currentFormat: string | undefined, delta: 1 | -1): string {
+    const {base, decimals} = parseNumberFormatSpec(currentFormat);
+    const defaultDec =
+        base === "currency" || base === "krw" || base === "integer"
+            ? 0
+            : base === "percent" || base === "%"
+              ? 1
+              : base === "usd" || base === "number"
+                ? 2
+                : 0;
+    const cur = decimals ?? defaultDec;
+    const next = Math.max(0, Math.min(6, cur + delta));
+    const normBase = !base || base === "integer" ? "number" : base;
+    return `${normBase}:${next}`;
+}
+
+/**
+ * Formats an evaluated spreadsheet cell value according to its numberFormat preset (and optional :N decimal override).
  */
 export function formatCellValue(value: EvalValue, numberFormat?: string): string {
     if (value === null || value === undefined || value === "") return "";
@@ -16,21 +45,29 @@ export function formatCellValue(value: EvalValue, numberFormat?: string): string
         return value;
     }
 
-    const fmt = (numberFormat ?? "").toLowerCase().trim();
+    const {base: fmt, decimals} = parseNumberFormatSpec(numberFormat);
     if (fmt === "currency" || fmt === "krw") {
-        return `₩${Math.round(value).toLocaleString("ko-KR")}`;
+        const d = decimals ?? 0;
+        return `₩${value.toLocaleString("ko-KR", {minimumFractionDigits: d, maximumFractionDigits: d})}`;
     }
     if (fmt === "usd") {
-        return `$${value.toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+        const d = decimals ?? 2;
+        return `$${value.toLocaleString("en-US", {minimumFractionDigits: d, maximumFractionDigits: d})}`;
     }
     if (fmt === "percent" || fmt === "%") {
-        return `${(value * 100).toLocaleString("ko-KR", {minimumFractionDigits: 1, maximumFractionDigits: 1})}%`;
+        const d = decimals ?? 1;
+        return `${(value * 100).toLocaleString("ko-KR", {minimumFractionDigits: d, maximumFractionDigits: d})}%`;
     }
     if (fmt === "number") {
-        return value.toLocaleString("ko-KR", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        const d = decimals ?? 2;
+        return value.toLocaleString("ko-KR", {minimumFractionDigits: d, maximumFractionDigits: d});
     }
     if (fmt === "integer") {
-        return Math.round(value).toLocaleString("ko-KR");
+        const d = decimals ?? 0;
+        return value.toLocaleString("ko-KR", {minimumFractionDigits: d, maximumFractionDigits: d});
+    }
+    if (decimals !== null) {
+        return value.toLocaleString("ko-KR", {minimumFractionDigits: decimals, maximumFractionDigits: decimals});
     }
     return value.toLocaleString("ko-KR");
 }

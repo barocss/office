@@ -23,6 +23,8 @@ export const OFFICE_SHEET_SCHEMA: SpreadsheetSchema = createSpreadsheetSchema({
         mergedBy: {type: "string", default: "", maxLength: 32},
         condFormat: {type: "string", default: "", maxLength: 64},
         validation: {type: "string", default: "", maxLength: 512},
+        border: {type: "string", default: "", maxLength: 64},
+        wrapText: {type: "boolean", default: false},
         note: {type: "string", default: "", maxLength: 4096},
     },
 });

@@ -10,7 +10,17 @@ export interface SlideFrame {
     z: number;
 }
 
-export type SlideShapeKind = "rectangle" | "ellipse" | "diamond" | "triangle" | "line" | "arrow";
+export type SlideShapeKind =
+    | "rectangle"
+    | "ellipse"
+    | "diamond"
+    | "triangle"
+    | "line"
+    | "arrow"
+    | "frame"
+    | "freehand"
+    | "text";
+export type SlideConnectorStyle = "curved" | "straight" | "elbow";
 export type SlideAlignMode = "left" | "center" | "right" | "top" | "middle" | "bottom" | "distribute-h" | "distribute-v";
 export type SlideTransitionKind = "none" | "fade" | "slide" | "zoom";
 export type SlideTemplateId = "blank" | "title" | "two-column" | "comparison" | "kpi";
@@ -42,6 +52,8 @@ export interface SlideObjectView {
     textAlign?: "left" | "center" | "right";
     textColor?: string;
     shapeKind?: SlideShapeKind;
+    points?: string;
+    connectorStyle?: SlideConnectorStyle;
     fill?: string;
     stroke?: string;
     strokeWidth?: number;
@@ -214,6 +226,11 @@ export function extractSlideDeck(unit: DocUnit): SlideView[] {
                             : "left",
                     textColor: typeof child.attrs?.textColor === "string" ? child.attrs.textColor : undefined,
                     shapeKind: child.type === "shape" ? ((child.attrs?.kind as SlideShapeKind) ?? "rectangle") : undefined,
+                    points: typeof child.attrs?.points === "string" ? child.attrs.points : "",
+                    connectorStyle:
+                        child.attrs?.connectorStyle === "straight" || child.attrs?.connectorStyle === "elbow"
+                            ? child.attrs.connectorStyle
+                            : "curved",
                     fill: typeof child.attrs?.fill === "string" ? child.attrs.fill : undefined,
                     stroke: typeof child.attrs?.stroke === "string" ? child.attrs.stroke : undefined,
                     strokeWidth: typeof child.attrs?.strokeWidth === "number" ? child.attrs.strokeWidth : 2,
@@ -320,9 +337,12 @@ export function createShapeNode(options: {
     kind: SlideShapeKind;
     frame: Partial<SlideFrame>;
     label?: string;
+    points?: string;
+    connectorStyle?: SlideConnectorStyle;
     fill?: string;
     stroke?: string;
     strokeWidth?: number;
+    dashed?: boolean;
     shadow?: boolean;
     opacity?: number;
     radius?: number;
@@ -341,9 +361,12 @@ export function createShapeNode(options: {
             kind: options.kind,
             frame,
             label: options.label ?? "",
+            points: options.points ?? "",
+            connectorStyle: options.connectorStyle ?? "curved",
             fill: options.fill ?? "#eff6ff",
             stroke: options.stroke ?? "#2563eb",
             strokeWidth: options.strokeWidth ?? 2,
+            dashed: options.dashed ?? false,
             shadow: options.shadow ?? false,
             opacity: options.opacity ?? 100,
             radius: options.radius ?? 12,
@@ -417,9 +440,12 @@ export function addShape(
         kind: SlideShapeKind;
         frame: Partial<SlideFrame>;
         label?: string;
+        points?: string;
+        connectorStyle?: SlideConnectorStyle;
         fill?: string;
         stroke?: string;
         strokeWidth?: number;
+        dashed?: boolean;
         shadow?: boolean;
         opacity?: number;
         radius?: number;
@@ -594,6 +620,8 @@ export function updateShapeStyle(
     objectPath: number[],
     style: {
         label?: string;
+        points?: string;
+        connectorStyle?: SlideConnectorStyle;
         fill?: string;
         stroke?: string;
         strokeWidth?: number;
@@ -605,6 +633,8 @@ export function updateShapeStyle(
 ): void {
     const attrs: Record<string, unknown> = {};
     if (style.label !== undefined) attrs.label = style.label;
+    if (style.points !== undefined) attrs.points = style.points;
+    if (style.connectorStyle !== undefined) attrs.connectorStyle = style.connectorStyle;
     if (style.fill !== undefined) attrs.fill = style.fill;
     if (style.stroke !== undefined) attrs.stroke = style.stroke;
     if (style.strokeWidth !== undefined) attrs.strokeWidth = Math.max(0, Math.min(16, Math.round(style.strokeWidth)));

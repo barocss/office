@@ -13,6 +13,7 @@ import {
     CheckSquare,
     ChevronDown,
     ChevronUp,
+    ClipboardPaste,
     Columns3,
     Combine,
     Copy,
@@ -22,10 +23,12 @@ import {
     FileSpreadsheet,
     Filter,
     Flame,
+    Grid2X2,
     Hash,
     Italic,
     Kanban,
     ListChecks,
+    MessageSquarePlus,
     PaintBucket,
     Palette,
     PanelLeft,
@@ -34,7 +37,9 @@ import {
     PieChart,
     Plus,
     Redo2,
+    Replace,
     Rows3,
+    Scissors,
     Search,
     Sigma,
     SlidersHorizontal,
@@ -44,6 +49,7 @@ import {
     TrendingUp,
     Undo2,
     Upload,
+    WrapText,
     X,
 } from "lucide-react";
 import type {SparseCellPatch, StructuralSheetOp} from "@barocss/doc-sync";
@@ -51,6 +57,7 @@ import type {EditProposal} from "@barocss/office-ai-harness";
 import {
     SafeFormulaEvaluator,
     addDaysIso,
+    adjustNumberFormatDecimals,
     colIndexToLabel,
     computePivotSummary,
     diffDaysIso,
@@ -67,7 +74,7 @@ import {
     validateCellValue,
     xlsxBytesToCellPatches,
 } from "@barocss/office-sheet";
-import type {CellCoord, NumberFormatPreset} from "@barocss/office-sheet";
+import type {CellCoord, NumberFormatPreset, SheetBorderPreset} from "@barocss/office-sheet";
 import {SheetUnit} from "@barocss/office-core";
 import {useUnitPresence} from "../lib/presence.ts";
 
@@ -270,16 +277,28 @@ export function SheetStage({
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState("");
     const [formulaInput, setFormulaInput] = useState("");
-    const [openPopover, setOpenPopover] = useState<"fill" | "text" | "cond" | null>(null);
+    const [openPopover, setOpenPopover] = useState<"fill" | "text" | "cond" | "border" | null>(null);
     const [chartOpen, setChartOpen] = useState(true);
     const [chartKind, setChartKind] = useState<"bar" | "line" | "donut" | "pivot">("bar");
     const [pivotGroupCol, setPivotGroupCol] = useState(3);
     const [pivotValueCol, setPivotValueCol] = useState(1);
     const [filterOpen, setFilterOpen] = useState(false);
     const [rowFilterText, setRowFilterText] = useState("");
+    const [columnFilters, setColumnFilters] = useState<Record<number, string[]>>({});
+    const [openColFilter, setOpenColFilter] = useState<{col: number; left: number; top: number} | null>(null);
+    const [colFilterSearch, setColFilterSearch] = useState("");
     const [searchOpen, setSearchOpen] = useState(false);
+    const [replaceOpen, setReplaceOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
+    const [replaceQuery, setReplaceQuery] = useState("");
     const [searchMatchIdx, setSearchMatchIdx] = useState(0);
+    const [sheetContextMenu, setSheetContextMenu] = useState<{
+        clientX: number;
+        clientY: number;
+        target: "cell" | "row" | "col";
+        row: number;
+        col: number;
+    } | null>(null);
     const [formulaFocused, setFormulaFocused] = useState(false);
     const [acIdx, setAcIdx] = useState(0);
     const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -779,6 +798,27 @@ export function SheetStage({
                     ctx.fillStyle = "#64748b";
                     ctx.font = "600 10px Inter, sans-serif";
                     ctx.fillText("▾", x + w - 10, y + h / 2);
+                } else if (entry.cell.wrapText === true) {
+                    const maxW = Math.max(24, w - 16);
+                    const lines: string[] = [];
+                    for (const para of text.split("\n")) {
+                        let cur = "";
+                        for (const ch of para) {
+                            const test = cur + ch;
+                            if (cur && ctx.measureText(test).width > maxW) {
+                                lines.push(cur);
+                                cur = ch;
+                            } else {
+                                cur = test;
+                            }
+                        }
+                        if (cur || lines.length === 0) lines.push(cur);
+                    }
+                    const lineH = Math.max(14, fontSize + 3);
+                    const startY = y + Math.max(lineH / 2 + 3, (h - (lines.length - 1) * lineH) / 2);
+                    lines.slice(0, 6).forEach((ln, idx) => {
+                        ctx.fillText(ln, drawX, startY + idx * lineH);
+                    });
                 } else {
                     ctx.fillText(text, drawX, y + h / 2);
                 }
@@ -788,6 +828,74 @@ export function SheetStage({
                 ctx.font = "600 10px Inter, sans-serif";
                 ctx.textAlign = "center";
                 ctx.fillText("▾", x + w - 10, y + h / 2);
+            }
+
+            // Excel-Grade Cell Borders rendering
+            const borderSpec = typeof entry.cell.border === "string" ? entry.cell.border : "";
+            if (borderSpec) {
+                ctx.save();
+                ctx.strokeStyle = "#18181b";
+                ctx.lineWidth = 1.25;
+                const drawEdge = (edge: "t" | "r" | "b" | "l", thick = false) => {
+                    ctx.lineWidth = thick ? 2 : 1.25;
+                    ctx.beginPath();
+                    if (edge === "t") {
+                        ctx.moveTo(x + 0.5, y + 0.75);
+                        ctx.lineTo(x + w - 0.5, y + 0.75);
+                    } else if (edge === "r") {
+                        ctx.moveTo(x + w - 0.75, y + 0.5);
+                        ctx.lineTo(x + w - 0.75, y + h - 0.5);
+                    } else if (edge === "b") {
+                        ctx.moveTo(x + 0.5, y + h - 0.75);
+                        ctx.lineTo(x + w - 0.5, y + h - 0.75);
+                    } else {
+                        ctx.moveTo(x + 0.75, y + 0.5);
+                        ctx.lineTo(x + 0.75, y + h - 0.5);
+                    }
+                    ctx.stroke();
+                };
+                if (borderSpec === "all") {
+                    ctx.strokeRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
+                } else if (borderSpec === "bottom") {
+                    drawEdge("b", true);
+                } else if (borderSpec === "bottom-double") {
+                    drawEdge("b", false);
+                    ctx.beginPath();
+                    ctx.moveTo(x + 0.5, y + h - 3.5);
+                    ctx.lineTo(x + w - 0.5, y + h - 3.5);
+                    ctx.stroke();
+                } else if (borderSpec === "top-bottom") {
+                    drawEdge("t", false);
+                    drawEdge("b", true);
+                } else {
+                    const edges = borderSpec.split(",");
+                    if (edges.includes("t")) drawEdge("t");
+                    if (edges.includes("r")) drawEdge("r");
+                    if (edges.includes("b")) drawEdge("b");
+                    if (edges.includes("l")) drawEdge("l");
+                }
+                ctx.restore();
+            }
+
+            // Excel-Style Per-Column Filter Dropdown Badge (▼) on Row 0 when filterOpen is active
+            if (filterOpen && entry.row === 0) {
+                const hasExcluded = (columnFilters[entry.column]?.length ?? 0) > 0;
+                const bx = x + w - 18;
+                const by = y + Math.max(3, (h - 14) / 2);
+                ctx.save();
+                ctx.fillStyle = hasExcluded ? "#2563eb" : "#f1f5f9";
+                ctx.strokeStyle = hasExcluded ? "#1d4ed8" : "#cbd5e1";
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.roundRect(bx, by, 14, 14, 3);
+                ctx.fill();
+                ctx.stroke();
+                ctx.fillStyle = hasExcluded ? "#ffffff" : "#475569";
+                ctx.font = "700 8px Inter, sans-serif";
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillText("▼", bx + 7, by + 7.5);
+                ctx.restore();
             }
 
             if (!valCheck.valid) {
@@ -815,24 +923,37 @@ export function SheetStage({
             drawCellEntry(entry);
         }
 
-        // Visual Row Filter dimming veil & green match stripe
+        // Visual Row Filter dimming veil & green match stripe (keyword + per-column checkbox filters)
         const filterQ = rowFilterText.trim().toLowerCase();
-        if (filterQ) {
+        const activeColFilterEntries = Object.entries(columnFilters).filter(([, excluded]) => excluded.length > 0);
+        if (filterQ || activeColFilterEntries.length > 0) {
             for (let r = 1; r < VISIBLE_ROWS; r++) {
                 let hasAny = false;
-                let matched = false;
+                let keywordMatched = !filterQ;
                 for (let c = 0; c < VISIBLE_COLS; c++) {
                     const ev = evaluator.evaluateCell(r, c);
                     if (ev !== null && ev !== undefined && String(ev).trim() !== "") {
                         hasAny = true;
-                        if (String(ev).toLowerCase().includes(filterQ)) matched = true;
+                        if (filterQ && String(ev).toLowerCase().includes(filterQ)) keywordMatched = true;
                     }
                 }
                 if (!hasAny) continue;
+                let colMatched = true;
+                for (const [colKey, excluded] of activeColFilterEntries) {
+                    const colIdx = Number(colKey);
+                    const cell = unit.getCell(r, colIdx);
+                    const ev = evaluator.evaluateCell(r, colIdx);
+                    const formatted = formatCellValue(ev, typeof cell.numberFormat === "string" ? cell.numberFormat : "") || "(빈 값)";
+                    if (excluded.includes(formatted)) {
+                        colMatched = false;
+                        break;
+                    }
+                }
+                const matched = keywordMatched && colMatched;
                 const ry = rowOffsets[r];
                 const rh = rowHeights[r];
                 if (!matched) {
-                    ctx.fillStyle = "rgba(248, 250, 252, 0.78)";
+                    ctx.fillStyle = "rgba(248, 250, 252, 0.82)";
                     ctx.fillRect(ROW_HEADER_W, ry, totalWidth - ROW_HEADER_W, rh);
                 } else {
                     ctx.fillStyle = "#059669";
@@ -1029,7 +1150,7 @@ export function SheetStage({
             ctx.lineTo(totalWidth, dividerY);
             ctx.stroke();
         }
-    }, [unit, selection, normSel, selected, version, proposedCells, evaluator, colWidths, rowHeights, colOffsets, rowOffsets, totalWidth, totalHeight, fillTarget, freezeTopRow, freezeFirstCol, scrollTop, scrollLeft, rowFilterText, formulaHighlights, sheetView, sheetPeers]);
+    }, [unit, selection, normSel, selected, version, proposedCells, evaluator, colWidths, rowHeights, colOffsets, rowOffsets, totalWidth, totalHeight, fillTarget, freezeTopRow, freezeFirstCol, scrollTop, scrollLeft, rowFilterText, filterOpen, columnFilters, formulaHighlights, sheetView, sheetPeers]);
 
     // ── Cell Mutations & Bulk Formatting ─────────────────────────────────
     const commitCell = useCallback(
@@ -1065,6 +1186,109 @@ export function SheetStage({
     const clearSelectionValues = useCallback(() => {
         applyPatchToSelection({value: null, formula: ""});
     }, [applyPatchToSelection]);
+
+    const applyBorderPreset = useCallback(
+        (preset: SheetBorderPreset) => {
+            if (preset === "outer") {
+                for (let r = normSel.r0; r <= normSel.r1; r++) {
+                    for (let c = normSel.c0; c <= normSel.c1; c++) {
+                        const edges: string[] = [];
+                        if (r === normSel.r0) edges.push("t");
+                        if (r === normSel.r1) edges.push("b");
+                        if (c === normSel.c0) edges.push("l");
+                        if (c === normSel.c1) edges.push("r");
+                        unit.setCell(r, c, {border: edges.join(",")});
+                    }
+                }
+                onSheetMutated();
+                return;
+            }
+            applyPatchToSelection({border: preset});
+        },
+        [unit, normSel, applyPatchToSelection, onSheetMutated],
+    );
+
+    const handleAdjustDecimals = useCallback(
+        (delta: 1 | -1) => {
+            for (let r = normSel.r0; r <= normSel.r1; r++) {
+                for (let c = normSel.c0; c <= normSel.c1; c++) {
+                    const cur = unit.getCell(r, c);
+                    const curFmt = typeof cur.numberFormat === "string" ? cur.numberFormat : "";
+                    unit.setCell(r, c, {numberFormat: adjustNumberFormatDecimals(curFmt, delta)});
+                }
+            }
+            onSheetMutated();
+        },
+        [unit, normSel, onSheetMutated],
+    );
+
+    const handleToggleWrapText = useCallback(() => {
+        const nextWrap = !(selectedCell.wrapText === true);
+        applyPatchToSelection({wrapText: nextWrap});
+        if (nextWrap) {
+            setRowHeights(prev =>
+                prev.map((h, idx) => (idx >= normSel.r0 && idx <= normSel.r1 && h < 48 ? 52 : h)),
+            );
+        }
+    }, [selectedCell.wrapText, applyPatchToSelection, normSel.r0, normSel.r1]);
+
+    const handleAutoFitCol = useCallback(
+        (col: number) => {
+            let maxPx = 76;
+            for (let r = 0; r < VISIBLE_ROWS; r++) {
+                const cell = unit.getCell(r, col);
+                const fmt = typeof cell.numberFormat === "string" ? cell.numberFormat : "";
+                const text = formatCellValue(evaluator.evaluateCell(r, col), fmt);
+                if (!text) continue;
+                const est = text.length * 9.2 + 28;
+                if (est > maxPx) maxPx = est;
+            }
+            setColWidths(prev => prev.map((w, idx) => (idx === col ? Math.min(340, Math.round(maxPx)) : w)));
+        },
+        [unit, evaluator],
+    );
+
+    const copySelectionTsv = useCallback(
+        (cut = false) => {
+            const rowsOut: string[] = [];
+            for (let r = normSel.r0; r <= normSel.r1; r++) {
+                const colsOut: string[] = [];
+                for (let c = normSel.c0; c <= normSel.c1; c++) {
+                    const cell = unit.getCell(r, c);
+                    const raw = typeof cell.formula === "string" && cell.formula ? cell.formula : cell.value ?? "";
+                    colsOut.push(String(raw));
+                }
+                rowsOut.push(colsOut.join("\t"));
+            }
+            void navigator.clipboard?.writeText(rowsOut.join("\n"));
+            if (cut) clearSelectionValues();
+        },
+        [normSel, unit, clearSelectionValues],
+    );
+
+    const pasteTsvText = useCallback(
+        (text: string) => {
+            if (!text) return;
+            const grid = parseDelimitedGrid(text);
+            grid.forEach((rowVals, dr) => {
+                rowVals.forEach((raw, dc) => {
+                    const r = selected.row + dr;
+                    const c = selected.col + dc;
+                    if (r >= VISIBLE_ROWS || c >= VISIBLE_COLS) return;
+                    const trimmed = raw.trim();
+                    if (trimmed.startsWith("=")) {
+                        unit.setCell(r, c, {formula: trimmed, value: null});
+                    } else if (trimmed !== "" && !Number.isNaN(Number(trimmed.replace(/,/g, "")))) {
+                        unit.setCell(r, c, {formula: "", value: Number(trimmed.replace(/,/g, ""))});
+                    } else {
+                        unit.setCell(r, c, {formula: "", value: raw});
+                    }
+                });
+            });
+            onSheetMutated();
+        },
+        [selected.row, selected.col, unit, onSheetMutated],
+    );
 
     const applyAutoFill = useCallback(
         (base: {r0: number; r1: number; c0: number; c1: number}, target: {r0: number; r1: number; c0: number; c1: number}) => {
@@ -1331,6 +1555,7 @@ export function SheetStage({
 
         viewportRef.current?.focus({preventScroll: true});
         setOpenPopover(null);
+        setSheetContextMenu(null);
 
         // 1. Column header border resize?
         if (y <= COL_HEADER_H && x > ROW_HEADER_W) {
@@ -1375,10 +1600,23 @@ export function SheetStage({
             return;
         }
 
-        // 4. Cell selection / Data Validation checkbox toggle & dropdown picker
+        // 4. Cell selection / Row 0 Column Filter Popover / Data Validation checkbox & dropdown picker
         const col = findColAt(x);
         const row = findRowAt(y);
         setEditing(false);
+
+        if (filterOpen && row === 0 && x >= colOffsets[col + 1] - 24) {
+            setSelection({anchor: {row: 0, col}, focus: {row: 0, col}});
+            setColFilterSearch("");
+            setOpenColFilter(prev =>
+                prev && prev.col === col
+                    ? null
+                    : {col, left: Math.max(ROW_HEADER_W, colOffsets[col]), top: rowOffsets[1] + 2},
+            );
+            setDropdownCell(null);
+            return;
+        }
+        setOpenColFilter(null);
         const clickedCell = unit.getCell(row, col);
         const clickedRule = parseValidationRule(clickedCell.validation);
         if (clickedRule?.type === "checkbox" && !e.shiftKey) {
@@ -1560,6 +1798,18 @@ export function SheetStage({
             setTimeout(() => searchInputRef.current?.focus(), 0);
             return;
         }
+        if (mod && e.key.toLowerCase() === "h") {
+            e.preventDefault();
+            setSearchOpen(true);
+            setReplaceOpen(true);
+            setTimeout(() => searchInputRef.current?.focus(), 0);
+            return;
+        }
+        if (mod && e.key.toLowerCase() === "x") {
+            e.preventDefault();
+            copySelectionTsv(true);
+            return;
+        }
         if (mod && e.key.toLowerCase() === "z") {
             e.preventDefault();
             if (e.shiftKey) unit.redo();
@@ -1714,6 +1964,99 @@ export function SheetStage({
         const target = searchMatches[nextIdx];
         setSelection({anchor: target, focus: target});
     };
+
+    const replaceInCell = (r: number, c: number, findStr: string, repStr: string): boolean => {
+        if (!findStr) return false;
+        const cell = unit.getCell(r, c);
+        const escaped = findStr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const re = new RegExp(escaped, "gi");
+        if (typeof cell.formula === "string" && cell.formula && re.test(cell.formula)) {
+            const nextFormula = cell.formula.replace(re, repStr);
+            unit.setCell(r, c, {formula: nextFormula, value: null});
+            return true;
+        }
+        if (cell.value !== null && cell.value !== undefined) {
+            const raw = String(cell.value);
+            if (re.test(raw)) {
+                const nextStr = raw.replace(re, repStr);
+                const asNum = nextStr.trim() !== "" && !Number.isNaN(Number(nextStr)) ? Number(nextStr) : null;
+                unit.setCell(r, c, {formula: "", value: asNum ?? nextStr});
+                return true;
+            }
+        }
+        return false;
+    };
+
+    const handleReplaceCurrent = () => {
+        const q = searchQuery.trim();
+        if (!q || searchMatches.length === 0) return;
+        const target = searchMatches[searchMatchIdx % searchMatches.length];
+        if (replaceInCell(target.row, target.col, q, replaceQuery)) {
+            onSheetMutated();
+        }
+    };
+
+    const handleReplaceAll = () => {
+        const q = searchQuery.trim();
+        if (!q || searchMatches.length === 0) return;
+        let count = 0;
+        for (const m of searchMatches) {
+            if (replaceInCell(m.row, m.col, q, replaceQuery)) count++;
+        }
+        if (count > 0) onSheetMutated();
+    };
+
+    const handleCanvasContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
+        e.preventDefault();
+        const rect = e.currentTarget.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        setOpenPopover(null);
+        setOpenColFilter(null);
+        setDropdownCell(null);
+        if (y <= COL_HEADER_H && x > ROW_HEADER_W) {
+            const col = findColAt(x);
+            setSelection({anchor: {row: 0, col}, focus: {row: VISIBLE_ROWS - 1, col}});
+            setSheetContextMenu({clientX: e.clientX, clientY: e.clientY, target: "col", row: 0, col});
+            return;
+        }
+        if (x <= ROW_HEADER_W && y > COL_HEADER_H) {
+            const row = findRowAt(y);
+            setSelection({anchor: {row, col: 0}, focus: {row, col: VISIBLE_COLS - 1}});
+            setSheetContextMenu({clientX: e.clientX, clientY: e.clientY, target: "row", row, col: 0});
+            return;
+        }
+        if (x > ROW_HEADER_W && y > COL_HEADER_H) {
+            const col = findColAt(x);
+            const row = findRowAt(y);
+            const insideSel =
+                row >= normSel.r0 && row <= normSel.r1 && col >= normSel.c0 && col <= normSel.c1;
+            if (!insideSel) setSelection({anchor: {row, col}, focus: {row, col}});
+            setSheetContextMenu({clientX: e.clientX, clientY: e.clientY, target: "cell", row, col});
+        }
+    };
+
+    const openColFilterValues = useMemo(() => {
+        if (!openColFilter) return [];
+        const col = openColFilter.col;
+        const counts = new Map<string, number>();
+        for (let r = 1; r < VISIBLE_ROWS; r++) {
+            let rowHasData = false;
+            for (let c = 0; c < Math.min(10, VISIBLE_COLS); c++) {
+                const v = evaluator.evaluateCell(r, c);
+                if (v !== null && v !== undefined && String(v).trim() !== "") {
+                    rowHasData = true;
+                    break;
+                }
+            }
+            if (!rowHasData) continue;
+            const cell = unit.getCell(r, col);
+            const ev = evaluator.evaluateCell(r, col);
+            const label = formatCellValue(ev, typeof cell.numberFormat === "string" ? cell.numberFormat : "") || "(빈 값)";
+            counts.set(label, (counts.get(label) ?? 0) + 1);
+        }
+        return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], "ko"));
+    }, [openColFilter, unit, evaluator, version]);
 
     const pivotSummary = useMemo(
         () => computePivotSummary(unit, {groupByCol: pivotGroupCol, valueCol: pivotValueCol}),
@@ -1890,6 +2233,69 @@ export function SheetStage({
                             title="천단위 쉼표 서식"
                         >
                             <Hash size={14} />
+                        </button>
+                        <button
+                            type="button"
+                            className="space-btn"
+                            style={{padding: "0 6px", fontSize: 11, fontFamily: "monospace"}}
+                            onClick={() => handleAdjustDecimals(-1)}
+                            title="소수점 자릿수 줄이기"
+                        >
+                            .0←
+                        </button>
+                        <button
+                            type="button"
+                            className="space-btn"
+                            style={{padding: "0 6px", fontSize: 11, fontFamily: "monospace"}}
+                            onClick={() => handleAdjustDecimals(1)}
+                            title="소수점 자릿수 늘리기"
+                        >
+                            .00→
+                        </button>
+                        <div style={{position: "relative", display: "inline-flex"}}>
+                            <button
+                                type="button"
+                                className={`space-icon-btn ${selectedCell.border || openPopover === "border" ? "active" : ""}`}
+                                onClick={() => setOpenPopover(p => (p === "border" ? null : "border"))}
+                                title="셀 테두리"
+                            >
+                                <Grid2X2 size={14} />
+                            </button>
+                            {openPopover === "border" && (
+                                <div className="ribbon-popover" style={{left: 0, top: "calc(100% + 6px)", minWidth: 168}}>
+                                    <div className="popover-label">셀 테두리</div>
+                                    {(
+                                        [
+                                            ["all", "전체 테두리"],
+                                            ["outer", "바깥쪽 테두리"],
+                                            ["bottom", "하단 굵은선"],
+                                            ["bottom-double", "하단 이중선 (합계)"],
+                                            ["top-bottom", "위·아래 테두리"],
+                                            ["", "테두리 없음"],
+                                        ] as const
+                                    ).map(([preset, label]) => (
+                                        <button
+                                            key={preset || "none"}
+                                            type="button"
+                                            className="doc-block-menu-item"
+                                            onClick={() => {
+                                                applyBorderPreset(preset);
+                                                setOpenPopover(null);
+                                            }}
+                                        >
+                                            <Grid2X2 size={12} /> {label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                        <button
+                            type="button"
+                            className={`space-icon-btn ${selectedCell.wrapText ? "active" : ""}`}
+                            onClick={handleToggleWrapText}
+                            title="텍스트 줄바꿈 (Wrap Text)"
+                        >
+                            <WrapText size={14} />
                         </button>
                         <button type="button" className="space-btn" onClick={handleAutoSum} title="선택 범위 합계 (=SUM)">
                             <Sigma size={13} /><span>합계</span>
@@ -2212,6 +2618,51 @@ export function SheetStage({
                     <button type="button" className={`tool-btn ${activeAlign === "left" ? "active" : ""}`} onClick={() => applyPatchToSelection({align: "left"})} title="왼쪽 정렬"><AlignLeft size={15} /></button>
                     <button type="button" className={`tool-btn ${activeAlign === "center" ? "active" : ""}`} onClick={() => applyPatchToSelection({align: "center"})} title="가운데 정렬"><AlignCenter size={15} /></button>
                     <button type="button" className={`tool-btn ${activeAlign === "right" ? "active" : ""}`} onClick={() => applyPatchToSelection({align: "right"})} title="오른쪽 정렬"><AlignRight size={15} /></button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${selectedCell.wrapText ? "active" : ""}`}
+                        onClick={handleToggleWrapText}
+                        title="텍스트 줄바꿈 (Wrap Text)"
+                    >
+                        <WrapText size={14} />
+                    </button>
+                    <div style={{position: "relative", display: "inline-flex"}}>
+                        <button
+                            type="button"
+                            className={`tool-btn ${selectedCell.border || openPopover === "border" ? "active" : ""}`}
+                            onClick={() => setOpenPopover(p => (p === "border" ? null : "border"))}
+                            title="셀 테두리 (Borders)"
+                        >
+                            <Grid2X2 size={14} />
+                        </button>
+                        {openPopover === "border" && (
+                            <div className="ribbon-popover" style={{left: 0, top: "calc(100% + 6px)", minWidth: 168}}>
+                                <div className="popover-label">셀 테두리</div>
+                                {(
+                                    [
+                                        ["all", "전체 테두리"],
+                                        ["outer", "바깥쪽 테두리"],
+                                        ["bottom", "하단 굵은선"],
+                                        ["bottom-double", "하단 이중선 (합계)"],
+                                        ["top-bottom", "위·아래 테두리"],
+                                        ["", "테두리 없음"],
+                                    ] as const
+                                ).map(([preset, label]) => (
+                                    <button
+                                        key={preset || "none"}
+                                        type="button"
+                                        className="doc-block-menu-item"
+                                        onClick={() => {
+                                            applyBorderPreset(preset);
+                                            setOpenPopover(null);
+                                        }}
+                                    >
+                                        <Grid2X2 size={12} /> {label}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
                 </div>
 
                 <div className="ribbon-group">
@@ -2247,6 +2698,8 @@ export function SheetStage({
                     >
                         <Hash size={14} />
                     </button>
+                    <button type="button" className="tool-btn" style={{fontSize: 11, fontFamily: "monospace"}} onClick={() => handleAdjustDecimals(-1)} title="소수점 자릿수 줄이기">.0←</button>
+                    <button type="button" className="tool-btn" style={{fontSize: 11, fontFamily: "monospace"}} onClick={() => handleAdjustDecimals(1)} title="소수점 자릿수 늘리기">.00→</button>
                 </div>
 
                 <div className="ribbon-group">
@@ -2395,10 +2848,14 @@ export function SheetStage({
                     />
                     <button
                         type="button"
-                        className={`btn-xs ${rowFilterText === "" ? "active" : ""}`}
-                        onClick={() => setRowFilterText("")}
+                        className={`btn-xs ${rowFilterText === "" && Object.keys(columnFilters).length === 0 ? "active" : ""}`}
+                        onClick={() => {
+                            setRowFilterText("");
+                            setColumnFilters({});
+                            setOpenColFilter(null);
+                        }}
                     >
-                        전체
+                        전체{Object.keys(columnFilters).length > 0 ? ` (열 필터 ${Object.keys(columnFilters).length} 초기화)` : ""}
                     </button>
                     {filterQuickChips.map(chip => (
                         <button
@@ -2417,7 +2874,7 @@ export function SheetStage({
             )}
 
             {searchOpen && (
-                <div className="find-bar no-print">
+                <div className="find-bar no-print" style={{flexWrap: "wrap"}}>
                     <Search size={14} style={{color: "#64748b"}} />
                     <input
                         ref={searchInputRef}
@@ -2439,7 +2896,36 @@ export function SheetStage({
                     </span>
                     <button type="button" className="tool-btn" onClick={() => jumpToSearchMatch(-1)} title="이전 셀"><ChevronUp size={14} /></button>
                     <button type="button" className="tool-btn" onClick={() => jumpToSearchMatch(1)} title="다음 셀"><ChevronDown size={14} /></button>
-                    <button type="button" className="tool-btn" onClick={() => setSearchOpen(false)} title="닫기 (Esc)"><X size={14} /></button>
+                    <button
+                        type="button"
+                        className={`btn-xs ${replaceOpen ? "active" : ""}`}
+                        onClick={() => setReplaceOpen(r => !r)}
+                        title="찾기 및 바꾸기 (⌘H)"
+                    >
+                        <Replace size={12} /> 바꾸기
+                    </button>
+                    {replaceOpen && (
+                        <>
+                            <input
+                                className="find-input"
+                                style={{width: 168}}
+                                value={replaceQuery}
+                                onChange={e => setReplaceQuery(e.target.value)}
+                                onKeyDown={e => {
+                                    if (e.key === "Enter") handleReplaceCurrent();
+                                    if (e.key === "Escape") setSearchOpen(false);
+                                }}
+                                placeholder="바꿀 내용..."
+                            />
+                            <button type="button" className="btn-xs" onClick={handleReplaceCurrent}>
+                                바꾸기
+                            </button>
+                            <button type="button" className="btn-xs active" onClick={handleReplaceAll}>
+                                모두 바꾸기
+                            </button>
+                        </>
+                    )}
+                    <button type="button" className="tool-btn" style={{marginLeft: "auto"}} onClick={() => setSearchOpen(false)} title="닫기 (Esc)"><X size={14} /></button>
                 </div>
             )}
 
@@ -2800,7 +3286,262 @@ export function SheetStage({
                         onPointerMove={handleCanvasPointerMove}
                         onPointerUp={handleCanvasPointerUp}
                         onDoubleClick={handleCanvasDoubleClick}
+                        onContextMenu={handleCanvasContextMenu}
                     />
+                    {/* Excel-Style Per-Column Checkbox Filter Popover */}
+                    {openColFilter && (
+                        <div
+                            className="sheet-col-filter-popover no-print"
+                            style={{
+                                left: Math.max(8, openColFilter.left),
+                                top: openColFilter.top,
+                            }}
+                            onPointerDown={e => e.stopPropagation()}
+                        >
+                            <div className="sheet-col-filter-head">
+                                <strong>{colIndexToLabel(openColFilter.col)}열 필터</strong>
+                                <button type="button" className="tool-btn" style={{padding: 2}} onClick={() => setOpenColFilter(null)}>
+                                    <X size={12} />
+                                </button>
+                            </div>
+                            <div className="sheet-col-filter-sort">
+                                <button
+                                    type="button"
+                                    className="btn-xs"
+                                    onClick={() => {
+                                        setSelection({anchor: {row: 1, col: openColFilter.col}, focus: {row: 1, col: openColFilter.col}});
+                                        handleSortColumn("asc");
+                                        setOpenColFilter(null);
+                                    }}
+                                >
+                                    <ArrowUpAZ size={12} /> 오름차순
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn-xs"
+                                    onClick={() => {
+                                        setSelection({anchor: {row: 1, col: openColFilter.col}, focus: {row: 1, col: openColFilter.col}});
+                                        handleSortColumn("desc");
+                                        setOpenColFilter(null);
+                                    }}
+                                >
+                                    <ArrowDownZA size={12} /> 내림차순
+                                </button>
+                            </div>
+                            <input
+                                className="sheet-col-filter-search"
+                                placeholder="항목 검색..."
+                                value={colFilterSearch}
+                                onChange={e => setColFilterSearch(e.target.value)}
+                            />
+                            <div className="sheet-col-filter-actions">
+                                <button
+                                    type="button"
+                                    className="btn-xs"
+                                    onClick={() =>
+                                        setColumnFilters(prev => {
+                                            const copy = {...prev};
+                                            delete copy[openColFilter.col];
+                                            return copy;
+                                        })
+                                    }
+                                >
+                                    모두 선택
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn-xs"
+                                    onClick={() =>
+                                        setColumnFilters(prev => ({
+                                            ...prev,
+                                            [openColFilter.col]: openColFilterValues.map(([lbl]) => lbl),
+                                        }))
+                                    }
+                                >
+                                    모두 해제
+                                </button>
+                            </div>
+                            <div className="sheet-col-filter-list">
+                                {openColFilterValues
+                                    .filter(([lbl]) => !colFilterSearch.trim() || lbl.toLowerCase().includes(colFilterSearch.trim().toLowerCase()))
+                                    .map(([lbl, cnt]) => {
+                                        const excluded = columnFilters[openColFilter.col] ?? [];
+                                        const checked = !excluded.includes(lbl);
+                                        return (
+                                            <label key={lbl} className="sheet-col-filter-item">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={checked}
+                                                    onChange={() => {
+                                                        setColumnFilters(prev => {
+                                                            const cur = prev[openColFilter.col] ?? [];
+                                                            const next = checked
+                                                                ? [...cur, lbl]
+                                                                : cur.filter(v => v !== lbl);
+                                                            if (next.length === 0) {
+                                                                const copy = {...prev};
+                                                                delete copy[openColFilter.col];
+                                                                return copy;
+                                                            }
+                                                            return {...prev, [openColFilter.col]: next};
+                                                        });
+                                                    }}
+                                                />
+                                                <span className="sheet-col-filter-lbl">{lbl}</span>
+                                                <span className="sheet-col-filter-cnt">{cnt}</span>
+                                            </label>
+                                        );
+                                    })}
+                            </div>
+                        </div>
+                    )}
+                    {/* Excel-Style Right-Click Context Menu */}
+                    {sheetContextMenu && (
+                        <div
+                            className="office-ctx-menu no-print"
+                            style={{
+                                left: Math.min(sheetContextMenu.clientX, window.innerWidth - 230),
+                                top: Math.min(sheetContextMenu.clientY, window.innerHeight - 360),
+                            }}
+                            onClick={e => e.stopPropagation()}
+                            onPointerDown={e => e.stopPropagation()}
+                        >
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    copySelectionTsv(true);
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <Scissors size={13} /> 잘라내기 <span>⌘X</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    copySelectionTsv(false);
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <Copy size={13} /> 복사 <span>⌘C</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    void navigator.clipboard?.readText().then(t => pasteTsvText(t)).catch(() => {});
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <ClipboardPaste size={13} /> 붙여넣기 <span>⌘V</span>
+                            </button>
+                            <div className="office-ctx-sep" />
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    unit.insertRows(sheetContextMenu.row, 1);
+                                    onSheetMutated();
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <Rows3 size={13} /> 위에 행 삽입
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    unit.deleteRows(sheetContextMenu.row, 1);
+                                    onSheetMutated();
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <Trash2 size={13} /> 현재 행 삭제
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    unit.insertColumns(sheetContextMenu.col, 1);
+                                    onSheetMutated();
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <Columns3 size={13} /> 왼쪽에 열 삽입
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    handleAutoFitCol(sheetContextMenu.col);
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <SlidersHorizontal size={13} /> 열 너비 자동 맞춤
+                            </button>
+                            <div className="office-ctx-sep" />
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    handleToggleMerge();
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <Combine size={13} /> 셀 병합 / 해제
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    applyBorderPreset(selectedCell.border ? "" : "all");
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <Grid2X2 size={13} /> {selectedCell.border ? "테두리 제거" : "전체 테두리"}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    handleToggleWrapText();
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <WrapText size={13} /> 텍스트 줄바꿈
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setNoteDraft(typeof selectedCell.note === "string" ? selectedCell.note : "");
+                                    setNoteEditorOpen(true);
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <MessageSquarePlus size={13} /> 셀 메모 편집
+                            </button>
+                            <div className="office-ctx-sep" />
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    applyPatchToSelection({
+                                        bold: false,
+                                        italic: false,
+                                        fill: "",
+                                        textColor: "",
+                                        align: "",
+                                        numberFormat: "",
+                                        border: "",
+                                        wrapText: false,
+                                    });
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <Eraser size={13} /> 서식 지우기
+                            </button>
+                            <button
+                                type="button"
+                                className="danger"
+                                onClick={() => {
+                                    clearSelectionValues();
+                                    setSheetContextMenu(null);
+                                }}
+                            >
+                                <Trash2 size={13} /> 값 지우기 <span>Del</span>
+                            </button>
+                        </div>
+                    )}
                     {dropdownCell && (
                         <div
                             className="sheet-val-dropdown no-print"

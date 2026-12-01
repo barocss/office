@@ -74,9 +74,14 @@ export const OFFICE_SLIDE_SCHEMA: DocumentSchema = {
         shape: {
             shape: "atom",
             attrs: {
-                kind: {default: "rectangle", values: ["rectangle", "ellipse", "diamond", "triangle", "line", "arrow"]},
+                kind: {
+                    default: "rectangle",
+                    values: ["rectangle", "ellipse", "diamond", "triangle", "line", "arrow", "frame", "freehand", "text"],
+                },
                 frame: frameAttr(),
                 label: {default: ""},
+                points: {default: ""},
+                connectorStyle: {default: "curved", values: ["curved", "straight", "elbow"]},
                 fill: {default: "#f4f6f8", pattern: "^#[0-9a-fA-F]{6}$"},
                 stroke: {default: "#1f2937", pattern: "^#[0-9a-fA-F]{6}$"},
                 strokeWidth: {default: 2, min: 0, max: 16},

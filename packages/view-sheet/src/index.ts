@@ -17,12 +17,13 @@ export type {
     SparklineData,
 } from "./formula.js";
 export {
+    adjustNumberFormatDecimals,
     formatCellValue,
     parseDelimitedGrid,
     sheetToCsv,
     shiftFormulaReferences,
 } from "./format.js";
-export type {NumberFormatPreset} from "./format.js";
+export type {NumberFormatPreset, SheetBorderPreset} from "./format.js";
 export {computePivotSummary} from "./pivot.js";
 export type {PivotGroupRow, PivotSummaryResult} from "./pivot.js";
 export {sheetsToXlsxBytes, xlsxBytesToCellPatches} from "./xlsx.js";

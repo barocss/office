@@ -1,6 +1,6 @@
 {
   "name": "@barocss/office-doc",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "exports": {
     ".": {
@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "@barocss/doc-sync": "^0.1.0",
-    "@barocss/office-ai-harness": "^0.7.0",
-    "@barocss/office-core": "^0.7.0"
+    "@barocss/office-ai-harness": "^0.8.0",
+    "@barocss/office-core": "^0.8.0"
   },
   "license": "MIT",
   "description": "Native DOM document engine, pagination, and document import and export.",
