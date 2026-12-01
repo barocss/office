@@ -1,5 +1,20 @@
 # @barocss/office-doc
 
+## 1.1.0
+
+### Minor Changes
+
+- Release BaroCSS Office 1.1.0:
+  - Sheets 1,000×52 true viewport-virtualized Canvas 2D grid with sticky headers, freeze panes, O(log N) binary-search hit testing, and 500-row ⌘K demo dataset
+  - Global KO / EN language toggle persisted via localStorage & ?lang=en|ko across Landing and Editor topbars
+  - Rewritten root & SDK READMEs, GitHub Actions CI workflow, and single-container Docker self-hosting with static SPA serving
+
+### Patch Changes
+
+- Updated dependencies
+  - @barocss/office-core@1.1.0
+  - @barocss/office-ai-harness@1.1.0
+
 ## 1.0.0
 
 ### Major Changes

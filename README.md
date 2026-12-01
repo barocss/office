@@ -1,145 +1,132 @@
-# DocOffice (`barocss/office`)
+# BaroCSS Office (`barocss/office`)
 
-**AI-First Collaborative Office Suite (Docs · Sheets · Slides)** built natively on [`@barocss/doc-sync`](https://github.com/barocss/doc-sync) CRDT — combining a **Headless Office Harness for AI Agents** (Isomorphic SDK, Isolated Worktrees, Layout/Formula Linter, Headless SVG Visual Feedback, 15 Semantic MCP Tools & Agent CLI) with a **Dual-Look Web Editor (`AI Space` vs `Classic Office`)**.
+**Open-Source Collaborative Office Suite & AI Agent Harness** — edit **Docs & Wiki**, **Sheets & Bases**, **Slides**, and **Boards** in the browser or directly from **Claude Code, OpenAI Codex, and Cursor** over standard MCP.
 
----
-
-## Core Architecture
-
-- **Single CRDT Source of Truth (`@barocss/doc-sync`):** Zero secondary client DataStore. Every document, spreadsheet, and presentation deck runs directly on `@barocss/doc-sync` (0 patches required to upstream `doc-sync`).
-- **Domain-Optimal Renderers:**
-  - **Docs:** ProseMirror-free Native DOM Word Engine with A4 pagination, horizontal ruler, Table Pro (`colspan`/`rowspan`/column resize), Track Changes (`editing` / `suggesting` / `viewing`), LaTeX equations, TOC, footnotes, `@mention` chips, and bidirectional `.docx` / `.md` / `.html` I/O.
-  - **Sheets:** Full-viewport Canvas 2D grid + DOM edit overlay, `SafeFormulaEvaluator` (25+ Excel functions: `SUM`, `AVERAGE`, `IF`, `IFERROR`, `SUMIF`, `COUNTIF`, `VLOOKUP`, `MEDIAN`, `&`, `^`, etc.), drag AutoFill with relative formula shifting, multi-sheet tabs, Freeze Panes, Cell Merge, Conditional Formatting (`databar` / `heat`), live SVG charts, and native `.xlsx` / `.csv` I/O.
-  - **Slides:** Absolute-coordinate 16:9 Design Studio (1280×720), 8-handle resize & rotation, smart alignment snapping, multi-select marquee, direct text editing inside shapes, CRDT Group/Ungroup (`⌘G`/`⌘⇧G`), Lock/Hide, Layers Inspector, 5 Layout Templates, transitions, full-screen Presentation Mode with Speaker Notes, and native `.pptx` export.
-- **Dual-Look UI (`?look=space` | `?look=classic`):**
-  - **AI Space (`?look=space`):** Calm Claude Artifacts / Codex Space-inspired canvas — minimal essential toolbar, floating capsule dock & auto-hiding floating inspector in Slides, live range KPI pill in Sheets, borderless continuous editorial sheet with prominent Track Changes review in Docs.
-  - **Classic Office (`?look=classic`):** Traditional full-power desktop Office workbench with docked formatting ribbons, Word A4 ruler/outline, full Excel toolbar, and always-docked Slides Inspector.
-- **AI-First Office Harness:**
-  - **Semantic Facade SDK (`@barocss/office-sdk`):** Intent-level `DocFacade`, `SheetFacade`, `SlideFacade` + `autoFixLayout()`.
-  - **Isolated Worktree Drafts (`OfficeWorktree`):** AI agents branch all Docs/Sheets/Slides into a shadow workspace, run cross-unit `diff()` & `lint()`, and submit PR-style drafts that appear automatically in the browser's **AI Worktree PR Review Banner** for 1-click live SSE merge.
-  - **Visual Feedback (`office_render_preview`):** Deterministic, zero-browser headless SVG renderer for Docs, Sheets, and Slides with optional Lint bounding-box overlays — available via SDK, MCP, HTTP (`/api/preview/:unitId.svg`), CLI, and browser `SVG` HUD.
+- **Live Demo & Docs:** [https://barocss.github.io/office/](https://barocss.github.io/office/)
+- **Interactive SDK Playground:** [https://barocss.github.io/office/playground](https://barocss.github.io/office/playground)
+- **Templates Showcase:** [https://barocss.github.io/office/showcase](https://barocss.github.io/office/showcase)
+- **License:** MIT
 
 ---
 
-## Monorepo Structure
+## Connect Claude Code, OpenAI Codex, or Cursor in 1 Command
 
-```text
-doc-office/
-├── packages/
-│   ├── schemas/          # Versioned CRDT schemas (Docs, Sheets, Slides, Workspace metadata)
-│   ├── workspace-core/   # Isomorphic Workspace, DocUnit, SheetUnit, Local/Sync transports
-│   ├── ai-harness/       # Proposal review queue, bounded read/preview, LLM tool runner
-│   ├── view-doc/         # ProseMirror-free Native DOM Word engine, pagination, DOCX/MD/HTML
-│   ├── view-sheet/       # Safe AST formula evaluator, formatting, CSV & OpenXML XLSX I/O
-│   ├── view-slide/       # Absolute-coordinate slide CRDT model, templates, align, PPTX export
-│   └── sdk/              # OfficeSDK Facades, Linter, Worktree, Headless SVG Renderer & Agent CLI
-├── apps/
-│   ├── server/           # Persistent HTTP/SSE CRDT sync server + MCP JSON-RPC 2.0 + Worktree/Preview API
-│   └── web/              # Pure full-bleed React + Vite Office UI (AI Space & Classic Dual-Look)
-└── scripts/
-    └── build-packages.mjs
+Every workspace file runs locally or over real-time CRDT sync — no cloud lock-in, no API keys required.
+
+```bash
+# Claude Code (.mcp.json)
+npx @barocss/office-sdk setup --client claude --write
+
+# OpenAI Codex CLI (.codex/config.toml)
+npx @barocss/office-sdk setup --client codex --write
+
+# Cursor (.cursor/mcp.json)
+npx @barocss/office-sdk setup --client cursor --write
+
+# Or run the standalone stdio MCP server directly
+npx @barocss/office-sdk mcp --file ./workspace.json
 ```
 
+**Built-in MCP Surface:**
+- **33 Tools:** Docs, Wiki Graph (`wiki_graph`, `wiki_create_page`), Sheets & Bases (`bases_list_records`, `bases_update_record`, 64 formulas, Pivot), Slides (tables, charts, themes, auto-fix layout), Boards (sticky notes, mindmap branching, auto-layout), Worktree isolation (`worktree_create` / `worktree_merge`), Live Bindings, Linter, and headless SVG Visual Preview.
+- **MCP Resources (`@mention` in chat):** `office://workspace/context`, `office://wiki/graph`, `office://bases/<sheetId>`, `office://unit/<unitId>`
+- **5 Built-in Slash Prompts:** `office-weekly-report`, `office-audit-sheet`, `office-sprint-plan`, `office-wiki-organize`, `office-mindmap-roadmap`
+- **Portable Agent Skill (`SKILL.md`):** `npx @barocss/office-sdk skill install --target claude|codex|cursor|antigravity`
+
 ---
 
-## Install from npm
+## Four Integrated Apps, One Real-Time Workspace
 
-Use Node.js 22.18 or later. All public packages use ES modules and include TypeScript declarations.
+| App | Key Capabilities | File Formats |
+| --- | --- | --- |
+| **Docs & Wiki** | A4 paginated & continuous web modes, Markdown instant input rules (`# `, `[] `, `> `, `` ``` ``), `/` slash menu, real-time `[[` wikilink autocomplete, clickable inline wiki chips, page tree & live backlinks, Track Changes, tables & comments | **DOCX** (Import & Export), Markdown, HTML, Print PDF |
+| **Sheets & Bases** | 1,000×52 virtual-scrolled grid, 64 spreadsheet functions (`XLOOKUP`, `SUMIFS`, `INDEX/MATCH`, `SPARKLINE`, `PMT`, etc.), Borders, Wrap Text, decimal controls, per-column checkbox filters (`▼`), Find & Replace (`⌘H`), right-click menu, Pivot tables, live charts, and **Bases 3-way view (`Grid | Kanban | Timeline Gantt` + Record Detail Drawer)** | **XLSX** (Import & Export), CSV, JSON |
+| **Slides** | 16:9 canvas with smart guides, tables, live SVG charts, 1-click 4 design themes, split-screen **Presenter Console** (live next slide, elapsed timer, adjustable speaker notes), and Docs-to-Deck synthesis | **PPTX** (Import & Export), 2× PNG, Print PDF, SVG |
+| **Boards** | Infinite dot-grid whiteboard & mindmap, marquee multi-select, **Section Frames** (group-drag), freehand pen drawing, shapes & text labels, interactive connector labels/styles, tidy tree Auto-Layout, minimap, and real-time collaborator cursors | **SVG**, 2× **PNG**, JSON |
+
+- **Cross-Unit Live Data Bindings:** Reference live sheet cells inside Docs and Slides with `{{sheet-q4-rev!B5:currency}}` — when numbers change in Sheets, reports and slides update in 1 click without manual copy-paste.
+- **Safe AI Drafts (`OfficeWorktree`):** AI agents edit inside isolated worktrees, run formula/layout Lint and headless SVG preview, and merge cleanly with 3-way conflict detection.
+- **Dual-Look UI (`AI Space` & `Classic Office`) + `KO / EN` Language Toggle:** Switch instantly between a calm minimalist canvas and a full desktop ribbon, plus `⌘K` context-aware AI quick actions.
+
+---
+
+## TypeScript SDK Quickstart
 
 ```bash
 npm install @barocss/office-sdk @barocss/office-core
 ```
 
-The Office packages and `@barocss/doc-sync` are published on npm at version 0.1.0. Use the commands above to install the SDK and workspace core.
+```ts
+import { Workspace } from "@barocss/office-core";
+import { createOffice, createOfficeWorktree } from "@barocss/office-sdk";
 
-```js
-import {Workspace} from "@barocss/office-core";
-import {createOffice} from "@barocss/office-sdk";
+const ws = new Workspace({ actor: "app" });
+ws.createUnit({ id: "sheet-rev", kind: "sheet", title: "Q4 Revenue" });
+ws.createUnit({ id: "doc-report", kind: "doc", title: "Q4 Executive Report" });
 
-const workspace = new Workspace({actor: "example-agent"});
-workspace.createUnit({id: "plan", kind: "doc", title: "Plan"});
-const office = createOffice(workspace);
-office.doc("plan").appendSection({heading: "Plan", body: "Prepare the first release."});
-console.log(office.renderPreview("plan").svg);
-workspace.dispose();
+const office = createOffice(ws);
+office.sheet("sheet-rev").setTable("A1", [
+  ["Product", "Revenue"],
+  ["Docs", 48_000_000],
+  ["Sheets", 35_000_000],
+  ["Total", "=SUM(B2:B3)"],
+]);
+
+// Safe isolated draft (Git worktree style)
+const draft = createOfficeWorktree(ws, { title: "Update Q4 summary", author: "agent" });
+draft.sdk.doc("doc-report").appendSection({
+  heading: "Q4 Highlights",
+  body: "Total revenue reached {{sheet-rev!B4:currency}}.",
+});
+draft.sdk.syncBindings();
+
+const report = draft.diff();
+if (report.lint.ok) draft.mergeInto(ws);
 ```
-
-| npm package | Purpose |
-|---|---|
-| `@barocss/office-schemas` | Versioned CRDT schemas |
-| `@barocss/office-core` | Workspaces, units, storage, and sync transports |
-| `@barocss/office-ai-harness` | Edit proposals, previews, and AI tools |
-| `@barocss/office-doc` | Document editing and import/export |
-| `@barocss/office-sheet` | Spreadsheet formulas and import/export |
-| `@barocss/office-slide` | Slide models, templates, and PPTX export |
-| `@barocss/office-sdk` | SDK, linter, worktrees, SVG previews, and `office` CLI |
-
-The server and web app are private workspace applications. They are not npm packages.
-
-## Develop from source
-
-After the dependencies are published, clone this repository and install from the lockfile. A sibling `doc-sync` checkout is not required.
-
-```bash
-git clone https://github.com/barocss/office doc-office
-cd doc-office
-npm ci
-npm run build
-npm run typecheck
-npm test
-npm run check:packages
-npm run build:web
-npm run dev:server
-# In another terminal:
-npm run dev:web
-```
-
-The server uses `http://127.0.0.1:5420`. The web app uses `http://127.0.0.1:5175`.
-
-For a package change, run `npm run changeset`. Review pending versions with `npm run release:status`. Apply them with `npm run release:version`. Package `prepack` hooks rebuild JavaScript and declarations for the package and its workspace dependencies.
-
-### Independent File Routes & Dual-Look URLs
-
-| App | AI Space Look (Minimal Co-Editing) | Classic Office Look (Full Ribbon) |
-|---|---|---|
-| **Docs** | `http://127.0.0.1:5175/doc/doc-q4-plan?look=space` | `http://127.0.0.1:5175/doc/doc-q4-plan?look=classic` |
-| **Sheets** | `http://127.0.0.1:5175/sheet/sheet-q4-rev?look=space` | `http://127.0.0.1:5175/sheet/sheet-q4-rev?look=classic` |
-| **Slides** | `http://127.0.0.1:5175/slide/slide-exec?look=space` | `http://127.0.0.1:5175/slide/slide-exec?look=classic` |
 
 ---
 
-## Headless Agent CLI & MCP Usage
+## Published npm Packages
 
-Install the CLI with `npm install --global @barocss/office-sdk`. Start the private server from a source checkout. Then use `office` to connect over HTTP/SSE. For local development, use `node packages/sdk/dist/cli.js` in place of `office`.
+| Package | Role |
+| --- | --- |
+| [`@barocss/office-sdk`](https://www.npmjs.com/package/@barocss/office-sdk) | Unified OfficeSDK, Wiki Graph, Bases, Boards Pro, Worktrees, Plugins (`office.use`), Headless SVG Preview, 33-Tool MCP Server & CLI |
+| [`@barocss/office-core`](https://www.npmjs.com/package/@barocss/office-core) | Isomorphic `Workspace`, `DocUnit`, `SheetUnit`, LocalStorage & HTTP/SSE CRDT transports |
+| [`@barocss/office-schemas`](https://www.npmjs.com/package/@barocss/office-schemas) | Versioned CRDT schemas for Docs, Sheets, Slides, Boards, and Workspace metadata |
+| [`@barocss/office-doc`](https://www.npmjs.com/package/@barocss/office-doc) | Native Docs editor, Markdown input rules, A4 pagination, Track Changes, DOCX/MD/HTML I/O |
+| [`@barocss/office-sheet`](https://www.npmjs.com/package/@barocss/office-sheet) | 64-function formula engine, formatting, validation, Pivot, Bases extractor, XLSX/CSV I/O |
+| [`@barocss/office-slide`](https://www.npmjs.com/package/@barocss/office-slide) | Slides & Boards CRDT models, templates, alignment guides, PPTX bidirectional I/O |
+| [`@barocss/office-ai-harness`](https://www.npmjs.com/package/@barocss/office-ai-harness) | AI proposal review queue, bounded context slicing, and LLM tool loop |
+
+---
+
+## Local Development & Self-Hosting
+
+### Run locally (Node.js >= 22.18)
 
 ```bash
-# List workspace units
-office list
+npm install
+npm run build
+npm test
 
-# Run structural, formula, and geometric layout linter
-office lint
+# Start the web app (http://localhost:5175)
+npm run dev:web
 
-# Render headless visual SVG preview with Lint bounding-box overlay
-office preview slide-exec --slide 0 --lint-overlay --out ./slide.svg
-office preview sheet-q4-rev --lint-overlay --out ./sheet.svg
-office preview doc-q4-plan --lint-overlay --out ./doc.svg
-
-# Create an isolated AI Worktree PR, edit safely, and let a human review & merge in the browser
-office mcp worktree_create '{"title":"Q4 KPI Update","author":"ai-agent"}'
-office mcp slide_add_kpi_slide '{"unitId":"slide-exec","worktreeId":"<id>","title":"Q4 KPI","cards":[{"metric":"₩1.45억","label":"매출"}]}'
-office worktree list
-office worktree merge <id>
+# Optional: start the live HTTP/SSE sync + Presence + MCP server (http://127.0.0.1:5420)
+npm run dev:server
 ```
 
-### Server Endpoints (`apps/server`)
+### Self-Host with Docker (1 Command)
 
-- `GET /api/health` — Server status & loaded/persisted units
-- `POST /api/mcp` — MCP JSON-RPC 2.0 endpoint (**15 tools**: `workspace_list`, `unit_read_slice`, `unit_preview_edits`, `unit_propose_edits`, `unit_apply_edits`, `unit_annotate`, `office_lint`, `office_render_preview`, `doc_append_section`, `sheet_set_range`, `slide_add_kpi_slide`, `worktree_create`, `worktree_list`, `worktree_merge`, `worktree_discard`)
-- `GET /api/preview/:unitId.svg` — Live or Worktree headless SVG preview (`?worktreeId=&slideIndex=&lintOverlay=1`)
-- `GET /api/worktrees` · `POST /api/worktrees/:id/merge` · `POST /api/worktrees/:id/discard` — Human PR review & atomic SSE merge
-- `/api/docs/:id/*` — `@barocss/doc-sync` Protocol v3 HTTP/SSE sync
-- `/api/sheets/:id/stream` · `/api/sheets/:id/ops` — `StructuralSheet` real-time SSE sync + JSONL persistence
+Serves the full Web Office UI, real-time CRDT sync (`/api/docs`, `/api/sheets`), cross-device Presence (`/api/presence`), and HTTP MCP (`/api/mcp`) from a single container with durable JSONL storage:
+
+```bash
+docker compose up -d
+# Open http://localhost:5420
+```
+
+---
 
 ## License
 
-MIT. See [LICENSE](./LICENSE).
+MIT © [BaroCSS](https://github.com/barocss/office)

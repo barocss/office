@@ -1,5 +1,7 @@
+import fs from "node:fs";
 import http from "node:http";
 import type {IncomingMessage, ServerResponse} from "node:http";
+import path from "node:path";
 import type {StructuralSheetOp} from "@barocss/doc-sync";
 import type {Ack, Change, Presence, ServerEvent} from "@barocss/doc-sync/sync";
 import {OfficeMcpBridge} from "./mcp.ts";
@@ -9,9 +11,21 @@ import {DurableHubStore} from "./store.ts";
 
 export interface OfficeServerOptions {
     dataDir?: string | null;
+    staticDir?: string | null;
     host?: string;
     port?: number;
 }
+
+const MIME_BY_EXT: Record<string, string> = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".json": "application/json; charset=utf-8",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+};
 
 export interface OfficeServerHandle {
     readonly server: http.Server;
@@ -303,6 +317,23 @@ export async function startOfficeServer(
         // ── DocHub Sync Endpoints ─────────────────────────────────
         const match = /^\/api\/docs\/([^/]+)\/(stream|changes|ack|presence|leave)$/.exec(url.pathname);
         if (!match) {
+            if (options.staticDir && req.method === "GET" && !url.pathname.startsWith("/api/")) {
+                const resolvedStatic = path.resolve(options.staticDir);
+                const rel = decodeURIComponent(url.pathname).replace(/^\/+/, "");
+                const candidate = path.resolve(resolvedStatic, rel || "index.html");
+                const safeCandidate =
+                    (candidate === resolvedStatic || candidate.startsWith(resolvedStatic + path.sep)) &&
+                    fs.existsSync(candidate) &&
+                    fs.statSync(candidate).isFile()
+                        ? candidate
+                        : path.join(resolvedStatic, "index.html");
+                if (fs.existsSync(safeCandidate)) {
+                    const ext = path.extname(safeCandidate).toLowerCase();
+                    res.writeHead(200, {"content-type": MIME_BY_EXT[ext] ?? "application/octet-stream"});
+                    fs.createReadStream(safeCandidate).pipe(res);
+                    return;
+                }
+            }
             sendJson(res, 404, {error: "Not found"});
             return;
         }

@@ -1,0 +1,17 @@
+services:
+  barocss-office:
+    build: .
+    image: barocss/office:latest
+    ports:
+      - "5420:5420"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "5420"
+      DOC_OFFICE_DATA_DIR: "/data"
+      STATIC_DIR: "/app/apps/web/dist"
+    volumes:
+      - office-data:/data
+    restart: unless-stopped
+
+volumes:
+  office-data:

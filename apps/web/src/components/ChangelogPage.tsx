@@ -10,6 +10,16 @@ interface ChangelogPageProps {
 
 const RELEASES = [
     {
+        version: "1.1.0",
+        date: "2026-12-01",
+        title: "Sheets 1,000×52 뷰포트 가상 스크롤 캔버스 · 글로벌 KO/EN 언어 전환 · CI & Docker 단일 컨테이너 자가 호스팅",
+        items: [
+            "Sheets 1,000×52 진정한 뷰포트 가상 스크롤(True Viewport Virtualization): 기존 고정 48×16 캔버스를 1,000행 × 52열(A..AZ) 스티키 뷰포트 캔버스로 업그레이드하여 O(log N) 이진 탐색 히트 테스트, 고정 열/행 헤더, 틀 고정(Row 1 / Col A), 키보드·검색 자동 스크롤 및 ⌘K 500행 대용량 샘플 채우기 지원",
+            "글로벌 한국어/영어(KO / EN) 전환: 랜딩 페이지 상단 및 모든 에디터 탑바에 언어 토글을 추가하고 localStorage 및 ?lang=en|ko 쿼리 파라미터로 상태 유지",
+            "오픈소스 배포 & 자가 호스팅 완성: BaroCSS Office 1.1 기준으로 루트 README.md 및 packages/sdk/README.md 전면 개편, Push/PR 자동 검증 GitHub Actions CI(.github/workflows/ci.yml), Dockerfile + docker-compose.yml 및 apps/server의 STATIC_DIR SPA 서빙 지원 추가",
+        ],
+    },
+    {
         version: "1.0.0",
         date: "2026-12-01",
         title: "BaroCSS Office 1.0 GA — 서버 실시간 Presence · PPTX 양방향 가져오기 · ⌘K AI 명령 팔레트",

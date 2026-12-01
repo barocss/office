@@ -94,9 +94,9 @@ interface SelectionRange {
     focus: CellCoord;
 }
 
-const VISIBLE_ROWS = 48;
-const VISIBLE_COLS = 16;
-const ROW_HEADER_W = 48;
+const VISIBLE_ROWS = 1000;
+const VISIBLE_COLS = 52;
+const ROW_HEADER_W = 52;
 const COL_HEADER_H = 28;
 const DEFAULT_COL_W = 126;
 const DEFAULT_ROW_H = 30;
@@ -245,8 +245,24 @@ export function SheetStage({
     const [freezeFirstCol, setFreezeFirstCol] = useState(false);
     const [scrollTop, setScrollTop] = useState(0);
     const [scrollLeft, setScrollLeft] = useState(0);
+    const [viewportBox, setViewportBox] = useState({w: 1200, h: 680});
     const [condThreshold, setCondThreshold] = useState("40000000");
     const [sheetView, setSheetView] = useState<"grid" | "kanban" | "timeline">("grid");
+
+    useEffect(() => {
+        const el = viewportRef.current;
+        if (!el) return;
+        const measure = () => {
+            const w = Math.max(320, el.clientWidth);
+            const h = Math.max(240, el.clientHeight);
+            setViewportBox(prev => (prev.w === w && prev.h === h ? prev : {w, h}));
+        };
+        measure();
+        if (typeof ResizeObserver === "undefined") return;
+        const ro = new ResizeObserver(measure);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [sheetView]);
     const [timelineStatusFilter, setTimelineStatusFilter] = useState<string>("");
     const [drawerRow, setDrawerRow] = useState<number | null>(null);
     const [kanbanGroupCol, setKanbanGroupCol] = useState(3);
@@ -400,23 +416,59 @@ export function SheetStage({
 
     const findColAt = useCallback(
         (x: number): number => {
-            for (let c = 0; c < VISIBLE_COLS; c++) {
-                if (x >= colOffsets[c] && x < colOffsets[c + 1]) return c;
+            if (x < ROW_HEADER_W) return 0;
+            let lo = 0;
+            let hi = VISIBLE_COLS - 1;
+            while (lo <= hi) {
+                const mid = (lo + hi) >>> 1;
+                if (x < colOffsets[mid]) hi = mid - 1;
+                else if (x >= colOffsets[mid + 1]) lo = mid + 1;
+                else return mid;
             }
-            return x < ROW_HEADER_W ? 0 : VISIBLE_COLS - 1;
+            return VISIBLE_COLS - 1;
         },
         [colOffsets],
     );
 
     const findRowAt = useCallback(
         (y: number): number => {
-            for (let r = 0; r < VISIBLE_ROWS; r++) {
-                if (y >= rowOffsets[r] && y < rowOffsets[r + 1]) return r;
+            if (y < COL_HEADER_H) return 0;
+            let lo = 0;
+            let hi = VISIBLE_ROWS - 1;
+            while (lo <= hi) {
+                const mid = (lo + hi) >>> 1;
+                if (y < rowOffsets[mid]) hi = mid - 1;
+                else if (y >= rowOffsets[mid + 1]) lo = mid + 1;
+                else return mid;
             }
-            return y < COL_HEADER_H ? 0 : VISIBLE_ROWS - 1;
+            return VISIBLE_ROWS - 1;
         },
         [rowOffsets],
     );
+
+    // Smooth auto-scroll when active cell moves outside visible viewport
+    useEffect(() => {
+        const el = viewportRef.current;
+        if (!el || sheetView !== "grid") return;
+        const cellLeft = colOffsets[selected.col];
+        const cellRight = colOffsets[selected.col + 1];
+        const cellTop = rowOffsets[selected.row];
+        const cellBottom = rowOffsets[selected.row + 1];
+        const minVisX = el.scrollLeft + ROW_HEADER_W + (freezeFirstCol ? colWidths[0] : 0);
+        const maxVisX = el.scrollLeft + el.clientWidth;
+        const minVisY = el.scrollTop + COL_HEADER_H + (freezeTopRow ? rowHeights[0] : 0);
+        const maxVisY = el.scrollTop + el.clientHeight;
+        if (cellLeft < minVisX && selected.col > (freezeFirstCol ? 0 : -1)) {
+            el.scrollLeft = Math.max(0, cellLeft - ROW_HEADER_W - (freezeFirstCol ? colWidths[0] : 0));
+        } else if (cellRight > maxVisX) {
+            el.scrollLeft = Math.max(0, cellRight - el.clientWidth + 16);
+        }
+        if (cellTop < minVisY && selected.row > (freezeTopRow ? 0 : -1)) {
+            el.scrollTop = Math.max(0, cellTop - COL_HEADER_H - (freezeTopRow ? rowHeights[0] : 0));
+        } else if (cellBottom > maxVisY) {
+            el.scrollTop = Math.max(0, cellBottom - el.clientHeight + 16);
+        }
+    }, [selected.row, selected.col, colOffsets, rowOffsets, colWidths, rowHeights, freezeFirstCol, freezeTopRow, sheetView]);
 
     // ── Live HTTP/SSE Sync with apps/server (/api/sheets/:id/*) ──────────
     useEffect(() => {
@@ -537,64 +589,54 @@ export function SheetStage({
         const canvas = canvasRef.current;
         if (!canvas) return;
         const dpr = window.devicePixelRatio || 1;
-        canvas.width = totalWidth * dpr;
-        canvas.height = totalHeight * dpr;
-        canvas.style.width = `${totalWidth}px`;
-        canvas.style.height = `${totalHeight}px`;
+        const vpW = Math.min(totalWidth, Math.max(320, viewportBox.w));
+        const vpH = Math.min(totalHeight, Math.max(240, viewportBox.h));
+        canvas.width = Math.round(vpW * dpr);
+        canvas.height = Math.round(vpH * dpr);
+        canvas.style.width = `${vpW}px`;
+        canvas.style.height = `${vpH}px`;
 
         const ctx = canvas.getContext("2d");
         if (!ctx) return;
         ctx.scale(dpr, dpr);
-        ctx.clearRect(0, 0, totalWidth, totalHeight);
+        ctx.clearRect(0, 0, vpW, vpH);
 
         ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, totalWidth, totalHeight);
+        ctx.fillRect(0, 0, vpW, vpH);
 
-        // Column & Row header backgrounds
-        ctx.fillStyle = "#f8fafc";
-        ctx.fillRect(0, 0, totalWidth, COL_HEADER_H);
-        ctx.fillRect(0, 0, ROW_HEADER_W, totalHeight);
+        // Compute visible row & column window for true 60fps Viewport Virtualization (1,000 × 52+)
+        const visRowStart = Math.max(0, findRowAt(scrollTop + COL_HEADER_H) - 1);
+        const visRowEnd = Math.min(VISIBLE_ROWS - 1, findRowAt(scrollTop + vpH) + 1);
+        const visColStart = Math.max(0, findColAt(scrollLeft + ROW_HEADER_W) - 1);
+        const visColEnd = Math.min(VISIBLE_COLS - 1, findColAt(scrollLeft + vpW) + 1);
 
-        // Selected header range highlights
-        ctx.fillStyle = "#dbeafe";
-        ctx.fillRect(colOffsets[normSel.c0], 0, colOffsets[normSel.c1 + 1] - colOffsets[normSel.c0], COL_HEADER_H);
-        ctx.fillRect(0, rowOffsets[normSel.r0], ROW_HEADER_W, rowOffsets[normSel.r1 + 1] - rowOffsets[normSel.r0]);
+        ctx.save();
+        ctx.translate(-scrollLeft, -scrollTop);
 
-        // Grid lines
+        // Virtualized Grid lines (only visible rows & cols)
         ctx.strokeStyle = "#e2e8f0";
         ctx.lineWidth = 1;
-        for (let c = 0; c <= VISIBLE_COLS; c++) {
+        const gridTop = rowOffsets[visRowStart];
+        const gridBottom = rowOffsets[visRowEnd + 1];
+        const gridLeft = colOffsets[visColStart];
+        const gridRight = colOffsets[visColEnd + 1];
+        for (let c = visColStart; c <= visColEnd + 1; c++) {
             const x = colOffsets[c] + 0.5;
             ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, totalHeight);
+            ctx.moveTo(x, gridTop);
+            ctx.lineTo(x, gridBottom);
             ctx.stroke();
         }
-        for (let r = 0; r <= VISIBLE_ROWS; r++) {
+        for (let r = visRowStart; r <= visRowEnd + 1; r++) {
             const y = rowOffsets[r] + 0.5;
             ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(totalWidth, y);
+            ctx.moveTo(gridLeft, y);
+            ctx.lineTo(gridRight, y);
             ctx.stroke();
         }
 
-        // Header labels
-        ctx.font = "600 12px Inter, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        for (let c = 0; c < VISIBLE_COLS; c++) {
-            const active = c >= normSel.c0 && c <= normSel.c1;
-            ctx.fillStyle = active ? "#1d4ed8" : "#475569";
-            ctx.fillText(colIndexToLabel(c), colOffsets[c] + colWidths[c] / 2, COL_HEADER_H / 2);
-        }
-        for (let r = 0; r < VISIBLE_ROWS; r++) {
-            const active = r >= normSel.r0 && r <= normSel.r1;
-            ctx.fillStyle = active ? "#1d4ed8" : "#475569";
-            ctx.fillText(String(r + 1), ROW_HEADER_W / 2, rowOffsets[r] + rowHeights[r] / 2);
-        }
-
-        // Stored & formula-evaluated cells (with Merged Cells + Conditional Formatting)
-        const entries = unit.readRange({row: 0, column: 0, rowCount: VISIBLE_ROWS, columnCount: VISIBLE_COLS, limit: 2000});
+        // Stored & formula-evaluated cells (supports 1,000+ rows cleanly)
+        const entries = unit.readRange({row: 0, column: 0, rowCount: VISIBLE_ROWS, columnCount: VISIBLE_COLS, limit: 15_000});
 
         // Compute per-column min/max for conditional formatting (databar / heat scale)
         const colStats = new Map<number, {min: number; max: number}>();
@@ -920,14 +962,18 @@ export function SheetStage({
         };
 
         for (const entry of entries) {
+            const mr = Math.max(1, Number(entry.cell.mergeRows ?? 1) || 1);
+            const mc = Math.max(1, Number(entry.cell.mergeCols ?? 1) || 1);
+            if (entry.row + mr - 1 < visRowStart || entry.row > visRowEnd) continue;
+            if (entry.column + mc - 1 < visColStart || entry.column > visColEnd) continue;
             drawCellEntry(entry);
         }
 
-        // Visual Row Filter dimming veil & green match stripe (keyword + per-column checkbox filters)
+        // Visual Row Filter dimming veil & green match stripe (only visible rows!)
         const filterQ = rowFilterText.trim().toLowerCase();
         const activeColFilterEntries = Object.entries(columnFilters).filter(([, excluded]) => excluded.length > 0);
         if (filterQ || activeColFilterEntries.length > 0) {
-            for (let r = 1; r < VISIBLE_ROWS; r++) {
+            for (let r = Math.max(1, visRowStart); r <= visRowEnd; r++) {
                 let hasAny = false;
                 let keywordMatched = !filterQ;
                 for (let c = 0; c < VISIBLE_COLS; c++) {
@@ -1070,40 +1116,28 @@ export function SheetStage({
         if (freezeFirstCol) {
             const freezeX = Math.max(0, scrollLeft);
             if (freezeX > 0) {
-                ctx.fillStyle = "#f8fafc";
-                ctx.fillRect(freezeX, 0, ROW_HEADER_W, totalHeight);
                 ctx.fillStyle = "#ffffff";
-                ctx.fillRect(freezeX + ROW_HEADER_W, COL_HEADER_H, colWidths[0], totalHeight - COL_HEADER_H);
-                ctx.fillStyle = "#f8fafc";
-                ctx.fillRect(freezeX + ROW_HEADER_W, 0, colWidths[0], COL_HEADER_H);
-
+                ctx.fillRect(freezeX + ROW_HEADER_W, gridTop, colWidths[0], gridBottom - gridTop);
                 ctx.strokeStyle = "#e2e8f0";
                 ctx.lineWidth = 1;
-                for (let r = 0; r <= VISIBLE_ROWS; r++) {
+                for (let r = visRowStart; r <= visRowEnd + 1; r++) {
                     ctx.beginPath();
-                    ctx.moveTo(freezeX, rowOffsets[r] + 0.5);
+                    ctx.moveTo(freezeX + ROW_HEADER_W, rowOffsets[r] + 0.5);
                     ctx.lineTo(freezeX + ROW_HEADER_W + colWidths[0], rowOffsets[r] + 0.5);
                     ctx.stroke();
                 }
-                ctx.font = "600 12px Inter, sans-serif";
-                ctx.textAlign = "center";
-                ctx.textBaseline = "middle";
-                ctx.fillStyle = "#475569";
-                ctx.fillText("A", freezeX + ROW_HEADER_W + colWidths[0] / 2, COL_HEADER_H / 2);
-                for (let r = 0; r < VISIBLE_ROWS; r++) {
-                    ctx.fillStyle = r >= normSel.r0 && r <= normSel.r1 ? "#1d4ed8" : "#475569";
-                    ctx.fillText(String(r + 1), freezeX + ROW_HEADER_W / 2, rowOffsets[r] + rowHeights[r] / 2);
-                }
                 for (const entry of entries) {
-                    if (entry.column === 0) drawCellEntry(entry, undefined, freezeX + ROW_HEADER_W);
+                    if (entry.column === 0 && entry.row >= visRowStart && entry.row <= visRowEnd) {
+                        drawCellEntry(entry, undefined, freezeX + ROW_HEADER_W);
+                    }
                 }
             }
             const dividerX = freezeX + ROW_HEADER_W + colWidths[0];
             ctx.strokeStyle = "#94a3b8";
             ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.moveTo(dividerX, 0);
-            ctx.lineTo(dividerX, totalHeight);
+            ctx.moveTo(dividerX, scrollTop);
+            ctx.lineTo(dividerX, scrollTop + vpH);
             ctx.stroke();
         }
 
@@ -1111,46 +1145,114 @@ export function SheetStage({
         if (freezeTopRow) {
             const freezeY = Math.max(0, scrollTop);
             if (freezeY > 0) {
-                // Re-paint sticky column header + row 1 at scrolled top
-                ctx.fillStyle = "#f8fafc";
-                ctx.fillRect(0, freezeY, totalWidth, COL_HEADER_H);
                 ctx.fillStyle = "#ffffff";
-                ctx.fillRect(ROW_HEADER_W, freezeY + COL_HEADER_H, totalWidth - ROW_HEADER_W, rowHeights[0]);
-                ctx.fillStyle = "#f8fafc";
-                ctx.fillRect(0, freezeY + COL_HEADER_H, ROW_HEADER_W, rowHeights[0]);
-
+                ctx.fillRect(gridLeft, freezeY + COL_HEADER_H, gridRight - gridLeft, rowHeights[0]);
                 ctx.strokeStyle = "#e2e8f0";
                 ctx.lineWidth = 1;
-                for (let c = 0; c <= VISIBLE_COLS; c++) {
+                for (let c = visColStart; c <= visColEnd + 1; c++) {
                     ctx.beginPath();
-                    ctx.moveTo(colOffsets[c] + 0.5, freezeY);
+                    ctx.moveTo(colOffsets[c] + 0.5, freezeY + COL_HEADER_H);
                     ctx.lineTo(colOffsets[c] + 0.5, freezeY + COL_HEADER_H + rowHeights[0]);
                     ctx.stroke();
                 }
-                ctx.font = "600 12px Inter, sans-serif";
-                ctx.textAlign = "center";
-                ctx.textBaseline = "middle";
-                for (let c = 0; c < VISIBLE_COLS; c++) {
-                    ctx.fillStyle = c >= normSel.c0 && c <= normSel.c1 ? "#1d4ed8" : "#475569";
-                    ctx.fillText(colIndexToLabel(c), colOffsets[c] + colWidths[c] / 2, freezeY + COL_HEADER_H / 2);
-                }
-                ctx.fillStyle = "#475569";
-                ctx.fillText("1", ROW_HEADER_W / 2, freezeY + COL_HEADER_H + rowHeights[0] / 2);
-
                 for (const entry of entries) {
-                    if (entry.row === 0) drawCellEntry(entry, freezeY + COL_HEADER_H);
+                    if (entry.row === 0 && entry.column >= visColStart && entry.column <= visColEnd) {
+                        drawCellEntry(entry, freezeY + COL_HEADER_H);
+                    }
                 }
             }
-            // Freeze divider accent line below Row 1
             const dividerY = freezeY + COL_HEADER_H + rowHeights[0];
             ctx.strokeStyle = "#94a3b8";
             ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.moveTo(0, dividerY);
-            ctx.lineTo(totalWidth, dividerY);
+            ctx.moveTo(scrollLeft, dividerY);
+            ctx.lineTo(scrollLeft + vpW, dividerY);
             ctx.stroke();
         }
-    }, [unit, selection, normSel, selected, version, proposedCells, evaluator, colWidths, rowHeights, colOffsets, rowOffsets, totalWidth, totalHeight, fillTarget, freezeTopRow, freezeFirstCol, scrollTop, scrollLeft, rowFilterText, filterOpen, columnFilters, formulaHighlights, sheetView, sheetPeers]);
+
+        // Always-Pinned Sticky Column Headers (A..AZ), Sticky Row Headers (1..1000) & Top-Left Corner
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillRect(scrollLeft, scrollTop, vpW, COL_HEADER_H);
+        ctx.fillRect(scrollLeft, scrollTop, ROW_HEADER_W, vpH);
+
+        // Selected header range highlights (clipped to header strips)
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(scrollLeft + ROW_HEADER_W, scrollTop, Math.max(0, vpW - ROW_HEADER_W), COL_HEADER_H);
+        ctx.clip();
+        ctx.fillStyle = "#dbeafe";
+        ctx.fillRect(colOffsets[normSel.c0], scrollTop, colOffsets[normSel.c1 + 1] - colOffsets[normSel.c0], COL_HEADER_H);
+        ctx.font = "600 12px Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        for (let c = visColStart; c <= visColEnd; c++) {
+            const cx = colOffsets[c];
+            ctx.strokeStyle = "#e2e8f0";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(colOffsets[c + 1] + 0.5, scrollTop);
+            ctx.lineTo(colOffsets[c + 1] + 0.5, scrollTop + COL_HEADER_H);
+            ctx.stroke();
+            const active = c >= normSel.c0 && c <= normSel.c1;
+            ctx.fillStyle = active ? "#1d4ed8" : "#475569";
+            ctx.fillText(colIndexToLabel(c), cx + colWidths[c] / 2, scrollTop + COL_HEADER_H / 2);
+        }
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(scrollLeft, scrollTop + COL_HEADER_H, ROW_HEADER_W, Math.max(0, vpH - COL_HEADER_H));
+        ctx.clip();
+        ctx.fillStyle = "#dbeafe";
+        ctx.fillRect(scrollLeft, rowOffsets[normSel.r0], ROW_HEADER_W, rowOffsets[normSel.r1 + 1] - rowOffsets[normSel.r0]);
+        ctx.font = "600 12px Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        for (let r = visRowStart; r <= visRowEnd; r++) {
+            const ry = rowOffsets[r];
+            ctx.strokeStyle = "#e2e8f0";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(scrollLeft, rowOffsets[r + 1] + 0.5);
+            ctx.lineTo(scrollLeft + ROW_HEADER_W, rowOffsets[r + 1] + 0.5);
+            ctx.stroke();
+            const active = r >= normSel.r0 && r <= normSel.r1;
+            ctx.fillStyle = active ? "#1d4ed8" : "#475569";
+            ctx.fillText(String(r + 1), scrollLeft + ROW_HEADER_W / 2, ry + rowHeights[r] / 2);
+        }
+        // Keep Row 1 header pinned when freezeTopRow is active and scrolled
+        if (freezeTopRow && scrollTop > 0) {
+            const ry0 = scrollTop + COL_HEADER_H;
+            ctx.fillStyle = normSel.r0 === 0 ? "#dbeafe" : "#f8fafc";
+            ctx.fillRect(scrollLeft, ry0, ROW_HEADER_W, rowHeights[0]);
+            ctx.strokeStyle = "#94a3b8";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(scrollLeft, ry0 + rowHeights[0]);
+            ctx.lineTo(scrollLeft + ROW_HEADER_W, ry0 + rowHeights[0]);
+            ctx.stroke();
+            ctx.fillStyle = normSel.r0 === 0 ? "#1d4ed8" : "#475569";
+            ctx.fillText("1", scrollLeft + ROW_HEADER_W / 2, ry0 + rowHeights[0] / 2);
+        }
+        ctx.restore();
+
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(scrollLeft, scrollTop + COL_HEADER_H + 0.5);
+        ctx.lineTo(scrollLeft + vpW, scrollTop + COL_HEADER_H + 0.5);
+        ctx.moveTo(scrollLeft + ROW_HEADER_W + 0.5, scrollTop);
+        ctx.lineTo(scrollLeft + ROW_HEADER_W + 0.5, scrollTop + vpH);
+        ctx.stroke();
+
+        // Top-left corner square
+        ctx.fillStyle = "#f1f5f9";
+        ctx.fillRect(scrollLeft, scrollTop, ROW_HEADER_W, COL_HEADER_H);
+        ctx.strokeStyle = "#cbd5e1";
+        ctx.strokeRect(scrollLeft + 0.5, scrollTop + 0.5, ROW_HEADER_W, COL_HEADER_H);
+
+        ctx.restore();
+    }, [unit, selection, normSel, selected, version, proposedCells, evaluator, colWidths, rowHeights, colOffsets, rowOffsets, totalWidth, totalHeight, viewportBox, findRowAt, findColAt, fillTarget, freezeTopRow, freezeFirstCol, scrollTop, scrollLeft, rowFilterText, filterOpen, columnFilters, formulaHighlights, sheetView, sheetPeers]);
 
     // ── Cell Mutations & Bulk Formatting ─────────────────────────────────
     const commitCell = useCallback(
@@ -1517,10 +1619,20 @@ export function SheetStage({
         onSheetMutated();
     };
 
-    // ── Canvas Pointer Interactions (Select, AutoFill, Header Resize) ────
-    const getCanvasLocal = (e: React.PointerEvent<HTMLCanvasElement> | PointerEvent) => {
+    // ── Canvas Pointer Interactions (Virtualized Viewport -> World Coords) ──
+    const getCanvasLocal = (e: {clientX: number; clientY: number}) => {
         const rect = canvasRef.current!.getBoundingClientRect();
-        return {x: e.clientX - rect.left, y: e.clientY - rect.top};
+        const localX = e.clientX - rect.left;
+        const localY = e.clientY - rect.top;
+        const x =
+            localX <= ROW_HEADER_W || (freezeFirstCol && localX <= ROW_HEADER_W + colWidths[0])
+                ? localX
+                : localX + scrollLeft;
+        const y =
+            localY <= COL_HEADER_H || (freezeTopRow && localY <= COL_HEADER_H + rowHeights[0])
+                ? localY
+                : localY + scrollTop;
+        return {x, y};
     };
 
     const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1758,9 +1870,7 @@ export function SheetStage({
 
     const handleCanvasDoubleClick = (e?: React.MouseEvent<HTMLCanvasElement>) => {
         if (e) {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const x = e.clientX - rect.left;
-            const y = e.clientY - rect.top;
+            const {x, y} = getCanvasLocal(e);
             // Double-click column header border -> Auto-Fit column width to content!
             if (y <= COL_HEADER_H && x > ROW_HEADER_W) {
                 for (let c = 0; c < VISIBLE_COLS; c++) {
@@ -1945,14 +2055,12 @@ export function SheetStage({
         const q = searchQuery.trim().toLowerCase();
         if (!q) return [];
         const matches: CellCoord[] = [];
-        for (let r = 0; r < VISIBLE_ROWS; r++) {
-            for (let c = 0; c < VISIBLE_COLS; c++) {
-                const cell = unit.getCell(r, c);
-                const rawFormula = typeof cell.formula === "string" ? cell.formula : "";
-                const ev = evaluator.evaluateCell(r, c);
-                const hay = `${rawFormula} ${ev ?? ""}`.toLowerCase();
-                if (hay.includes(q)) matches.push({row: r, col: c});
-            }
+        const entries = unit.readRange({row: 0, column: 0, rowCount: VISIBLE_ROWS, columnCount: VISIBLE_COLS, limit: 15_000});
+        for (const e of entries) {
+            const rawFormula = typeof e.cell.formula === "string" ? e.cell.formula : "";
+            const ev = evaluator.evaluateCell(e.row, e.column);
+            const hay = `${rawFormula} ${ev ?? ""}`.toLowerCase();
+            if (hay.includes(q)) matches.push({row: e.row, col: e.column});
         }
         return matches;
     }, [searchQuery, unit, evaluator]);
@@ -2008,9 +2116,7 @@ export function SheetStage({
 
     const handleCanvasContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
         e.preventDefault();
-        const rect = e.currentTarget.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
+        const {x, y} = getCanvasLocal(e);
         setOpenPopover(null);
         setOpenColFilter(null);
         setDropdownCell(null);
@@ -3279,9 +3385,10 @@ export function SheetStage({
                     onKeyDown={handleGridKeyDown}
                     onPaste={handleGridPaste}
                 >
+                    <div style={{position: "relative", width: totalWidth, height: totalHeight}}>
                     <canvas
                         ref={canvasRef}
-                        style={{cursor: hoverCursor}}
+                        style={{position: "sticky", top: 0, left: 0, display: "block", cursor: hoverCursor}}
                         onPointerDown={handleCanvasPointerDown}
                         onPointerMove={handleCanvasPointerMove}
                         onPointerUp={handleCanvasPointerUp}
@@ -3624,6 +3731,7 @@ export function SheetStage({
                             }}
                         />
                     )}
+                    </div>
                 </div>
                 )}
 

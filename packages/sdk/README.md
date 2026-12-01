@@ -1,38 +1,47 @@
-# @barocss/office-sdk
+# `@barocss/office-sdk`
 
-Office SDK, document linting, isolated worktrees, SVG previews, and CLI.
+Unified TypeScript SDK, 33-Tool MCP Server (Tools + Resources + Prompts), AI Worktree Isolation, Wiki Graph, Bases, Plugin API, and CLI for **BaroCSS Office**.
 
-## Requirements
+- **Website & Docs:** [https://barocss.github.io/office/](https://barocss.github.io/office/)
+- **Repository:** [https://github.com/barocss/office](https://github.com/barocss/office)
 
-Use Node.js 22.18 or later. This package uses ES modules.
+## 1-Line MCP Setup (Claude Code · Codex · Cursor)
 
-## Install
+```bash
+# Claude Code (.mcp.json)
+npx @barocss/office-sdk setup --client claude --write
 
-```sh
-npm install @barocss/office-sdk @barocss/office-core
+# OpenAI Codex CLI (.codex/config.toml)
+npx @barocss/office-sdk setup --client codex --write
+
+# Cursor (.cursor/mcp.json)
+npx @barocss/office-sdk setup --client cursor --write
+
+# Install portable Agent Skill (SKILL.md)
+npx @barocss/office-sdk skill install --target claude
 ```
 
-This package and its dependencies are available on npm.
+## Programmatic Usage
 
-## Use
+```ts
+import { Workspace } from "@barocss/office-core";
+import { createOffice, createOfficeWorktree } from "@barocss/office-sdk";
 
-```js
-import {Workspace} from "@barocss/office-core";
-import {createOffice} from "@barocss/office-sdk";
-const workspace = new Workspace({actor: "example"});
-workspace.createUnit({id: "plan", kind: "doc", title: "Plan"});
-const office = createOffice(workspace);
-office.doc("plan").appendSection({heading: "Plan", body: "Prepare the release."});
-console.log(office.renderPreview("plan").svg);
-workspace.dispose();
+const ws = new Workspace({ actor: "agent" });
+ws.createUnit({ id: "doc-1", kind: "doc", title: "Weekly Report" });
+ws.createUnit({ id: "sheet-1", kind: "sheet", title: "KPIs" });
+ws.createUnit({ id: "slide-1", kind: "slide", title: "Exec Deck" });
+ws.createUnit({ id: "board-1", kind: "slide", title: "Roadmap Board" });
+
+const office = createOffice(ws);
+office.sheet("sheet-1").setCell("B2", 52_000_000, { numberFormat: "currency" });
+office.doc("doc-1").appendSection({
+  heading: "Summary",
+  body: "Current revenue: {{sheet-1!B2:currency}}",
+});
+office.syncBindings();
+
+const draft = createOfficeWorktree(ws, { title: "Review deck", author: "claude" });
+draft.sdk.slide("slide-1").applyTheme("executive-navy");
+if (draft.diff().lint.ok) draft.mergeInto(ws);
 ```
-
-See the [Office repository](https://github.com/barocss/office) for examples and development instructions.
-
-## CLI
-
-Install with `npm install --global @barocss/office-sdk`. Start the Office server from a source checkout, then run `office list` or `office lint`. Use `office preview <unitId> --out preview.svg` to save an SVG preview. The default server URL is `http://127.0.0.1:5420`. Use `--server URL` to change it.
-
-## License
-
-MIT.

@@ -9,6 +9,7 @@ import {
     Eye,
     FileText,
     GitBranch,
+    Globe,
     LayoutGrid,
     LayoutPanelTop,
     Presentation,
@@ -36,6 +37,7 @@ import {
 } from "@barocss/office-core";
 import type {TemplateId} from "./components/ShowcasePage.tsx";
 import {useUnitPresence} from "./lib/presence.ts";
+import {useLocale} from "./lib/i18n.ts";
 
 const DocStage = lazy(() => import("./components/DocStage.tsx"));
 const SheetStage = lazy(() => import("./components/SheetStage.tsx"));
@@ -779,6 +781,7 @@ export function App() {
     const [shareOpen, setShareOpen] = useState(false);
     const [nameDraft, setNameDraft] = useState("");
     const {self: localPeer, peers: unitPeers, setDisplayName} = useUnitPresence(route.unitId, runtime.serverConnected);
+    const {locale, toggleLocale, t} = useLocale();
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -1202,7 +1205,7 @@ export function App() {
                 ? [
                       {
                           id: "ai-sheet-databar",
-                          label: "AI: 시트 숫자 열 데이터 막대 서식 자동 적용",
+                          label: t("AI: 시트 숫자 열 데이터 막대 서식 자동 적용", "AI: Apply Data Bars to Numeric Column"),
                           hint: "AI Action · Sheets",
                           keywords: "ai databar 시각화 서식 시트 자동",
                           run: () => {
@@ -1210,7 +1213,57 @@ export function App() {
                                   const office = createOffice(runtime.ownerWs);
                                   const sheet = office.sheet(route.unitId);
                                   sheet.range("B2:B4").setConditionalFormat("databar");
-                                  setNotice("AI가 B2:B4 범위에 데이터 막대 서식을 적용했습니다.");
+                                  setNotice(t("AI가 B2:B4 범위에 데이터 막대 서식을 적용했습니다.", "Applied data bars to B2:B4."));
+                                  bump();
+                              } catch {
+                                  // Ignore
+                              }
+                          },
+                      },
+                      {
+                          id: "ai-sheet-500-rows",
+                          label: t(
+                              "AI: 500행 대용량 샘플 데이터 채우기 (가상 스크롤 테스트)",
+                              "AI: Populate 500-Row Demo Dataset (Virtual Scroll Test)",
+                          ),
+                          hint: "1,000×52 Grid",
+                          keywords: "ai 500 rows virtual scroll 대용량 샘플 가상 스크롤 테스트",
+                          run: () => {
+                              try {
+                                  const sheetUnit = createOffice(runtime.ownerWs).sheet(route.unitId).unit;
+                                  const regions = ["Seoul", "Tokyo", "San Francisco", "London", "Berlin", "Singapore"];
+                                  const statuses = ["초과 달성", "진행 중", "검토 필요"];
+                                  const owners = ["Minji", "Joon", "Alex", "Sora", "Devon"];
+                                  sheetUnit.setCell(0, 0, {value: "항목 / SKU", bold: true, fill: "#f1f5f9"});
+                                  sheetUnit.setCell(0, 1, {value: "매출 (원)", bold: true, fill: "#f1f5f9", align: "right"});
+                                  sheetUnit.setCell(0, 2, {value: "지역", bold: true, fill: "#f1f5f9"});
+                                  sheetUnit.setCell(0, 3, {value: "상태", bold: true, fill: "#f1f5f9", align: "center"});
+                                  sheetUnit.setCell(0, 4, {value: "담당자", bold: true, fill: "#f1f5f9"});
+                                  sheetUnit.setCell(0, 25, {value: "Col Z 비고", bold: true, fill: "#f1f5f9"});
+                                  sheetUnit.setCell(0, 26, {value: "Col AA 체크", bold: true, fill: "#f1f5f9"});
+                                  for (let i = 1; i <= 500; i++) {
+                                      const rev = 12_000_000 + ((i * 3_750_000) % 68_000_000);
+                                      const status = statuses[i % statuses.length];
+                                      sheetUnit.setCell(i, 0, {value: `SKU-${String(i).padStart(4, "0")}`});
+                                      sheetUnit.setCell(i, 1, {value: rev, numberFormat: "currency"});
+                                      sheetUnit.setCell(i, 2, {value: regions[i % regions.length]});
+                                      sheetUnit.setCell(i, 3, {
+                                          value: status,
+                                          align: "center",
+                                          textColor: status === "초과 달성" ? "#059669" : status === "검토 필요" ? "#dc2626" : "#d97706",
+                                      });
+                                      sheetUnit.setCell(i, 4, {value: owners[i % owners.length]});
+                                  }
+                                  sheetUnit.setCell(501, 0, {value: "500행 총합 (SUM)", bold: true, fill: "#eff6ff"});
+                                  sheetUnit.setCell(501, 1, {formula: "=SUM(B2:B501)", bold: true, fill: "#eff6ff", numberFormat: "currency"});
+                                  sheetUnit.setCell(1, 25, {value: "Z2 OK"});
+                                  sheetUnit.setCell(499, 26, {value: "AA500 OK", bold: true, textColor: "#2563eb"});
+                                  setNotice(
+                                      t(
+                                          "500행 샘플 데이터(A2:E501 + B502 SUM + Col Z/AA)를 채웠습니다.",
+                                          "Populated 500 demo rows (A2:E501 + B502 SUM + Col Z/AA).",
+                                      ),
+                                  );
                                   bump();
                               } catch {
                                   // Ignore
@@ -1364,7 +1417,7 @@ export function App() {
         } catch {
             return matchedCommands;
         }
-    }, [cmdkQuery, bindingStatus.totalBindings, activeLint, route.kind, mode, look, runtime, tick]);
+    }, [cmdkQuery, bindingStatus.totalBindings, activeLint, route.kind, mode, look, runtime, tick, t]);
 
     if (siteMode === "landing") {
         return (
@@ -1567,7 +1620,7 @@ export function App() {
                                 </span>
                             ))}
                             <span style={{fontSize: 11, fontWeight: 600, color: "#3f3f46", marginLeft: 3}}>
-                                {unitPeers.length > 0 ? `${unitPeers.length + 1}명` : "공유"}
+                                {unitPeers.length > 0 ? t(`${unitPeers.length + 1}명`, `${unitPeers.length + 1} online`) : t("공유", "Share")}
                             </span>
                         </button>
                         {shareOpen && (
@@ -1576,9 +1629,9 @@ export function App() {
                                 style={{right: 0, top: "calc(100% + 8px)", width: 280, zIndex: 9200, padding: 12}}
                             >
                                 <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8}}>
-                                    <strong style={{fontSize: 12.5, color: "#09090b"}}>실시간 협업 · 공유</strong>
+                                    <strong style={{fontSize: 12.5, color: "#09090b"}}>{t("실시간 협업 · 공유", "Real-Time Share")}</strong>
                                     <span style={{fontSize: 11, color: runtime.serverConnected ? "#059669" : "#71717a", fontWeight: 600}}>
-                                        {runtime.serverConnected ? "SSE 서버 연동" : "로컬 멀티탭"}
+                                        {runtime.serverConnected ? t("SSE 서버 연동", "Live SSE Server") : t("로컬 멀티탭", "Local Multi-Tab")}
                                     </span>
                                 </div>
                                 <form
@@ -1587,7 +1640,12 @@ export function App() {
                                         e.preventDefault();
                                         if (nameDraft.trim()) {
                                             setDisplayName(nameDraft);
-                                            setNotice(`협업자 표시 이름을 '${nameDraft.trim()}'으로 변경했습니다.`);
+                                            setNotice(
+                                                t(
+                                                    `협업자 표시 이름을 '${nameDraft.trim()}'으로 변경했습니다.`,
+                                                    `Updated display name to '${nameDraft.trim()}'.`,
+                                                ),
+                                            );
                                         }
                                     }}
                                 >
@@ -1596,19 +1654,21 @@ export function App() {
                                         style={{height: 28, fontSize: 12, padding: "0 8px", flex: 1}}
                                         value={nameDraft}
                                         onChange={e => setNameDraft(e.target.value)}
-                                        placeholder="내 표시 이름..."
+                                        placeholder={t("내 표시 이름...", "Your display name...")}
                                     />
                                     <button type="submit" className="btn-xs active">
-                                        저장
+                                        {t("저장", "Save")}
                                     </button>
                                 </form>
                                 <div style={{display: "flex", flexDirection: "column", gap: 5, marginBottom: 10}}>
-                                    <div style={{fontSize: 11, fontWeight: 600, color: "#71717a"}}>현재 접속 ({unitPeers.length + 1}명)</div>
+                                    <div style={{fontSize: 11, fontWeight: 600, color: "#71717a"}}>
+                                        {t(`현재 접속 (${unitPeers.length + 1}명)`, `Active now (${unitPeers.length + 1})`)}
+                                    </div>
                                     <div style={{display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "#18181b"}}>
                                         <span className="presence-dot" style={{background: localPeer.color, width: 20, height: 20, fontSize: 10}}>
                                             {localPeer.name.slice(0, 1)}
                                         </span>
-                                        <span style={{fontWeight: 600}}>{localPeer.name} (나)</span>
+                                        <span style={{fontWeight: 600}}>{localPeer.name} ({t("나", "You")})</span>
                                     </div>
                                     {unitPeers.map(p => (
                                         <div key={p.peerId} style={{display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "#18181b"}}>
@@ -1631,11 +1691,11 @@ export function App() {
                                         style={{flex: 1, justifyContent: "center"}}
                                         onClick={() => {
                                             void navigator.clipboard?.writeText(window.location.href);
-                                            setNotice("현재 문서 공유 링크를 복사했습니다.");
+                                            setNotice(t("현재 문서 공유 링크를 복사했습니다.", "Copied shareable link."));
                                             setShareOpen(false);
                                         }}
                                     >
-                                        링크 복사
+                                        {t("링크 복사", "Copy Link")}
                                     </button>
                                     <button
                                         type="button"
@@ -1646,12 +1706,22 @@ export function App() {
                                             setShareOpen(false);
                                         }}
                                     >
-                                        새 탭 동시 편집
+                                        {t("새 탭 동시 편집", "Open Side Tab")}
                                     </button>
                                 </div>
                             </div>
                         )}
                     </div>
+                    <button
+                        type="button"
+                        className="preview-pill"
+                        onClick={toggleLocale}
+                        aria-label={t("영어로 전환", "Switch to Korean")}
+                        title={t("언어 전환 (한국어 / English)", "Switch language (Korean / English)")}
+                    >
+                        <Globe size={12} />
+                        <span>{locale === "ko" ? "EN" : "KO"}</span>
+                    </button>
                     {bindingStatus.staleCount > 0 && (
                         <button
                             type="button"

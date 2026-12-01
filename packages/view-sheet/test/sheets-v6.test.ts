@@ -63,3 +63,26 @@ test("Sheets v6: XLOOKUP, IFS, SWITCH, SUMPRODUCT, COUNTIFS, AVERAGEIFS, TEXTJOI
     assert.equal(ev.evaluateCell(7, 2), true);
     assert.equal(ev.evaluateCell(7, 3), true);
 });
+
+test("v1.1.0: 1,000x52 large-grid SUM/AVERAGE and AA..AZ column addressing", () => {
+    const unit = new SheetUnit({id: "sheet-1000", actor: "qa", rows: 1000, columns: 52});
+    let expectedSum = 0;
+    for (let i = 1; i <= 500; i++) {
+        const v = i * 1000;
+        expectedSum += v;
+        unit.setCell(i, 0, {value: `SKU-${String(i).padStart(4, "0")}`});
+        unit.setCell(i, 1, {value: v});
+    }
+    unit.setCell(501, 1, {formula: "=SUM(B2:B501)"});
+    unit.setCell(502, 1, {formula: "=AVERAGE(B2:B501)"});
+    // Column Z (25), AA (26), AZ (51)
+    unit.setCell(499, 25, {value: 42});
+    unit.setCell(499, 26, {formula: "=Z500*2"});
+    unit.setCell(999, 51, {formula: "=AA500+16"});
+
+    const ev = new SafeFormulaEvaluator(unit);
+    assert.equal(ev.evaluateCell(501, 1), expectedSum);
+    assert.equal(ev.evaluateCell(502, 1), expectedSum / 500);
+    assert.equal(ev.evaluateCell(499, 26), 84);
+    assert.equal(ev.evaluateCell(999, 51), 100);
+});

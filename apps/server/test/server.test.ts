@@ -170,3 +170,41 @@ test("HTTP/SSE office server syncs two peers, serves MCP JSON-RPC, and persists 
         fs.rmSync(dataDir, {recursive: true, force: true});
     }
 });
+
+test("startOfficeServer serves static SPA files and index.html fallback when staticDir is configured", async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "doc-office-spa-data-"));
+    const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), "doc-office-spa-dist-"));
+    fs.mkdirSync(path.join(staticDir, "assets"), {recursive: true});
+    fs.writeFileSync(path.join(staticDir, "index.html"), "<!doctype html><html><body>BaroCSS SPA</body></html>", "utf8");
+    fs.writeFileSync(path.join(staticDir, "assets", "app.js"), "console.log('barocss');", "utf8");
+
+    const srv = await startOfficeServer({port: 0, dataDir, staticDir});
+    try {
+        // Root serves index.html
+        const rootRes = await fetch(`${srv.url}/`);
+        assert.equal(rootRes.status, 200);
+        assert(rootRes.headers.get("content-type")?.includes("text/html"));
+        assert((await rootRes.text()).includes("BaroCSS SPA"));
+
+        // Static asset serves with JS MIME type
+        const jsRes = await fetch(`${srv.url}/assets/app.js`);
+        assert.equal(jsRes.status, 200);
+        assert(jsRes.headers.get("content-type")?.includes("javascript"));
+        assert.equal(await jsRes.text(), "console.log('barocss');");
+
+        // Deep client route falls back to index.html
+        const deepRes = await fetch(`${srv.url}/sheet/sheet-q4-rev?look=space`);
+        assert.equal(deepRes.status, 200);
+        assert((await deepRes.text()).includes("BaroCSS SPA"));
+
+        // API route still returns JSON
+        const healthRes = await fetch(`${srv.url}/api/health`);
+        assert.equal(healthRes.status, 200);
+        const health = (await healthRes.json()) as {ok: boolean};
+        assert.equal(health.ok, true);
+    } finally {
+        await srv.close();
+        fs.rmSync(dataDir, {recursive: true, force: true});
+        fs.rmSync(staticDir, {recursive: true, force: true});
+    }
+});
