@@ -341,6 +341,94 @@ const LOCAL_MCP_TOOLS = [
         },
     },
     {
+        name: "collab_claim_lease",
+        description: "Claim a semantic region lease (e.g. 'section:2', 'block:3-5', 'range:B2:D10', 'slide:1') before editing so multiple agents never trample each other.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "scope", "actor", "intent"],
+            properties: {
+                unitId: {type: "string"},
+                scope: {type: "string"},
+                actor: {type: "string"},
+                intent: {type: "string"},
+                ttlMs: {type: "number"},
+                color: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "collab_release_lease",
+        description: "Release a held semantic region lease by leaseId or (unitId, actor, scope).",
+        inputSchema: {
+            type: "object",
+            properties: {
+                leaseId: {type: "string"},
+                unitId: {type: "string"},
+                actor: {type: "string"},
+                scope: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "collab_list_leases",
+        description: "List all active semantic region leases held by agents across the workspace or a specific unit.",
+        inputSchema: {
+            type: "object",
+            properties: {unitId: {type: "string"}},
+        },
+    },
+    {
+        name: "collab_add_comment",
+        description: "Leave an inline handoff comment thread on a document/sheet/slide with optional @agent mentions.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "target", "author", "body"],
+            properties: {
+                unitId: {type: "string"},
+                target: {type: "string"},
+                author: {type: "string"},
+                body: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "collab_list_comments",
+        description: "List inline handoff comment threads filterable by unitId, status ('open' | 'resolved'), or @mention target actor.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                unitId: {type: "string"},
+                status: {type: "string", enum: ["open", "resolved"]},
+                mention: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "collab_resolve_comment",
+        description: "Mark an inline handoff comment thread as resolved (optionally adding a final reply).",
+        inputSchema: {
+            type: "object",
+            required: ["commentId", "resolvedBy"],
+            properties: {
+                commentId: {type: "string"},
+                resolvedBy: {type: "string"},
+                replyBody: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "collab_audit_log",
+        description: "Inspect per-agent edit attribution timeline, or selectively roll back a single agent edit via rollbackEditId.",
+        inputSchema: {
+            type: "object",
+            properties: {
+                unitId: {type: "string"},
+                actor: {type: "string"},
+                rollbackEditId: {type: "string"},
+            },
+        },
+    },
+    {
         name: "office_list_plugins",
         description: "List registered OfficeSDK plugins, custom formulas, lint rules, and custom plugin tools.",
         inputSchema: {type: "object", properties: {}},
@@ -870,6 +958,78 @@ export class OfficeStdioMcpHandler {
             });
             if (!wtId) this.persist();
             return res;
+        }
+
+        if (name === "collab_claim_lease") {
+            const targetUnitId = String(args.unitId ?? "");
+            if (!targetUnitId) throw new Error("unitId is required");
+            return targetSdk.collab.claimLease({
+                unitId: targetUnitId,
+                scope: String(args.scope ?? "all"),
+                actor: String(args.actor ?? "ai-agent"),
+                intent: String(args.intent ?? "Editing"),
+                ttlMs: typeof args.ttlMs === "number" ? args.ttlMs : undefined,
+                color: typeof args.color === "string" ? args.color : undefined,
+            });
+        }
+        if (name === "collab_release_lease") {
+            const targetUnitId = String(args.unitId ?? "");
+            const released =
+                typeof args.leaseId === "string" && args.leaseId
+                    ? targetSdk.collab.releaseLease(args.leaseId)
+                    : targetSdk.collab.releaseLease({
+                          unitId: targetUnitId,
+                          actor: String(args.actor ?? ""),
+                          scope: typeof args.scope === "string" ? args.scope : undefined,
+                      });
+            return {released};
+        }
+        if (name === "collab_list_leases") {
+            const targetUnitId = typeof args.unitId === "string" && args.unitId ? args.unitId : undefined;
+            return {leases: targetSdk.collab.listLeases(targetUnitId)};
+        }
+        if (name === "collab_add_comment") {
+            const targetUnitId = String(args.unitId ?? "");
+            if (!targetUnitId) throw new Error("unitId is required");
+            const comment = targetSdk.collab.addComment({
+                unitId: targetUnitId,
+                target: String(args.target ?? "document"),
+                author: String(args.author ?? "ai-agent"),
+                body: String(args.body ?? ""),
+            });
+            return {comment};
+        }
+        if (name === "collab_list_comments") {
+            const targetUnitId = typeof args.unitId === "string" && args.unitId ? args.unitId : undefined;
+            const comments = targetSdk.collab.listComments({
+                unitId: targetUnitId,
+                status: args.status === "open" || args.status === "resolved" ? args.status : undefined,
+                mention: typeof args.mention === "string" ? args.mention : undefined,
+            });
+            return {comments};
+        }
+        if (name === "collab_resolve_comment") {
+            const commentId = String(args.commentId ?? "");
+            const resolvedBy = String(args.resolvedBy ?? "ai-agent");
+            if (typeof args.replyBody === "string" && args.replyBody.trim()) {
+                targetSdk.collab.replyComment(commentId, {author: resolvedBy, body: args.replyBody.trim()});
+            }
+            const comment = targetSdk.collab.resolveComment(commentId, resolvedBy);
+            return {comment};
+        }
+        if (name === "collab_audit_log") {
+            const targetUnitId = typeof args.unitId === "string" && args.unitId ? args.unitId : undefined;
+            if (typeof args.rollbackEditId === "string" && args.rollbackEditId) {
+                const res = targetSdk.collab.rollbackEdit(args.rollbackEditId);
+                if (res.ok && !wtId) this.persist();
+                return res;
+            }
+            return {
+                audit: targetSdk.collab.listAudit({
+                    unitId: targetUnitId,
+                    actor: typeof args.actor === "string" ? args.actor : undefined,
+                }),
+            };
         }
 
         const unitId = String(args.unitId ?? "");

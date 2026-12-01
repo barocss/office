@@ -15,6 +15,7 @@ export function DocsDiagram({id, caption}: {id: DocsDiagramId; caption?: string}
                 {id === "binding-flow" && <BindingFlowDiagram />}
                 {id === "mcp-topology" && <McpTopologyDiagram />}
                 {id === "package-graph" && <PackageGraphDiagram />}
+                {id === "multi-agent-collab" && <MultiAgentDiagram />}
             </div>
             {caption && <figcaption className="docs-diagram-caption">{caption}</figcaption>}
         </figure>
@@ -324,6 +325,77 @@ function PackageGraphDiagram() {
             </text>
             <text x="536" y="174" textAnchor="middle" fontSize="10" fill="#52525b" fontFamily="Inter, sans-serif">
                 Deterministic Doc · Sheet · Slide · Board CRDT Schemas
+            </text>
+        </svg>
+    );
+}
+
+function MultiAgentDiagram() {
+    return (
+        <svg viewBox="0 0 720 206" width="100%" role="img" aria-label="Multi-Agent Collaborative Editing Architecture">
+            <defs>
+                <marker id="ma-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1.5 L 8.5 5 L 1 8.5" fill="none" stroke="#52525b" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </marker>
+            </defs>
+
+            {/* 3 Parallel Agents */}
+            {[
+                {y: 16, name: "Finance Analyst", scope: "lease: range:B2:B5", color: "#059669"},
+                {y: 78, name: "Writer Agent", scope: "lease: section:2", color: "#2563eb"},
+                {y: 140, name: "Reviewer Agent", scope: "lint + @handoff", color: "#7c3aed"},
+            ].map(a => (
+                <g key={a.name}>
+                    <rect x="16" y={a.y} width="178" height="48" rx="6" fill="#fafafa" stroke="#18181b" strokeWidth="1.2" />
+                    <circle cx="30" cy={a.y + 18} r="4" fill={a.color} />
+                    <text x="40" y={a.y + 22} fontSize="11" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                        {a.name}
+                    </text>
+                    <text x="28" y={a.y + 38} fontSize="9.5" fill="#52525b" fontFamily="ui-monospace, Menlo, monospace">
+                        {a.scope}
+                    </text>
+                    <line x1="194" y1={a.y + 24} x2="250" y2="103" stroke="#71717a" strokeWidth="1.2" markerEnd="url(#ma-arr)" />
+                </g>
+            ))}
+
+            {/* Coordination Gate */}
+            <rect x="254" y="24" width="212" height="158" rx="8" fill="#09090b" />
+            <text x="360" y="50" textAnchor="middle" fontSize="11.5" fontWeight="700" fill="#ffffff" fontFamily="ui-monospace, Menlo, monospace">
+                office.collab
+            </text>
+            <text x="360" y="67" textAnchor="middle" fontSize="9.5" fill="#a1a1aa" fontFamily="ui-monospace, Menlo, monospace">
+                MultiAgentCoordinator
+            </text>
+            {[
+                {y: 80, label: "1. Region Leases (2D overlap)"},
+                {y: 108, label: "2. @agent Handoff Threads"},
+                {y: 136, label: "3. Per-Agent Selective Rollback"},
+            ].map(row => (
+                <g key={row.label}>
+                    <rect x="268" y={row.y} width="184" height="22" rx="4" fill="#18181b" stroke="#3f3f46" />
+                    <text x="360" y={row.y + 14.5} textAnchor="middle" fontSize="9.5" fill="#e4e4e7" fontFamily="ui-monospace, Menlo, monospace">
+                        {row.label}
+                    </text>
+                </g>
+            ))}
+
+            {/* Right: Single Shared Document */}
+            <line x1="466" y1="103" x2="516" y2="103" stroke="#52525b" strokeWidth="1.3" markerEnd="url(#ma-arr)" />
+            <rect x="520" y="24" width="184" height="158" rx="8" fill="#ffffff" stroke="#18181b" strokeWidth="1.3" />
+            <text x="534" y="46" fontSize="11.5" fontWeight="700" fill="#09090b" fontFamily="Inter, sans-serif">
+                Shared CRDT Workspace
+            </text>
+            <rect x="534" y="58" width="156" height="30" rx="4" fill="#ecfdf5" stroke="#a7f3d0" />
+            <text x="542" y="77" fontSize="9.5" fontWeight="600" fill="#047857" fontFamily="ui-monospace, Menlo, monospace">
+                B2:B5 → ₩153M (Analyst)
+            </text>
+            <rect x="534" y="96" width="156" height="30" rx="4" fill="#eff6ff" stroke="#bfdbfe" />
+            <text x="542" y="115" fontSize="9.5" fontWeight="600" fill="#1d4ed8" fontFamily="ui-monospace, Menlo, monospace">
+                sec:2 → synced (Writer)
+            </text>
+            <rect x="534" y="134" width="156" height="32" rx="4" fill="#f4f4f5" stroke="#d4d4d8" />
+            <text x="542" y="154" fontSize="9.5" fontWeight="600" fill="#18181b" fontFamily="ui-monospace, Menlo, monospace">
+                Human ⌘Z &amp; Rollback safe
             </text>
         </svg>
     );

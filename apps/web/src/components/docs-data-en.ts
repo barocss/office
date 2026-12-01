@@ -616,6 +616,78 @@ if (report.lint.ok) {
         ],
     },
     {
+        slug: "ai/multi-agent",
+        group: "AI Agents & MCP",
+        badge: "Multi-Agent · v1.3.0",
+        title: "Multi-Agent Editing",
+        description: "Let multiple AI agents edit one document or sheet concurrently without semantic trampling — using region leases, @agent handoffs, and per-agent selective rollback.",
+        sections: [
+            {
+                id: "multi-agent-architecture",
+                heading: "Leases, handoffs & selective rollback",
+                paragraphs: [
+                    "CRDTs guarantee character-level convergence, but two agents rewriting the **same paragraph or cell range (`B2:B5`)** still produce corrupted prose. `office.collab` (`MultiAgentCoordinator`) adds TTL region leases, `@agent` handoff threads, and per-agent rollback on top of the shared workspace.",
+                ],
+                diagram: {
+                    id: "multi-agent-collab",
+                    caption: "Finance Analyst, Writer Agent, and Reviewer Agent coordinating on one shared workspace via office.collab",
+                },
+                cards: [
+                    {
+                        label: "REGION LEASES",
+                        title: "2D Range & Block Overlap Checks",
+                        meta: "claimLease() · scopesOverlap()",
+                        body: "Detects 2D intersection between `range:B2:D5` and `range:C4:E8` or overlapping block ranges and returns structured `conflict` metadata.",
+                    },
+                    {
+                        label: "HANDOFF THREADS",
+                        title: "@agent Inline Comments",
+                        meta: "addComment() · resolveComment()",
+                        body: "Automatically extracts `@mentions` so downstream agents pull only open threads assigned to them via MCP `collab_list_comments`.",
+                    },
+                    {
+                        label: "SELECTIVE ROLLBACK",
+                        title: "Per-Agent Revert",
+                        meta: "runAsAgent() · rollbackEdit()",
+                        body: "Reverts only a single agent's cells or inserted blocks without undoing concurrent edits from humans or other agents.",
+                    },
+                    {
+                        label: "WORKTREE AUTO-MERGE",
+                        title: "Cell-Level 3-Way Sheet Merge",
+                        meta: "detectConflicts()",
+                        body: "Parallel Sheet Worktrees modifying disjoint cells (`B2` vs `D4`) merge cleanly; only exact same-cell collisions block.",
+                    },
+                ],
+            },
+            {
+                id: "multi-agent-code",
+                heading: "Multi-agent coordination example",
+                code: {
+                    title: "multi-agent.ts",
+                    lang: "typescript",
+                    body: `const office = createOffice(ws);
+
+// 1. Finance Agent leases B2:B5 & edits (overlapping claims are rejected)
+const { record } = office.collab.runAsAgent(
+  { unitId: "sheet-q4", actor: "finance-agent", scope: "range:B2:B5", intent: "Apply Q4 actuals" },
+  () => office.sheet("sheet-q4").setCell("B2", 56_000_000),
+);
+
+// 2. Leave an @mention handoff thread for Writer Agent
+office.collab.addComment({
+  unitId: "doc-q4",
+  target: "section:2",
+  author: "finance-agent",
+  body: "@writer-agent Updated B2 actuals. Please refresh summary bindings.",
+});
+
+// 3. Selectively roll back ONLY finance-agent without touching other actors
+office.collab.rollbackEdit(record.id);`,
+                },
+            },
+        ],
+    },
+    {
         slug: "ai/skills",
         group: "AI Agents & MCP",
         badge: "CLI · Agent Skills",

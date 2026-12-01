@@ -17,6 +17,18 @@ export type {
     FormSubmitResult,
     FormSummaryReport,
 } from "./form.js";
+export {LeaseConflictError, MultiAgentCoordinator, scopesOverlap} from "./multi-agent.js";
+export type {
+    AgentEditRecord,
+    AgentRollbackPayload,
+    ClaimLeaseInput,
+    ClaimLeaseResult,
+    CollabComment,
+    CollabSnapshot,
+    CommentReply,
+    RegionLease,
+    SheetCellRollbackEntry,
+} from "./multi-agent.js";
 export {generateDeckFromDoc, searchWorkspace, summarizeWorkspace} from "./intelligence.js";
 export type {
     GenerateDeckFromDocOptions,

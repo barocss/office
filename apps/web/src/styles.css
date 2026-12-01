@@ -7861,6 +7861,159 @@ body,
     gap: 6px;
 }
 
+/* ── Multi-Agent Coordination Popover & Live Lease Indicator ────────────── */
+.multi-agent-popover {
+    right: 0;
+    top: calc(100% + 8px);
+    width: 390px;
+    max-width: calc(100vw - 24px);
+    z-index: 9300;
+    padding: 0;
+    overflow: hidden;
+}
+
+.ma-pop-head {
+    padding: 11px 13px;
+    border-bottom: 1px solid #e4e4e7;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    color: #09090b;
+}
+
+.ma-pop-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-bottom: 1px solid #e4e4e7;
+    background: #fafafa;
+}
+
+.ma-tab-btn {
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    padding: 8px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #71717a;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    cursor: pointer;
+}
+
+.ma-tab-btn.active {
+    color: #09090b;
+    border-bottom-color: #09090b;
+    background: #ffffff;
+}
+
+.ma-pop-body {
+    max-height: 340px;
+    overflow-y: auto;
+    padding: 10px 12px 12px;
+}
+
+.ma-empty {
+    padding: 18px 10px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.55;
+    color: #71717a;
+}
+
+.ma-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.ma-item {
+    border: 1px solid #e4e4e7;
+    border-radius: 7px;
+    padding: 9px 11px;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.ma-item.is-resolved {
+    background: #fafafa;
+    opacity: 0.78;
+}
+
+.ma-item-top {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
+    color: #09090b;
+}
+
+.ma-actor-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+}
+
+.ma-item-desc {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #3f3f46;
+}
+
+.ma-replies {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid #f4f4f5;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.ma-reply {
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: #52525b;
+}
+
+.ma-live-lease-bar {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 9000;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.ma-live-lease-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 12px;
+    border: 1px solid #18181b;
+    border-radius: 999px;
+    background: #ffffff;
+    box-shadow: 0 8px 24px rgba(9, 9, 11, 0.14);
+    font-size: 12px;
+    color: #18181b;
+}
+
+.ma-live-lease-pill code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    background: #f4f4f5;
+    padding: 1px 6px;
+    border-radius: 4px;
+}
+
 @media (max-width: 1080px) {
     .docs-layout {
         grid-template-columns: 220px minmax(0, 1fr);

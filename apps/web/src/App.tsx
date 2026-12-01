@@ -1,6 +1,7 @@
 import {Suspense, lazy, useEffect, useMemo, useRef, useState} from "react";
 import {
     AlertTriangle,
+    Bot,
     Check,
     CheckCircle2,
     ClipboardList,
@@ -49,6 +50,7 @@ const SlideStage = lazy(() => import("./components/SlideStage.tsx"));
 const BoardStage = lazy(() => import("./components/BoardStage.tsx"));
 const FormStage = lazy(() => import("./components/FormStage.tsx"));
 const WorkspaceFilesModal = lazy(() => import("./components/WorkspaceFilesModal.tsx"));
+const MultiAgentPopover = lazy(() => import("./components/MultiAgentPopover.tsx"));
 const LandingSite = lazy(() => import("./components/LandingSite.tsx"));
 const DocsSite = lazy(() => import("./components/DocsSite.tsx"));
 const ShowcasePage = lazy(() => import("./components/ShowcasePage.tsx"));
@@ -817,6 +819,8 @@ export function App() {
     const [runtime, setRuntime] = useState<OfficeRuntime>(() => createOfficeRuntime("sync"));
     const [launcherOpen, setLauncherOpen] = useState(false);
     const [filesOpen, setFilesOpen] = useState(false);
+    const [agentsOpen, setAgentsOpen] = useState(false);
+    const [simRunning, setSimRunning] = useState(false);
     const [lintOpen, setLintOpen] = useState(false);
     const [previewOpen, setPreviewOpen] = useState(false);
     const [previewLintOverlay, setPreviewLintOverlay] = useState(true);
@@ -1233,6 +1237,115 @@ export function App() {
         bump();
     };
 
+    const handleRunMultiAgentDemo = () => {
+        if (simRunning) return;
+        setSimRunning(true);
+        const office = createOffice(runtime.ownerWs);
+
+        // Phase 1: Finance Analyst claims range:B2:B5 on sheet-q4-rev & updates Q4 revenue
+        const l1 = office.collab.claimLease({
+            unitId: "sheet-q4-rev",
+            scope: "range:B2:B5",
+            actor: "finance-analyst",
+            color: "#059669",
+            intent: "Q4 실적 최종 확정치 반영",
+            ttlMs: 12_000,
+        });
+        setNotice(t("🤖 finance-analyst가 sheet-q4-rev (B2:B5) 영역 잠금 후 편집 중...", "🤖 finance-analyst editing sheet-q4-rev (B2:B5)..."));
+        bump();
+
+        window.setTimeout(() => {
+            try {
+                if (l1.ok) office.collab.releaseLease(l1.lease.leaseId);
+                office.collab.runAsAgent(
+                    {
+                        unitId: "sheet-q4-rev",
+                        actor: "finance-analyst",
+                        color: "#059669",
+                        scope: "range:B2:B5",
+                        intent: "Docs 제품군 Q4 매출 상향 반영",
+                    },
+                    () => {
+                        office.sheet("sheet-q4-rev").setCell("B2", 56_000_000, {numberFormat: "currency"});
+                    },
+                );
+                const cmt = office.collab.addComment({
+                    unitId: "doc-q4-plan",
+                    target: "section:2",
+                    author: "finance-analyst",
+                    body: "@writer-agent sheet-q4-rev!B2를 ₩56,000,000으로 반영했습니다. 보고서 바인딩 동기화 및 요약 추가 부탁드립니다.",
+                });
+
+                // Phase 2: Writer Agent claims section:2 on doc-q4-plan
+                const l2 = office.collab.claimLease({
+                    unitId: "doc-q4-plan",
+                    scope: "section:2",
+                    actor: "writer-agent",
+                    color: "#2563eb",
+                    intent: "Q4 실적 요약 섹션 작성 및 바인딩 동기화",
+                    ttlMs: 12_000,
+                });
+                setNotice(t("🤖 writer-agent가 doc-q4-plan (section:2) 편집 및 @reviewer-agent 핸드오프 중...", "🤖 writer-agent drafting doc-q4-plan (section:2)..."));
+                bump();
+
+                window.setTimeout(() => {
+                    try {
+                        if (l2.ok) office.collab.releaseLease(l2.lease.leaseId);
+                        office.collab.runAsAgent(
+                            {
+                                unitId: "doc-q4-plan",
+                                actor: "writer-agent",
+                                color: "#2563eb",
+                                scope: "section:2",
+                                intent: "멀티 에이전트 Q4 실적 업데이트 반영",
+                            },
+                            () => {
+                                office.doc("doc-q4-plan").appendSection({
+                                    heading: "멀티 에이전트 실시간 업데이트",
+                                    level: 2,
+                                    body: "Finance Analyst 확정치 기준 Q4 총 매출은 {{sheet-q4-rev!B5:currency}}로 집계되었습니다.",
+                                });
+                            },
+                        );
+                        office.syncBindings();
+                        office.collab.replyComment(cmt.id, {
+                            author: "writer-agent",
+                            body: "@reviewer-agent 바인딩 동기화 및 요약 섹션 추가 완료했습니다. 최종 Lint 검토 부탁드립니다.",
+                        });
+                        bump();
+
+                        // Phase 3: Reviewer Agent verifies lint & resolves handoff thread
+                        window.setTimeout(() => {
+                            try {
+                                const lint = office.lintAll();
+                                office.collab.replyComment(cmt.id, {
+                                    author: "reviewer-agent",
+                                    body: lint.ok
+                                        ? "✓ 전체 워크스페이스 수식·레이아웃 Lint 오류 0건 확인 완료. 승인합니다."
+                                        : `⚠ Lint 이슈 ${lint.totalErrors}건 확인 필요`,
+                                });
+                                if (lint.ok) office.collab.resolveComment(cmt.id, "reviewer-agent");
+                                setNotice(
+                                    t(
+                                        "✓ 3-에이전트 협업 완료 (충돌 0건 · 에이전트별 개별 롤백 가능)",
+                                        "✓ 3-agent collaboration finished (0 conflicts · per-agent rollback ready)",
+                                    ),
+                                );
+                            } finally {
+                                setSimRunning(false);
+                                bump();
+                            }
+                        }, 900);
+                    } catch {
+                        setSimRunning(false);
+                    }
+                }, 900);
+            } catch {
+                setSimRunning(false);
+            }
+        }, 900);
+    };
+
     const activeMeta = useMemo(
         () => runtime.ownerWs.getUnitMeta(route.unitId),
         [runtime, route.unitId, tick],
@@ -1541,6 +1654,16 @@ export function App() {
                 },
             },
             {id: "open-files", label: t("워크스페이스 파일 매니저 열기 (생성 · 이름변경 · 삭제)", "Open Workspace File Manager (Create · Rename · Delete)"), hint: "⌘O", keywords: "files file manager 파일 생성 삭제 이름변경", run: () => setFilesOpen(true)},
+            {
+                id: "run-multi-agent-demo",
+                label: t("AI: 3-에이전트 동시 편집 시뮬레이션 (Writer · Analyst · Reviewer)", "AI: Run 3-Agent Collaborative Editing Demo (Leases · Handoff · Rollback)"),
+                hint: "Multi-Agent",
+                keywords: "ai multi agent lease handoff rollback 멀티 에이전트 동시 편집",
+                run: () => {
+                    setAgentsOpen(true);
+                    handleRunMultiAgentDemo();
+                },
+            },
             {id: "nav-doc", label: "Docs 열기 — Q4 제품 전략 보고서", hint: "/doc/doc-q4-plan", keywords: "docs 문서 워드 word", run: () => navigateTo("doc", "doc-q4-plan")},
             {id: "nav-wiki", label: "Wiki 열기 — 팀 지식베이스 (페이지 트리 · 백링크)", hint: "/doc/doc-wiki-home", keywords: "wiki 위키 지식베이스 backlink", run: () => navigateTo("doc", "doc-wiki-home")},
             {id: "nav-sheet", label: "Sheets 열기 — Q4 매출 지표", hint: "/sheet/sheet-q4-rev", keywords: "sheets 시트 엑셀 excel bases kanban timeline", run: () => navigateTo("sheet", "sheet-q4-rev")},
@@ -1899,6 +2022,34 @@ export function App() {
                             </div>
                         )}
                     </div>
+                    <button
+                        type="button"
+                        className={`preview-pill ${agentsOpen ? "active" : ""}`}
+                        onClick={() => setAgentsOpen(o => !o)}
+                        title={t("멀티 에이전트 영역 잠금 · 핸드오프 · 선택적 롤백", "Multi-Agent Leases, Handoffs & Rollback")}
+                    >
+                        <Bot size={12} />
+                        <span>
+                            {t("에이전트", "Agents")}
+                            {(() => {
+                                const c = createOffice(runtime.ownerWs).collab;
+                                const n = c.listLeases().length + c.listComments({status: "open"}).length;
+                                return n > 0 ? ` (${n})` : "";
+                            })()}
+                        </span>
+                    </button>
+                    {agentsOpen && (
+                        <Suspense fallback={null}>
+                            <MultiAgentPopover
+                                workspace={runtime.ownerWs}
+                                unitId={route.unitId}
+                                onRunSimulation={handleRunMultiAgentDemo}
+                                simRunning={simRunning}
+                                onMutated={bump}
+                                onClose={() => setAgentsOpen(false)}
+                            />
+                        </Suspense>
+                    )}
                     <button
                         type="button"
                         className="preview-pill"
@@ -2265,6 +2416,22 @@ export function App() {
                     />
                 </Suspense>
             )}
+            {(() => {
+                const activeUnitLeases = createOffice(runtime.ownerWs).collab.listLeases(route.unitId);
+                if (activeUnitLeases.length === 0) return null;
+                return (
+                    <div className="ma-live-lease-bar no-print" role="status">
+                        {activeUnitLeases.map(l => (
+                            <span key={l.leaseId} className="ma-live-lease-pill">
+                                <span className="ma-actor-dot" style={{background: l.color}} />
+                                <strong>{l.actor}</strong>
+                                <code>{l.scope}</code>
+                                <span>{l.intent}</span>
+                            </span>
+                        ))}
+                    </div>
+                );
+            })()}
         </div>
     );
 }

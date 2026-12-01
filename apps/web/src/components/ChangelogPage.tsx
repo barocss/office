@@ -24,6 +24,38 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "1.3.0",
+        date: "2026-12-01",
+        titleKo: "멀티 에이전트 동시 편집 — 영역 잠금(Leases) · @핸드오프 · 에이전트별 롤백",
+        titleEn: "Multi-Agent Collaborative Editing — Leases · @Handoffs · Selective Rollback",
+        changes: [
+            {
+                tag: "Feat",
+                group: "mcp",
+                ko: "`office.collab` (`MultiAgentCoordinator`) 출시 — 2D 셀 범위·블록 겹침을 차단하는 TTL **영역 잠금(Leases)**, `@agent` 핸드오프 코멘트 스레드, 에이전트 단위 **선택적 롤백(`rollbackEdit`)** 지원.",
+                en: "Shipped `office.collab` (`MultiAgentCoordinator`) with 2D range/block **Region Leases**, `@agent` handoff threads, and per-agent **Selective Rollback (`rollbackEdit`)**.",
+            },
+            {
+                tag: "MCP",
+                group: "mcp",
+                ko: "멀티 에이전트 전용 MCP 도구 7종(`collab_claim_lease`, `collab_release_lease`, `collab_list_leases`, `collab_add_comment`, `collab_list_comments`, `collab_resolve_comment`, `collab_audit_log`) 추가로 **43 MCP Tools** 지원.",
+                en: "Added 7 multi-agent MCP tools (`collab_claim_lease`, `collab_release_lease`, `collab_list_leases`, `collab_add_comment`, `collab_list_comments`, `collab_resolve_comment`, `collab_audit_log`), reaching **43 MCP Tools**.",
+            },
+            {
+                tag: "Perf",
+                group: "infra",
+                ko: "`OfficeWorktree` 시트 3-Way 충돌 검사를 **셀 단위**로 고도화해 서로 다른 셀을 편집한 병렬 에이전트 Worktree가 거짓 충돌 없이 자동 병합.",
+                en: "Upgraded `OfficeWorktree` Sheet 3-way conflict checks to **cell granularity**, letting parallel agents editing disjoint cells auto-merge cleanly.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "에디터 상단 **에이전트** 팝오버, 실시간 활성 잠금 플로팅 배지, `⌘K` 및 `/playground` **3-에이전트 동시 편집 라이브 데모** 추가.",
+                en: "Added topbar **Agents** popover, floating live lease badges, and a 1-click **3-Agent Collaborative Editing Demo** in `⌘K` and `/playground`.",
+            },
+        ],
+    },
+    {
         version: "1.2.0",
         date: "2026-12-01",
         titleKo: "5번째 앱 Forms · 워크스페이스 파일 매니저(⌘O) · 문서 100% 영문(EN)",

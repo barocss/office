@@ -6,7 +6,7 @@ import type {OfficePlugin, WorkspaceLintReport} from "@barocss/office-sdk";
 import {renderHighlightedCode} from "./DocsVisuals.tsx";
 import {useLocale} from "../lib/i18n.ts";
 
-type PresetId = "formula-sync" | "worktree-pr" | "plugin-api" | "board-mindmap";
+type PresetId = "multi-agent-collab" | "formula-sync" | "worktree-pr" | "plugin-api" | "board-mindmap";
 type OutputTab = "svg" | "json" | "lint";
 
 interface PlaygroundPageProps {
@@ -31,6 +31,39 @@ interface PresetDef {
 }
 
 const PRESETS: PresetDef[] = [
+    {
+        id: "multi-agent-collab",
+        label: "멀티 에이전트 동시 편집 (Leases · Rollback)",
+        editorKind: "doc",
+        paramLabel: "Analyst 매출 수정 (₩)",
+        paramMin: 45_000_000,
+        paramMax: 85_000_000,
+        paramStep: 5_000_000,
+        paramDefault: 60_000_000,
+        formatParam: v => `₩${v.toLocaleString("ko-KR")}`,
+        code: v => `const ws = new Workspace({ actor: "human-owner" });
+ws.createUnit({ id: "sheet-q4", kind: "sheet", title: "Q4 매출" });
+ws.createUnit({ id: "doc-q4", kind: "doc", title: "Q4 보고서" });
+const office = createOffice(ws);
+office.sheet("sheet-q4").setTable("A1", ["제품", "매출"], [["Docs", 48000000], ["Sync", 62000000], ["합계", "=SUM(B2:B3)"]]);
+office.doc("doc-q4").appendSection({ heading: "Q4 보고서", body: "총 매출: {{sheet-q4!B4:currency}}" });
+
+// 1. Finance Agent 선점(range:B2:B4) & 중복 영역 요청 차단 확인
+const lease = office.collab.claimLease({ unitId: "sheet-q4", scope: "range:B2:B4", actor: "finance-agent", intent: "Q4 확정치 반영" });
+const blocked = office.collab.claimLease({ unitId: "sheet-q4", scope: "range:B2:B2", actor: "rogue-bot", intent: "임의 덮어쓰기" });
+// blocked.ok === false (finance-agent와 충돌 차단!)
+if (lease.ok) office.collab.releaseLease(lease.lease.leaseId);
+
+// 2. Finance & Writer 각자 영역 편집 + 핸드오프 코멘트
+office.collab.runAsAgent({ unitId: "sheet-q4", actor: "finance-agent", scope: "range:B2:B4", intent: "Docs 실적 상향" }, () => {
+  office.sheet("sheet-q4").setCell("B2", ${v}, { numberFormat: "currency" });
+});
+office.collab.runAsAgent({ unitId: "doc-q4", actor: "writer-agent", scope: "section:2", intent: "요약 추가" }, () => {
+  office.doc("doc-q4").appendSection({ heading: "AI 요약", body: "확정 총 매출: {{sheet-q4!B4:currency}}" });
+});
+office.syncBindings();
+office.collab.addComment({ unitId: "doc-q4", target: "section:2", author: "writer-agent", body: "@reviewer-agent 최종 검토 완료 요청" });`,
+    },
     {
         id: "formula-sync",
         label: "수식 & 보고서 자동 연동",
@@ -153,6 +186,75 @@ function runPresetLive(presetId: PresetId, param: number): {
     const ws = new Workspace({actor: "playground"});
 
     try {
+        if (presetId === "multi-agent-collab") {
+            ws.createUnit({id: "sheet-q4", kind: "sheet", title: "Q4 매출"});
+            ws.createUnit({id: "doc-q4", kind: "doc", title: "Q4 보고서"});
+            const office = createOffice(ws);
+            office.sheet("sheet-q4").setTable("A1", ["제품", "매출"], [
+                ["Docs", 48_000_000],
+                ["Sync", 62_000_000],
+                ["합계", "=SUM(B2:B3)"],
+            ]);
+            office.sheet("sheet-q4").range("B2:B4").setNumberFormat("currency");
+            office.doc("doc-q4").appendSection({
+                heading: "Q4 보고서",
+                body: "실시간 Q4 총 매출: {{sheet-q4!B4:currency}}",
+            });
+
+            const lease = office.collab.claimLease({
+                unitId: "sheet-q4",
+                scope: "range:B2:B4",
+                actor: "finance-agent",
+                intent: "Q4 확정치 반영",
+            });
+            const blocked = office.collab.claimLease({
+                unitId: "sheet-q4",
+                scope: "range:B2:B2",
+                actor: "rogue-bot",
+                intent: "임의 덮어쓰기",
+            });
+            if (lease.ok) office.collab.releaseLease(lease.lease.leaseId);
+
+            office.collab.runAsAgent(
+                {unitId: "sheet-q4", actor: "finance-agent", scope: "range:B2:B4", intent: "Docs 실적 상향"},
+                () => {
+                    office.sheet("sheet-q4").setCell("B2", param, {numberFormat: "currency"});
+                },
+            );
+            office.collab.runAsAgent(
+                {unitId: "doc-q4", actor: "writer-agent", scope: "section:2", intent: "요약 섹션 추가"},
+                () => {
+                    office.doc("doc-q4").appendSection({
+                        heading: "AI 요약 (Writer Agent)",
+                        body: "Finance Agent 확정치 기준 Q4 총 매출은 {{sheet-q4!B4:currency}}입니다.",
+                    });
+                },
+            );
+            office.syncBindings();
+            const handoff = office.collab.addComment({
+                unitId: "doc-q4",
+                target: "section:2",
+                author: "writer-agent",
+                body: "@reviewer-agent 바인딩 동기화 완료 — 최종 승인 요청",
+            });
+            office.collab.resolveComment(handoff.id, "reviewer-agent");
+
+            const lint = office.lintAll();
+            const svg = office.renderPreview("doc-q4", {showLintOverlay: false}).svg;
+            return {
+                durationMs: Math.max(0.1, Math.round((performance.now() - t0) * 10) / 10),
+                output: {
+                    overlapConflictBlocked: !blocked.ok,
+                    conflictReason: !blocked.ok ? blocked.message : null,
+                    totalRevenue: office.sheet("sheet-q4").evaluateCell("B4"),
+                    auditLog: office.collab.listAudit().map(a => `${a.actor} [${a.scope}]: ${a.summary}`),
+                    handoffStatus: office.collab.listComments()[0]?.status,
+                },
+                lint,
+                svg,
+            };
+        }
+
         if (presetId === "formula-sync") {
             ws.createUnit({id: "sheet-q4", kind: "sheet", title: "Q4 매출"});
             ws.createUnit({id: "doc-q4", kind: "doc", title: "Q4 보고서"});
@@ -329,8 +431,9 @@ export default function PlaygroundPage({
     onLaunchEditor,
 }: PlaygroundPageProps) {
     const {locale, toggleLocale, t} = useLocale();
-    const [presetId, setPresetId] = useState<PresetId>("board-mindmap");
+    const [presetId, setPresetId] = useState<PresetId>("multi-agent-collab");
     const [params, setParams] = useState<Record<PresetId, number>>({
+        "multi-agent-collab": 60_000_000,
         "formula-sync": 55_000_000,
         "worktree-pr": 15_000_000,
         "plugin-api": 55_000_000,

@@ -1,5 +1,6 @@
 import type {EditOp, NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
 import {FormFacade} from "./form.js";
+import {MultiAgentCoordinator} from "./multi-agent.js";
 import {
     documentToDocxBytes,
     documentToHtml,
@@ -1321,6 +1322,10 @@ export class OfficeSDK {
             throw new Error(`Unit ${unitId} is not a Form DocUnit("doc")`);
         }
         return new FormFacade(this.workspace, u);
+    }
+
+    get collab(): MultiAgentCoordinator {
+        return new MultiAgentCoordinator(this.workspace);
     }
 
     lintUnit(unitId: string): UnitLintReport {

@@ -299,7 +299,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                     <a href="#top" className="site-brand">
                         <BrandMark />
                         <span className="site-brand-name">BaroCSS Office</span>
-                        <span className="site-version-pill">1.2.0</span>
+                        <span className="site-version-pill">1.3.0</span>
                     </a>
                     <nav className="site-nav-links" aria-label={t("사이트 탐색", "Site navigation")}>
                         <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>
@@ -625,8 +625,8 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                         <span>{t("문서 · 시트 · 슬라이드 · 보드 · 폼", "Docs, Sheets, Slides, Boards & Forms")}</span>
                     </div>
                     <div className="site-metric">
-                        <strong>36 MCP Tools</strong>
-                        <span>Claude · Codex Resources &amp; Prompts</span>
+                        <strong>43 MCP Tools</strong>
+                        <span>Claude · Codex · Multi-Agent Leases</span>
                     </div>
                     <div className="site-metric">
                         <strong>DOCX · XLSX · PPTX</strong>
@@ -891,7 +891,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                             >
                                 <div className="site-pkg-row-head">
                                     <code>{pkg.name}</code>
-                                    <span className="site-pkg-ver">1.2.0</span>
+                                    <span className="site-pkg-ver">1.3.0</span>
                                     <ArrowUpRight size={13} className="site-pkg-arrow" />
                                 </div>
                                 <p>{locale === "en" ? pkg.descEn : pkg.descKo}</p>

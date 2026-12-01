@@ -1,7 +1,13 @@
 import type {AppLocale} from "../lib/i18n.ts";
 import {DOC_GROUPS_EN, DOC_PAGES_EN} from "./docs-data-en.ts";
 
-export type DocsDiagramId = "architecture" | "sync-isolation" | "binding-flow" | "mcp-topology" | "package-graph";
+export type DocsDiagramId =
+    | "architecture"
+    | "sync-isolation"
+    | "binding-flow"
+    | "mcp-topology"
+    | "package-graph"
+    | "multi-agent-collab";
 export type DocsInteractiveId = "unit-inspector" | "binding-sandbox";
 
 export type DocEditorTarget = "doc" | "sheet" | "slide" | "board" | "form";
@@ -690,6 +696,78 @@ if (report.lint.ok) {
                     tone: "warning",
                     title: "충돌 발생 시 기본 정책",
                     body: "`wt.merge()`는 낙관적 3-Way 충돌 검사를 기본 수행합니다. 강제 덮어쓰기가 필요한 배치 작업에서만 명시적으로 `{ force: true }` 옵션을 전달해야 합니다.",
+                },
+            },
+        ],
+    },
+    {
+        slug: "ai/multi-agent",
+        group: "AI 에이전트 & MCP",
+        badge: "Multi-Agent · v1.3.0",
+        title: "멀티 에이전트 동시 편집",
+        description: "여러 AI 에이전트가 하나의 문서·시트·슬라이드를 동시에 편집할 때 영역 충돌을 차단하고, @멘션 핸드오프와 에이전트별 선택적 롤백을 보장합니다.",
+        sections: [
+            {
+                id: "multi-agent-architecture",
+                heading: "영역 잠금 · 핸드오프 · 선택적 롤백 구조",
+                paragraphs: [
+                    "CRDT는 바이트 수준의 병합 충돌을 막지만, 두 에이전트가 **같은 문단이나 같은 셀 범위(`B2:B5`)를 동시에 덮어쓰는 의미적 충돌**까지는 막지 못합니다. `office.collab` (`MultiAgentCoordinator`)은 TTL 기반 영역 잠금(Leases), `@agent` 핸드오프 스레드, 그리고 에이전트 단위 롤백으로 이 문제를 해결합니다.",
+                ],
+                diagram: {
+                    id: "multi-agent-collab",
+                    caption: "Finance Analyst, Writer Agent, Reviewer Agent가 office.collab을 통해 단일 워크스페이스를 충돌 없이 협업",
+                },
+                cards: [
+                    {
+                        label: "REGION LEASES",
+                        title: "2D 범위 · 블록 겹침 차단",
+                        meta: "claimLease() · scopesOverlap()",
+                        body: "`range:B2:D5`와 `range:C4:E8`의 2차원 겹침, `block:1-3`과 `block:2-5`의 구간 겹침을 즉시 판별해 충돌 시 `heldBy` 정보를 반환합니다.",
+                    },
+                    {
+                        label: "HANDOFF THREADS",
+                        title: "@agent 인라인 코멘트",
+                        meta: "addComment() · resolveComment()",
+                        body: "`@writer-agent`, `@reviewer-agent` 멘션을 자동 추출해 다음 에이전트가 MCP `collab_list_comments`로 미해결 작업만 받아 이어갑니다.",
+                    },
+                    {
+                        label: "SELECTIVE ROLLBACK",
+                        title: "에이전트별 선택적 되돌리기",
+                        meta: "runAsAgent() · rollbackEdit()",
+                        body: "특정 에이전트의 수정만 마음에 들지 않을 때, 사람과 다른 에이전트의 작업은 보존한 채 해당 에이전트의 셀·블록 변경만 정밀 롤백합니다.",
+                    },
+                    {
+                        label: "WORKTREE AUTO-MERGE",
+                        title: "시트 셀 단위 3-Way 자동 병합",
+                        meta: "detectConflicts()",
+                        body: "서로 다른 셀(`B2` vs `D4`)을 수정한 병렬 Worktree는 거짓 충돌 없이 자동 병합하고, 정확히 같은 셀을 건드린 경우에만 충돌을 차단합니다.",
+                    },
+                ],
+            },
+            {
+                id: "multi-agent-code",
+                heading: "멀티 에이전트 협업 코드 예제",
+                code: {
+                    title: "multi-agent.ts",
+                    lang: "typescript",
+                    body: `const office = createOffice(ws);
+
+// 1. Finance Agent가 B2:B5 선점 후 수정 (중복 영역 요청은 자동 차단)
+const { record } = office.collab.runAsAgent(
+  { unitId: "sheet-q4", actor: "finance-agent", scope: "range:B2:B5", intent: "Q4 실적 반영" },
+  () => office.sheet("sheet-q4").setCell("B2", 56_000_000),
+);
+
+// 2. Writer Agent에게 @멘션 핸드오프 코멘트 남기기
+const thread = office.collab.addComment({
+  unitId: "doc-q4",
+  target: "section:2",
+  author: "finance-agent",
+  body: "@writer-agent B2 확정치 반영 완료. 보고서 요약 업데이트 부탁드립니다.",
+});
+
+// 3. 필요 시 다른 에이전트 작업은 유지한 채 finance-agent 수정만 롤백
+office.collab.rollbackEdit(record.id);`,
                 },
             },
         ],

@@ -1,5 +1,20 @@
 # @barocss/office-slide
 
+## 1.3.0
+
+### Minor Changes
+
+- Release BaroCSS Office 1.3.0 — Multi-Agent Collaborative Editing:
+  - MultiAgentCoordinator (`office.collab`): TTL semantic region leases with 2D range/block overlap detection, `@agent` inline handoff comment threads, and per-agent attribution + selective rollback (`runAsAgent` / `rollbackEdit`)
+  - Cell-level 3-way Sheet Worktree auto-merge for parallel agents editing disjoint cells
+  - 7 new Multi-Agent MCP tools (`collab_claim_lease`, `collab_release_lease`, `collab_list_leases`, `collab_add_comment`, `collab_list_comments`, `collab_resolve_comment`, `collab_audit_log`) — 43 total MCP tools
+  - Topbar Agents coordination popover, live floating lease indicator pills, 1-click 3-Agent Live Simulation in `⌘K` & `/playground`, and full KO/EN Multi-Agent architecture docs
+
+### Patch Changes
+
+- Updated dependencies
+  - @barocss/office-core@1.3.0
+
 ## 1.2.0
 
 ### Minor Changes

@@ -341,12 +341,50 @@ export class OfficeWorktree {
             }
 
             const liveUnit = target.openUnit(uDiff.unitId);
+            if (liveUnit instanceof SheetUnit && uDiff.kind === "sheet") {
+                // Cell-level 3-way conflict detection: disjoint cells auto-merge cleanly across parallel agents!
+                const shadowUnit = this.shadowWorkspace.openUnit(uDiff.unitId) as SheetUnit;
+                const baseMap = this.baseSheetValues.get(uDiff.unitId) ?? new Map<string, SheetCellSnapshot>();
+                const shadowMap = new Map<string, string>();
+                for (const e of readAllSheetEntries(shadowUnit)) {
+                    if (!isCellEffectivelyEmpty(e.cell)) shadowMap.set(`${e.row}:${e.column}`, serializeCell(e.cell));
+                }
+                const liveMap = new Map<string, string>();
+                for (const e of readAllSheetEntries(liveUnit)) {
+                    if (!isCellEffectivelyEmpty(e.cell)) liveMap.set(`${e.row}:${e.column}`, serializeCell(e.cell));
+                }
+                const touchedKeys = new Set<string>();
+                for (const [k, ser] of shadowMap.entries()) {
+                    if (baseMap.get(k)?.serialized !== ser) touchedKeys.add(k);
+                }
+                for (const k of baseMap.keys()) {
+                    if (!shadowMap.has(k)) touchedKeys.add(k);
+                }
+                const collidingRefs: string[] = [];
+                for (const k of touchedKeys) {
+                    const baseSer = baseMap.get(k)?.serialized;
+                    const liveSer = liveMap.get(k);
+                    if (liveSer !== baseSer && liveSer !== shadowMap.get(k)) {
+                        const [r, c] = k.split(":").map(Number);
+                        collidingRefs.push(`${colIndexToLabel(c)}${r + 1}`);
+                    }
+                }
+                if (collidingRefs.length > 0) {
+                    conflicts.push({
+                        unitId: uDiff.unitId,
+                        kind: "sheet",
+                        reason: `동일 셀(${collidingRefs.slice(0, 4).join(", ")})이 다른 편집자에 의해 동시 수정되었습니다.`,
+                        baseFingerprint: baseFp,
+                        liveFingerprint: fingerprintSheet(liveUnit),
+                    });
+                }
+                continue;
+            }
+
             const liveFp =
-                liveUnit instanceof SheetUnit
-                    ? fingerprintSheet(liveUnit)
-                    : liveUnit instanceof DocUnit
-                      ? fingerprintDoc(liveUnit)
-                      : "";
+                liveUnit instanceof DocUnit
+                    ? fingerprintDoc(liveUnit)
+                    : "";
 
             if (liveFp && liveFp !== baseFp) {
                 conflicts.push({
