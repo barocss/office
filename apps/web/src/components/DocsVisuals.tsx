@@ -1,6 +1,5 @@
 import type {ReactNode} from "react";
-
-export type DocsDiagramId = "architecture" | "sync-isolation" | "binding-flow" | "mcp-topology" | "package-graph";
+import type {DocsDiagramId} from "./docs-data.ts";
 
 /**
  * Monochrome Swiss-minimal architectural SVG diagrams for technical documentation.

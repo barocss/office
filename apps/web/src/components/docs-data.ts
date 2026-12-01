@@ -1,4 +1,4 @@
-import type {DocsDiagramId} from "./DocsVisuals.tsx";
+export type DocsDiagramId = "architecture" | "sync-isolation" | "binding-flow" | "mcp-topology" | "package-graph";
 
 export type DocEditorTarget = "doc" | "sheet" | "slide" | "board";
 
