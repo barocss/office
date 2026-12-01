@@ -31,6 +31,7 @@ const docBlocks = [
     "list",
     "callout",
     "toggle",
+    "columns",
     "table",
     "figure",
     "equation",
@@ -43,7 +44,7 @@ const docBlocks = [
 const baseNodes = (): Record<string, NodeSpec> => ({
     paragraph: {
         shape: "text",
-        children: ["link", "mention", "inline-image", "footnote"],
+        children: ["link", "mention", "binding", "inline-image", "footnote"],
         attrs: {style: textStyle()},
     },
     heading1: {shape: "text", next: "paragraph"},
@@ -59,6 +60,16 @@ const baseNodes = (): Record<string, NodeSpec> => ({
             kind: {default: "user", values: ["user", "agent", "unit", "date"]},
             id: {default: ""},
             label: {default: ""},
+        },
+    },
+    binding: {
+        shape: "inline",
+        attrs: {
+            unitId: {default: ""},
+            ref: {default: "A1"},
+            format: {default: ""},
+            cachedValue: {default: ""},
+            syncedAt: {default: ""},
         },
     },
     footnote: {
@@ -102,6 +113,19 @@ const baseNodes = (): Record<string, NodeSpec> => ({
             collapsed: {default: false, values: [false, true]},
         },
     },
+    columns: {
+        shape: "flow",
+        children: ["paragraph", "column"],
+        default: "paragraph",
+        attrs: {
+            count: {default: 2, min: 2, max: 3},
+        },
+    },
+    column: {
+        shape: "flow",
+        children: ["paragraph", "heading2", "heading3", "list", "callout", "task", "figure", "embed"],
+        default: "paragraph",
+    },
     figure: {
         shape: "flow",
         children: ["image-block", "caption"],
@@ -141,8 +165,10 @@ const baseNodes = (): Record<string, NodeSpec> => ({
         shape: "atom",
         attrs: {
             src: {default: ""},
-            kind: {default: "bookmark", values: ["bookmark", "unit", "chart", "video"]},
+            kind: {default: "bookmark", values: ["bookmark", "unit", "sheet", "chart", "video"]},
             unitId: {default: ""},
+            range: {default: ""},
+            title: {default: ""},
         },
     },
     divider: {shape: "atom"},
@@ -165,6 +191,7 @@ export const OFFICE_DOC_SCHEMA: DocumentSchema = {
         fontFamily: {default: "", inherit: true},
         fontSize: {default: 15, min: 8, max: 96, inherit: true},
         suggestion: {default: "", values: ["", "insert", "delete"]},
+        commentId: {default: ""},
     },
     nodes: {
         ...baseNodes(),

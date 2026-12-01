@@ -150,6 +150,7 @@ export interface NativeDocEditorOptions {
     onRequestFind?: () => void;
     onSlashMenuChange?: (state: SlashMenuState | null) => void;
     onWikiLinkMenuChange?: (state: WikiLinkMenuState | null) => void;
+    onReadSheetEmbed?: (unitId: string, range: string) => {headers: string[]; rows: string[][]} | null;
 }
 
 const BLOCK_TAGS: Record<string, string> = {
@@ -353,6 +354,7 @@ export class NativeDocEditor {
     private readonly onRequestFind?: () => void;
     private readonly onSlashMenuChange?: (state: SlashMenuState | null) => void;
     private readonly onWikiLinkMenuChange?: (state: WikiLinkMenuState | null) => void;
+    private readonly onReadSheetEmbed?: (unitId: string, range: string) => {headers: string[]; rows: string[][]} | null;
 
     private layoutMode: DocLayoutMode;
     private editMode: DocEditMode = "editing";
@@ -404,6 +406,7 @@ export class NativeDocEditor {
         this.onRequestFind = options.onRequestFind;
         this.onSlashMenuChange = options.onSlashMenuChange;
         this.onWikiLinkMenuChange = options.onWikiLinkMenuChange;
+        this.onReadSheetEmbed = options.onReadSheetEmbed;
 
         this.container.innerHTML = "";
         this.container.classList.add("doc-native-root");
@@ -1639,6 +1642,21 @@ export class NativeDocEditor {
             focusKey: this.focusKey,
             resolved: false,
         };
+        // Anchor inline selection with CRDT `commentId` mark (v1.4.0) so comment survives block shifts
+        if (!this.isNestedActive() && !isCollapsed(range)) {
+            const {start, end} = orderedRange(range);
+            const edits: EditOp[] = [];
+            for (let b = start.blockIndex; b <= end.blockIndex; b++) {
+                const from = b === start.blockIndex ? start.offset : 0;
+                const to = b === end.blockIndex ? end.offset : blockTextLength(model, b);
+                if (to > from) {
+                    edits.push({op: "update", at: [b, from], length: to - from, attrs: {commentId: comment.id}});
+                }
+            }
+            if (edits.length > 0) {
+                this.unit.edit(edits);
+            }
+        }
         this.comments = [comment, ...this.comments];
         this.render();
         return comment;
@@ -1830,7 +1848,7 @@ export class NativeDocEditor {
     /**
      * Applies value marks (color, highlight, link, fontFamily, fontSize).
      */
-    setMarkValue(mark: "color" | "highlight" | "link" | "fontFamily" | "fontSize", value: string | number): void {
+    setMarkValue(mark: "color" | "highlight" | "link" | "fontFamily" | "fontSize" | "commentId", value: string | number): void {
         const model = this.unit.readModel();
         if (this.isNestedActive() || isCollapsed(this.currentRange())) {
             const node = nodeAtPath(model, this.activeNodePath);
@@ -1938,6 +1956,29 @@ export class NativeDocEditor {
         this.unit.edit([{op: "insert", at: [insertAt], content: [callout]}]);
         this.setNestedCaret([insertAt, 0], text.length);
         this.focus();
+    }
+
+    insertSheetEmbed(sheetUnitId: string, range = "A1:D5", title?: string): void {
+        const insertAt = Math.min(this.cursor.blockIndex + 1, this.unit.readModel().children?.length ?? 0);
+        this.unit.edit([
+            {
+                op: "insert",
+                at: [insertAt],
+                content: [
+                    {
+                        type: "embed",
+                        attrs: {
+                            kind: "sheet",
+                            unitId: sheetUnitId,
+                            range: range.toUpperCase(),
+                            title: title || `${sheetUnitId}!${range.toUpperCase()}`,
+                            src: "",
+                        },
+                    },
+                ],
+            },
+        ]);
+        this.render();
     }
 
     insertDivider(): void {
@@ -2386,6 +2427,7 @@ export class NativeDocEditor {
             | {kind: "text"; text: string; marks: Marks}
             | {kind: "footnote"; content: string}
             | {kind: "mention"; mentionKind: string; label: string}
+            | {kind: "binding"; unitId: string; ref: string; cachedValue: string}
         > = [];
         if (node.runs?.length) {
             const pushRuns = (list: NonNullable<NodeJSON["runs"]>, inherited: Marks = {}) => {
@@ -2405,6 +2447,13 @@ export class NativeDocEditor {
                             kind: "mention",
                             mentionKind: typeof run.attrs?.kind === "string" ? run.attrs.kind : "user",
                             label: typeof run.attrs?.label === "string" ? run.attrs.label : "mention",
+                        });
+                    } else if (run.type === "binding") {
+                        runs.push({
+                            kind: "binding",
+                            unitId: typeof run.attrs?.unitId === "string" ? run.attrs.unitId : "",
+                            ref: typeof run.attrs?.ref === "string" ? run.attrs.ref : "A1",
+                            cachedValue: typeof run.attrs?.cachedValue === "string" ? run.attrs.cachedValue : "",
                         });
                     }
                 }
@@ -2458,6 +2507,21 @@ export class NativeDocEditor {
         let offset = 0;
         let caretInserted = false;
         for (const run of runs) {
+            if (run.kind === "binding") {
+                if (hasCaret && !caretInserted && offset === caretOff) {
+                    appendCaret();
+                    caretInserted = true;
+                }
+                const chip = document.createElement("span");
+                chip.className = "doc-binding-chip";
+                const ref = `${run.unitId}!${run.ref}`;
+                chip.dataset.bindingRef = ref;
+                chip.title = `네이티브 CRDT 바인딩: ${ref}`;
+                chip.textContent = run.cachedValue || ref;
+                el.appendChild(chip);
+                offset += 1;
+                continue;
+            }
             if (run.kind === "mention") {
                 if (hasCaret && !caretInserted && offset === caretOff) {
                     appendCaret();
@@ -2609,6 +2673,13 @@ export class NativeDocEditor {
                     span.style.backgroundColor = run.marks.highlight;
                     span.style.borderRadius = "3px";
                     span.style.padding = "0 2px";
+                }
+                if (typeof run.marks.commentId === "string" && run.marks.commentId) {
+                    span.dataset.commentId = run.marks.commentId;
+                    span.style.backgroundColor = "rgba(251, 191, 36, 0.22)";
+                    span.style.borderBottom = "2px solid #d97706";
+                    span.style.borderRadius = "2px";
+                    span.title = `인라인 코멘트 스레드 (${run.marks.commentId})`;
                 }
                 if (typeof run.marks.fontFamily === "string" && run.marks.fontFamily) {
                     span.style.fontFamily = run.marks.fontFamily;
@@ -2887,6 +2958,98 @@ export class NativeDocEditor {
             rendered.innerHTML = formatLatexDisplay(latex);
             box.appendChild(badge);
             box.appendChild(rendered);
+            return box;
+        }
+
+        // 8b. Multi-column layout block (`columns` -> `column[]`, v1.4.0)
+        if (node.type === "columns") {
+            const count = typeof node.attrs?.count === "number" && node.attrs.count === 3 ? 3 : 2;
+            const grid = document.createElement("div");
+            grid.className = "doc-blk doc-columns-block";
+            grid.dataset.blockIndex = String(blockIndex);
+            grid.style.display = "grid";
+            grid.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
+            grid.style.gap = "16px";
+            grid.style.margin = "12px 0";
+            (node.children ?? []).forEach((colNode, colIdx) => {
+                const colEl = document.createElement("div");
+                colEl.style.padding = "10px 12px";
+                colEl.style.border = "1px solid #e4e4e7";
+                colEl.style.borderRadius = "8px";
+                colEl.style.background = "#fafafa";
+                (colNode.children ?? []).forEach((child, cIdx) => {
+                    const p = document.createElement("p");
+                    const path = [blockIndex, colIdx, cIdx];
+                    p.className = "doc-callout-p";
+                    p.dataset.nodePath = encodePath(path);
+                    this.renderTextContent(p, child, path, -1, -1, []);
+                    colEl.appendChild(p);
+                });
+                grid.appendChild(colEl);
+            });
+            return grid;
+        }
+
+        // 8c. Live Sheet / Unit Embed block (`embed`, v1.4.0)
+        if (node.type === "embed") {
+            const kind = typeof node.attrs?.kind === "string" ? node.attrs.kind : "bookmark";
+            const unitId = typeof node.attrs?.unitId === "string" ? node.attrs.unitId : "";
+            const range = typeof node.attrs?.range === "string" && node.attrs.range ? node.attrs.range : "A1:D5";
+            const title = typeof node.attrs?.title === "string" && node.attrs.title ? node.attrs.title : `${unitId}!${range}`;
+            const box = document.createElement("div");
+            box.className = "doc-blk doc-embed-block";
+            box.dataset.blockIndex = String(blockIndex);
+            box.style.border = "1px solid #e4e4e7";
+            box.style.borderRadius = "8px";
+            box.style.overflow = "hidden";
+            box.style.margin = "12px 0";
+            box.style.background = "#ffffff";
+
+            const header = document.createElement("div");
+            header.style.display = "flex";
+            header.style.alignItems = "center";
+            header.style.justifyContent = "space-between";
+            header.style.padding = "7px 12px";
+            header.style.background = "#fafafa";
+            header.style.borderBottom = "1px solid #e4e4e7";
+            header.style.fontSize = "12px";
+            header.style.fontWeight = "600";
+            header.style.color = "#18181b";
+            header.textContent = kind === "sheet" ? `⚡ 라이브 시트 임베드 · ${title}` : `🔗 ${title}`;
+            box.appendChild(header);
+
+            if (kind === "sheet" && unitId && this.onReadSheetEmbed) {
+                const data = this.onReadSheetEmbed(unitId, range);
+                if (data && data.rows.length > 0) {
+                    const tbl = document.createElement("table");
+                    tbl.style.width = "100%";
+                    tbl.style.borderCollapse = "collapse";
+                    tbl.style.fontSize = "12.5px";
+                    data.rows.forEach((r, rIdx) => {
+                        const tr = document.createElement("tr");
+                        tr.style.borderBottom = "1px solid #f4f4f5";
+                        if (rIdx === 0) tr.style.background = "#fafafa";
+                        r.forEach(cellVal => {
+                            const td = document.createElement(rIdx === 0 ? "th" : "td");
+                            td.style.padding = "6px 10px";
+                            td.style.textAlign = "left";
+                            td.style.fontWeight = rIdx === 0 ? "600" : "400";
+                            td.style.color = "#18181b";
+                            td.textContent = cellVal;
+                            tr.appendChild(td);
+                        });
+                        tbl.appendChild(tr);
+                    });
+                    box.appendChild(tbl);
+                } else {
+                    const empty = document.createElement("div");
+                    empty.style.padding = "10px 12px";
+                    empty.style.fontSize = "12px";
+                    empty.style.color = "#71717a";
+                    empty.textContent = `${unitId}!${range} 범위에 표시할 셀이 없습니다.`;
+                    box.appendChild(empty);
+                }
+            }
             return box;
         }
 

@@ -6,6 +6,7 @@ import {
     AlignRight,
     ArrowDownZA,
     ArrowUpAZ,
+    ArrowUpDown,
     BarChart3,
     Bold,
     CalendarRange,
@@ -27,6 +28,7 @@ import {
     Hash,
     Italic,
     Kanban,
+    Link2,
     ListChecks,
     MessageSquarePlus,
     PaintBucket,
@@ -44,9 +46,11 @@ import {
     Sigma,
     SlidersHorizontal,
     Sparkles,
+    Strikethrough,
     Table2,
     Trash2,
     TrendingUp,
+    Underline,
     Undo2,
     Upload,
     WrapText,
@@ -791,11 +795,19 @@ export function SheetStage({
             } else if (evaluated !== null && evaluated !== undefined && evaluated !== "") {
                 const isBold = entry.cell.bold === true;
                 const isItalic = entry.cell.italic === true;
+                const isUnderline = entry.cell.underline === true;
+                const isStrike = entry.cell.strike === true;
+                const hasLink = typeof entry.cell.hyperlink === "string" && entry.cell.hyperlink.trim().length > 0;
+                const valign = typeof entry.cell.valign === "string" ? entry.cell.valign : "middle";
+                const fontFamily =
+                    typeof entry.cell.fontFamily === "string" && entry.cell.fontFamily
+                        ? `${entry.cell.fontFamily}, sans-serif`
+                        : "Inter, -apple-system, sans-serif";
                 const fontSize = typeof entry.cell.fontSize === "number" ? entry.cell.fontSize : 13;
                 const isError = typeof evaluated === "string" && evaluated.startsWith("#");
                 const customColor = typeof entry.cell.textColor === "string" && entry.cell.textColor ? entry.cell.textColor : "";
-                ctx.fillStyle = isError ? "#dc2626" : customColor || "#0f172a";
-                ctx.font = `${isItalic ? "italic " : ""}${isBold ? "700" : "400"} ${fontSize}px Inter, -apple-system, sans-serif`;
+                ctx.fillStyle = isError ? "#dc2626" : hasLink ? "#2563eb" : customColor || "#0f172a";
+                ctx.font = `${isItalic ? "italic " : ""}${isBold ? "700" : "400"} ${fontSize}px ${fontFamily}`;
 
                 const explicitAlign = typeof entry.cell.align === "string" ? entry.cell.align : "";
                 const align: CanvasTextAlign =
@@ -812,6 +824,12 @@ export function SheetStage({
                 const numFmt = typeof entry.cell.numberFormat === "string" ? entry.cell.numberFormat : "";
                 const text = formatCellValue(evaluated, numFmt);
                 const drawX = align === "right" ? x + w - 9 : align === "center" ? x + w / 2 : x + 8;
+                const drawY =
+                    valign === "top"
+                        ? y + Math.min(h - 6, fontSize / 2 + 5)
+                        : valign === "bottom"
+                          ? y + Math.max(6, h - fontSize / 2 - 4)
+                          : y + h / 2;
 
                 ctx.save();
                 ctx.beginPath();
@@ -865,7 +883,25 @@ export function SheetStage({
                         ctx.fillText(ln, drawX, startY + idx * lineH);
                     });
                 } else {
-                    ctx.fillText(text, drawX, y + h / 2);
+                    ctx.fillText(text, drawX, drawY);
+                    if (isUnderline || hasLink || isStrike) {
+                        const tw = Math.min(w - 16, ctx.measureText(text).width);
+                        const startX = align === "right" ? drawX - tw : align === "center" ? drawX - tw / 2 : drawX;
+                        ctx.strokeStyle = ctx.fillStyle as string;
+                        ctx.lineWidth = 1;
+                        if (isUnderline || hasLink) {
+                            ctx.beginPath();
+                            ctx.moveTo(startX, drawY + fontSize * 0.45);
+                            ctx.lineTo(startX + tw, drawY + fontSize * 0.45);
+                            ctx.stroke();
+                        }
+                        if (isStrike) {
+                            ctx.beginPath();
+                            ctx.moveTo(startX, drawY);
+                            ctx.lineTo(startX + tw, drawY);
+                            ctx.stroke();
+                        }
+                    }
                 }
                 ctx.restore();
             } else if (valRule?.type === "list") {
@@ -959,6 +995,17 @@ export function SheetStage({
                 ctx.moveTo(x + w - 8, y + 1);
                 ctx.lineTo(x + w - 1, y + 1);
                 ctx.lineTo(x + w - 1, y + 8);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // AI / Form Provenance corner indicator (top-left teal marker, v1.4.0)
+            if (typeof entry.cell.updatedBy === "string" && entry.cell.updatedBy) {
+                ctx.fillStyle = "#059669";
+                ctx.beginPath();
+                ctx.moveTo(x + 1, y + 1);
+                ctx.lineTo(x + 7, y + 1);
+                ctx.lineTo(x + 1, y + 7);
                 ctx.closePath();
                 ctx.fill();
             }
@@ -2438,6 +2485,47 @@ export function SheetStage({
                         </div>
                         <button
                             type="button"
+                            className={`space-icon-btn ${selectedCell.underline ? "active" : ""}`}
+                            onClick={() => applyPatchToSelection({underline: !selectedCell.underline})}
+                            title="밑줄 (Underline)"
+                        >
+                            <Underline size={14} />
+                        </button>
+                        <button
+                            type="button"
+                            className={`space-icon-btn ${selectedCell.strike ? "active" : ""}`}
+                            onClick={() => applyPatchToSelection({strike: !selectedCell.strike})}
+                            title="취소선 (Strikethrough)"
+                        >
+                            <Strikethrough size={14} />
+                        </button>
+                        <button
+                            type="button"
+                            className={`space-icon-btn ${selectedCell.valign && selectedCell.valign !== "middle" ? "active" : ""}`}
+                            onClick={() => {
+                                const order = ["top", "middle", "bottom"] as const;
+                                const cur = typeof selectedCell.valign === "string" && selectedCell.valign ? selectedCell.valign : "middle";
+                                const next = order[(order.indexOf(cur as (typeof order)[number]) + 1) % order.length];
+                                applyPatchToSelection({valign: next});
+                            }}
+                            title={`수직 정렬 전환 (현재: ${String(selectedCell.valign || "middle")})`}
+                        >
+                            <ArrowUpDown size={13} />
+                        </button>
+                        <button
+                            type="button"
+                            className={`space-icon-btn ${selectedCell.hyperlink ? "active" : ""}`}
+                            onClick={() => {
+                                const cur = typeof selectedCell.hyperlink === "string" ? selectedCell.hyperlink : "";
+                                const next = window.prompt("셀 하이퍼링크 URL 입력 (비우면 해제)", cur || "https://");
+                                if (next !== null) applyPatchToSelection({hyperlink: next.trim()});
+                            }}
+                            title="하이퍼링크 설정"
+                        >
+                            <Link2 size={13} />
+                        </button>
+                        <button
+                            type="button"
                             className={`space-icon-btn ${selectedCell.wrapText ? "active" : ""}`}
                             onClick={handleToggleWrapText}
                             title="텍스트 줄바꿈 (Wrap Text)"
@@ -2765,6 +2853,34 @@ export function SheetStage({
                     <button type="button" className={`tool-btn ${activeAlign === "left" ? "active" : ""}`} onClick={() => applyPatchToSelection({align: "left"})} title="왼쪽 정렬"><AlignLeft size={15} /></button>
                     <button type="button" className={`tool-btn ${activeAlign === "center" ? "active" : ""}`} onClick={() => applyPatchToSelection({align: "center"})} title="가운데 정렬"><AlignCenter size={15} /></button>
                     <button type="button" className={`tool-btn ${activeAlign === "right" ? "active" : ""}`} onClick={() => applyPatchToSelection({align: "right"})} title="오른쪽 정렬"><AlignRight size={15} /></button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${selectedCell.underline ? "active" : ""}`}
+                        onClick={() => applyPatchToSelection({underline: !selectedCell.underline})}
+                        title="밑줄 (Underline)"
+                    >
+                        <Underline size={14} />
+                    </button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${selectedCell.strike ? "active" : ""}`}
+                        onClick={() => applyPatchToSelection({strike: !selectedCell.strike})}
+                        title="취소선 (Strikethrough)"
+                    >
+                        <Strikethrough size={14} />
+                    </button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${selectedCell.hyperlink ? "active" : ""}`}
+                        onClick={() => {
+                            const cur = typeof selectedCell.hyperlink === "string" ? selectedCell.hyperlink : "";
+                            const next = window.prompt("셀 하이퍼링크 URL 입력 (비우면 해제)", cur || "https://");
+                            if (next !== null) applyPatchToSelection({hyperlink: next.trim()});
+                        }}
+                        title="하이퍼링크 설정"
+                    >
+                        <Link2 size={14} />
+                    </button>
                     <button
                         type="button"
                         className={`tool-btn ${selectedCell.wrapText ? "active" : ""}`}
@@ -3197,6 +3313,48 @@ export function SheetStage({
                 <button type="button" className="btn-xs" onClick={() => commitCell(formulaInput)}>
                     적용
                 </button>
+                {typeof selectedCell.hyperlink === "string" && selectedCell.hyperlink.trim() && (
+                    <a
+                        href={selectedCell.hyperlink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn-xs"
+                        style={{
+                            textDecoration: "none",
+                            color: "#2563eb",
+                            borderColor: "#bfdbfe",
+                            background: "#eff6ff",
+                            whiteSpace: "nowrap",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                        }}
+                        title={selectedCell.hyperlink}
+                    >
+                        <Link2 size={11} /> 링크 열기
+                    </a>
+                )}
+                {typeof selectedCell.updatedBy === "string" && selectedCell.updatedBy && (
+                    <span
+                        style={{
+                            fontSize: 11,
+                            fontFamily: "ui-monospace, Menlo, monospace",
+                            padding: "2px 8px",
+                            borderRadius: 999,
+                            background: "#ecfdf5",
+                            color: "#065f46",
+                            border: "1px solid #a7f3d0",
+                            whiteSpace: "nowrap",
+                            maxWidth: 260,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                        }}
+                        title={typeof selectedCell.provenance === "string" && selectedCell.provenance ? `${selectedCell.updatedBy}: ${selectedCell.provenance}` : selectedCell.updatedBy}
+                    >
+                        🤖 {selectedCell.updatedBy}
+                        {typeof selectedCell.provenance === "string" && selectedCell.provenance ? ` · ${selectedCell.provenance}` : ""}
+                    </span>
+                )}
 
                 {formulaAutocomplete.length > 0 && (
                     <div className="formula-ac-menu no-print" role="listbox" aria-label="수식 함수 자동완성">

@@ -3,12 +3,14 @@ export {
     formatBindingDisplay,
     listCrossUnitBindings,
     resolveSheetBinding,
+    resolveSheetChartData,
     syncCrossUnitBindings,
 } from "./binding.js";
 export type {BindingSyncReport, LiveBindingEntry} from "./binding.js";
 export {BoardFacade, DocFacade, OfficeSDK, SheetFacade, SheetRangeFacade, SlideFacade, createOffice} from "./facade.js";
-export {FORM_SPEC_PREFIX, FormFacade} from "./form.js";
+export {FORM_SPEC_PREFIX, FormFacade, isFieldVisible} from "./form.js";
 export type {
+    FormConditionOp,
     FormField,
     FormFieldStat,
     FormFieldType,

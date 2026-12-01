@@ -78,6 +78,49 @@ export function resolveSheetBinding(
     return {value: formatted || String(rawVal ?? "")};
 }
 
+/**
+ * Evaluates a 2-column A1 range (e.g. `A2:B4`) from a live SheetUnit into chart series data.
+ * Column 0 of the range provides labels; column 1 (or the last column) provides numeric values.
+ */
+export function resolveSheetChartData(
+    workspace: Workspace,
+    sheetId: string,
+    rangeRef: string,
+): {data: Array<{label: string; value: number}>; error?: string} {
+    const meta = workspace.getUnitMeta(sheetId);
+    if (!meta || meta.kind !== "sheet") {
+        return {data: [], error: `Sheet unit not found: ${sheetId}`};
+    }
+    const unit = workspace.openUnit(sheetId);
+    if (!(unit instanceof SheetUnit)) {
+        return {data: [], error: `Unit ${sheetId} is not a SheetUnit`};
+    }
+    const parts = rangeRef.trim().toUpperCase().split(":");
+    const start = parseCellRef(parts[0] ?? "");
+    const end = parseCellRef(parts[1] ?? parts[0] ?? "");
+    if (!start || !end) {
+        return {data: [], error: `Invalid chart range: ${rangeRef}`};
+    }
+    const r0 = Math.min(start.row, end.row);
+    const r1 = Math.max(start.row, end.row);
+    const c0 = Math.min(start.col, end.col);
+    const c1 = Math.max(start.col, end.col);
+    const valCol = c1 > c0 ? c1 : c0;
+
+    const evaluator = new SafeFormulaEvaluator(unit);
+    const data: Array<{label: string; value: number}> = [];
+    for (let r = r0; r <= r1; r++) {
+        const rawLabel = evaluator.evaluateCell(r, c0);
+        const rawVal = evaluator.evaluateCell(r, valCol);
+        const label = rawLabel === null || rawLabel === undefined || String(rawLabel).trim() === "" ? `Row ${r + 1}` : String(rawLabel);
+        const num = typeof rawVal === "number" ? rawVal : Number(String(rawVal ?? "").replace(/[₩$,%\s,]/g, ""));
+        if (Number.isFinite(num)) {
+            data.push({label, value: num});
+        }
+    }
+    return {data};
+}
+
 function rewriteTextBindings(
     workspace: Workspace,
     text: string,
@@ -127,10 +170,43 @@ function walkNodeTreeForBindings(
     let changed = false;
 
     // 1. Check inline text runs (Docs paragraphs/headings/table cells + Slide text-box paragraphs)
+    //    AND native inline `binding` CRDT nodes stored inside `runs[]` (v1.4.0)
     if (Array.isArray(node.runs)) {
         for (let i = 0; i < node.runs.length; i++) {
-            const run = node.runs[i];
-            if (!run || !("text" in run) || typeof run.text !== "string") continue;
+            const run = node.runs[i] as Record<string, unknown> | undefined;
+            if (!run) continue;
+            if (run.type === "binding" && run.attrs && typeof run.attrs === "object") {
+                const attrs = run.attrs as Record<string, unknown>;
+                const sheetId = typeof attrs.unitId === "string" ? attrs.unitId : "";
+                if (sheetId) {
+                    const cellRef = String(attrs.ref ?? "A1").toUpperCase();
+                    const fmt = typeof attrs.format === "string" && attrs.format ? attrs.format : undefined;
+                    const resolved = resolveSheetBinding(workspace, sheetId, cellRef, fmt);
+                    const prevVal = typeof attrs.cachedValue === "string" && attrs.cachedValue ? attrs.cachedValue : null;
+                    const stale = prevVal !== resolved.value;
+                    entries.push({
+                        targetUnitId,
+                        targetKind,
+                        location: `${pathLabel}.run[${i}].binding`,
+                        sourceSheetId: sheetId,
+                        cellRef,
+                        formatOverride: fmt,
+                        previousValue: prevVal,
+                        currentValue: resolved.value,
+                        stale,
+                        ...(resolved.error ? {error: resolved.error} : {}),
+                    });
+                    if (stale) {
+                        changed = true;
+                        if (mutate) {
+                            attrs.cachedValue = resolved.value;
+                            attrs.syncedAt = new Date().toISOString();
+                        }
+                    }
+                }
+                continue;
+            }
+            if (!("text" in run) || typeof run.text !== "string") continue;
             if (!run.text.includes("{{")) continue;
             const res = rewriteTextBindings(workspace, run.text, targetUnitId, targetKind, `${pathLabel}.run[${i}]`, entries);
             if (res.changed) {
@@ -146,6 +222,70 @@ function walkNodeTreeForBindings(
         if (res.changed) {
             changed = true;
             if (mutate) node.attrs.label = res.nextText;
+        }
+    }
+
+    // 2b. Native inline `binding` CRDT nodes inside Docs paragraphs (v1.4.0)
+    if (node.type === "binding" && node.attrs && typeof node.attrs.unitId === "string" && node.attrs.unitId) {
+        const sheetId = node.attrs.unitId;
+        const cellRef = String(node.attrs.ref ?? "A1").toUpperCase();
+        const fmt = typeof node.attrs.format === "string" && node.attrs.format ? node.attrs.format : undefined;
+        const resolved = resolveSheetBinding(workspace, sheetId, cellRef, fmt);
+        const prevVal = typeof node.attrs.cachedValue === "string" && node.attrs.cachedValue ? node.attrs.cachedValue : null;
+        const stale = prevVal !== resolved.value;
+        entries.push({
+            targetUnitId,
+            targetKind,
+            location: `${pathLabel}.binding`,
+            sourceSheetId: sheetId,
+            cellRef,
+            formatOverride: fmt,
+            previousValue: prevVal,
+            currentValue: resolved.value,
+            stale,
+            ...(resolved.error ? {error: resolved.error} : {}),
+        });
+        if (stale) {
+            changed = true;
+            if (mutate) {
+                node.attrs.cachedValue = resolved.value;
+                node.attrs.syncedAt = new Date().toISOString();
+            }
+        }
+    }
+
+    // 2c. Live Sheet-bound Slide `chart` nodes (`sourceUnitId` + `sourceRange`, v1.4.0)
+    if (
+        node.type === "chart" &&
+        node.attrs &&
+        typeof node.attrs.sourceUnitId === "string" &&
+        node.attrs.sourceUnitId.trim() &&
+        typeof node.attrs.sourceRange === "string" &&
+        node.attrs.sourceRange.trim()
+    ) {
+        const sheetId = node.attrs.sourceUnitId.trim();
+        const rangeRef = node.attrs.sourceRange.trim().toUpperCase();
+        const resolved = resolveSheetChartData(workspace, sheetId, rangeRef);
+        const nextJson = resolved.error ? String(node.attrs.dataJson ?? "[]") : JSON.stringify(resolved.data);
+        const prevJson = typeof node.attrs.dataJson === "string" ? node.attrs.dataJson : "";
+        const stale = !resolved.error && prevJson !== nextJson;
+        entries.push({
+            targetUnitId,
+            targetKind,
+            location: `${pathLabel}.chart`,
+            sourceSheetId: sheetId,
+            cellRef: rangeRef,
+            previousValue: prevJson || null,
+            currentValue: resolved.error ? "#REF!" : `${resolved.data.length} series points`,
+            stale,
+            ...(resolved.error ? {error: resolved.error} : {}),
+        });
+        if (stale) {
+            changed = true;
+            if (mutate) {
+                node.attrs.dataJson = nextJson;
+                node.attrs.lastSyncedAt = new Date().toISOString();
+            }
         }
     }
 

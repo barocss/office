@@ -24,6 +24,38 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "1.4.0",
+        date: "2026-12-02",
+        titleKo: "Schema v1.4 코어 업그레이드 · Forms Pro · Slides 라이브 시트 차트 · Docs/Sheets 고도화",
+        titleEn: "Schema v1.4 Core Upgrade · Forms Pro · Live Slide Charts · Docs & Sheets Pro",
+        changes: [
+            {
+                tag: "Infra",
+                group: "infra",
+                ko: "`OFFICE_FORM_SCHEMA` 정식 CRDT 스키마화(`form-header` + `form-field` 필드 단위 동시 편집), `Doc` 인라인 `binding`/`commentId`/`columns`/`embed[sheet]`, `Sheet` 확장 서식+AI 출처(`updatedBy`/`provenance`), 그리고 선언적 `migrateWorkspaceSnapshot()` 자동 마이그레이션 추가.",
+                en: "Promoted `OFFICE_FORM_SCHEMA` to a native field-level CRDT schema, added Doc `binding`/`commentId`/`columns`/`embed[sheet]`, Sheet `underline`/`strike`/`valign`/`hyperlink`/`updatedBy`/`provenance`, and declarative `migrateWorkspaceSnapshot()`.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**Forms Pro** — 조건부 질문 분기(`equals`/`lte`/`gte`/`contains`), 정규식 검증(`pattern`), 응답자 전용 링크(`/form/:id?mode=fill`), 별점·선택지 분포 막대 차트, UTF-8 CSV 내보내기.",
+                en: "**Forms Pro** — conditional question branching (`equals`/`lte`/`gte`/`contains`), regex `pattern` validation, standalone respondent fill mode (`?mode=fill`), rating/choice bar charts, and CSV export.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**Slides 라이브 시트 차트 연동** — 차트에 `sourceUnitId`·`sourceRange`(`A2:B4`)를 연결하면 시트 수식 값이 바뀔 때 `syncBindings()` 한 번으로 막대·선·도넛 차트가 자동 갱신.",
+                en: "**Slides Live Sheet Charts** — bind any slide chart to `sourceUnitId` + `sourceRange` (`A2:B4`) so bar, line, and pie series stay synchronized with evaluated Sheet formulas.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**Docs & Sheets 고도화** — Docs 텍스트 선택 시 CRDT `commentId` 마크 앵커링·`@agent` 핸드오프 칩·라이브 시트 표 임베드, Sheets 밑줄·취소선·수직정렬·하이퍼링크·AI 출처(`🤖 actor`) 코너 마커 및 수식 바 배지 추가.",
+                en: "**Docs & Sheets Pro** — CRDT `commentId` inline comment anchoring, `@agent` handoff chips, and live Sheet table embeds in Docs; underline, strikethrough, valign, hyperlinks, and AI provenance badges (`🤖 actor`) in Sheets.",
+            },
+        ],
+    },
+    {
         version: "1.3.1",
         date: "2026-12-01",
         titleKo: "Progressive Disclosure MCP (5-Tool Compact) · /api/collab SSE · Sheets 잠금 오버레이",

@@ -135,14 +135,15 @@ const DEFAULT_ROUTES: Record<AppKind, {unitId: string; label: string; fileName: 
     form: {unitId: "form-q4-feedback", label: "Forms", fileName: "고객 피드백 · 리드 접수", color: "#09090b"},
 };
 
-function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" {
+function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" | "form" {
     if (kind === "board") return "slide";
-    if (kind === "form") return "doc";
+    if (kind === "form") return "form";
     return kind;
 }
 
 function classifyUnitKind(meta: OfficeUnitMeta): AppKind {
     if (meta.kind === "sheet") return "sheet";
+    if (meta.kind === "form") return "form";
     if (meta.kind === "slide") return meta.id.startsWith("board-") ? "board" : "slide";
     return meta.id.startsWith("form-") ? "form" : "doc";
 }
@@ -684,7 +685,7 @@ function seedWikiPages(ws: Workspace): void {
 function seedDefaultForm(ws: Workspace): void {
     const office = createOffice(ws);
     if (!ws.getUnitMeta("form-q4-feedback")) {
-        ws.createUnit({id: "form-q4-feedback", kind: "doc", title: "고객 피드백 · 리드 접수"});
+        ws.createUnit({id: "form-q4-feedback", kind: "form", title: "고객 피드백 · 리드 접수"});
         const form = office.form("form-q4-feedback");
         form.setSpec({
             title: "고객 피드백 · 리드 접수",
@@ -2258,6 +2259,7 @@ export function App() {
                 <SlideStage
                     key={`slide-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     unit={activeUnit}
+                    workspace={runtime.ownerWs}
                     look={look}
                     onSyncBindings={handleSyncBindings}
                     onGenerateFromDoc={handleGenerateDeckFromDoc}
@@ -2279,6 +2281,7 @@ export function App() {
                 <DocStage
                     key={`doc-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     unit={activeUnit}
+                    workspace={runtime.ownerWs}
                     look={look}
                     title={activeMeta?.title ?? DEFAULT_ROUTES.doc.fileName}
                     pendingProposals={pendingProposals}

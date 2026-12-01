@@ -112,11 +112,13 @@ import type {
     SlideView,
     SpacingGuide,
 } from "@barocss/office-slide";
-import type {DocUnit} from "@barocss/office-core";
+import type {DocUnit, Workspace} from "@barocss/office-core";
+import {resolveSheetChartData} from "@barocss/office-sdk";
 import {formatBindingDisplay} from "@barocss/office-sdk";
 
 interface SlideStageProps {
     unit: DocUnit;
+    workspace?: Workspace;
     look?: "space" | "classic";
     onSyncBindings?: () => void;
     onGenerateFromDoc?: () => void;
@@ -325,7 +327,26 @@ function renderSlideChartBody(obj: SlideObjectView) {
             className="slide-chart-card"
             style={{boxShadow: obj.shadow ? "0 10px 26px rgba(15,23,42,0.12)" : undefined}}
         >
-            <div className="slide-chart-card-title">{obj.chartTitle || "차트"}</div>
+            <div className="slide-chart-card-title" style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6}}>
+                <span>{obj.chartTitle || "차트"}</span>
+                {obj.chartSourceUnitId && obj.chartSourceRange && (
+                    <span
+                        style={{
+                            fontSize: 10,
+                            fontWeight: 500,
+                            fontFamily: "ui-monospace, Menlo, monospace",
+                            padding: "1px 6px",
+                            borderRadius: 999,
+                            background: "#f4f4f5",
+                            color: "#3f3f46",
+                            border: "1px solid #e4e4e7",
+                            whiteSpace: "nowrap",
+                        }}
+                    >
+                        ⚡ {obj.chartSourceUnitId}!{obj.chartSourceRange}
+                    </span>
+                )}
+            </div>
             {kind === "bar" && (
                 <svg className="slide-chart-svg" viewBox="0 0 360 180" preserveAspectRatio="xMidYMid meet">
                     {data.map((d, idx) => {
@@ -543,7 +564,7 @@ function objectDisplayName(obj: SlideObjectView): string {
  * - Right-click Context Menu on canvas
  * - Stroke width, dashed borders, drop shadow, slide transitions, and native .pptx export
  */
-export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFromDoc}: SlideStageProps) {
+export function SlideStage({unit, workspace, look = "classic", onSyncBindings, onGenerateFromDoc}: SlideStageProps) {
     const [tick, setTick] = useState(0);
     const [activeSlideIdx, setActiveSlideIdx] = useState(0);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -2072,6 +2093,96 @@ export function SlideStage({unit, look = "classic", onSyncBindings, onGenerateFr
                                             <button key={c} type="button" className={`swatch ${primaryObj.accentColor === c ? "active" : ""}`} style={{background: c}} onClick={() => { updateSlideChart(unit, primaryObj.path, {accentColor: c}); bump(); }} />
                                         ))}
                                     </div>
+                                    {workspace && (
+                                        <div
+                                            style={{
+                                                marginTop: 8,
+                                                padding: 8,
+                                                borderRadius: 6,
+                                                border: "1px solid #e4e4e7",
+                                                background: "#fafafa",
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                gap: 6,
+                                            }}
+                                        >
+                                            <div className="insp-subtitle" style={{margin: 0, display: "flex", justifyContent: "space-between", alignItems: "center"}}>
+                                                <span>⚡ 시트 라이브 차트 연동</span>
+                                                {primaryObj.chartSourceUnitId && (
+                                                    <button
+                                                        type="button"
+                                                        className="btn-xs"
+                                                        onClick={() => {
+                                                            const res = resolveSheetChartData(
+                                                                workspace,
+                                                                primaryObj.chartSourceUnitId!,
+                                                                primaryObj.chartSourceRange || "A2:B4",
+                                                            );
+                                                            if (!res.error && res.data.length > 0) {
+                                                                updateSlideChart(unit, primaryObj.path, {
+                                                                    data: res.data,
+                                                                    lastSyncedAt: new Date().toISOString(),
+                                                                });
+                                                                bump();
+                                                            }
+                                                        }}
+                                                    >
+                                                        동기화
+                                                    </button>
+                                                )}
+                                            </div>
+                                            <select
+                                                className="popover-input"
+                                                style={{width: "100%", fontSize: 11.5}}
+                                                value={primaryObj.chartSourceUnitId ?? ""}
+                                                onChange={e => {
+                                                    const nextSheet = e.target.value;
+                                                    const nextRange = primaryObj.chartSourceRange || "A2:B4";
+                                                    if (!nextSheet) {
+                                                        updateSlideChart(unit, primaryObj.path, {sourceUnitId: "", sourceRange: ""});
+                                                        bump();
+                                                        return;
+                                                    }
+                                                    const res = resolveSheetChartData(workspace, nextSheet, nextRange);
+                                                    updateSlideChart(unit, primaryObj.path, {
+                                                        sourceUnitId: nextSheet,
+                                                        sourceRange: nextRange,
+                                                        ...(res.data.length > 0 ? {data: res.data} : {}),
+                                                        lastSyncedAt: new Date().toISOString(),
+                                                    });
+                                                    bump();
+                                                }}
+                                            >
+                                                <option value="">수동 입력 (시트 미연동)</option>
+                                                {workspace
+                                                    .listUnits()
+                                                    .filter(u => u.kind === "sheet")
+                                                    .map(s => (
+                                                        <option key={s.id} value={s.id}>
+                                                            {s.title} ({s.id})
+                                                        </option>
+                                                    ))}
+                                            </select>
+                                            {primaryObj.chartSourceUnitId && (
+                                                <input
+                                                    className="popover-input"
+                                                    style={{width: "100%", fontSize: 11.5, fontFamily: "ui-monospace, Menlo, monospace"}}
+                                                    value={primaryObj.chartSourceRange ?? "A2:B4"}
+                                                    placeholder="예: A2:B4"
+                                                    onChange={e => {
+                                                        const nextRange = e.target.value.toUpperCase();
+                                                        const res = resolveSheetChartData(workspace, primaryObj.chartSourceUnitId!, nextRange);
+                                                        updateSlideChart(unit, primaryObj.path, {
+                                                            sourceRange: nextRange,
+                                                            ...(!res.error && res.data.length > 0 ? {data: res.data} : {}),
+                                                            lastSyncedAt: new Date().toISOString(),
+                                                        });
+                                                        bump();
+                                                    }}
+                                                />
+                                            )}
+                                        </div>
+                                    )}
                                     <div className="insp-subtitle" style={{display: "flex", justifyContent: "space-between", alignItems: "center"}}>
                                         <span>데이터 항목</span>
                                         <button

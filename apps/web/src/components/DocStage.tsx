@@ -96,11 +96,13 @@ import type {
     SlashMenuState,
     WikiLinkMenuState,
 } from "@barocss/office-doc";
-import type {DocUnit} from "@barocss/office-core";
+import type {DocUnit, Workspace} from "@barocss/office-core";
+import {createOffice} from "@barocss/office-sdk";
 import type {WikiGraphReport} from "@barocss/office-sdk";
 
 interface DocStageProps {
     unit: DocUnit;
+    workspace?: Workspace;
     look?: "space" | "classic";
     title: string;
     pendingProposals: EditProposal[];
@@ -151,6 +153,7 @@ function triggerDownload(filename: string, content: string | Uint8Array, mime: s
 
 export function DocStage({
     unit,
+    workspace,
     look = "classic",
     title,
     pendingProposals,
@@ -618,6 +621,16 @@ export function DocStage({
                 setFindOpen(true);
                 setTimeout(() => findInputRef.current?.focus(), 0);
             },
+            onReadSheetEmbed: (sheetUnitId, range) => {
+                if (!workspace || !workspace.getUnitMeta(sheetUnitId)) return null;
+                try {
+                    const cells = createOffice(workspace).sheet(sheetUnitId).readRangeEvaluated(range);
+                    const rows = cells.map(row => row.map(v => (v === null || v === undefined ? "" : String(v))));
+                    return {headers: rows[0] ?? [], rows};
+                } catch {
+                    return null;
+                }
+            },
         });
         editorRef.current = editor;
         setStats(editor.getStats());
@@ -853,7 +866,16 @@ export function DocStage({
     const handleAddComment = (e: React.FormEvent) => {
         e.preventDefault();
         if (!commentDraft.trim()) return;
-        editorRef.current?.addComment(commentDraft);
+        const created = editorRef.current?.addComment(commentDraft);
+        // Mirror @agent handoff comments into MultiAgentCoordinator so MCP agents can pick them up
+        if (workspace && /@[a-zA-Z0-9_-]+/.test(commentDraft)) {
+            createOffice(workspace).collab.addComment({
+                unitId: unit.id,
+                target: created?.id ? `comment:${created.id}` : "document",
+                author: "owner",
+                body: commentDraft.trim(),
+            });
+        }
         setCommentDraft("");
     };
 
@@ -1834,13 +1856,42 @@ export function DocStage({
                         </div>
 
                         <form className="comment-form" onSubmit={handleAddComment}>
+                            <div style={{display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 4}}>
+                                {["@writer-agent", "@finance-agent", "@reviewer-agent"].map(tag => (
+                                    <button
+                                        key={tag}
+                                        type="button"
+                                        className="btn-xs"
+                                        style={{fontSize: 10.5, fontFamily: "ui-monospace, Menlo, monospace"}}
+                                        onClick={() => setCommentDraft(prev => (prev.includes(tag) ? prev : `${tag} ${prev}`))}
+                                    >
+                                        {tag}
+                                    </button>
+                                ))}
+                                {workspace && (
+                                    <button
+                                        type="button"
+                                        className="btn-xs"
+                                        style={{fontSize: 10.5, marginLeft: "auto"}}
+                                        title="현재 커서 아래에 라이브 시트 미니표(sheet-q4-rev!A1:D5) 임베드"
+                                        onClick={() => {
+                                            const firstSheet = workspace.listUnits().find(u => u.kind === "sheet");
+                                            if (firstSheet) {
+                                                editorRef.current?.insertSheetEmbed(firstSheet.id, "A1:D5", `${firstSheet.title} (라이브)`);
+                                            }
+                                        }}
+                                    >
+                                        ⚡ 시트 표 임베드
+                                    </button>
+                                )}
+                            </div>
                             <textarea
                                 className="comment-textarea"
                                 value={commentDraft}
                                 onChange={e => setCommentDraft(e.target.value)}
-                                placeholder="현재 커서/선택 위치에 CRDT 앵커 코멘트 남기기..."
+                                placeholder="텍스트 선택 후 코멘트 또는 @agent 핸드오프 요청..."
                             />
-                            <button type="submit" className="btn-xs" style={{alignSelf: "flex-end", background: "#2563eb", color: "#fff", borderColor: "#2563eb"}}>
+                            <button type="submit" className="btn-xs" style={{alignSelf: "flex-end", background: "#09090b", color: "#fff", borderColor: "#09090b"}}>
                                 코멘트 등록
                             </button>
                         </form>

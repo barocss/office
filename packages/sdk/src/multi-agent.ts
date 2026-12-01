@@ -399,8 +399,27 @@ export class MultiAgentCoordinator {
                             row: afterEntry.row,
                             col: afterEntry.col,
                             before: prev
-                                ? prev.patch
-                                : {value: null, formula: "", fill: "", textColor: "", bold: false, italic: false, border: ""},
+                                ? {
+                                      ...prev.patch,
+                                      updatedBy: typeof prev.patch.updatedBy === "string" ? prev.patch.updatedBy : "",
+                                      provenance: typeof prev.patch.provenance === "string" ? prev.patch.provenance : "",
+                                  }
+                                : {
+                                      value: null,
+                                      formula: "",
+                                      fill: "",
+                                      textColor: "",
+                                      bold: false,
+                                      italic: false,
+                                      border: "",
+                                      updatedBy: "",
+                                      provenance: "",
+                                  },
+                        });
+                        // Stamp CRDT cell-level AI provenance (v1.4.0)
+                        unit.setCell(afterEntry.row, afterEntry.col, {
+                            updatedBy: options.actor,
+                            provenance: options.intent,
                         });
                         changedRefs.push(`${colIndexToLabel(afterEntry.col)}${afterEntry.row + 1}`);
                     }

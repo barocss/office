@@ -71,6 +71,9 @@ export interface SlideObjectView {
     chartKind?: SlideChartKind;
     chartTitle?: string;
     chartData?: SlideChartDatum[];
+    chartSourceUnitId?: string;
+    chartSourceRange?: string;
+    chartLastSyncedAt?: string;
     accentColor?: string;
     tableRows?: string[][];
     headerFill?: string;
@@ -248,6 +251,18 @@ export function extractSlideDeck(unit: DocUnit): SlideView[] {
                     chartKind: child.type === "chart" ? ((child.attrs?.kind as SlideChartKind) ?? "bar") : undefined,
                     chartTitle: child.type === "chart" && typeof child.attrs?.title === "string" ? child.attrs.title : undefined,
                     chartData,
+                    chartSourceUnitId:
+                        child.type === "chart" && typeof child.attrs?.sourceUnitId === "string" && child.attrs.sourceUnitId
+                            ? child.attrs.sourceUnitId
+                            : undefined,
+                    chartSourceRange:
+                        child.type === "chart" && typeof child.attrs?.sourceRange === "string" && child.attrs.sourceRange
+                            ? child.attrs.sourceRange
+                            : undefined,
+                    chartLastSyncedAt:
+                        child.type === "chart" && typeof child.attrs?.lastSyncedAt === "string" && child.attrs.lastSyncedAt
+                            ? child.attrs.lastSyncedAt
+                            : undefined,
                     accentColor: typeof child.attrs?.accentColor === "string" ? child.attrs.accentColor : undefined,
                     tableRows,
                     headerFill: typeof child.attrs?.headerFill === "string" ? child.attrs.headerFill : undefined,
@@ -1067,6 +1082,8 @@ export function addChart(
         title?: string;
         data?: SlideChartDatum[];
         accentColor?: string;
+        sourceUnitId?: string;
+        sourceRange?: string;
         frame?: Partial<SlideFrame>;
     } = {},
 ): number[] {
@@ -1096,6 +1113,9 @@ export function addChart(
                         title: options.title ?? "Q4 제품별 매출 (백만원)",
                         dataJson: JSON.stringify(data),
                         accentColor: options.accentColor ?? "#2563eb",
+                        sourceUnitId: options.sourceUnitId ?? "",
+                        sourceRange: options.sourceRange ?? "",
+                        lastSyncedAt: options.sourceUnitId ? new Date().toISOString() : "",
                         frame,
                         shadow: true,
                     },
@@ -1109,13 +1129,24 @@ export function addChart(
 export function updateSlideChart(
     unit: DocUnit,
     path: number[],
-    patch: {kind?: SlideChartKind; title?: string; data?: SlideChartDatum[]; accentColor?: string},
+    patch: {
+        kind?: SlideChartKind;
+        title?: string;
+        data?: SlideChartDatum[];
+        accentColor?: string;
+        sourceUnitId?: string;
+        sourceRange?: string;
+        lastSyncedAt?: string;
+    },
 ): void {
     const attrs: Record<string, unknown> = {};
     if (patch.kind !== undefined) attrs.kind = patch.kind;
     if (patch.title !== undefined) attrs.title = patch.title;
     if (patch.data !== undefined) attrs.dataJson = JSON.stringify(patch.data);
     if (patch.accentColor !== undefined) attrs.accentColor = patch.accentColor;
+    if (patch.sourceUnitId !== undefined) attrs.sourceUnitId = patch.sourceUnitId;
+    if (patch.sourceRange !== undefined) attrs.sourceRange = patch.sourceRange;
+    if (patch.lastSyncedAt !== undefined) attrs.lastSyncedAt = patch.lastSyncedAt;
     if (Object.keys(attrs).length === 0) return;
     unit.edit([{op: "update", at: path, attrs}]);
 }

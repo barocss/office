@@ -41,6 +41,8 @@ export const OFFICE_SLIDE_SCHEMA: DocumentSchema = {
             attrs: {
                 layout: {default: "blank", values: ["blank", "title", "two-column", "kpi"]},
                 transition: {default: "none", values: ["none", "fade", "slide", "zoom"]},
+                showSlideNumber: {default: true, values: [false, true]},
+                theme: {default: "clean-paper"},
                 canvas: {
                     default: {width: 1280, height: 720, background: "#ffffff"},
                     fields: {
@@ -119,6 +121,7 @@ export const OFFICE_SLIDE_SCHEMA: DocumentSchema = {
                 accentColor: {default: "#2563eb", pattern: "^#[0-9a-fA-F]{6}$"},
                 sourceUnitId: {default: ""},
                 sourceRange: {default: ""},
+                lastSyncedAt: {default: ""},
                 frame: frameAttr(),
                 groupId: {default: ""},
                 locked: {default: false, values: [false, true]},

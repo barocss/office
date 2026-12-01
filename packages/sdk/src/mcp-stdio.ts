@@ -2,6 +2,7 @@ import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {dirname, resolve} from "node:path";
 import type {Readable, Writable} from "node:stream";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
+import {migrateWorkspaceSnapshot} from "@barocss/office-schemas";
 import type {NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
 import {createOffice} from "./facade.js";
 import {discoverMcpTools, resolveExposedMcpTools} from "./mcp-discovery.js";
@@ -24,10 +25,10 @@ export interface StdioJsonRpcResponse {
 }
 
 interface SerializedWorkspaceFile {
-    version: 1;
+    version: 1 | 2;
     units: Array<
-        | {id: string; kind: "doc" | "slide"; title: string; children: NodeJSON[]}
-        | {id: string; kind: "sheet"; title: string; cells: Array<{row: number; col: number; cell: Record<string, unknown>}>}
+        | {id: string; kind: "doc" | "slide" | "board" | "form"; title: string; schemaVersion?: string; children: NodeJSON[]}
+        | {id: string; kind: "sheet"; title: string; schemaVersion?: string; cells: Array<{row: number; col: number; cell: Record<string, unknown>}>}
     >;
 }
 
@@ -39,13 +40,13 @@ const LOCAL_MCP_TOOLS = [
     },
     {
         name: "unit_create",
-        description: "Create a new Doc, Sheet, or Slide unit in the standalone workspace.",
+        description: "Create a new Doc, Sheet, Slide, Board, or Form unit in the standalone workspace.",
         inputSchema: {
             type: "object",
             required: ["id", "kind"],
             properties: {
                 id: {type: "string"},
-                kind: {type: "string", enum: ["doc", "sheet", "slide"]},
+                kind: {type: "string", enum: ["doc", "sheet", "slide", "board", "form"]},
                 title: {type: "string"},
             },
         },
@@ -589,7 +590,8 @@ export function loadWorkspaceFromFile(filePath: string): Workspace {
         ws.createUnit({id: "slide-main", kind: "slide", title: "Main Deck"});
         return ws;
     }
-    const data = JSON.parse(readFileSync(abs, "utf8")) as SerializedWorkspaceFile;
+    const raw = JSON.parse(readFileSync(abs, "utf8")) as SerializedWorkspaceFile;
+    const data = migrateWorkspaceSnapshot(raw).snapshot;
     for (const u of data.units ?? []) {
         if (u.kind === "sheet") {
             const sheet = ws.createUnit({id: u.id, kind: "sheet", title: u.title}) as SheetUnit;
@@ -599,9 +601,10 @@ export function loadWorkspaceFromFile(filePath: string): Workspace {
         } else {
             const doc = ws.createUnit({id: u.id, kind: u.kind, title: u.title}) as DocUnit;
             if (Array.isArray(u.children) && u.children.length > 0) {
+                const curLen = doc.readModel().children?.length ?? 0;
                 doc.edit([
-                    {op: "delete", at: [0], count: doc.readModel().children?.length ?? 1},
                     {op: "insert", at: [0], content: structuredClone(u.children)},
+                    ...(curLen > 0 ? [{op: "delete" as const, at: [u.children.length], count: curLen}] : []),
                 ]);
             }
         }
@@ -612,7 +615,7 @@ export function loadWorkspaceFromFile(filePath: string): Workspace {
 export function saveWorkspaceToFile(ws: Workspace, filePath: string): void {
     const abs = resolve(filePath);
     mkdirSync(dirname(abs), {recursive: true});
-    const out: SerializedWorkspaceFile = {version: 1, units: []};
+    const out: SerializedWorkspaceFile = {version: 2, units: []};
     for (const meta of ws.listUnits()) {
         const u = ws.openUnit(meta.id);
         if (u instanceof SheetUnit) {
@@ -627,13 +630,15 @@ export function saveWorkspaceToFile(ws: Workspace, filePath: string): void {
                 id: meta.id,
                 kind: "sheet",
                 title: meta.title,
+                schemaVersion: meta.schemaVersion,
                 cells: entries.map(e => ({row: e.row, col: e.column, cell: {...e.cell}})),
             });
-        } else if (u instanceof DocUnit && (meta.kind === "doc" || meta.kind === "slide")) {
+        } else if (u instanceof DocUnit) {
             out.units.push({
                 id: meta.id,
-                kind: meta.kind,
+                kind: meta.kind as "doc" | "slide" | "board" | "form",
                 title: meta.title,
+                schemaVersion: meta.schemaVersion,
                 children: structuredClone(u.readModel().children ?? []),
             });
         }
@@ -709,7 +714,7 @@ export class OfficeStdioMcpHandler {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.3.1"},
+                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.4.0"},
                     capabilities: {tools: {}, resources: {}, prompts: {}},
                 },
             };
@@ -905,9 +910,9 @@ export class OfficeStdioMcpHandler {
         }
         if (name === "unit_create") {
             const id = String(args.id ?? "");
-            const kind = args.kind as "doc" | "sheet" | "slide";
-            if (!id || !["doc", "sheet", "slide"].includes(kind)) {
-                throw new Error("id and valid kind (doc|sheet|slide) are required");
+            const kind = args.kind as "doc" | "sheet" | "slide" | "board" | "form";
+            if (!id || !["doc", "sheet", "slide", "board", "form"].includes(kind)) {
+                throw new Error("id and valid kind (doc|sheet|slide|board|form) are required");
             }
             ws.createUnit({id, kind, title: typeof args.title === "string" && args.title ? args.title : id});
             this.persist();
@@ -1145,12 +1150,14 @@ export class OfficeStdioMcpHandler {
                       label: String(d?.label ?? ""),
                       value: Number(d?.value ?? 0) || 0,
                   }))
-                : [];
+                : undefined;
             const path = targetSdk.slide(unitId).addChart(slideIndex, {
                 kind,
                 title: typeof args.title === "string" ? args.title : undefined,
                 data,
                 accentColor: typeof args.accentColor === "string" ? args.accentColor : undefined,
+                sourceUnitId: typeof args.sourceUnitId === "string" ? args.sourceUnitId : undefined,
+                sourceRange: typeof args.sourceRange === "string" ? args.sourceRange : undefined,
             });
             if (!wtId) this.persist();
             return {unitId, worktreeId: wtId || undefined, path};

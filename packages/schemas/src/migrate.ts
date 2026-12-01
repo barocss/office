@@ -1,0 +1,193 @@
+import type {NodeJSON} from "@barocss/doc-sync";
+import {OFFICE_FORM_SCHEMA_VERSION} from "./form.js";
+import {OFFICE_DOC_SCHEMA_VERSION} from "./doc.js";
+import {OFFICE_SHEET_SCHEMA_VERSION} from "./sheet.js";
+import {OFFICE_BOARD_SCHEMA_VERSION, OFFICE_SLIDE_SCHEMA_VERSION} from "./slide.js";
+import type {OfficeUnitKind, OfficeUnitMeta} from "./workspace.js";
+
+export const WORKSPACE_SNAPSHOT_SCHEMA_VERSION = 2;
+export const LEGACY_FORM_SPEC_PREFIX = "BAROCSS_FORM_V1:";
+
+export interface LegacyFormFieldLike {
+    id?: string;
+    label?: string;
+    type?: string;
+    required?: boolean;
+    placeholder?: string;
+    options?: string[];
+    pattern?: string;
+    defaultValue?: string;
+    conditionFieldId?: string;
+    conditionOp?: string;
+    conditionValue?: string;
+}
+
+export interface LegacyFormSpecLike {
+    title?: string;
+    description?: string;
+    targetSheetId?: string;
+    submitLabel?: string;
+    fields?: LegacyFormFieldLike[];
+}
+
+export interface SerializedSnapshotUnit {
+    id: string;
+    kind: OfficeUnitKind;
+    title: string;
+    schemaVersion?: string;
+    children?: NodeJSON[];
+    cells?: Array<{row: number; col: number; cell: Record<string, unknown>}>;
+}
+
+export interface SerializedWorkspaceSnapshot {
+    version?: number;
+    units: SerializedSnapshotUnit[];
+}
+
+export interface SchemaMigrationReport {
+    migrated: boolean;
+    fromVersion: number;
+    toVersion: number;
+    steps: string[];
+    snapshot: SerializedWorkspaceSnapshot & {version: number};
+}
+
+export interface SchemaCompatibilityReport {
+    unitId: string;
+    kind: OfficeUnitKind;
+    currentVersion: string;
+    expectedVersion: string;
+    exactMatch: boolean;
+    needsMigration: boolean;
+}
+
+const VALID_FIELD_TYPES = new Set(["text", "textarea", "number", "select", "checkbox", "date", "rating"]);
+const VALID_CONDITION_OPS = new Set(["equals", "not_equals", "lte", "gte", "contains"]);
+
+function expectedSchemaVersion(kind: OfficeUnitKind): string {
+    if (kind === "doc") return OFFICE_DOC_SCHEMA_VERSION;
+    if (kind === "sheet") return OFFICE_SHEET_SCHEMA_VERSION;
+    if (kind === "slide") return OFFICE_SLIDE_SCHEMA_VERSION;
+    if (kind === "form") return OFFICE_FORM_SCHEMA_VERSION;
+    return OFFICE_BOARD_SCHEMA_VERSION;
+}
+
+/**
+ * Converts a FormSpec-like object into native OFFICE_FORM_SCHEMA CRDT nodes
+ * (`form-header` + `form-field[]`).
+ */
+export function formSpecToSchemaNodes(spec: LegacyFormSpecLike, fallbackTitle = "새 입력 폼"): NodeJSON[] {
+    const header: NodeJSON = {
+        type: "form-header",
+        attrs: {
+            title: typeof spec.title === "string" && spec.title ? spec.title : fallbackTitle,
+            description: typeof spec.description === "string" ? spec.description : "",
+            targetSheetId: typeof spec.targetSheetId === "string" ? spec.targetSheetId : "",
+            submitLabel: typeof spec.submitLabel === "string" && spec.submitLabel ? spec.submitLabel : "응답 제출",
+        },
+        runs: [{text: typeof spec.title === "string" && spec.title ? spec.title : fallbackTitle, marks: {}}],
+    };
+
+    const fieldNodes: NodeJSON[] = (spec.fields ?? []).map((f, idx) => {
+        const fieldType = typeof f.type === "string" && VALID_FIELD_TYPES.has(f.type) ? f.type : "text";
+        const conditionOp = typeof f.conditionOp === "string" && VALID_CONDITION_OPS.has(f.conditionOp) ? f.conditionOp : "equals";
+        return {
+            type: "form-field",
+            attrs: {
+                fieldId: typeof f.id === "string" && f.id ? f.id : `f-${idx + 1}`,
+                label: typeof f.label === "string" && f.label ? f.label : `질문 ${idx + 1}`,
+                fieldType,
+                required: Boolean(f.required),
+                placeholder: typeof f.placeholder === "string" ? f.placeholder : "",
+                optionsJson: JSON.stringify(Array.isArray(f.options) ? f.options : []),
+                pattern: typeof f.pattern === "string" ? f.pattern : "",
+                defaultValue: typeof f.defaultValue === "string" ? f.defaultValue : "",
+                conditionFieldId: typeof f.conditionFieldId === "string" ? f.conditionFieldId : "",
+                conditionOp,
+                conditionValue: typeof f.conditionValue === "string" ? f.conditionValue : "",
+            },
+        };
+    });
+
+    return [header, ...fieldNodes];
+}
+
+function extractRawParagraphText(children: NodeJSON[] | undefined): string {
+    if (!Array.isArray(children)) return "";
+    const parts: string[] = [];
+    for (const node of children) {
+        if (Array.isArray(node.runs)) {
+            const line = node.runs.map(r => ("text" in r && typeof r.text === "string" ? r.text : "")).join("");
+            if (line) parts.push(line);
+        }
+    }
+    return parts.join("\n").trim();
+}
+
+/**
+ * Declaratively upgrades older serialized workspace snapshots (v1 -> v2):
+ *  - Migrates legacy `BAROCSS_FORM_V1:` JSON-in-Doc units into native `kind: "form"` CRDT nodes.
+ *  - Stamps current `schemaVersion` onto all units.
+ *  - Safe & idempotent: returns `migrated: false` if already at v2 with up-to-date schemas.
+ */
+export function migrateWorkspaceSnapshot(input: SerializedWorkspaceSnapshot): SchemaMigrationReport {
+    const fromVersion = typeof input.version === "number" ? input.version : 1;
+    const cloned: SerializedWorkspaceSnapshot & {version: number} = {
+        ...structuredClone(input),
+        version: WORKSPACE_SNAPSHOT_SCHEMA_VERSION,
+        units: structuredClone(input.units ?? []),
+    };
+    const steps: string[] = [];
+
+    if (fromVersion < WORKSPACE_SNAPSHOT_SCHEMA_VERSION) {
+        steps.push(`snapshot:version ${fromVersion} -> ${WORKSPACE_SNAPSHOT_SCHEMA_VERSION}`);
+    }
+
+    for (const unit of cloned.units) {
+        // 1. Upgrade legacy BAROCSS_FORM_V1: DocUnit -> native CRDT FormUnit
+        if (unit.kind === "doc" && Array.isArray(unit.children)) {
+            const rawText = extractRawParagraphText(unit.children);
+            if (rawText.startsWith(LEGACY_FORM_SPEC_PREFIX)) {
+                try {
+                    const parsed = JSON.parse(rawText.slice(LEGACY_FORM_SPEC_PREFIX.length)) as LegacyFormSpecLike;
+                    unit.kind = "form";
+                    unit.children = formSpecToSchemaNodes(parsed, unit.title);
+                    unit.schemaVersion = OFFICE_FORM_SCHEMA_VERSION;
+                    steps.push(`unit:${unit.id} migrated legacy BAROCSS_FORM_V1 doc -> native OFFICE_FORM_SCHEMA`);
+                    continue;
+                } catch {
+                    // Leave untouched if malformed
+                }
+            }
+        }
+
+        // 2. Ensure schemaVersion is stamped to latest compatible version
+        const expected = expectedSchemaVersion(unit.kind);
+        if (unit.schemaVersion !== expected) {
+            steps.push(`unit:${unit.id} schemaVersion updated -> ${unit.kind}@current`);
+            unit.schemaVersion = expected;
+        }
+    }
+
+    return {
+        migrated: steps.length > 0,
+        fromVersion,
+        toVersion: WORKSPACE_SNAPSHOT_SCHEMA_VERSION,
+        steps,
+        snapshot: cloned,
+    };
+}
+
+export function inspectSchemaCompatibility(meta: Pick<OfficeUnitMeta, "id" | "kind" | "schemaVersion">): SchemaCompatibilityReport {
+    const expectedVersion = expectedSchemaVersion(meta.kind);
+    const currentVersion = meta.schemaVersion || "";
+    const exactMatch = currentVersion === expectedVersion;
+    return {
+        unitId: meta.id,
+        kind: meta.kind,
+        currentVersion,
+        expectedVersion,
+        exactMatch,
+        needsMigration: !exactMatch,
+    };
+}

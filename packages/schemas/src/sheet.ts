@@ -15,7 +15,11 @@ export const OFFICE_SHEET_SCHEMA: SpreadsheetSchema = createSpreadsheetSchema({
         textColor: {type: "string", default: "", maxLength: 32},
         bold: {type: "boolean", default: false},
         italic: {type: "boolean", default: false},
+        underline: {type: "boolean", default: false},
+        strike: {type: "boolean", default: false},
         align: {type: "string", default: "", values: ["", "left", "center", "right"]},
+        valign: {type: "string", default: "", values: ["", "top", "middle", "bottom"]},
+        fontFamily: {type: "string", default: "", maxLength: 64},
         fontSize: {type: "number", default: 13, min: 8, max: 36},
         numberFormat: {type: "string", default: "", maxLength: 128},
         mergeRows: {type: "number", default: 1, min: 1, max: 100},
@@ -25,7 +29,10 @@ export const OFFICE_SHEET_SCHEMA: SpreadsheetSchema = createSpreadsheetSchema({
         validation: {type: "string", default: "", maxLength: 512},
         border: {type: "string", default: "", maxLength: 64},
         wrapText: {type: "boolean", default: false},
+        hyperlink: {type: "string", default: "", maxLength: 2048},
         note: {type: "string", default: "", maxLength: 4096},
+        updatedBy: {type: "string", default: "", maxLength: 128},
+        provenance: {type: "string", default: "", maxLength: 512},
     },
 });
 

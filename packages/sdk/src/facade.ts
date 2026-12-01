@@ -43,7 +43,7 @@ import {
 } from "@barocss/office-slide";
 import type {SlideChartDatum, SlideChartKind, SlideTemplateId, SlideView} from "@barocss/office-slide";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
-import {listCrossUnitBindings, syncCrossUnitBindings} from "./binding.js";
+import {listCrossUnitBindings, resolveSheetChartData, syncCrossUnitBindings} from "./binding.js";
 import type {BindingSyncReport} from "./binding.js";
 import {generateDeckFromDoc, searchWorkspace, summarizeWorkspace} from "./intelligence.js";
 import type {GenerateDeckFromDocOptions, GenerateDeckResult, WorkspaceContextPack, WorkspaceSearchResult} from "./intelligence.js";
@@ -173,6 +173,52 @@ export class DocFacade {
         return documentToMarkdown(this.unit.readModel());
     }
 
+    appendSheetEmbed(sheetUnitId: string, range = "A1:D6", title = ""): void {
+        const len = this.unit.readModel().children?.length ?? 0;
+        this.unit.edit([
+            {
+                op: "insert",
+                at: [len],
+                content: [
+                    {
+                        type: "embed",
+                        attrs: {
+                            kind: "sheet",
+                            unitId: sheetUnitId,
+                            range: range.toUpperCase(),
+                            title: title || `${sheetUnitId}!${range.toUpperCase()}`,
+                            src: "",
+                        },
+                    },
+                ],
+            },
+        ]);
+    }
+
+    appendColumns(columns: string[][]): void {
+        const count = columns.length >= 3 ? 3 : 2;
+        const len = this.unit.readModel().children?.length ?? 0;
+        this.unit.edit([
+            {
+                op: "insert",
+                at: [len],
+                content: [
+                    {
+                        type: "columns",
+                        attrs: {count},
+                        children: columns.slice(0, count).map(colLines => ({
+                            type: "column",
+                            children: (colLines.length > 0 ? colLines : [""]).map(text => ({
+                                type: "paragraph",
+                                runs: [{text, marks: {}}],
+                            })),
+                        })),
+                    },
+                ],
+            },
+        ]);
+    }
+
     exportHtml(title = this.unit.id): string {
         return documentToHtml(this.unit.readModel(), title);
     }
@@ -223,7 +269,26 @@ export class SheetRangeFacade {
         return this;
     }
 
-    setStyle(patch: Partial<Pick<SparseCellPatch, "bold" | "italic" | "fill" | "textColor" | "align" | "fontSize">>): this {
+    setStyle(
+        patch: Partial<
+            Pick<
+                SparseCellPatch,
+                | "bold"
+                | "italic"
+                | "underline"
+                | "strike"
+                | "fill"
+                | "textColor"
+                | "align"
+                | "valign"
+                | "fontFamily"
+                | "fontSize"
+                | "hyperlink"
+                | "updatedBy"
+                | "provenance"
+            >
+        >,
+    ): this {
         for (let r = this.r0; r <= this.r1; r++) {
             for (let c = this.c0; c <= this.c1; c++) {
                 this.facade.unit.setCell(r, c, patch);
@@ -428,9 +493,11 @@ export class SheetFacade {
  */
 export class SlideFacade {
     readonly unit: DocUnit;
+    private readonly workspace?: Workspace;
 
-    constructor(unit: DocUnit) {
+    constructor(unit: DocUnit, workspace?: Workspace) {
         this.unit = unit;
+        this.workspace = workspace;
     }
 
     get id(): string {
@@ -544,8 +611,10 @@ export class SlideFacade {
         options: {
             kind?: SlideChartKind;
             title?: string;
-            data: SlideChartDatum[];
+            data?: SlideChartDatum[];
             accentColor?: string;
+            sourceUnitId?: string;
+            sourceRange?: string;
             x?: number;
             y?: number;
             width?: number;
@@ -554,11 +623,20 @@ export class SlideFacade {
     ): number[] {
         const slide = this.listSlides()[slideIndex];
         if (!slide) throw new Error(`Slide index out of range: ${slideIndex}`);
+        let resolvedData = options.data;
+        if ((!resolvedData || resolvedData.length === 0) && options.sourceUnitId && options.sourceRange && this.workspace) {
+            const live = resolveSheetChartData(this.workspace, options.sourceUnitId, options.sourceRange);
+            if (!live.error && live.data.length > 0) {
+                resolvedData = live.data;
+            }
+        }
         return addChart(this.unit, slide.rootIndex, {
             kind: options.kind ?? "bar",
             title: options.title,
-            data: options.data,
+            data: resolvedData ?? [],
             accentColor: options.accentColor,
+            sourceUnitId: options.sourceUnitId,
+            sourceRange: options.sourceRange,
             frame: {
                 x: options.x ?? 720,
                 y: options.y ?? 210,
@@ -1339,7 +1417,7 @@ export class OfficeSDK {
         if (!(u instanceof DocUnit) || u.kind !== "slide") {
             throw new Error(`Unit ${unitId} is not a Slide DocUnit("slide")`);
         }
-        return new SlideFacade(u);
+        return new SlideFacade(u, this.workspace);
     }
 
     board(unitId: string): BoardFacade {
@@ -1352,11 +1430,11 @@ export class OfficeSDK {
 
     form(unitId: string): FormFacade {
         if (!this.workspace.getUnitMeta(unitId)) {
-            this.workspace.createUnit({id: unitId, kind: "doc", title: unitId});
+            this.workspace.createUnit({id: unitId, kind: "form", title: unitId});
         }
         const u = this.workspace.openUnit(unitId);
-        if (!(u instanceof DocUnit) || u.kind !== "doc") {
-            throw new Error(`Unit ${unitId} is not a Form DocUnit("doc")`);
+        if (!(u instanceof DocUnit) || (u.kind !== "form" && u.kind !== "doc")) {
+            throw new Error(`Unit ${unitId} is not a Form DocUnit("form" | "doc")`);
         }
         return new FormFacade(this.workspace, u);
     }
