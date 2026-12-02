@@ -113,7 +113,10 @@ test("All 8 Editors (Docs, Sheets, Slides, Boards, Forms, Database, Notebook, Sp
     await page.getByTestId("topbar-theme-toggle").click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
-    // 8f. 3-Tier Workspace Switcher (Team -> Personal -> Company + Governance Modal + Restricted Badge)
+    // 8f. Public Demo hides multi-workspace switcher by default; ?appMode=full enables 3-Tier Switcher
+    await expect(page.getByTestId("workspace-switcher-btn")).toHaveCount(0);
+
+    await page.goto("/database/db-roadmap?appMode=full");
     await page.getByTestId("workspace-switcher-btn").click();
     await expect(page.getByTestId("workspace-switcher-popover")).toBeVisible();
     await page.getByTestId("workspace-switcher-popover").getByText("내 개인 공간").click();
@@ -129,8 +132,8 @@ test("All 8 Editors (Docs, Sheets, Slides, Boards, Forms, Database, Notebook, Sp
     await expect(page.getByTestId("workspace-settings-modal")).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // Restore default Team workspace before read-only share check
-    await page.goto("/doc/doc-q4-plan?ws=ws-team&access=view");
+    // Restore default public demo route for read-only share check
+    await page.goto("/doc/doc-q4-plan?access=view");
     await expect(page.locator("body")).toContainText("읽기 전용 공유 모드");
 
     expect(pageErrors).toEqual([]);

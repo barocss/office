@@ -483,8 +483,13 @@ function resolveInitialWorkspaceId(profiles: WorkspaceProfile[], pathname: strin
         const mapped = KNOWN_WORKSPACE_UNITS[explicitUnitId];
         if (mapped && validIds.has(mapped)) return mapped;
     }
-    const wsParam = new URLSearchParams(search).get("ws");
+    const params = new URLSearchParams(search);
+    const wsParam = params.get("ws");
     if (wsParam && validIds.has(wsParam)) return wsParam;
+
+    const viteAppMode = (import.meta as unknown as {env?: {VITE_APP_MODE?: string}}).env?.VITE_APP_MODE;
+    const fullMode = viteAppMode === "app" || params.get("appMode") === "full";
+    if (!fullMode) return fallback;
 
     const siteMode = parseSitePageMode(pathname).mode;
     try {
@@ -1866,6 +1871,14 @@ export function App() {
         () => profiles.find(p => p.id === activeWorkspaceId) ?? profiles[0] ?? createDefaultWorkspaceProfiles()[1],
         [profiles, activeWorkspaceId],
     );
+    const fullAppModeRequested = useMemo(() => {
+        const viteAppMode = (import.meta as unknown as {env?: {VITE_APP_MODE?: string}}).env?.VITE_APP_MODE;
+        if (viteAppMode === "app") return true;
+        if (typeof window === "undefined") return false;
+        const params = new URLSearchParams(window.location.search);
+        return params.get("appMode") === "full" || params.has("ws");
+    }, [siteMode, route.unitId, tick]);
+    const multiWorkspaceEnabled = runtime.serverConnected || fullAppModeRequested;
 
     const getOrCreateCachedRuntime = (profile: WorkspaceProfile, targetMode: SessionMode = mode): OfficeRuntime => {
         const cached = runtimeCacheRef.current.get(profile.id);
@@ -3307,21 +3320,35 @@ export function App() {
     })();
 
     const moreMenuItems: DropdownMenuEntry[] = [
-        {type: "label", label: t("워크스페이스", "Workspace")},
-        {
-            id: "open-ws-settings",
-            label: t("워크스페이스 설정", "Workspace Settings"),
-            icon: <Settings size={13} />,
-            hint: activeProfile.tier.toUpperCase(),
-            onSelect: () => setWsSettingsOpen(true),
-        },
-        {
-            id: "open-ws-create",
-            label: t("새 워크스페이스 만들기", "New Workspace"),
-            icon: <Plus size={13} />,
-            onSelect: () => setWsCreateOpen(true),
-        },
-        {type: "separator"},
+        ...(multiWorkspaceEnabled
+            ? [
+                  {type: "label", label: t("워크스페이스", "Workspace")} satisfies DropdownMenuEntry,
+                  {
+                      id: "open-ws-settings",
+                      label: t("워크스페이스 설정", "Workspace Settings"),
+                      icon: <Settings size={13} />,
+                      hint: activeProfile.tier.toUpperCase(),
+                      onSelect: () => setWsSettingsOpen(true),
+                  } satisfies DropdownMenuEntry,
+                  {
+                      id: "open-ws-create",
+                      label: t("새 워크스페이스 만들기", "New Workspace"),
+                      icon: <Plus size={13} />,
+                      onSelect: () => setWsCreateOpen(true),
+                  } satisfies DropdownMenuEntry,
+                  {type: "separator"} satisfies DropdownMenuEntry,
+              ]
+            : [
+                  {type: "label", label: t("공개 체험 모드", "Public Demo")} satisfies DropdownMenuEntry,
+                  {
+                      id: "open-selfhost-docs",
+                      label: t("셀프호스팅 · 팀 서버 가이드", "Self-Hosting & Server Guide"),
+                      icon: <Building2 size={13} />,
+                      hint: "Docs",
+                      onSelect: () => navigateToDocs("getting-started"),
+                  } satisfies DropdownMenuEntry,
+                  {type: "separator"} satisfies DropdownMenuEntry,
+              ]),
         {type: "label", label: t("화면 · 언어", "View & Language")},
         {
             id: "look-space",
@@ -3425,6 +3452,7 @@ export function App() {
     const activeUnitClassification: UnitClassification =
         activeMeta?.classification ?? activeProfile.policy.defaultClassification ?? "internal";
     const showClassificationBadge =
+        multiWorkspaceEnabled &&
         activeProfile.tier === "company" &&
         (activeUnitClassification === "confidential" || activeUnitClassification === "restricted");
     const workspaceUnits = runtime.ownerWs.listUnits();
@@ -3448,6 +3476,7 @@ export function App() {
                         <LayoutGrid size={15} />
                     </IconButton>
 
+                    {multiWorkspaceEnabled && (
                     <div ref={wsMenuRef} className="ds-menu-wrap">
                         <Button
                             variant="subtle"
@@ -3672,6 +3701,7 @@ export function App() {
                             </div>
                         )}
                     </div>
+                    )}
 
                     <div className="app-file-identity" style={{minWidth: 0, whiteSpace: "nowrap", flexWrap: "nowrap"}}>
                         <span className="app-badge" style={{background: appColor}}>
@@ -4630,9 +4660,9 @@ export function App() {
                             bump();
                             setNotice(msg);
                         }}
-                        profile={activeProfile}
-                        onChangeUnitTeamspace={handleChangeUnitTeamspace}
-                        onChangeUnitClassification={handleChangeUnitClassification}
+                        profile={multiWorkspaceEnabled ? activeProfile : null}
+                        onChangeUnitTeamspace={multiWorkspaceEnabled ? handleChangeUnitTeamspace : undefined}
+                        onChangeUnitClassification={multiWorkspaceEnabled ? handleChangeUnitClassification : undefined}
                         onClose={() => setFilesOpen(false)}
                     />
                 </Suspense>
