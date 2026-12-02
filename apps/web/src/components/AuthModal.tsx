@@ -24,6 +24,7 @@ export interface AuthModalProps {
     allowSignup: boolean;
     inviteToken?: string | null;
     canDismiss?: boolean;
+    fullScreen?: boolean;
     onAuthenticated: (payload: {user: AuthUser; workspaces: AuthWorkspaceItem[]}) => void;
     onClose?: () => void;
 }
@@ -37,6 +38,18 @@ const BACKDROP_STYLE: CSSProperties = {
     background: "rgba(9, 9, 11, 0.56)",
     backdropFilter: "blur(3px)",
     display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: "24px 16px",
+};
+
+const FULLSCREEN_STYLE: CSSProperties = {
+    position: "fixed",
+    inset: 0,
+    zIndex: 9800,
+    background: "var(--ds-bg-canvas)",
+    display: "flex",
+    flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
     padding: "24px 16px",
@@ -77,6 +90,7 @@ export function AuthModal({
     allowSignup,
     inviteToken,
     canDismiss = false,
+    fullScreen = false,
     onAuthenticated,
     onClose,
 }: AuthModalProps) {
@@ -216,7 +230,8 @@ export function AuthModal({
 
     return (
         <div
-            style={BACKDROP_STYLE}
+            data-testid={fullScreen ? "auth-fullscreen-gate" : "auth-modal-backdrop"}
+            style={fullScreen ? FULLSCREEN_STYLE : BACKDROP_STYLE}
             onClick={() => {
                 if (canDismiss && onClose) onClose();
             }}

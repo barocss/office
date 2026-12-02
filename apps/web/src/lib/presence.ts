@@ -187,10 +187,14 @@ export function useUnitPresence(unitId: string, serverConnected = false, workspa
         };
     }, [identity.peerId, unitId, serverConnected, postPresence]);
 
-    // Leave notification on unmount / unit switch when connected to sync server (uses zero persistent SSE sockets)
+    const serverConnectedRef = useRef(serverConnected);
+    serverConnectedRef.current = serverConnected;
+
+    // Leave notification on unit switch while still connected (skips post-logout 401 when serverConnected drops to false)
     useEffect(() => {
         if (!serverConnected) return;
         return () => {
+            if (!serverConnectedRef.current) return;
             void fetch(presenceBase, {
                 method: "POST",
                 credentials: "include",

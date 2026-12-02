@@ -130,10 +130,19 @@ function parseDocsSlug(pathname: string): string | null {
     return null;
 }
 
+const IS_APP_BUILD =
+    (import.meta as unknown as {env?: {VITE_APP_MODE?: string}}).env?.VITE_APP_MODE === "app";
+
 type SitePageMode = "landing" | "docs" | "showcase" | "changelog" | "playground" | "editor";
 
 function parseSitePageMode(pathname: string): {mode: SitePageMode; docsSlug: string} {
     const p = stripBase(pathname);
+    if (IS_APP_BUILD) {
+        // Self-hosted app build: root `/` opens the authenticated workspace app directly (never marketing landing)
+        const ds = parseDocsSlug(pathname);
+        if (ds !== null) return {mode: "docs", docsSlug: ds};
+        return {mode: "editor", docsSlug: "getting-started"};
+    }
     if (p === "/" || p === "" || p === "/index.html") return {mode: "landing", docsSlug: "getting-started"};
     const ds = parseDocsSlug(pathname);
     if (ds !== null) return {mode: "docs", docsSlug: ds};
@@ -1876,6 +1885,14 @@ function clearInviteParamFromUrl(): void {
     }
 }
 
+function createEmptyPlaceholderRuntime(profile: WorkspaceProfile): OfficeRuntime {
+    const storage = new BrowserLocalStorageAdapter(`doc-office-v3:${profile.id}:`);
+    const ownerWs = new Workspace({actor: "pending-auth", hubProvider: new InMemoryHubRegistry()});
+    ownerWs.setWorkspaceProfile(profile);
+    const harness = new AIWorkspaceHarness({workspace: ownerWs, autonomy: "proposal"});
+    return {mode: "sync", serverConnected: false, ownerWs, harness, storage};
+}
+
 export function App() {
     const initialSite = useMemo(() => parseSitePageMode(window.location.pathname), []);
     const [siteMode, setSiteMode] = useState<SitePageMode>(initialSite.mode);
@@ -1890,6 +1907,10 @@ export function App() {
         const initProfiles = loadWorkspaceProfiles();
         const initWsId = resolveInitialWorkspaceId(initProfiles, window.location.pathname, window.location.search);
         const initProfile = initProfiles.find(p => p.id === initWsId) ?? initProfiles[0];
+        // In self-hosted app build, never seed public demo documents ("Q4 제품 전략 보고서") before auth
+        if (IS_APP_BUILD) {
+            return createEmptyPlaceholderRuntime(initProfile);
+        }
         const rt = createWorkspaceRuntime(initProfile, "sync");
         runtimeCacheRef.current.set(initProfile.id, rt);
         return rt;
@@ -1923,7 +1944,10 @@ export function App() {
         return false;
     });
     const [workspaceHomeOpen, setWorkspaceHomeOpen] = useState<boolean>(() =>
-        typeof window !== "undefined" ? isWorkspaceHomePath(window.location.pathname) : false,
+        typeof window !== "undefined"
+            ? isWorkspaceHomePath(window.location.pathname) ||
+              (IS_APP_BUILD && isLandingPath(window.location.pathname))
+            : false,
     );
     const [launcherOpen, setLauncherOpen] = useState(false);
     const [wsMenuOpen, setWsMenuOpen] = useState(false);
@@ -2113,6 +2137,10 @@ export function App() {
 
                 if (isAuthenticated && resolvedUser) {
                     setDisplayName(resolvedUser.name);
+                    if (data.accountsActive && isLandingPath(window.location.pathname)) {
+                        setSiteMode("editor");
+                        setWorkspaceHomeOpen(true);
+                    }
                     if (resolvedWorkspaces.length > 0) {
                         hydrateServerWorkspaces(resolvedWorkspaces, joinedWsId);
                     }
@@ -2172,10 +2200,22 @@ export function App() {
             clearInviteParamFromUrl();
         }
         const target = hydrateServerWorkspaces(payload.workspaces);
-        if (hadInvite || siteMode === "landing") {
-            const targetRt = target ? runtimeCacheRef.current.get(target.id) : runtime;
-            const firstRoute = targetRt ? firstRouteForWorkspace(targetRt.ownerWs) : route;
-            navigateTo(firstRoute.kind, firstRoute.unitId, target?.id ?? activeWorkspaceId);
+        const landingOrHome =
+            hadInvite ||
+            siteMode === "landing" ||
+            workspaceHomeOpen ||
+            isLandingPath(window.location.pathname) ||
+            !parseExplicitUnitId(window.location.pathname);
+        if (landingOrHome) {
+            const targetWsId = target?.id ?? activeWorkspaceId;
+            const params = new URLSearchParams();
+            params.set("look", look);
+            if (targetWsId !== "ws-team" || IS_APP_BUILD) {
+                params.set("ws", targetWsId);
+            }
+            window.history.pushState(null, "", `${withBase("/workspace")}?${params.toString()}`);
+            setSiteMode("editor");
+            setWorkspaceHomeOpen(true);
         }
         setNotice(
             t(
@@ -2195,6 +2235,19 @@ export function App() {
             // Clear client auth state even if network request fails
         }
         liveConnectPromises.clear();
+        for (const cachedRt of runtimeCacheRef.current.values()) {
+            try {
+                cachedRt.ownerWs.dispose({discardHistory: true});
+            } catch {
+                // Ignore disposal errors
+            }
+        }
+        runtimeCacheRef.current.clear();
+        setRuntime(createEmptyPlaceholderRuntime(activeProfile));
+        setWorkspaceHomeOpen(IS_APP_BUILD);
+        if (IS_APP_BUILD || serverAuthState.accountsActive) {
+            window.history.replaceState(null, "", withBase("/"));
+        }
         setServerAuthState(prev => ({
             ...prev,
             authenticated: false,
@@ -2342,8 +2395,13 @@ export function App() {
             runtimeCacheRef.current.set(targetProfile.id, live);
             setRuntime(live);
             if (!workspaceHomeOpen && !live.ownerWs.getUnitMeta(route.unitId)) {
-                const nextRoute = firstRouteForWorkspace(live.ownerWs, route.kind);
-                setRoute(nextRoute);
+                if (IS_APP_BUILD || serverAuthState.accountsActive) {
+                    // Stale/demo URL (e.g. /doc/doc-q4-plan) that doesn't exist in this user's workspace -> redirect cleanly to Workspace Home
+                    setWorkspaceHomeOpen(true);
+                } else {
+                    const nextRoute = firstRouteForWorkspace(live.ownerWs, route.kind);
+                    setRoute(nextRoute);
+                }
             }
             setTick(t => t + 1);
             // Defer disposal until after React unmounts editors bound to oldWs
@@ -2761,6 +2819,11 @@ export function App() {
     // Keep browser URL in sync with current independent file route or /workspace home (preserving ?look= & ?ws=)
     useEffect(() => {
         if (siteMode !== "editor") return;
+        const waitingOrGated =
+            (IS_APP_BUILD && !serverAuthState.checked) ||
+            (serverAuthState.available &&
+                (serverAuthState.setupRequired || (serverAuthState.accountsActive && !serverAuthState.authenticated)));
+        if (waitingOrGated) return;
         const expectedPath = workspaceHomeOpen
             ? withBase("/workspace")
             : withBase(`/${route.kind}/${encodeURIComponent(route.unitId)}`);
@@ -2768,7 +2831,16 @@ export function App() {
         if (window.location.pathname !== expectedPath) {
             window.history.replaceState(null, "", `${expectedPath}${qs}`);
         }
-    }, [route, siteMode, workspaceHomeOpen]);
+    }, [
+        route,
+        siteMode,
+        workspaceHomeOpen,
+        serverAuthState.checked,
+        serverAuthState.available,
+        serverAuthState.setupRequired,
+        serverAuthState.accountsActive,
+        serverAuthState.authenticated,
+    ]);
 
     useEffect(() => {
         const onPop = () => {
@@ -3400,8 +3472,22 @@ export function App() {
         [runtime, route.unitId, tick],
     );
 
+    const isSelfHostedApp = IS_APP_BUILD || (serverAuthState.available && serverAuthState.accountsActive);
+    const authGateEnforced =
+        serverAuthState.available &&
+        (serverAuthState.setupRequired || (serverAuthState.accountsActive && !serverAuthState.authenticated));
+    const showAuthModal =
+        authGateEnforced ||
+        (serverAuthState.available && !serverAuthState.authenticated && (authModalOpen || Boolean(pendingInviteToken)));
+
     useEffect(() => {
-        if (siteMode === "landing") {
+        if (IS_APP_BUILD && !serverAuthState.checked) {
+            document.title = "BaroCSS Office";
+        } else if (authGateEnforced) {
+            document.title = serverAuthState.setupRequired
+                ? "초기 설정 — BaroCSS Office"
+                : "로그인 — BaroCSS Office";
+        } else if (siteMode === "landing") {
             document.title = "BaroCSS Office — Collaborative Docs, Sheets, Slides & Boards";
         } else if (siteMode === "docs") {
             document.title = "Docs — BaroCSS Office";
@@ -3411,14 +3497,27 @@ export function App() {
             document.title = "Live SDK Playground — BaroCSS Office";
         } else if (siteMode === "changelog") {
             document.title = "Changelog — BaroCSS Office";
+        } else if (workspaceHomeOpen) {
+            document.title = `${activeProfile.name} — BaroCSS Office`;
         } else {
             const title = activeMeta?.title ?? DEFAULT_ROUTES[route.kind].fileName;
             document.title = `${title} — BaroCSS Office`;
         }
-    }, [siteMode, route.kind, activeMeta?.title]);
+    }, [
+        siteMode,
+        route.kind,
+        activeMeta?.title,
+        workspaceHomeOpen,
+        activeProfile.name,
+        authGateEnforced,
+        serverAuthState.checked,
+        serverAuthState.setupRequired,
+    ]);
     const activeUnit = useMemo(() => {
         if (workspaceHomeOpen) return null;
+        if (isSelfHostedApp && !runtime.serverConnected) return null;
         if (!runtime.ownerWs.getUnitMeta(route.unitId)) {
+            if (isSelfHostedApp) return null;
             const created = runtime.ownerWs.createUnit({
                 id: route.unitId,
                 kind: unitKindForApp(route.kind),
@@ -3430,7 +3529,7 @@ export function App() {
             return created;
         }
         return runtime.ownerWs.openUnit(route.unitId);
-    }, [runtime, route.unitId, route.kind, workspaceHomeOpen, tick]);
+    }, [runtime, route.unitId, route.kind, workspaceHomeOpen, isSelfHostedApp, tick]);
 
     const pendingProposals: EditProposal[] = useMemo(
         () => runtime.harness.proposals.list({unitId: route.unitId, status: "pending"}),
@@ -3820,14 +3919,84 @@ export function App() {
         }
     }, [cmdkQuery, bindingStatus.totalBindings, activeLint, route.kind, mode, look, theme, runtime, tick, t, activeProfile.name]);
 
-    const authGateEnforced =
-        serverAuthState.available &&
-        (serverAuthState.setupRequired || (serverAuthState.accountsActive && !serverAuthState.authenticated));
-    const showAuthModal =
-        authGateEnforced ||
-        (serverAuthState.available && !serverAuthState.authenticated && (authModalOpen || Boolean(pendingInviteToken)));
+    // 1. Self-hosted app bootstrap: never flash marketing landing or demo docs before auth check resolves
+    if (IS_APP_BUILD && !serverAuthState.checked) {
+        return (
+            <div
+                data-testid="app-boot-loading"
+                style={{
+                    height: "100vh",
+                    width: "100vw",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    background: "var(--ds-bg-canvas)",
+                    color: "var(--ds-text-muted)",
+                    fontFamily: "var(--ds-font-sans)",
+                    fontSize: 13,
+                }}
+            >
+                BaroCSS Office 연결 중...
+            </div>
+        );
+    }
 
-    if (siteMode === "landing") {
+    // 2. Enforced self-hosted Auth Gate: dedicated full-screen login / setup page with ZERO demo or landing leakage
+    if (authGateEnforced) {
+        return (
+            <Suspense
+                fallback={
+                    <div
+                        style={{
+                            height: "100vh",
+                            width: "100vw",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            background: "var(--ds-bg-canvas)",
+                            color: "var(--ds-text-muted)",
+                            fontSize: 13,
+                        }}
+                    >
+                        인증 화면 불러오는 중...
+                    </div>
+                }
+            >
+                <AuthModal
+                    fullScreen
+                    setupRequired={serverAuthState.setupRequired}
+                    allowSignup={serverAuthState.allowSignup}
+                    inviteToken={pendingInviteToken}
+                    canDismiss={false}
+                    onAuthenticated={handleAuthenticated}
+                />
+            </Suspense>
+        );
+    }
+
+    // 3. Authenticated self-hosted app waiting for live SQLite workspace hydration: never flash placeholder demo
+    if (isSelfHostedApp && serverAuthState.authenticated && !runtime.serverConnected) {
+        return (
+            <div
+                data-testid="workspace-connecting-loading"
+                style={{
+                    height: "100vh",
+                    width: "100vw",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    background: "var(--ds-bg-canvas)",
+                    color: "var(--ds-text-muted)",
+                    fontFamily: "var(--ds-font-sans)",
+                    fontSize: 13,
+                }}
+            >
+                워크스페이스 동기화 중...
+            </div>
+        );
+    }
+
+    if (siteMode === "landing" && !isSelfHostedApp) {
         return (
             <>
                 <Suspense fallback={<div className="stage-loading">BaroCSS Office 로딩 중...</div>}>
@@ -4709,20 +4878,22 @@ export function App() {
                                         <div style={{fontSize: 11, color: "#64748b"}}>{t("새 파일 생성 · 이름 변경 · 삭제", "Create · Rename · Delete")}</div>
                                     </div>
                                 </button>
-                                <button
-                                    type="button"
-                                    className="launcher-item-main"
-                                    style={{width: "100%", padding: "6px 8px", borderRadius: 8}}
-                                    onClick={navigateToHome}
-                                >
-                                    <span className="app-badge" style={{background: "#0f172a"}}>
-                                        <Sparkles size={12} />
-                                    </span>
-                                    <div style={{textAlign: "left"}}>
-                                        <div style={{fontWeight: 700, fontSize: 12}}>BaroCSS Office {t("홈", "Home")}</div>
-                                        <div style={{fontSize: 11, color: "#64748b"}}>{t("제품 소개 · SDK · MCP 가이드", "Overview · SDK · MCP Docs")}</div>
-                                    </div>
-                                </button>
+                                {!isSelfHostedApp && (
+                                    <button
+                                        type="button"
+                                        className="launcher-item-main"
+                                        style={{width: "100%", padding: "6px 8px", borderRadius: 8}}
+                                        onClick={navigateToHome}
+                                    >
+                                        <span className="app-badge" style={{background: "#0f172a"}}>
+                                            <Sparkles size={12} />
+                                        </span>
+                                        <div style={{textAlign: "left"}}>
+                                            <div style={{fontWeight: 700, fontSize: 12}}>BaroCSS Office {t("홈", "Home")}</div>
+                                            <div style={{fontSize: 11, color: "#64748b"}}>{t("제품 소개 · SDK · MCP 가이드", "Overview · SDK · MCP Docs")}</div>
+                                        </div>
+                                    </button>
+                                )}
                             </div>
                         </>
                     )}
