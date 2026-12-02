@@ -24,6 +24,44 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "1.8.0",
+        date: "2026-12-02",
+        titleKo: "Spec Studio Pro — 프로젝트 Constitution · 모호성 해소 큐 · UX Spec & Flow→Board · 양방향 6-App Backlinks · AI Agent SDD 루프",
+        titleEn: "Spec Studio Pro — Project Constitution · Clarification Queue · UX Spec & Flow→Board · Bidirectional 6-App Backlinks · AI Agent SDD Loop",
+        changes: [
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**프로젝트 Constitution & 프로젝트 홈 대시보드** — 프로젝트별 불변 원칙(`constitution`)·비목표(`nonGoals`)를 CRDT로 관리하고, 좌측 `프로젝트 홈`에서 전체 기획서 Readiness·`REQ` 완료율·연결된 6대 앱 자산을 한눈에 조망합니다.",
+                en: "**Project Constitution & Project Overview Hub** — CRDT-backed project guardrails (`constitution`) and `nonGoals`, plus a Project Overview dashboard aggregating all project Specs, Readiness Scores, `REQ` completion rates, and linked 6-app assets.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**모호성 Linter & 인터랙티브 Clarification Queue (`Given/When/Then`)** — `빠르게`·`적절히`·`추후`·`TBD` 등 모호한 표현(`SPEC_AMBIGUOUS_LANGUAGE`)을 자동 탐지하고, 우측 `모호성 해소` 큐에서 답변을 입력하면 본문/AC에 즉시 반영되어 Readiness 점수가 실시간 상승합니다. `REQ-xxx`에 `Given / When / Then` 인수 조건 도우미도 추가되었습니다.",
+                en: "**Ambiguity Linter & Interactive Clarification Queue (`Given/When/Then`)** — automatically flags vague terms (`SPEC_AMBIGUOUS_LANGUAGE`) and generates prioritized clarification questions that write concrete answers back into the Spec CRDT while raising Readiness Score live, alongside a `Given / When / Then` AC builder on every requirement.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**5번째 공식 템플릿 `UX Spec` + `Flow → Board` 자동 합성 & 리뷰 모드(`?mode=review`)** — IA·유저 플로우·화면 상태(`Default/Empty/Loading/Error`)·접근성 규격을 갖춘 `UX Spec` 템플릿과, 1클릭 `Flow → Board` 순서도 생성+SVG 임베드, 이해관계자 전용 `?mode=review` 읽기·승인 모드를 제공합니다.",
+                en: "**5th Official Template `UX Spec`, 1-Click `Flow → Board` Synthesis & `?mode=review` Sign-off Mode** — dedicated `ux_spec` blueprint (IA, User Flows, Screen States, Interactions, Accessibility), 1-click flowchart generation into Boards with live SVG embed, and a clean executive `?mode=review` view with direct Sign-off actions.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**전 앱 양방향 `🔗 기획서 (N)` Backlinks 배지** — Sheets·Database·Notebook·Slides·Boards·Forms·Docs 어느 앱을 열더라도 해당 문서를 참조 중인 기획서 목록을 상단 바 배지에서 바로 확인하고 1클릭으로 Spec Studio로 왕복합니다.",
+                en: "**Bidirectional `🔗 Specs (N)` Backlinks Across All Apps** — every Sheet, Database, Notebook, Slide, Board, Form, or Doc referenced by a Spec shows a monochrome top-bar Backlinks pill with 1-click jump straight back to the owning Spec.",
+            },
+            {
+                tag: "MCP",
+                group: "mcp",
+                ko: "**AI Coding Agent SDD 번들 · MCP 3종 & `SKILL.md` v1.8.0** — `Agent SDD` 프롬프트 원클릭 복사, `spec_clarify`/`spec_generate_flow_board`/`spec_agent_bundle` MCP 도구(Stdio & HTTP 패리티), `office://project/<projectId>/bundle` 리소스 및 8개 앱 통합 `SKILL.md` v1.8.0 출시.",
+                en: "**AI Coding Agent SDD Bundle, 3 New MCP Tools & `SKILL.md` v1.8.0** — 1-click `Agent SDD` prompt bundle copy, `spec_clarify`/`spec_generate_flow_board`/`spec_agent_bundle` across Stdio & HTTP MCP, `office://project/<projectId>/bundle` resource, and refreshed 8-app `SKILL.md` v1.8.0.",
+            },
+        ],
+    },
+    {
         version: "1.7.0",
         date: "2026-12-02",
         titleKo: "제8 앱 Spec Studio(프로젝트 기획서 허브) · 7대 에디터 전면 파워유저 업그레이드",

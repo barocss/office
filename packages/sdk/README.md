@@ -1,6 +1,6 @@
 # `@barocss/office-sdk`
 
-Unified TypeScript SDK (**8 Apps**: Docs, Sheets, Slides, Boards, Forms, Relational Database, Executable SQL/JS Notebook with Params/DAG, **Project Spec Studio**), **Workspace Automations (`office.automations`)**, **Progressive Disclosure MCP Server (5 core tools in `--toolset compact` covering 63+ capabilities)**, **Multi-Agent Collaborative Editing (`office.collab`)**, Cell-Level 3-Way Worktrees, Wiki Graph, Plugin API, and CLI for **BaroCSS Office**.
+Unified TypeScript SDK (**8 Apps**: Docs, Sheets, Slides, Boards, Forms, Relational Database, Executable SQL/JS Notebook with Params/DAG, **Spec Studio Pro** with Project Constitution, Clarification Queue, `UX Spec`, `Flow→Board` & AI Agent SDD Bundle), **Workspace Automations (`office.automations`)**, **Progressive Disclosure MCP Server (5 core tools in `--toolset compact` covering 66+ capabilities)**, **Multi-Agent Collaborative Editing (`office.collab`)**, Cell-Level 3-Way Worktrees, Wiki Graph, Plugin API, and CLI for **BaroCSS Office**.
 
 - **Website & Docs:** [https://barocss.github.io/office/](https://barocss.github.io/office/)
 - **Multi-Agent Guide:** [https://barocss.github.io/office/docs/ai/multi-agent](https://barocss.github.io/office/docs/ai/multi-agent)

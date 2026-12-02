@@ -47,15 +47,31 @@ export type {
     FormSummaryReport,
     FormTemplate,
 } from "./form.js";
-export {SPEC_TEMPLATES, SpecFacade, buildTraceabilityGraph} from "./spec.js";
+export {
+    AMBIGUOUS_TERMS_EN,
+    AMBIGUOUS_TERMS_KO,
+    SPEC_TEMPLATES,
+    SpecFacade,
+    buildProjectContextBundle,
+    buildTraceabilityGraph,
+} from "./spec.js";
 export type {
+    ProjectContextBundle,
+    ProjectContextLinkedAsset,
+    ProjectContextSpecSummary,
     SpecAcceptanceCriterion,
+    SpecAgentPromptBundle,
+    SpecClarificationAnswerResult,
+    SpecClarificationCategory,
+    SpecClarificationQuestion,
     SpecDecision,
     SpecDecisionStatus,
     SpecDocument,
     SpecEmbed,
+    SpecEmbedRefreshResult,
     SpecEmbedTargetKind,
     SpecEmbedViewMode,
+    SpecFlowBoardResult,
     SpecHeader,
     SpecLintCode,
     SpecLintDomain,

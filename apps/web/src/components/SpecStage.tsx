@@ -3,6 +3,7 @@ import type {CSSProperties, ReactNode} from "react";
 import {
     AlertCircle,
     AlertTriangle,
+    ArrowLeft,
     ArrowUpRight,
     BarChart3,
     BookOpen,
@@ -12,14 +13,19 @@ import {
     ChevronDown,
     ChevronRight,
     ClipboardList,
+    Copy,
     Database,
     Download,
+    Eye,
     FileSpreadsheet,
     FileText,
     FolderKanban,
     GitBranch,
+    HelpCircle,
+    Home,
     LayoutTemplate,
     Link2,
+    ListChecks,
     PanelLeftClose,
     PanelLeftOpen,
     PanelRightClose,
@@ -50,7 +56,9 @@ import {
     SPEC_TEMPLATES,
     SheetFacade,
     SpecFacade,
+    buildProjectContextBundle,
     buildTraceabilityGraph,
+    formatBindingDisplay,
     renderSlideUnitSvg,
     renderUnitPreview,
     resolveSheetBinding,
@@ -60,12 +68,15 @@ import type {
     NotebookChartOutput,
     NotebookTableOutput,
     SpecAcceptanceCriterion,
+    SpecClarificationQuestion,
     SpecDecision,
     SpecDecisionStatus,
+    SpecDocument,
     SpecEmbed,
     SpecEmbedTargetKind,
     SpecEmbedViewMode,
     SpecLintIssue,
+    SpecLintReport,
     SpecPriority,
     SpecReqPriority,
     SpecReqStatus,
@@ -91,13 +102,14 @@ export interface SpecStageProps {
     onMutated?: () => void;
 }
 
-type InspectorTab = "readiness" | "trace" | "signoff";
+type InspectorTab = "readiness" | "clarify" | "trace" | "signoff";
 
 interface InlineToast {
     ok: boolean;
     text: string;
     openKind?: OfficeUnitKind;
     openUnitId?: string;
+    openLabel?: string;
 }
 
 const MONO_FONT = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
@@ -189,7 +201,12 @@ const ALL_SIGNOFF_ROLES: SpecSignoffRole[] = [
     "Exec",
 ];
 
-const STANDARD_TEMPLATES: SpecStandardTemplateKind[] = ["prd", "rfc", "proposal", "gtm"];
+const STANDARD_TEMPLATES: SpecStandardTemplateKind[] = ["prd", "ux_spec", "rfc", "proposal", "gtm"];
+
+function formatTemplateBadge(kind: SpecTemplateKind | string): string {
+    if (kind === "ux_spec") return "UX SPEC";
+    return String(kind).toUpperCase();
+}
 
 const ARTIFACT_KINDS: SpecEmbedTargetKind[] = ["sheet", "database", "notebook", "slide", "board", "form"];
 
@@ -203,17 +220,17 @@ function kindMeta(kind: OfficeUnitKind | "unknown"): {
 } {
     switch (kind) {
         case "sheet":
-            return {short: "SHEET", ko: "시트", en: "Sheet", openKo: "시트 열기", openEn: "Open Sheet", dot: "#059669"};
+            return {short: "SHEET", ko: "시트", en: "Sheet", openKo: "시트 열기", openEn: "Open Sheet", dot: "#3f3f46"};
         case "database":
-            return {short: "DB", ko: "데이터베이스", en: "Database", openKo: "DB 열기", openEn: "Open DB", dot: "#2563eb"};
+            return {short: "DB", ko: "데이터베이스", en: "Database", openKo: "DB 열기", openEn: "Open DB", dot: "#27272a"};
         case "notebook":
-            return {short: "NB", ko: "노트북", en: "Notebook", openKo: "노트북 열기", openEn: "Open Notebook", dot: "#0284c7"};
+            return {short: "NB", ko: "노트북", en: "Notebook", openKo: "노트북 열기", openEn: "Open Notebook", dot: "#52525b"};
         case "slide":
-            return {short: "SLIDE", ko: "슬라이드", en: "Slides", openKo: "덱 열기", openEn: "Open Deck", dot: "#d97706"};
+            return {short: "SLIDE", ko: "슬라이드", en: "Slides", openKo: "덱 열기", openEn: "Open Deck", dot: "#3f3f46"};
         case "board":
-            return {short: "BOARD", ko: "보드", en: "Board", openKo: "보드 열기", openEn: "Open Board", dot: "#7c3aed"};
+            return {short: "BOARD", ko: "보드", en: "Board", openKo: "보드 열기", openEn: "Open Board", dot: "#18181b"};
         case "form":
-            return {short: "FORM", ko: "폼", en: "Form", openKo: "폼 열기", openEn: "Open Form", dot: "#db2777"};
+            return {short: "FORM", ko: "폼", en: "Form", openKo: "폼 열기", openEn: "Open Form", dot: "#52525b"};
         case "doc":
             return {short: "DOC", ko: "문서", en: "Doc", openKo: "문서 열기", openEn: "Open Doc", dot: "#52525b"};
         case "spec":
@@ -404,11 +421,11 @@ function bestSectionForKind(sections: SpecSection[], kind: SpecEmbedTargetKind, 
     const preferredKeys: Record<SpecEmbedTargetKind, string[]> = {
         sheet: ["goals_kpis", "budget_timeline", "overview"],
         notebook: ["goals_kpis", "market_opportunity", "overview"],
-        database: ["requirements", "solution_plan", "channels"],
-        board: ["architecture", "overview", "context"],
+        database: ["requirements", "solution_plan", "channels", "screen_states"],
+        board: ["user_flows", "architecture", "ia", "overview", "context"],
         slide: ["rollout_risks", "executive_summary", "enablement"],
         form: ["user_scenarios", "market_opportunity", "overview"],
-        doc: ["overview", "context", "executive_summary"],
+        doc: ["overview", "context", "executive_summary", "ia"],
     };
     for (const key of preferredKeys[kind]) {
         const match = sections.find(s => s.sectionKey === key);
@@ -419,6 +436,59 @@ function bestSectionForKind(sections: SpecSection[], kind: SpecEmbedTargetKind, 
 
 function svgToDataUri(svg: string): string {
     return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function readReviewModeFromUrl(): boolean {
+    if (typeof window === "undefined") return false;
+    try {
+        return new URLSearchParams(window.location.search).get("mode") === "review";
+    } catch {
+        return false;
+    }
+}
+
+function buildReviewUrl(): string {
+    if (typeof window === "undefined") return "?mode=review";
+    try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("mode", "review");
+        return url.toString();
+    } catch {
+        return "?mode=review";
+    }
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+    try {
+        if (
+            typeof navigator !== "undefined" &&
+            navigator.clipboard &&
+            typeof navigator.clipboard.writeText === "function"
+        ) {
+            await navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch {
+        // Fallback below
+    }
+    try {
+        if (typeof document !== "undefined") {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.setAttribute("readonly", "");
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            ta.style.pointerEvents = "none";
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand("copy");
+            document.body.removeChild(ta);
+            return ok;
+        }
+    } catch {
+        // Ignore in headless environments
+    }
+    return false;
 }
 
 /* ──────────────────────────── Reusable Primitives ──────────────────────────── */
@@ -642,13 +712,15 @@ function LiveEmbedCard({
     onOpenUnit,
     onRemove,
     onRerunNotebook,
+    readOnly = false,
     t,
 }: {
     workspace: Workspace;
     embed: SpecEmbed;
     onOpenUnit?: SpecStageProps["onOpenUnit"];
-    onRemove: () => void;
+    onRemove?: () => void;
     onRerunNotebook: (unitId: string) => void;
+    readOnly?: boolean;
     t: (ko: string, en: string) => string;
 }) {
     const km = kindMeta(embed.targetKind);
@@ -1227,6 +1299,15 @@ function LiveEmbedCard({
         } catch {
             svgStr = "";
         }
+        if (!svgStr && embed.cachedSnapshot && typeof embed.cachedSnapshot === "object") {
+            const snap = embed.cachedSnapshot as {svg?: unknown; cardCount?: unknown};
+            if (typeof snap.svg === "string" && snap.svg.trim()) {
+                svgStr = snap.svg;
+            }
+            if (objCount === 0 && typeof snap.cardCount === "number") {
+                objCount = snap.cardCount;
+            }
+        }
         body = (
             <div style={{padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8}}>
                 {svgStr ? (
@@ -1531,27 +1612,29 @@ function LiveEmbedCard({
                             <ArrowUpRight size={11} />
                         </button>
                     )}
-                    <button
-                        type="button"
-                        className="spec-icon-btn"
-                        onClick={onRemove}
-                        title={t("임베드 제거", "Remove embed")}
-                        aria-label={t("임베드 제거", "Remove embed")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            width: 24,
-                            height: 24,
-                            borderRadius: 5,
-                            border: "1px solid transparent",
-                            background: "transparent",
-                            color: "#71717a",
-                            cursor: "pointer",
-                        }}
-                    >
-                        <X size={13} />
-                    </button>
+                    {!readOnly && onRemove && (
+                        <button
+                            type="button"
+                            className="spec-icon-btn"
+                            onClick={onRemove}
+                            title={t("임베드 제거", "Remove embed")}
+                            aria-label={t("임베드 제거", "Remove embed")}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                width: 24,
+                                height: 24,
+                                borderRadius: 5,
+                                border: "1px solid transparent",
+                                background: "transparent",
+                                color: "#71717a",
+                                cursor: "pointer",
+                            }}
+                        >
+                            <X size={13} />
+                        </button>
+                    )}
                 </div>
             </div>
             {body}
@@ -1581,6 +1664,10 @@ function RequirementCard({
     const stMeta = REQ_STATUS_META[req.status];
     const prioMeta = priorityStyle(req.priority);
     const doneCount = req.acceptanceCriteria.filter(ac => ac.done).length;
+    const [gwtOpen, setGwtOpen] = useState(false);
+    const [gwtGiven, setGwtGiven] = useState("");
+    const [gwtWhen, setGwtWhen] = useState("");
+    const [gwtThen, setGwtThen] = useState("");
 
     const kpiLive = useMemo(() => {
         const ref = req.linkedKpiRef.trim();
@@ -1600,6 +1687,22 @@ function RequirementCard({
         onUpdate({
             acceptanceCriteria: [...req.acceptanceCriteria, {id: nextId, text: "", done: false}],
         });
+    };
+
+    const addGwtAc = () => {
+        const g = gwtGiven.trim();
+        const w = gwtWhen.trim();
+        const th = gwtThen.trim();
+        if (!g && !w && !th) return;
+        const text = `Given ${g || "..."} / When ${w || "..."} / Then ${th || "..."}`;
+        const nextId = `ac-${Date.now().toString(36)}-${req.acceptanceCriteria.length + 1}`;
+        onUpdate({
+            acceptanceCriteria: [...req.acceptanceCriteria, {id: nextId, text, done: false}],
+        });
+        setGwtGiven("");
+        setGwtWhen("");
+        setGwtThen("");
+        setGwtOpen(false);
     };
 
     const removeAc = (idx: number) => {
@@ -1861,7 +1964,7 @@ function RequirementCard({
                         </div>
                     ))}
 
-                    <div>
+                    <div style={{display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
                         <button
                             type="button"
                             className="spec-btn"
@@ -1884,7 +1987,155 @@ function RequirementCard({
                             <Plus size={11} />
                             <span>{t("AC 추가", "Add AC")}</span>
                         </button>
+                        <button
+                            type="button"
+                            className="spec-btn"
+                            data-testid={`spec-req-gwt-btn-${req.reqId}`}
+                            onClick={() => setGwtOpen(v => !v)}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                height: 22,
+                                padding: "0 8px",
+                                borderRadius: 5,
+                                border: `1px solid ${gwtOpen ? "#09090b" : "#e4e4e7"}`,
+                                background: gwtOpen ? "#09090b" : "#fafafa",
+                                color: gwtOpen ? "#ffffff" : "#27272a",
+                                fontFamily: MONO_FONT,
+                                fontSize: 10.5,
+                                fontWeight: 600,
+                                cursor: "pointer",
+                            }}
+                        >
+                            <ListChecks size={11} />
+                            <span>Given/When/Then</span>
+                        </button>
                     </div>
+
+                    {gwtOpen && (
+                        <div
+                            data-testid={`spec-req-gwt-form-${req.reqId}`}
+                            style={{
+                                marginTop: 4,
+                                padding: "8px 9px",
+                                borderRadius: 7,
+                                border: "1px solid #e4e4e7",
+                                background: "#fafafa",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 6,
+                            }}
+                        >
+                            {(
+                                [
+                                    {
+                                        label: "Given",
+                                        value: gwtGiven,
+                                        setter: setGwtGiven,
+                                        placeholder: t("전제 조건 (예: 로그인된 사용자가)", "Precondition (e.g. authenticated user)"),
+                                    },
+                                    {
+                                        label: "When",
+                                        value: gwtWhen,
+                                        setter: setGwtWhen,
+                                        placeholder: t("행동 (예: 검색 버튼을 클릭하면)", "Action (e.g. clicks Search)"),
+                                    },
+                                    {
+                                        label: "Then",
+                                        value: gwtThen,
+                                        setter: setGwtThen,
+                                        placeholder: t("검증 결과 (예: 200ms 이내 결과 표시)", "Expected outcome (e.g. renders within 200ms)"),
+                                    },
+                                ] as const
+                            ).map(row => (
+                                <div key={row.label} style={{display: "flex", alignItems: "center", gap: 6}}>
+                                    <span
+                                        style={{
+                                            width: 44,
+                                            flexShrink: 0,
+                                            fontFamily: MONO_FONT,
+                                            fontSize: 10.5,
+                                            fontWeight: 650,
+                                            color: "#09090b",
+                                            background: "#f4f4f5",
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 4,
+                                            padding: "2px 0",
+                                            textAlign: "center",
+                                        }}
+                                    >
+                                        {row.label}
+                                    </span>
+                                    <input
+                                        type="text"
+                                        value={row.value}
+                                        onChange={e => row.setter(e.target.value)}
+                                        onKeyDown={e => {
+                                            if (e.key === "Enter") {
+                                                e.preventDefault();
+                                                addGwtAc();
+                                            }
+                                        }}
+                                        placeholder={row.placeholder}
+                                        style={{
+                                            flex: 1,
+                                            height: 24,
+                                            padding: "0 8px",
+                                            borderRadius: 5,
+                                            border: "1px solid #e4e4e7",
+                                            background: "#ffffff",
+                                            fontSize: 11.5,
+                                            color: "#09090b",
+                                            outline: "none",
+                                        }}
+                                    />
+                                </div>
+                            ))}
+                            <div style={{display: "flex", justifyContent: "flex-end", gap: 5}}>
+                                <button
+                                    type="button"
+                                    className="spec-btn"
+                                    onClick={() => setGwtOpen(false)}
+                                    style={{
+                                        height: 22,
+                                        padding: "0 8px",
+                                        borderRadius: 5,
+                                        border: "1px solid #e4e4e7",
+                                        background: "#ffffff",
+                                        color: "#52525b",
+                                        fontSize: 11,
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    {t("취소", "Cancel")}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="spec-btn-primary"
+                                    onClick={addGwtAc}
+                                    disabled={!gwtGiven.trim() && !gwtWhen.trim() && !gwtThen.trim()}
+                                    style={{
+                                        height: 22,
+                                        padding: "0 9px",
+                                        borderRadius: 5,
+                                        border: "1px solid #09090b",
+                                        background:
+                                            gwtGiven.trim() || gwtWhen.trim() || gwtThen.trim() ? "#09090b" : "#a1a1aa",
+                                        color: "#ffffff",
+                                        fontSize: 11,
+                                        fontWeight: 550,
+                                        cursor:
+                                            gwtGiven.trim() || gwtWhen.trim() || gwtThen.trim()
+                                                ? "pointer"
+                                                : "not-allowed",
+                                    }}
+                                >
+                                    {t("AC 등록", "Add GWT")}
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </div>
 
                 {/* Traceability Footer */}
@@ -2200,6 +2451,2250 @@ function DecisionCard({
     );
 }
 
+/* ──────────────────────────── Project Overview Hub (v1.8.0) ──────────────────────────── */
+
+function ProjectOverviewPanel({
+    workspace,
+    projectId,
+    currentUnitId,
+    onSelectSpec,
+    onQuickCreateSpec,
+    onOpenUnit,
+    onMutateProject,
+    onBackToEditor,
+    onShowToast,
+    t,
+}: {
+    workspace: Workspace;
+    projectId: string;
+    currentUnitId: string;
+    onSelectSpec: (unitId: string) => void;
+    onQuickCreateSpec: (template: SpecStandardTemplateKind, targetProjectId: string) => void;
+    onOpenUnit?: SpecStageProps["onOpenUnit"];
+    onMutateProject: () => void;
+    onBackToEditor: () => void;
+    onShowToast: (toast: InlineToast) => void;
+    t: (ko: string, en: string) => string;
+}) {
+    const [newRule, setNewRule] = useState("");
+    const [newNonGoal, setNewNonGoal] = useState("");
+
+    const bundle = buildProjectContextBundle(workspace, projectId);
+    const project = bundle.project;
+
+    if (!project) {
+        return (
+            <div
+                data-testid="spec-project-overview"
+                style={{
+                    maxWidth: 860,
+                    margin: "0 auto",
+                    padding: "32px 32px 72px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 16,
+                }}
+            >
+                <div
+                    style={{
+                        padding: "28px 24px",
+                        borderRadius: 10,
+                        border: "1px solid #e4e4e7",
+                        background: "#fafafa",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "flex-start",
+                        gap: 12,
+                    }}
+                >
+                    <div style={{fontSize: 16, fontWeight: 650, color: "#09090b"}}>
+                        {t("연결된 프로젝트가 없습니다", "No Active Project Linked")}
+                    </div>
+                    <div style={{fontSize: 13, color: "#71717a", lineHeight: 1.55}}>
+                        {t(
+                            "좌측 패널에서 새 프로젝트를 생성하거나 기존 프로젝트에 이 기획서를 연결하면 프로젝트 헌장(Constitution), 전체 기획서 매트릭스, 6앱 자산을 한눈에 관리할 수 있습니다.",
+                            "Create or link a project in the left rail to manage Project Constitution guardrails, Non-Goals, all specs, and linked 6-app assets here.",
+                        )}
+                    </div>
+                    <button
+                        type="button"
+                        className="spec-btn-primary"
+                        onClick={onBackToEditor}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                            height: 30,
+                            padding: "0 12px",
+                            borderRadius: 6,
+                            border: "1px solid #09090b",
+                            background: "#09090b",
+                            color: "#ffffff",
+                            fontSize: 12,
+                            fontWeight: 550,
+                            cursor: "pointer",
+                        }}
+                    >
+                        <ArrowLeft size={12} />
+                        <span>{t("기획서 편집으로 돌아가기", "Back to Spec Editor")}</span>
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
+    const constitution = Array.isArray(project.constitution) ? project.constitution : [];
+    const nonGoals = Array.isArray(project.nonGoals) ? project.nonGoals : [];
+    const totalReqs = bundle.specs.reduce((sum, s) => sum + s.reqTotal, 0);
+    const verifiedReqs = bundle.specs.reduce((sum, s) => sum + s.reqVerified, 0);
+    const avgReadiness =
+        bundle.specs.length > 0
+            ? Math.round(bundle.specs.reduce((sum, s) => sum + s.readinessScore, 0) / bundle.specs.length)
+            : 0;
+
+    const handleAddRule = () => {
+        const trimmed = newRule.trim();
+        if (!trimmed) return;
+        workspace.updateProject(project.id, {constitution: [...constitution, trimmed]});
+        setNewRule("");
+        onMutateProject();
+    };
+
+    const handleDeleteRule = (idx: number) => {
+        workspace.updateProject(project.id, {
+            constitution: constitution.filter((_, i) => i !== idx),
+        });
+        onMutateProject();
+    };
+
+    const handleAddNonGoal = () => {
+        const trimmed = newNonGoal.trim();
+        if (!trimmed) return;
+        workspace.updateProject(project.id, {nonGoals: [...nonGoals, trimmed]});
+        setNewNonGoal("");
+        onMutateProject();
+    };
+
+    const handleDeleteNonGoal = (idx: number) => {
+        workspace.updateProject(project.id, {
+            nonGoals: nonGoals.filter((_, i) => i !== idx),
+        });
+        onMutateProject();
+    };
+
+    const handleCopyContextBundle = async () => {
+        await copyTextToClipboard(bundle.markdown);
+        onShowToast({
+            ok: true,
+            text: t("프로젝트 컨텍스트 번들 복사됨", "Project context bundle copied"),
+        });
+    };
+
+    const quickCreateTemplates: Array<{kind: SpecStandardTemplateKind; label: string}> = [
+        {kind: "prd", label: "PRD"},
+        {kind: "ux_spec", label: "UX Spec"},
+        {kind: "rfc", label: "RFC"},
+        {kind: "gtm", label: "GTM"},
+    ];
+
+    return (
+        <div
+            data-testid="spec-project-overview"
+            style={{
+                maxWidth: 880,
+                margin: "0 auto",
+                padding: "28px 32px 84px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 24,
+            }}
+        >
+            {/* Project Header */}
+            <header style={{display: "flex", flexDirection: "column", gap: 12}}>
+                <div
+                    style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        flexWrap: "wrap",
+                    }}
+                >
+                    <div style={{display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap"}}>
+                        <span
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                height: 24,
+                                padding: "0 8px",
+                                borderRadius: 6,
+                                background: "#09090b",
+                                color: "#ffffff",
+                                fontFamily: MONO_FONT,
+                                fontSize: 11,
+                                fontWeight: 700,
+                                letterSpacing: "0.03em",
+                            }}
+                        >
+                            {project.key}
+                        </span>
+                        <span
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                height: 24,
+                                padding: "0 8px",
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: "#f4f4f5",
+                                color: "#27272a",
+                                fontFamily: MONO_FONT,
+                                fontSize: 11,
+                                fontWeight: 600,
+                            }}
+                        >
+                            {project.status}
+                        </span>
+                        {project.owner && (
+                            <span
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 5,
+                                    height: 24,
+                                    padding: "0 8px",
+                                    borderRadius: 6,
+                                    border: "1px solid #e4e4e7",
+                                    background: "#ffffff",
+                                    color: "#27272a",
+                                    fontSize: 11.5,
+                                }}
+                            >
+                                <User size={11} color="#71717a" />
+                                {project.owner}
+                            </span>
+                        )}
+                        {project.targetRelease && (
+                            <span
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 5,
+                                    height: 24,
+                                    padding: "0 8px",
+                                    borderRadius: 6,
+                                    border: "1px solid #e4e4e7",
+                                    background: "#ffffff",
+                                    color: "#27272a",
+                                    fontFamily: MONO_FONT,
+                                    fontSize: 11,
+                                }}
+                            >
+                                <Calendar size={11} color="#71717a" />
+                                {project.targetRelease}
+                            </span>
+                        )}
+                    </div>
+
+                    <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                        <button
+                            type="button"
+                            className="spec-btn"
+                            onClick={() => void handleCopyContextBundle()}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                                height: 28,
+                                padding: "0 9px",
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: "#ffffff",
+                                color: "#27272a",
+                                fontSize: 11.5,
+                                fontWeight: 550,
+                                cursor: "pointer",
+                            }}
+                        >
+                            <Copy size={12} />
+                            <span>{t("프로젝트 컨텍스트 복사", "Copy Context")}</span>
+                        </button>
+                        <button
+                            type="button"
+                            className="spec-btn"
+                            onClick={onBackToEditor}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 5,
+                                height: 28,
+                                padding: "0 9px",
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: "#fafafa",
+                                color: "#09090b",
+                                fontSize: 11.5,
+                                fontWeight: 550,
+                                cursor: "pointer",
+                            }}
+                        >
+                            <ArrowLeft size={12} />
+                            <span>{t("기획서 편집", "Edit Spec")}</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <h1
+                        style={{
+                            margin: 0,
+                            fontSize: 24,
+                            fontWeight: 700,
+                            letterSpacing: "-0.025em",
+                            color: "#09090b",
+                            lineHeight: 1.25,
+                        }}
+                    >
+                        {project.name}
+                    </h1>
+                    {project.description && (
+                        <p style={{margin: "6px 0 0", fontSize: 13.5, lineHeight: 1.55, color: "#71717a"}}>
+                            {project.description}
+                        </p>
+                    )}
+                </div>
+
+                {/* KPI Strip (Monochrome 1px cards) */}
+                <div
+                    style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+                        gap: 10,
+                        marginTop: 4,
+                    }}
+                >
+                    <div
+                        style={{
+                            padding: "12px 14px",
+                            borderRadius: 8,
+                            border: "1px solid #e4e4e7",
+                            background: "#fafafa",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 6,
+                        }}
+                    >
+                        <div style={{display: "flex", alignItems: "center", justifyContent: "space-between"}}>
+                            <span style={{fontSize: 11, fontWeight: 600, color: "#71717a"}}>
+                                {t("REQ 검증 진행률", "REQ Completion")}
+                            </span>
+                            <span
+                                style={{
+                                    fontFamily: MONO_FONT,
+                                    fontSize: 10.5,
+                                    color: "#71717a",
+                                    fontVariantNumeric: "tabular-nums",
+                                }}
+                            >
+                                {verifiedReqs}/{totalReqs}
+                            </span>
+                        </div>
+                        <div
+                            style={{
+                                fontSize: 22,
+                                fontWeight: 750,
+                                color: "#09090b",
+                                fontVariantNumeric: "tabular-nums",
+                                lineHeight: 1,
+                            }}
+                        >
+                            {bundle.aggregateReqCompletion}%
+                        </div>
+                        <div style={{height: 5, borderRadius: 999, background: "#e4e4e7", overflow: "hidden"}}>
+                            <div
+                                style={{
+                                    width: `${bundle.aggregateReqCompletion}%`,
+                                    height: "100%",
+                                    background: "#09090b",
+                                    transition: "width 180ms ease",
+                                }}
+                            />
+                        </div>
+                    </div>
+
+                    <div
+                        style={{
+                            padding: "12px 14px",
+                            borderRadius: 8,
+                            border: "1px solid #e4e4e7",
+                            background: "#fafafa",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 6,
+                        }}
+                    >
+                        <span style={{fontSize: 11, fontWeight: 600, color: "#71717a"}}>
+                            {t("프로젝트 기획서", "Project Specs")}
+                        </span>
+                        <div
+                            style={{
+                                display: "flex",
+                                alignItems: "baseline",
+                                gap: 8,
+                            }}
+                        >
+                            <span
+                                style={{
+                                    fontSize: 22,
+                                    fontWeight: 750,
+                                    color: "#09090b",
+                                    fontVariantNumeric: "tabular-nums",
+                                    lineHeight: 1,
+                                }}
+                            >
+                                {bundle.specs.length}
+                            </span>
+                            <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "#71717a"}}>
+                                {t(`평균 Readiness ${avgReadiness}%`, `Avg ${avgReadiness}% Ready`)}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div
+                        style={{
+                            padding: "12px 14px",
+                            borderRadius: 8,
+                            border: "1px solid #e4e4e7",
+                            background: "#fafafa",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 6,
+                        }}
+                    >
+                        <span style={{fontSize: 11, fontWeight: 600, color: "#71717a"}}>
+                            {t("연결된 6앱 자산", "Linked 6-App Assets")}
+                        </span>
+                        <div style={{display: "flex", alignItems: "baseline", gap: 8}}>
+                            <span
+                                style={{
+                                    fontSize: 22,
+                                    fontWeight: 750,
+                                    color: "#09090b",
+                                    fontVariantNumeric: "tabular-nums",
+                                    lineHeight: 1,
+                                }}
+                            >
+                                {bundle.linkedAssets.length}
+                            </span>
+                            <span style={{fontSize: 11, color: "#71717a"}}>
+                                {t("시트·DB·노트북·보드·슬라이드·폼", "Sheets·DB·NB·Board·Slides·Forms")}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            {/* Editable Project Constitution (Guardrails) & Non-Goals */}
+            <section
+                style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
+                    gap: 14,
+                }}
+            >
+                {/* Constitution */}
+                <div
+                    data-testid="spec-project-constitution"
+                    style={{
+                        padding: 16,
+                        borderRadius: 9,
+                        border: "1px solid #e4e4e7",
+                        background: "#ffffff",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 10,
+                    }}
+                >
+                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8}}>
+                        <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                            <ShieldCheck size={14} color="#09090b" />
+                            <span style={{fontSize: 13, fontWeight: 650, color: "#09090b"}}>
+                                {t("프로젝트 원칙 (Constitution)", "Project Constitution")}
+                            </span>
+                        </div>
+                        <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "#71717a"}}>
+                            {constitution.length}
+                        </span>
+                    </div>
+
+                    <div style={{display: "flex", flexDirection: "column", gap: 6}}>
+                        {constitution.map((rule, i) => (
+                            <div
+                                key={`${i}-${rule.slice(0, 16)}`}
+                                style={{
+                                    display: "flex",
+                                    alignItems: "flex-start",
+                                    justifyContent: "space-between",
+                                    gap: 8,
+                                    padding: "7px 9px",
+                                    borderRadius: 6,
+                                    border: "1px solid #e4e4e7",
+                                    background: "#fafafa",
+                                }}
+                            >
+                                <div style={{display: "flex", alignItems: "flex-start", gap: 7, minWidth: 0}}>
+                                    <span
+                                        style={{
+                                            fontFamily: MONO_FONT,
+                                            fontSize: 9.5,
+                                            fontWeight: 700,
+                                            color: "#09090b",
+                                            background: "#f4f4f5",
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 4,
+                                            padding: "1px 5px",
+                                            flexShrink: 0,
+                                            marginTop: 1,
+                                        }}
+                                    >
+                                        MUST
+                                    </span>
+                                    <span style={{fontSize: 12, lineHeight: 1.48, color: "#18181b", wordBreak: "break-word"}}>
+                                        {rule}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="spec-icon-btn"
+                                    onClick={() => handleDeleteRule(i)}
+                                    aria-label={t("원칙 삭제", "Remove rule")}
+                                    style={{
+                                        width: 20,
+                                        height: 20,
+                                        borderRadius: 4,
+                                        border: "none",
+                                        background: "transparent",
+                                        color: "#71717a",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        cursor: "pointer",
+                                        flexShrink: 0,
+                                    }}
+                                >
+                                    <X size={12} />
+                                </button>
+                            </div>
+                        ))}
+                        {constitution.length === 0 && (
+                            <div style={{fontSize: 12, color: "#71717a", padding: "4px 2px"}}>
+                                {t(
+                                    "아직 등록된 프로젝트 불변 원칙(Guardrails)이 없습니다.",
+                                    "No project guardrails defined yet.",
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    <div style={{display: "flex", alignItems: "center", gap: 6, marginTop: "auto", paddingTop: 4}}>
+                        <input
+                            type="text"
+                            data-testid="spec-constitution-input"
+                            value={newRule}
+                            onChange={e => setNewRule(e.target.value)}
+                            onKeyDown={e => {
+                                if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    handleAddRule();
+                                }
+                            }}
+                            placeholder={t("예: 모든 API 응답 P95 < 200ms 유지", "e.g. All API endpoints must stay < 200ms P95")}
+                            style={{
+                                flex: 1,
+                                height: 28,
+                                padding: "0 9px",
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: "#ffffff",
+                                fontSize: 12,
+                                color: "#09090b",
+                                outline: "none",
+                            }}
+                        />
+                        <button
+                            type="button"
+                            className="spec-btn-primary"
+                            data-testid="spec-constitution-add-btn"
+                            onClick={handleAddRule}
+                            disabled={!newRule.trim()}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                height: 28,
+                                padding: "0 10px",
+                                borderRadius: 6,
+                                border: "1px solid #09090b",
+                                background: newRule.trim() ? "#09090b" : "#a1a1aa",
+                                color: "#ffffff",
+                                fontSize: 11.5,
+                                fontWeight: 550,
+                                cursor: newRule.trim() ? "pointer" : "not-allowed",
+                                flexShrink: 0,
+                            }}
+                        >
+                            <Plus size={11} />
+                            <span>{t("원칙 추가", "Add Rule")}</span>
+                        </button>
+                    </div>
+                </div>
+
+                {/* Non-Goals */}
+                <div
+                    data-testid="spec-project-nongoals"
+                    style={{
+                        padding: 16,
+                        borderRadius: 9,
+                        border: "1px solid #e4e4e7",
+                        background: "#ffffff",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 10,
+                    }}
+                >
+                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8}}>
+                        <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                            <AlertCircle size={14} color="#52525b" />
+                            <span style={{fontSize: 13, fontWeight: 650, color: "#09090b"}}>
+                                {t("비목표 (Non-Goals)", "Non-Goals (Out of Scope)")}
+                            </span>
+                        </div>
+                        <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "#71717a"}}>
+                            {nonGoals.length}
+                        </span>
+                    </div>
+
+                    <div style={{display: "flex", flexDirection: "column", gap: 6}}>
+                        {nonGoals.map((ng, i) => (
+                            <div
+                                key={`${i}-${ng.slice(0, 16)}`}
+                                style={{
+                                    display: "flex",
+                                    alignItems: "flex-start",
+                                    justifyContent: "space-between",
+                                    gap: 8,
+                                    padding: "7px 9px",
+                                    borderRadius: 6,
+                                    border: "1px solid #e4e4e7",
+                                    background: "#fafafa",
+                                }}
+                            >
+                                <div style={{display: "flex", alignItems: "flex-start", gap: 7, minWidth: 0}}>
+                                    <span
+                                        style={{
+                                            fontFamily: MONO_FONT,
+                                            fontSize: 9.5,
+                                            fontWeight: 700,
+                                            color: "#71717a",
+                                            background: "#f4f4f5",
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 4,
+                                            padding: "1px 5px",
+                                            flexShrink: 0,
+                                            marginTop: 1,
+                                        }}
+                                    >
+                                        OUT
+                                    </span>
+                                    <span style={{fontSize: 12, lineHeight: 1.48, color: "#3f3f46", wordBreak: "break-word"}}>
+                                        {ng}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="spec-icon-btn"
+                                    onClick={() => handleDeleteNonGoal(i)}
+                                    aria-label={t("비목표 삭제", "Remove non-goal")}
+                                    style={{
+                                        width: 20,
+                                        height: 20,
+                                        borderRadius: 4,
+                                        border: "none",
+                                        background: "transparent",
+                                        color: "#71717a",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        cursor: "pointer",
+                                        flexShrink: 0,
+                                    }}
+                                >
+                                    <X size={12} />
+                                </button>
+                            </div>
+                        ))}
+                        {nonGoals.length === 0 && (
+                            <div style={{fontSize: 12, color: "#71717a", padding: "4px 2px"}}>
+                                {t(
+                                    "이번 릴리즈 범위에서 의도적으로 제외할 항목을 기록하세요.",
+                                    "Record explicit out-of-scope items for this release.",
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    <div style={{display: "flex", alignItems: "center", gap: 6, marginTop: "auto", paddingTop: 4}}>
+                        <input
+                            type="text"
+                            data-testid="spec-nongoal-input"
+                            value={newNonGoal}
+                            onChange={e => setNewNonGoal(e.target.value)}
+                            onKeyDown={e => {
+                                if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    handleAddNonGoal();
+                                }
+                            }}
+                            placeholder={t("예: 외부 Jira 양방향 웹훅 연동 제외", "e.g. No bi-directional Jira webhooks in v1")}
+                            style={{
+                                flex: 1,
+                                height: 28,
+                                padding: "0 9px",
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: "#ffffff",
+                                fontSize: 12,
+                                color: "#09090b",
+                                outline: "none",
+                            }}
+                        />
+                        <button
+                            type="button"
+                            className="spec-btn"
+                            data-testid="spec-nongoal-add-btn"
+                            onClick={handleAddNonGoal}
+                            disabled={!newNonGoal.trim()}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                height: 28,
+                                padding: "0 10px",
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: newNonGoal.trim() ? "#ffffff" : "#fafafa",
+                                color: newNonGoal.trim() ? "#09090b" : "#a1a1aa",
+                                fontSize: 11.5,
+                                fontWeight: 550,
+                                cursor: newNonGoal.trim() ? "pointer" : "not-allowed",
+                                flexShrink: 0,
+                            }}
+                        >
+                            <Plus size={11} />
+                            <span>{t("비목표 추가", "Add Non-Goal")}</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            {/* Project Specs Matrix */}
+            <section style={{display: "flex", flexDirection: "column", gap: 10}}>
+                <div
+                    style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                        flexWrap: "wrap",
+                    }}
+                >
+                    <div style={{display: "flex", alignItems: "center", gap: 7}}>
+                        <BookOpen size={14} color="#09090b" />
+                        <span style={{fontSize: 14, fontWeight: 650, color: "#09090b"}}>
+                            {t("프로젝트 기획서 매트릭스", "Project Specs Matrix")}
+                        </span>
+                        <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "#71717a"}}>
+                            {bundle.specs.length}
+                        </span>
+                    </div>
+
+                    <div style={{display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap"}}>
+                        <span style={{fontSize: 11, color: "#71717a", marginRight: 2}}>
+                            {t("새 기획서:", "Quick Create:")}
+                        </span>
+                        {quickCreateTemplates.map(item => (
+                            <button
+                                key={item.kind}
+                                type="button"
+                                className="spec-btn"
+                                onClick={() => onQuickCreateSpec(item.kind, project.id)}
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 3,
+                                    height: 24,
+                                    padding: "0 8px",
+                                    borderRadius: 5,
+                                    border: "1px solid #e4e4e7",
+                                    background: "#ffffff",
+                                    color: "#09090b",
+                                    fontFamily: MONO_FONT,
+                                    fontSize: 10.5,
+                                    fontWeight: 600,
+                                    cursor: "pointer",
+                                }}
+                            >
+                                <Plus size={10} />
+                                <span>{item.label}</span>
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
+                <div
+                    style={{
+                        border: "1px solid #e4e4e7",
+                        borderRadius: 9,
+                        overflow: "hidden",
+                        background: "#ffffff",
+                    }}
+                >
+                    <table style={{width: "100%", borderCollapse: "collapse", fontSize: 12}}>
+                        <thead>
+                            <tr style={{background: "#fafafa", borderBottom: "1px solid #e4e4e7"}}>
+                                <th
+                                    style={{
+                                        padding: "8px 12px",
+                                        textAlign: "left",
+                                        fontSize: 10.5,
+                                        fontWeight: 650,
+                                        color: "#71717a",
+                                        textTransform: "uppercase",
+                                    }}
+                                >
+                                    Key
+                                </th>
+                                <th
+                                    style={{
+                                        padding: "8px 12px",
+                                        textAlign: "left",
+                                        fontSize: 10.5,
+                                        fontWeight: 650,
+                                        color: "#71717a",
+                                        textTransform: "uppercase",
+                                    }}
+                                >
+                                    {t("제목", "Title")}
+                                </th>
+                                <th
+                                    style={{
+                                        padding: "8px 10px",
+                                        textAlign: "left",
+                                        fontSize: 10.5,
+                                        fontWeight: 650,
+                                        color: "#71717a",
+                                        textTransform: "uppercase",
+                                    }}
+                                >
+                                    {t("템플릿", "Template")}
+                                </th>
+                                <th
+                                    style={{
+                                        padding: "8px 10px",
+                                        textAlign: "left",
+                                        fontSize: 10.5,
+                                        fontWeight: 650,
+                                        color: "#71717a",
+                                        textTransform: "uppercase",
+                                    }}
+                                >
+                                    {t("상태", "Status")}
+                                </th>
+                                <th
+                                    style={{
+                                        padding: "8px 10px",
+                                        textAlign: "left",
+                                        fontSize: 10.5,
+                                        fontWeight: 650,
+                                        color: "#71717a",
+                                        textTransform: "uppercase",
+                                        width: 128,
+                                    }}
+                                >
+                                    Readiness
+                                </th>
+                                <th
+                                    style={{
+                                        padding: "8px 12px",
+                                        textAlign: "right",
+                                        fontSize: 10.5,
+                                        fontWeight: 650,
+                                        color: "#71717a",
+                                        textTransform: "uppercase",
+                                    }}
+                                >
+                                    REQ
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {bundle.specs.map(s => {
+                                const isCurrent = s.unitId === currentUnitId;
+                                const stMeta =
+                                    s.status in SPEC_STATUS_META
+                                        ? SPEC_STATUS_META[s.status as SpecStatus]
+                                        : SPEC_STATUS_META.draft;
+                                return (
+                                    <tr
+                                        key={s.unitId}
+                                        className="spec-rail-item"
+                                        onClick={() => onSelectSpec(s.unitId)}
+                                        style={{
+                                            borderBottom: "1px solid #f4f4f5",
+                                            background: isCurrent ? "#fafafa" : "#ffffff",
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        <td
+                                            style={{
+                                                padding: "9px 12px",
+                                                fontFamily: MONO_FONT,
+                                                fontSize: 11,
+                                                fontWeight: 650,
+                                                color: "#09090b",
+                                                whiteSpace: "nowrap",
+                                            }}
+                                        >
+                                            {s.specKey}
+                                        </td>
+                                        <td style={{padding: "9px 12px", fontWeight: 550, color: "#09090b"}}>
+                                            {s.title}
+                                        </td>
+                                        <td style={{padding: "9px 10px", whiteSpace: "nowrap"}}>
+                                            <span
+                                                style={{
+                                                    fontFamily: MONO_FONT,
+                                                    fontSize: 10,
+                                                    fontWeight: 650,
+                                                    padding: "2px 6px",
+                                                    borderRadius: 4,
+                                                    border: "1px solid #e4e4e7",
+                                                    background: "#f4f4f5",
+                                                    color: "#27272a",
+                                                }}
+                                            >
+                                                {formatTemplateBadge(s.templateKind)}
+                                            </span>
+                                        </td>
+                                        <td style={{padding: "9px 10px", whiteSpace: "nowrap"}}>
+                                            <span
+                                                style={{
+                                                    display: "inline-flex",
+                                                    alignItems: "center",
+                                                    gap: 5,
+                                                    fontSize: 11,
+                                                    color: "#3f3f46",
+                                                }}
+                                            >
+                                                <span
+                                                    style={{
+                                                        width: 6,
+                                                        height: 6,
+                                                        borderRadius: 999,
+                                                        background: stMeta.dot,
+                                                    }}
+                                                />
+                                                {t(stMeta.ko, stMeta.en)}
+                                            </span>
+                                        </td>
+                                        <td style={{padding: "9px 10px"}}>
+                                            <div style={{display: "flex", alignItems: "center", gap: 7}}>
+                                                <div
+                                                    style={{
+                                                        flex: 1,
+                                                        height: 5,
+                                                        borderRadius: 999,
+                                                        background: "#f4f4f5",
+                                                        overflow: "hidden",
+                                                    }}
+                                                >
+                                                    <div
+                                                        style={{
+                                                            width: `${s.readinessScore}%`,
+                                                            height: "100%",
+                                                            background: "#09090b",
+                                                        }}
+                                                    />
+                                                </div>
+                                                <span
+                                                    style={{
+                                                        fontFamily: MONO_FONT,
+                                                        fontSize: 11,
+                                                        fontWeight: 600,
+                                                        color: "#09090b",
+                                                        fontVariantNumeric: "tabular-nums",
+                                                        width: 32,
+                                                        textAlign: "right",
+                                                    }}
+                                                >
+                                                    {s.readinessScore}%
+                                                </span>
+                                            </div>
+                                        </td>
+                                        <td
+                                            style={{
+                                                padding: "9px 12px",
+                                                textAlign: "right",
+                                                fontFamily: MONO_FONT,
+                                                fontSize: 11,
+                                                color: "#52525b",
+                                                fontVariantNumeric: "tabular-nums",
+                                                whiteSpace: "nowrap",
+                                            }}
+                                        >
+                                            {s.reqVerified}/{s.reqTotal}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                            {bundle.specs.length === 0 && (
+                                <tr>
+                                    <td
+                                        colSpan={6}
+                                        style={{padding: 18, textAlign: "center", fontSize: 12, color: "#71717a"}}
+                                    >
+                                        {t("이 프로젝트에 연결된 기획서가 아직 없습니다.", "No specs in this project yet.")}
+                                    </td>
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            {/* Linked 6-App Assets */}
+            <section style={{display: "flex", flexDirection: "column", gap: 10}}>
+                <div style={{display: "flex", alignItems: "center", gap: 7}}>
+                    <Table2 size={14} color="#09090b" />
+                    <span style={{fontSize: 14, fontWeight: 650, color: "#09090b"}}>
+                        {t("연결된 6앱 워크스페이스 자산", "Linked 6-App Workspace Assets")}
+                    </span>
+                    <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "#71717a"}}>
+                        {bundle.linkedAssets.length}
+                    </span>
+                </div>
+
+                {bundle.linkedAssets.length > 0 ? (
+                    <div style={{display: "flex", flexWrap: "wrap", gap: 8}}>
+                        {bundle.linkedAssets.map(asset => {
+                            const kind = asset.kind as OfficeUnitKind;
+                            const km = kindMeta(kind);
+                            return (
+                                <button
+                                    key={asset.unitId}
+                                    type="button"
+                                    className="spec-btn"
+                                    onClick={() => onOpenUnit?.(kind, asset.unitId)}
+                                    style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: 7,
+                                        height: 32,
+                                        padding: "0 11px",
+                                        borderRadius: 7,
+                                        border: "1px solid #e4e4e7",
+                                        background: "#ffffff",
+                                        color: "#09090b",
+                                        fontSize: 12,
+                                        fontWeight: 500,
+                                        cursor: onOpenUnit ? "pointer" : "default",
+                                    }}
+                                >
+                                    <KindIcon kind={kind} size={13} color="#3f3f46" />
+                                    <span
+                                        style={{
+                                            fontFamily: MONO_FONT,
+                                            fontSize: 9.5,
+                                            fontWeight: 650,
+                                            padding: "1px 5px",
+                                            borderRadius: 4,
+                                            background: "#f4f4f5",
+                                            border: "1px solid #e4e4e7",
+                                            color: "#3f3f46",
+                                        }}
+                                    >
+                                        {km.short}
+                                    </span>
+                                    <span>{asset.title}</span>
+                                    {onOpenUnit && <ArrowUpRight size={12} color="#71717a" />}
+                                </button>
+                            );
+                        })}
+                    </div>
+                ) : (
+                    <div
+                        style={{
+                            padding: "14px 16px",
+                            borderRadius: 8,
+                            border: "1px dashed #d4d4d8",
+                            background: "#fafafa",
+                            fontSize: 12,
+                            color: "#71717a",
+                        }}
+                    >
+                        {t(
+                            "아직 연결된 시트·DB·노트북·슬라이드·보드·폼 자산이 없습니다.",
+                            "No linked Sheets, Databases, Notebooks, Slides, Boards, or Forms yet.",
+                        )}
+                    </div>
+                )}
+            </section>
+        </div>
+    );
+}
+
+/* ──────────────────────────── Review / Sign-off Mode View (v1.8.0) ──────────────────────────── */
+
+function SpecReviewView({
+    workspace,
+    spec,
+    lint,
+    activeProject,
+    sectionChildren,
+    staleSignoffSet,
+    onExitReview,
+    onCopyReviewLink,
+    onOpenUnit,
+    onRerunNotebook,
+    onUpdateSignoff,
+    toast,
+    t,
+}: {
+    workspace: Workspace;
+    spec: SpecDocument;
+    lint: SpecLintReport;
+    activeProject: ProjectRecord | null;
+    sectionChildren: {
+        reqsBySec: Record<string, SpecRequirement[]>;
+        embedsBySec: Record<string, SpecEmbed[]>;
+        decisionsBySec: Record<string, SpecDecision[]>;
+    };
+    staleSignoffSet: Set<string>;
+    onExitReview: () => void;
+    onCopyReviewLink: () => void;
+    onOpenUnit?: SpecStageProps["onOpenUnit"];
+    onRerunNotebook: (unitId: string) => void;
+    onUpdateSignoff: (
+        signoff: SpecSignoff,
+        nextStatus: SpecSignoffStatus,
+        comment: string,
+        reviewer: string,
+    ) => void;
+    toast: InlineToast | null;
+    t: (ko: string, en: string) => string;
+}) {
+    const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+    const [reviewerDrafts, setReviewerDrafts] = useState<Record<string, string>>({});
+
+    const statusMeta = SPEC_STATUS_META[spec.header.status];
+    const scoreTone = readinessTone(lint.readinessScore);
+    const constitution = Array.isArray(activeProject?.constitution) ? activeProject.constitution.filter(Boolean) : [];
+    const nonGoals = Array.isArray(activeProject?.nonGoals) ? activeProject.nonGoals.filter(Boolean) : [];
+
+    const approvedRequired = spec.signoffs.filter(
+        s => s.required && ((s.status === "approved" && !staleSignoffSet.has(s.signoffId)) || s.status === "waived"),
+    ).length;
+    const totalRequired = spec.signoffs.filter(s => s.required).length;
+
+    return (
+        <div
+            data-testid="spec-review-view"
+            style={{
+                flex: 1,
+                minHeight: 0,
+                display: "flex",
+                flexDirection: "column",
+                background: "#fafafa",
+                color: "#09090b",
+                overflow: "hidden",
+                position: "relative",
+            }}
+        >
+            {/* Sticky Slim Top Bar */}
+            <div
+                style={{
+                    height: 44,
+                    padding: "0 16px",
+                    background: "#ffffff",
+                    borderBottom: "1px solid #e4e4e7",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    flexShrink: 0,
+                }}
+            >
+                <div style={{display: "flex", alignItems: "center", gap: 8, minWidth: 0}}>
+                    <span
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            height: 24,
+                            padding: "0 9px",
+                            borderRadius: 999,
+                            background: "#09090b",
+                            color: "#ffffff",
+                            fontSize: 11,
+                            fontWeight: 600,
+                            flexShrink: 0,
+                        }}
+                    >
+                        <Eye size={11} />
+                        <span>{t("리뷰 · 승인 모드", "Review · Sign-off Mode")}</span>
+                    </span>
+                    <span
+                        style={{
+                            fontFamily: MONO_FONT,
+                            fontSize: 11,
+                            fontWeight: 650,
+                            padding: "2px 7px",
+                            borderRadius: 5,
+                            border: "1px solid #e4e4e7",
+                            background: "#f4f4f5",
+                            color: "#09090b",
+                            flexShrink: 0,
+                        }}
+                    >
+                        {spec.header.specKey}
+                    </span>
+                    <span
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            height: 24,
+                            padding: "0 8px",
+                            borderRadius: 999,
+                            border: `1px solid ${scoreTone.border}`,
+                            background: scoreTone.bg,
+                            color: scoreTone.fg,
+                            fontSize: 11,
+                            fontWeight: 600,
+                            fontVariantNumeric: "tabular-nums",
+                            flexShrink: 0,
+                        }}
+                    >
+                        <span style={{width: 5, height: 5, borderRadius: 999, background: scoreTone.dot}} />
+                        {lint.readinessScore}% Ready
+                    </span>
+                </div>
+
+                <div style={{display: "flex", alignItems: "center", gap: 6, flexShrink: 0}}>
+                    <button
+                        type="button"
+                        className="spec-btn"
+                        data-testid="spec-copy-review-link-btn"
+                        onClick={onCopyReviewLink}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            height: 28,
+                            padding: "0 9px",
+                            borderRadius: 6,
+                            border: "1px solid #e4e4e7",
+                            background: "#ffffff",
+                            color: "#27272a",
+                            fontSize: 11.5,
+                            fontWeight: 550,
+                            cursor: "pointer",
+                        }}
+                    >
+                        <Link2 size={12} />
+                        <span>{t("리뷰 링크 복사", "Copy Review Link")}</span>
+                    </button>
+                    <button
+                        type="button"
+                        className="spec-btn-primary"
+                        data-testid="spec-review-mode-toggle"
+                        onClick={onExitReview}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            height: 28,
+                            padding: "0 11px",
+                            borderRadius: 6,
+                            border: "1px solid #09090b",
+                            background: "#09090b",
+                            color: "#ffffff",
+                            fontSize: 11.5,
+                            fontWeight: 550,
+                            cursor: "pointer",
+                        }}
+                    >
+                        <ArrowLeft size={12} />
+                        <span>{t("편집 모드로 돌아가기", "Back to Editor")}</span>
+                    </button>
+                </div>
+            </div>
+
+            {toast && (
+                <div
+                    role="status"
+                    style={{
+                        position: "absolute",
+                        top: 52,
+                        right: 18,
+                        zIndex: 40,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        height: 28,
+                        padding: "0 11px",
+                        borderRadius: 7,
+                        border: "1px solid #e4e4e7",
+                        background: "#09090b",
+                        color: "#ffffff",
+                        fontSize: 11.5,
+                        fontWeight: 550,
+                        boxShadow: "0 6px 20px rgba(0,0,0,0.12)",
+                    }}
+                >
+                    <span>{toast.text}</span>
+                </div>
+            )}
+
+            {/* Centered Executive Paper */}
+            <div style={{flex: 1, overflowY: "auto", padding: "28px 20px 80px"}}>
+                <article
+                    style={{
+                        maxWidth: 820,
+                        margin: "0 auto",
+                        background: "#ffffff",
+                        border: "1px solid #e4e4e7",
+                        borderRadius: 12,
+                        padding: "34px 38px 42px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 24,
+                    }}
+                >
+                    {/* Project Constitution & Non-Goals Callout Strip */}
+                    {(constitution.length > 0 || nonGoals.length > 0) && (
+                        <div
+                            data-testid="spec-review-constitution-strip"
+                            style={{
+                                padding: "12px 15px",
+                                borderRadius: 8,
+                                border: "1px solid #e4e4e7",
+                                borderLeft: "3px solid #09090b",
+                                background: "#fafafa",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 8,
+                            }}
+                        >
+                            <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                <ShieldCheck size={13} color="#09090b" />
+                                <span style={{fontSize: 11.5, fontWeight: 650, color: "#09090b"}}>
+                                    {t("프로젝트 가드레일 (Constitution & Non-Goals)", "Project Guardrails (Constitution & Non-Goals)")}
+                                </span>
+                                {activeProject && (
+                                    <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "#71717a"}}>
+                                        · {activeProject.key}
+                                    </span>
+                                )}
+                            </div>
+                            {constitution.length > 0 && (
+                                <div style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                    {constitution.map((rule, i) => (
+                                        <div
+                                            key={`c-${i}`}
+                                            style={{display: "flex", alignItems: "baseline", gap: 7, fontSize: 12, color: "#18181b"}}
+                                        >
+                                            <span
+                                                style={{
+                                                    fontFamily: MONO_FONT,
+                                                    fontSize: 9.5,
+                                                    fontWeight: 700,
+                                                    color: "#09090b",
+                                                    background: "#f4f4f5",
+                                                    border: "1px solid #e4e4e7",
+                                                    borderRadius: 4,
+                                                    padding: "0 4px",
+                                                    flexShrink: 0,
+                                                }}
+                                            >
+                                                MUST
+                                            </span>
+                                            <span>{rule}</span>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            {nonGoals.length > 0 && (
+                                <div style={{display: "flex", flexDirection: "column", gap: 3, paddingTop: 2}}>
+                                    <span style={{fontSize: 10.5, fontWeight: 650, color: "#71717a"}}>
+                                        {t("비목표 (Non-Goals)", "Non-Goals")}
+                                    </span>
+                                    {nonGoals.map((ng, i) => (
+                                        <div key={`ng-${i}`} style={{fontSize: 12, color: "#52525b", paddingLeft: 6}}>
+                                            — {ng}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Formatted Read-Only Spec Header */}
+                    <header style={{display: "flex", flexDirection: "column", gap: 10}}>
+                        <div style={{display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
+                            <span
+                                style={{
+                                    fontFamily: MONO_FONT,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    padding: "2px 8px",
+                                    borderRadius: 5,
+                                    background: "#f4f4f5",
+                                    border: "1px solid #e4e4e7",
+                                    color: "#09090b",
+                                }}
+                            >
+                                {spec.header.specKey}
+                            </span>
+                            <span
+                                style={{
+                                    fontFamily: MONO_FONT,
+                                    fontSize: 10.5,
+                                    fontWeight: 650,
+                                    padding: "2px 7px",
+                                    borderRadius: 5,
+                                    background: "#fafafa",
+                                    border: "1px solid #e4e4e7",
+                                    color: "#27272a",
+                                }}
+                            >
+                                {formatTemplateBadge(spec.header.templateKind)}
+                            </span>
+                            <span
+                                style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 5,
+                                    padding: "2px 8px",
+                                    borderRadius: 5,
+                                    border: `1px solid ${statusMeta.border}`,
+                                    background: statusMeta.bg,
+                                    color: statusMeta.fg,
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                }}
+                            >
+                                <span style={{width: 5, height: 5, borderRadius: 999, background: statusMeta.dot}} />
+                                {t(statusMeta.ko, statusMeta.en)}
+                            </span>
+                            <span
+                                style={{
+                                    fontFamily: MONO_FONT,
+                                    fontSize: 10.5,
+                                    fontWeight: 650,
+                                    padding: "2px 7px",
+                                    borderRadius: 5,
+                                    border: "1px solid #e4e4e7",
+                                    background: spec.header.priority === "P0" ? "#09090b" : "#f4f4f5",
+                                    color: spec.header.priority === "P0" ? "#ffffff" : "#09090b",
+                                }}
+                            >
+                                {spec.header.priority}
+                            </span>
+                            {spec.header.owner && (
+                                <span style={{fontSize: 12, color: "#52525b"}}>
+                                    · {spec.header.owner}
+                                </span>
+                            )}
+                            {spec.header.targetRelease && (
+                                <span style={{fontFamily: MONO_FONT, fontSize: 11.5, color: "#71717a"}}>
+                                    · {spec.header.targetRelease}
+                                </span>
+                            )}
+                        </div>
+
+                        <h1
+                            style={{
+                                margin: 0,
+                                fontSize: 26,
+                                fontWeight: 750,
+                                letterSpacing: "-0.025em",
+                                color: "#09090b",
+                                lineHeight: 1.25,
+                            }}
+                        >
+                            {spec.header.title}
+                        </h1>
+
+                        {spec.header.summary.trim() && (
+                            <p style={{margin: 0, fontSize: 14, lineHeight: 1.65, color: "#52525b"}}>
+                                {formatBindingDisplay(spec.header.summary)}
+                            </p>
+                        )}
+                    </header>
+
+                    <div style={{height: 1, background: "#e4e4e7"}} />
+
+                    {/* Read-Only Sections */}
+                    <div style={{display: "flex", flexDirection: "column", gap: 24}}>
+                        {spec.sections.map((sec, idx) => {
+                            const secReqs = sectionChildren.reqsBySec[sec.sectionId] ?? [];
+                            const secEmbeds = sectionChildren.embedsBySec[sec.sectionId] ?? [];
+                            const secDecisions = sectionChildren.decisionsBySec[sec.sectionId] ?? [];
+                            const bindings = extractBindingTokens(sec.body);
+
+                            return (
+                                <section
+                                    key={sec.sectionId}
+                                    style={{
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        gap: 12,
+                                        paddingBottom: 20,
+                                        borderBottom: "1px solid #f4f4f5",
+                                    }}
+                                >
+                                    <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                                        <span
+                                            style={{
+                                                fontFamily: MONO_FONT,
+                                                fontSize: 11,
+                                                fontWeight: 650,
+                                                color: "#71717a",
+                                                background: "#f4f4f5",
+                                                borderRadius: 4,
+                                                padding: "2px 6px",
+                                            }}
+                                        >
+                                            {String(idx + 1).padStart(2, "0")}
+                                        </span>
+                                        <h2
+                                            style={{
+                                                margin: 0,
+                                                fontSize: 16,
+                                                fontWeight: 680,
+                                                letterSpacing: "-0.015em",
+                                                color: "#09090b",
+                                            }}
+                                        >
+                                            {sec.title}
+                                        </h2>
+                                    </div>
+
+                                    {/* Read-only Prose */}
+                                    <div
+                                        style={{
+                                            fontSize: 13.5,
+                                            lineHeight: 1.7,
+                                            color: sec.body.trim() ? "#27272a" : "#a1a1aa",
+                                            whiteSpace: "pre-wrap",
+                                            paddingLeft: 4,
+                                        }}
+                                    >
+                                        {sec.body.trim()
+                                            ? formatBindingDisplay(sec.body)
+                                            : t("(내용 미작성)", "(Not filled yet)")}
+                                    </div>
+
+                                    {bindings.length > 0 && (
+                                        <div style={{display: "flex", flexWrap: "wrap", gap: 6}}>
+                                            {bindings.map(b => {
+                                                const resolved = resolveSheetBinding(workspace, b.unitId, b.ref, b.format);
+                                                return (
+                                                    <span
+                                                        key={`${b.unitId}!${b.ref}`}
+                                                        style={{
+                                                            display: "inline-flex",
+                                                            alignItems: "center",
+                                                            gap: 5,
+                                                            height: 22,
+                                                            padding: "0 8px",
+                                                            borderRadius: 5,
+                                                            border: "1px solid #e4e4e7",
+                                                            background: "#fafafa",
+                                                            fontFamily: MONO_FONT,
+                                                            fontSize: 11,
+                                                            color: "#27272a",
+                                                        }}
+                                                    >
+                                                        <span style={{color: "#71717a"}}>
+                                                            {b.unitId}!{b.ref}
+                                                        </span>
+                                                        <span>→</span>
+                                                        <strong style={{color: "#09090b"}}>{resolved.value}</strong>
+                                                    </span>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+
+                                    {/* Live 6-App Embeds (Read-only) */}
+                                    {secEmbeds.length > 0 && (
+                                        <div style={{display: "flex", flexDirection: "column", gap: 10}}>
+                                            {secEmbeds.map(emb => (
+                                                <LiveEmbedCard
+                                                    key={emb.embedId}
+                                                    workspace={workspace}
+                                                    embed={emb}
+                                                    onOpenUnit={onOpenUnit}
+                                                    onRerunNotebook={onRerunNotebook}
+                                                    readOnly
+                                                    t={t}
+                                                />
+                                            ))}
+                                        </div>
+                                    )}
+
+                                    {/* Read-Only Requirements */}
+                                    {secReqs.length > 0 && (
+                                        <div style={{display: "flex", flexDirection: "column", gap: 8}}>
+                                            {secReqs.map(req => {
+                                                const reqSt = REQ_STATUS_META[req.status];
+                                                const reqPrio = priorityStyle(req.priority);
+                                                return (
+                                                    <div
+                                                        key={req.reqId}
+                                                        style={{
+                                                            border: "1px solid #e4e4e7",
+                                                            borderRadius: 8,
+                                                            background: "#ffffff",
+                                                            padding: "11px 13px",
+                                                            display: "flex",
+                                                            flexDirection: "column",
+                                                            gap: 7,
+                                                        }}
+                                                    >
+                                                        <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap"}}>
+                                                            <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                                                <span
+                                                                    style={{
+                                                                        fontFamily: MONO_FONT,
+                                                                        fontSize: 11,
+                                                                        fontWeight: 700,
+                                                                        padding: "1px 6px",
+                                                                        borderRadius: 4,
+                                                                        background: "#f4f4f5",
+                                                                        border: "1px solid #e4e4e7",
+                                                                        color: "#09090b",
+                                                                    }}
+                                                                >
+                                                                    {req.reqId}
+                                                                </span>
+                                                                <span
+                                                                    style={{
+                                                                        fontFamily: MONO_FONT,
+                                                                        fontSize: 10.5,
+                                                                        fontWeight: 650,
+                                                                        padding: "1px 6px",
+                                                                        borderRadius: 4,
+                                                                        background: reqPrio.bg,
+                                                                        color: reqPrio.fg,
+                                                                        border: `1px solid ${reqPrio.border}`,
+                                                                    }}
+                                                                >
+                                                                    {req.priority}
+                                                                </span>
+                                                                <span
+                                                                    style={{
+                                                                        display: "inline-flex",
+                                                                        alignItems: "center",
+                                                                        gap: 4,
+                                                                        fontSize: 11,
+                                                                        padding: "1px 7px",
+                                                                        borderRadius: 4,
+                                                                        background: reqSt.bg,
+                                                                        color: reqSt.fg,
+                                                                        border: `1px solid ${reqSt.border}`,
+                                                                    }}
+                                                                >
+                                                                    <span style={{width: 5, height: 5, borderRadius: 999, background: reqSt.dot}} />
+                                                                    {t(reqSt.ko, reqSt.en)}
+                                                                </span>
+                                                            </div>
+                                                            {req.owner && (
+                                                                <span style={{fontSize: 11.5, color: "#71717a"}}>
+                                                                    {req.owner}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <div style={{fontSize: 13.5, fontWeight: 600, color: "#09090b"}}>
+                                                            {req.title}
+                                                        </div>
+                                                        {req.userStory.trim() && (
+                                                            <div style={{fontSize: 12.5, lineHeight: 1.55, color: "#52525b"}}>
+                                                                {req.userStory}
+                                                            </div>
+                                                        )}
+                                                        {req.acceptanceCriteria.length > 0 && (
+                                                            <div
+                                                                style={{
+                                                                    paddingTop: 6,
+                                                                    borderTop: "1px solid #f4f4f5",
+                                                                    display: "flex",
+                                                                    flexDirection: "column",
+                                                                    gap: 4,
+                                                                }}
+                                                            >
+                                                                {req.acceptanceCriteria.map(ac => (
+                                                                    <div
+                                                                        key={ac.id}
+                                                                        style={{
+                                                                            display: "flex",
+                                                                            alignItems: "flex-start",
+                                                                            gap: 7,
+                                                                            fontSize: 12,
+                                                                            color: ac.done ? "#71717a" : "#27272a",
+                                                                            textDecoration: ac.done ? "line-through" : "none",
+                                                                        }}
+                                                                    >
+                                                                        <span
+                                                                            style={{
+                                                                                width: 14,
+                                                                                height: 14,
+                                                                                borderRadius: 3,
+                                                                                border: `1px solid ${ac.done ? "#09090b" : "#d4d4d8"}`,
+                                                                                background: ac.done ? "#09090b" : "#ffffff",
+                                                                                color: "#ffffff",
+                                                                                display: "inline-flex",
+                                                                                alignItems: "center",
+                                                                                justifyContent: "center",
+                                                                                flexShrink: 0,
+                                                                                marginTop: 2,
+                                                                            }}
+                                                                        >
+                                                                            {ac.done && <Check size={9} strokeWidth={3} />}
+                                                                        </span>
+                                                                        <span>{ac.text}</span>
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+
+                                    {/* Read-Only Decisions */}
+                                    {secDecisions.length > 0 && (
+                                        <div style={{display: "flex", flexDirection: "column", gap: 8}}>
+                                            {secDecisions.map(dec => {
+                                                const st = DECISION_STATUS_META[dec.status];
+                                                return (
+                                                    <div
+                                                        key={dec.decisionId}
+                                                        style={{
+                                                            border: "1px solid #e4e4e7",
+                                                            borderLeft: `3px solid ${st.accent}`,
+                                                            borderRadius: 8,
+                                                            padding: "10px 12px",
+                                                            background: "#fafafa",
+                                                            display: "flex",
+                                                            flexDirection: "column",
+                                                            gap: 6,
+                                                        }}
+                                                    >
+                                                        <div style={{display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
+                                                            <span
+                                                                style={{
+                                                                    fontFamily: MONO_FONT,
+                                                                    fontSize: 10.5,
+                                                                    fontWeight: 700,
+                                                                    padding: "1px 6px",
+                                                                    borderRadius: 4,
+                                                                    background: "#ffffff",
+                                                                    border: "1px solid #e4e4e7",
+                                                                    color: "#09090b",
+                                                                }}
+                                                            >
+                                                                {dec.decisionId}
+                                                            </span>
+                                                            <span
+                                                                style={{
+                                                                    fontSize: 10.5,
+                                                                    fontWeight: 600,
+                                                                    padding: "1px 6px",
+                                                                    borderRadius: 4,
+                                                                    background: st.bg,
+                                                                    color: st.fg,
+                                                                    border: `1px solid ${st.border}`,
+                                                                }}
+                                                            >
+                                                                {t(st.ko, st.en)}
+                                                            </span>
+                                                            <strong style={{fontSize: 13, color: "#09090b"}}>
+                                                                {dec.title}
+                                                            </strong>
+                                                        </div>
+                                                        {dec.context && (
+                                                            <div style={{fontSize: 12, color: "#52525b"}}>
+                                                                <strong style={{color: "#27272a"}}>{t("배경: ", "Context: ")}</strong>
+                                                                {dec.context}
+                                                            </div>
+                                                        )}
+                                                        {dec.decision && (
+                                                            <div style={{fontSize: 12, color: "#18181b"}}>
+                                                                <strong style={{color: "#09090b"}}>{t("결정: ", "Decision: ")}</strong>
+                                                                {dec.decision}
+                                                            </div>
+                                                        )}
+                                                        {dec.consequences && (
+                                                            <div style={{fontSize: 12, color: "#52525b"}}>
+                                                                <strong style={{color: "#27272a"}}>{t("영향: ", "Consequences: ")}</strong>
+                                                                {dec.consequences}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </section>
+                            );
+                        })}
+                    </div>
+
+                    {/* Interactive Sign-off Panel inside Review Mode */}
+                    <section
+                        data-testid="spec-review-signoff-panel"
+                        style={{
+                            padding: 18,
+                            borderRadius: 10,
+                            border: "1px solid #e4e4e7",
+                            background: "#fafafa",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 12,
+                        }}
+                    >
+                        <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8}}>
+                            <div style={{display: "flex", alignItems: "center", gap: 7}}>
+                                <ShieldCheck size={15} color="#09090b" />
+                                <span style={{fontSize: 14, fontWeight: 680, color: "#09090b"}}>
+                                    {t("이해관계자 승인 (Sign-off)", "Stakeholder Sign-off")}
+                                </span>
+                            </div>
+                            <span
+                                style={{
+                                    fontFamily: MONO_FONT,
+                                    fontSize: 11.5,
+                                    fontWeight: 650,
+                                    padding: "2px 8px",
+                                    borderRadius: 999,
+                                    background: "#ffffff",
+                                    border: "1px solid #e4e4e7",
+                                    color: "#09090b",
+                                    fontVariantNumeric: "tabular-nums",
+                                }}
+                            >
+                                {approvedRequired} / {totalRequired} {t("필수 승인", "Required")}
+                            </span>
+                        </div>
+
+                        <div style={{display: "flex", flexDirection: "column", gap: 9}}>
+                            {spec.signoffs.map(s => {
+                                const st = SIGNOFF_STATUS_META[s.status];
+                                const isStale = staleSignoffSet.has(s.signoffId);
+                                const commentVal = commentDrafts[s.signoffId] ?? s.comment;
+                                const reviewerVal = reviewerDrafts[s.signoffId] ?? s.reviewer;
+                                return (
+                                    <div
+                                        key={s.signoffId}
+                                        data-testid={`spec-review-signoff-${s.role.toLowerCase()}`}
+                                        style={{
+                                            padding: "11px 13px",
+                                            borderRadius: 8,
+                                            border: `1px solid ${isStale ? "#fde68a" : "#e4e4e7"}`,
+                                            background: "#ffffff",
+                                            display: "flex",
+                                            flexDirection: "column",
+                                            gap: 8,
+                                        }}
+                                    >
+                                        <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap"}}>
+                                            <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                                <span
+                                                    style={{
+                                                        fontFamily: MONO_FONT,
+                                                        fontSize: 11,
+                                                        fontWeight: 700,
+                                                        padding: "2px 7px",
+                                                        borderRadius: 5,
+                                                        background: "#f4f4f5",
+                                                        border: "1px solid #e4e4e7",
+                                                        color: "#09090b",
+                                                    }}
+                                                >
+                                                    {s.role}
+                                                </span>
+                                                <span
+                                                    style={{
+                                                        fontSize: 10,
+                                                        fontWeight: 600,
+                                                        padding: "1px 6px",
+                                                        borderRadius: 999,
+                                                        background: s.required ? "#09090b" : "#f4f4f5",
+                                                        color: s.required ? "#ffffff" : "#71717a",
+                                                    }}
+                                                >
+                                                    {s.required ? t("필수", "Required") : t("선택", "Optional")}
+                                                </span>
+                                                <span
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        gap: 4,
+                                                        fontSize: 11,
+                                                        fontWeight: 600,
+                                                        padding: "2px 7px",
+                                                        borderRadius: 5,
+                                                        background: st.bg,
+                                                        color: st.fg,
+                                                        border: `1px solid ${st.border}`,
+                                                    }}
+                                                >
+                                                    <span style={{width: 5, height: 5, borderRadius: 999, background: st.dot}} />
+                                                    {t(st.ko, st.en)}
+                                                </span>
+                                                {isStale && (
+                                                    <span style={{fontSize: 10.5, fontWeight: 600, color: "#92400e"}}>
+                                                        {t("· 변경 후 재승인 필요", "· Re-approval needed")}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {s.signedRevision > 0 && (
+                                                <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "#a1a1aa"}}>
+                                                    r{s.signedRevision}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <div style={{display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
+                                            <input
+                                                type="text"
+                                                value={reviewerVal}
+                                                onChange={e =>
+                                                    setReviewerDrafts(prev => ({...prev, [s.signoffId]: e.target.value}))
+                                                }
+                                                placeholder={t("검토자 이름", "Reviewer name")}
+                                                style={{
+                                                    width: 130,
+                                                    height: 28,
+                                                    padding: "0 8px",
+                                                    borderRadius: 6,
+                                                    border: "1px solid #e4e4e7",
+                                                    background: "#fafafa",
+                                                    fontSize: 11.5,
+                                                    color: "#09090b",
+                                                    outline: "none",
+                                                }}
+                                            />
+                                            <input
+                                                type="text"
+                                                value={commentVal}
+                                                onChange={e =>
+                                                    setCommentDrafts(prev => ({...prev, [s.signoffId]: e.target.value}))
+                                                }
+                                                placeholder={t("승인 또는 수정 요청 코멘트 (선택)", "Optional review comment...")}
+                                                style={{
+                                                    flex: 1,
+                                                    minWidth: 160,
+                                                    height: 28,
+                                                    padding: "0 9px",
+                                                    borderRadius: 6,
+                                                    border: "1px solid #e4e4e7",
+                                                    background: "#ffffff",
+                                                    fontSize: 11.5,
+                                                    color: "#27272a",
+                                                    outline: "none",
+                                                }}
+                                            />
+                                            <button
+                                                type="button"
+                                                className="spec-btn-primary"
+                                                onClick={() => onUpdateSignoff(s, "approved", commentVal, reviewerVal)}
+                                                style={{
+                                                    display: "inline-flex",
+                                                    alignItems: "center",
+                                                    gap: 4,
+                                                    height: 28,
+                                                    padding: "0 11px",
+                                                    borderRadius: 6,
+                                                    border: "1px solid #09090b",
+                                                    background: "#09090b",
+                                                    color: "#ffffff",
+                                                    fontSize: 11.5,
+                                                    fontWeight: 600,
+                                                    cursor: "pointer",
+                                                }}
+                                            >
+                                                <Check size={12} />
+                                                <span>{t("승인", "Approve")}</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="spec-btn"
+                                                onClick={() =>
+                                                    onUpdateSignoff(s, "changes_requested", commentVal, reviewerVal)
+                                                }
+                                                style={{
+                                                    display: "inline-flex",
+                                                    alignItems: "center",
+                                                    gap: 4,
+                                                    height: 28,
+                                                    padding: "0 10px",
+                                                    borderRadius: 6,
+                                                    border: "1px solid #e4e4e7",
+                                                    background: "#ffffff",
+                                                    color: "#27272a",
+                                                    fontSize: 11.5,
+                                                    fontWeight: 550,
+                                                    cursor: "pointer",
+                                                }}
+                                            >
+                                                <span>{t("수정 요청", "Request Changes")}</span>
+                                            </button>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
+                </article>
+            </div>
+        </div>
+    );
+}
+
+/* ──────────────────────────── Clarification Queue Panel (v1.8.0) ──────────────────────────── */
+
+function ClarificationQueuePanel({
+    questions,
+    onAnswer,
+    t,
+}: {
+    questions: SpecClarificationQuestion[];
+    onAnswer: (question: SpecClarificationQuestion, answer: string) => void;
+    t: (ko: string, en: string) => string;
+}) {
+    const [drafts, setDrafts] = useState<Record<string, string>>({});
+
+    const submitQuestion = (q: SpecClarificationQuestion) => {
+        const answer = (drafts[q.id] ?? "").trim();
+        if (!answer) return;
+        onAnswer(q, answer);
+        setDrafts(prev => {
+            const next = {...prev};
+            delete next[q.id];
+            return next;
+        });
+    };
+
+    if (questions.length === 0) {
+        return (
+            <div
+                data-testid="spec-clarify-panel"
+                style={{
+                    padding: "14px 12px",
+                    borderRadius: 8,
+                    border: "1px solid #e4e4e7",
+                    background: "#ffffff",
+                    color: "#09090b",
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: 8,
+                    fontSize: 12,
+                    fontWeight: 550,
+                    lineHeight: 1.45,
+                }}
+            >
+                <CheckCircle2 size={15} color="#09090b" style={{flexShrink: 0, marginTop: 1}} />
+                <span>
+                    {t(
+                        "✓ 모호한 표현 없음 · 모든 필수 항목 명확화 완료",
+                        "✓ No ambiguous terms · All required items clarified",
+                    )}
+                </span>
+            </div>
+        );
+    }
+
+    const totalImpact = questions.reduce((sum, q) => sum + q.impactPoints, 0);
+
+    return (
+        <div data-testid="spec-clarify-panel" style={{display: "flex", flexDirection: "column", gap: 9}}>
+            <div
+                style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    fontSize: 10.5,
+                    fontWeight: 650,
+                    letterSpacing: "0.04em",
+                    color: "#71717a",
+                    textTransform: "uppercase",
+                }}
+            >
+                <span>
+                    {t(`모호성 해소 큐 (${questions.length})`, `Clarification Queue (${questions.length})`)}
+                </span>
+                <span style={{fontFamily: MONO_FONT, color: "#09090b"}}>+{totalImpact}pt</span>
+            </div>
+
+            {questions.map(q => {
+                const draft = drafts[q.id] ?? "";
+                const sevStyle =
+                    q.severity === "error"
+                        ? {bg: "#09090b", fg: "#ffffff", border: "#09090b", label: "ERROR"}
+                        : q.severity === "warning"
+                          ? {bg: "#f4f4f5", fg: "#18181b", border: "#d4d4d8", label: "WARN"}
+                          : {bg: "#fafafa", fg: "#71717a", border: "#e4e4e7", label: "INFO"};
+
+                return (
+                    <div
+                        key={q.id}
+                        data-testid="spec-clarify-card"
+                        style={{
+                            padding: "10px 10px",
+                            borderRadius: 8,
+                            border: "1px solid #e4e4e7",
+                            background: "#ffffff",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 7,
+                        }}
+                    >
+                        <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 5, flexWrap: "wrap"}}>
+                            <div style={{display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap"}}>
+                                <span
+                                    style={{
+                                        fontFamily: MONO_FONT,
+                                        fontSize: 9.5,
+                                        fontWeight: 700,
+                                        padding: "1px 5px",
+                                        borderRadius: 4,
+                                        background: sevStyle.bg,
+                                        color: sevStyle.fg,
+                                        border: `1px solid ${sevStyle.border}`,
+                                    }}
+                                >
+                                    {sevStyle.label}
+                                </span>
+                                <span
+                                    style={{
+                                        fontFamily: MONO_FONT,
+                                        fontSize: 9.5,
+                                        fontWeight: 650,
+                                        padding: "1px 5px",
+                                        borderRadius: 4,
+                                        background: "#fafafa",
+                                        color: "#09090b",
+                                        border: "1px solid #e4e4e7",
+                                    }}
+                                >
+                                    +{q.impactPoints}pt
+                                </span>
+                                {q.term && (
+                                    <span
+                                        style={{
+                                            fontFamily: MONO_FONT,
+                                            fontSize: 10,
+                                            fontWeight: 600,
+                                            padding: "1px 5px",
+                                            borderRadius: 4,
+                                            background: "#f4f4f5",
+                                            color: "#27272a",
+                                            border: "1px solid #e4e4e7",
+                                        }}
+                                    >
+                                        &ldquo;{q.term}&rdquo;
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+
+                        {q.targetTitle && (
+                            <div
+                                style={{
+                                    fontSize: 10.5,
+                                    fontWeight: 600,
+                                    color: "#71717a",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                }}
+                            >
+                                {q.targetTitle}
+                            </div>
+                        )}
+
+                        <div style={{fontSize: 11.5, lineHeight: 1.48, color: "#18181b"}}>
+                            {q.question}
+                        </div>
+
+                        <div style={{display: "flex", alignItems: "center", gap: 5}}>
+                            <input
+                                type="text"
+                                value={draft}
+                                onChange={e => setDrafts(prev => ({...prev, [q.id]: e.target.value}))}
+                                onKeyDown={e => {
+                                    if (e.key === "Enter") {
+                                        e.preventDefault();
+                                        submitQuestion(q);
+                                    }
+                                }}
+                                placeholder={q.suggestedFormat}
+                                style={{
+                                    flex: 1,
+                                    minWidth: 0,
+                                    height: 26,
+                                    padding: "0 8px",
+                                    borderRadius: 5,
+                                    border: "1px solid #e4e4e7",
+                                    background: "#fafafa",
+                                    fontSize: 11,
+                                    color: "#09090b",
+                                    outline: "none",
+                                }}
+                            />
+                            <button
+                                type="button"
+                                className="spec-btn-primary"
+                                disabled={!draft.trim()}
+                                onClick={() => submitQuestion(q)}
+                                style={{
+                                    height: 26,
+                                    padding: "0 9px",
+                                    borderRadius: 5,
+                                    border: "1px solid #09090b",
+                                    background: draft.trim() ? "#09090b" : "#a1a1aa",
+                                    color: "#ffffff",
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                    cursor: draft.trim() ? "pointer" : "not-allowed",
+                                    flexShrink: 0,
+                                }}
+                            >
+                                {t("반영", "Apply")}
+                            </button>
+                        </div>
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
 /* ──────────────────────────── Main Component: SpecStage ──────────────────────────── */
 
 export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: SpecStageProps) {
@@ -2208,6 +4703,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
     const [leftOpen, setLeftOpen] = useState(true);
     const [rightOpen, setRightOpen] = useState(true);
     const [inspectorTab, setInspectorTab] = useState<InspectorTab>("readiness");
+    const [showProjectOverview, setShowProjectOverview] = useState(false);
+    const [reviewMode, setReviewMode] = useState<boolean>(() => readReviewModeFromUrl());
     const [toast, setToast] = useState<InlineToast | null>(null);
     const toastTimerRef = useRef<number | null>(null);
 
@@ -2240,7 +4737,17 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
     useEffect(() => {
         setRev(r => r + 1);
         setActiveSectionId(null);
+        setShowProjectOverview(false);
     }, [unit]);
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const onPopState = () => {
+            setReviewMode(readReviewModeFromUrl());
+        };
+        window.addEventListener("popstate", onPopState);
+        return () => window.removeEventListener("popstate", onPopState);
+    }, []);
 
     useEffect(() => {
         if (!embedPickerSectionId) return;
@@ -2274,6 +4781,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
     const facade = useMemo(() => new SpecFacade(workspace, unit), [workspace, unit]);
     const spec = useMemo(() => facade.getSpec(), [facade, rev, unitRev]);
     const lint = useMemo(() => facade.lint(), [facade, rev, unitRev]);
+    const clarifications = useMemo(() => facade.getClarificationQuestions(), [facade, rev, unitRev]);
     const projects = useMemo(() => workspace.listProjects(), [workspace, rev, unitRev]);
     const allUnits = useMemo(() => workspace.listUnits(), [workspace, rev, unitRev]);
     const traceGraph = useMemo(() => buildTraceabilityGraph(workspace), [workspace, rev, unitRev]);
@@ -2281,6 +4789,16 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
     const activeProject: ProjectRecord | null = useMemo(
         () => (spec.header.projectId ? projects.find(p => p.id === spec.header.projectId) ?? null : null),
         [projects, spec.header.projectId],
+    );
+
+    const overviewProjectId = useMemo(() => {
+        if (projectFilter !== "__all__") return projectFilter;
+        return activeProject?.id ?? projects[0]?.id ?? "";
+    }, [projectFilter, activeProject, projects]);
+
+    const overviewProject = useMemo(
+        () => (overviewProjectId ? projects.find(p => p.id === overviewProjectId) ?? null : null),
+        [overviewProjectId, projects],
     );
 
     const specUnits = useMemo(() => {
@@ -2439,6 +4957,136 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
         } catch (err) {
             showToast({ok: false, text: err instanceof Error ? err.message : String(err)});
         }
+    };
+
+    const toggleReviewMode = useCallback((next?: boolean) => {
+        setReviewMode(prev => {
+            const resolved = typeof next === "boolean" ? next : !prev;
+            if (typeof window !== "undefined" && window.history && typeof window.history.replaceState === "function") {
+                try {
+                    const url = new URL(window.location.href);
+                    if (resolved) {
+                        url.searchParams.set("mode", "review");
+                    } else {
+                        url.searchParams.delete("mode");
+                    }
+                    window.history.replaceState(window.history.state, "", url.toString());
+                } catch {
+                    // Ignore history API restrictions
+                }
+            }
+            return resolved;
+        });
+    }, []);
+
+    const handleCopyReviewLink = useCallback(() => {
+        const url = buildReviewUrl();
+        void copyTextToClipboard(url);
+        showToast({
+            ok: true,
+            text: t("리뷰 링크 복사됨", "Review link copied"),
+        });
+    }, [showToast, t]);
+
+    const handleGenerateFlowBoard = () => {
+        try {
+            const res = facade.generateFlowBoard();
+            refresh();
+            showToast({
+                ok: true,
+                text: t(
+                    `플로우 보드(${res.nodeCount}노드 · ${res.edgeCount}연결) 생성 및 임베드 완료`,
+                    `Generated & embedded Flow Board (${res.nodeCount} nodes · ${res.edgeCount} edges)`,
+                ),
+                openKind: "board",
+                openUnitId: res.boardUnitId,
+                openLabel: t("보드로 열기", "Open Board"),
+            });
+        } catch (err) {
+            showToast({ok: false, text: err instanceof Error ? err.message : String(err)});
+        }
+    };
+
+    const handleCopyAgentBundle = () => {
+        try {
+            const bundle = facade.buildAgentPromptBundle({includeMcpInstructions: true});
+            void copyTextToClipboard(bundle.markdown);
+            showToast({
+                ok: true,
+                text: t("SDD 프롬프트 복사됨 ✓", "SDD prompt copied ✓"),
+            });
+        } catch (err) {
+            showToast({ok: false, text: err instanceof Error ? err.message : String(err)});
+        }
+    };
+
+    const handleAnswerClarification = (q: SpecClarificationQuestion, answer: string) => {
+        try {
+            const res = facade.answerClarification({
+                questionId: q.id,
+                answer,
+                targetId: q.targetId,
+                term: q.term,
+            });
+            refresh();
+            const delta = res.readinessAfter - res.readinessBefore;
+            const sign = delta >= 0 ? `+${delta}` : `${delta}`;
+            showToast({
+                ok: res.ok,
+                text: `Readiness ${res.readinessBefore} → ${res.readinessAfter} (${sign}pt)`,
+            });
+        } catch (err) {
+            showToast({ok: false, text: err instanceof Error ? err.message : String(err)});
+        }
+    };
+
+    const handleQuickCreateSpecForProject = (template: SpecStandardTemplateKind, targetProjectId: string) => {
+        const blueprint = SPEC_TEMPLATES[template];
+        const title = locale === "en" ? blueprint.nameEn : blueprint.nameKo;
+        const created = workspace.createUnit({kind: "spec", title});
+        if (created instanceof DocUnit) {
+            const newFacade = new SpecFacade(workspace, created);
+            const nextNum = allUnits.filter(u => u.kind === "spec").length + 1;
+            newFacade.applyTemplate(template, {
+                projectId: targetProjectId,
+                specKey: `${blueprint.defaultSpecKeyPrefix}-${String(nextNum).padStart(2, "0")}`,
+                title,
+                owner: spec.header.owner,
+                targetRelease: spec.header.targetRelease,
+            });
+            setShowProjectOverview(false);
+            refresh();
+            showToast({
+                ok: true,
+                text: t(
+                    `새 기획서(${formatTemplateBadge(template)})를 생성했습니다`,
+                    `Created new ${formatTemplateBadge(template)} spec`,
+                ),
+            });
+            onOpenUnit?.("spec", created.id);
+        }
+    };
+
+    const handleReviewUpdateSignoff = (
+        signoff: SpecSignoff,
+        nextStatus: SpecSignoffStatus,
+        comment: string,
+        reviewer: string,
+    ) => {
+        facade.setSignoff({
+            signoffId: signoff.signoffId,
+            role: signoff.role,
+            reviewer: reviewer.trim() || signoff.reviewer,
+            status: nextStatus,
+            required: signoff.required,
+            comment,
+        });
+        refresh();
+        const label = nextStatus === "approved" ? t("승인 완료", "Approved") : t("수정 요청됨", "Changes requested");
+        showToast({
+            ok: true,
+            text: `${signoff.role} · ${label}`,
+        });
     };
 
     const handleAutoFixSections = () => {
@@ -2606,7 +5254,57 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
         {key: "governance", ko: "거버넌스", en: "Governance", max: 15},
     ];
 
-    const templateLabel = (kind: SpecTemplateKind): string => kind.toUpperCase();
+    const templateLabel = (kind: SpecTemplateKind): string => formatTemplateBadge(kind);
+
+    const sharedStyles = (
+        <style>{`
+            .spec-btn { transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
+            .spec-btn:hover { background: #f4f4f5 !important; border-color: #d4d4d8 !important; }
+            .spec-btn-primary { transition: background-color 120ms ease; }
+            .spec-btn-primary:hover { background: #27272a !important; }
+            .spec-icon-btn { transition: background-color 120ms ease, color 120ms ease; }
+            .spec-icon-btn:hover { background: #f4f4f5 !important; color: #09090b !important; }
+            .spec-rail-item { transition: background-color 120ms ease, border-color 120ms ease; }
+            .spec-rail-item:hover { background: #f4f4f5 !important; }
+            .spec-card { transition: border-color 140ms ease; }
+            .spec-card:hover { border-color: #d4d4d8 !important; }
+            .spec-textarea:focus { border-color: #a1a1aa !important; background: #ffffff !important; }
+        `}</style>
+    );
+
+    if (reviewMode) {
+        return (
+            <div
+                className="spec-stage-root"
+                style={{
+                    flex: 1,
+                    minHeight: 0,
+                    display: "flex",
+                    flexDirection: "column",
+                    background: "#fafafa",
+                    color: "#09090b",
+                    overflow: "hidden",
+                }}
+            >
+                {sharedStyles}
+                <SpecReviewView
+                    workspace={workspace}
+                    spec={spec}
+                    lint={lint}
+                    activeProject={activeProject}
+                    sectionChildren={sectionChildren}
+                    staleSignoffSet={staleSignoffSet}
+                    onExitReview={() => toggleReviewMode(false)}
+                    onCopyReviewLink={handleCopyReviewLink}
+                    onOpenUnit={onOpenUnit}
+                    onRerunNotebook={handleRerunNotebook}
+                    onUpdateSignoff={handleReviewUpdateSignoff}
+                    toast={toast}
+                    t={t}
+                />
+            </div>
+        );
+    }
 
     return (
         <div
@@ -2619,38 +5317,30 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                 background: "#ffffff",
                 color: "#09090b",
                 overflow: "hidden",
+                position: "relative",
             }}
         >
-            <style>{`
-                .spec-btn { transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
-                .spec-btn:hover { background: #f4f4f5 !important; border-color: #d4d4d8 !important; }
-                .spec-btn-primary { transition: background-color 120ms ease; }
-                .spec-btn-primary:hover { background: #27272a !important; }
-                .spec-icon-btn { transition: background-color 120ms ease, color 120ms ease; }
-                .spec-icon-btn:hover { background: #f4f4f5 !important; color: #09090b !important; }
-                .spec-rail-item { transition: background-color 120ms ease, border-color 120ms ease; }
-                .spec-rail-item:hover { background: #f4f4f5 !important; }
-                .spec-card { transition: border-color 140ms ease; }
-                .spec-card:hover { border-color: #d4d4d8 !important; }
-                .spec-textarea:focus { border-color: #a1a1aa !important; background: #ffffff !important; }
-            `}</style>
+            {sharedStyles}
 
             {/* ──────────── 1. Single Slim 42px Sub-Toolbar (NO duplicate title bar) ──────────── */}
             <div
                 style={{
                     height: 42,
-                    padding: "0 12px",
+                    padding: "0 10px",
                     background: "#ffffff",
                     borderBottom: "1px solid #e4e4e7",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: 8,
+                    gap: 6,
                     flexShrink: 0,
+                    flexWrap: "nowrap",
+                    overflowX: "auto",
+                    overflowY: "hidden",
                 }}
             >
                 {/* Left cluster */}
-                <div style={{display: "flex", alignItems: "center", gap: 7, minWidth: 0}}>
+                <div style={{display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexShrink: 0}}>
                     <button
                         type="button"
                         className="spec-btn"
@@ -2659,21 +5349,22 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                         style={{
                             display: "inline-flex",
                             alignItems: "center",
-                            gap: 5,
+                            gap: 4,
                             height: 28,
-                            padding: "0 9px",
+                            padding: "0 8px",
                             borderRadius: 6,
                             border: "1px solid #e4e4e7",
                             background: leftOpen ? "#f4f4f5" : "#ffffff",
                             color: "#27272a",
-                            fontSize: 11.5,
+                            fontSize: 11,
                             fontWeight: 500,
                             cursor: "pointer",
                             flexShrink: 0,
+                            whiteSpace: "nowrap",
                         }}
                     >
                         {leftOpen ? <PanelLeftClose size={13} /> : <PanelLeftOpen size={13} />}
-                        <span>{t("좌측 패널", "Explorer")}</span>
+                        <span>{t("탐색", "Explorer")}</span>
                     </button>
 
                     <span style={{width: 1, height: 16, background: "#e4e4e7", flexShrink: 0}} />
@@ -2689,18 +5380,19 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                         style={{
                             display: "inline-flex",
                             alignItems: "center",
-                            gap: 6,
+                            gap: 5,
                             height: 26,
-                            padding: "0 9px",
+                            padding: "0 8px",
                             borderRadius: 999,
                             border: `1px solid ${scoreTone.border}`,
                             background: scoreTone.bg,
                             color: scoreTone.fg,
-                            fontSize: 11.5,
+                            fontSize: 11,
                             fontWeight: 600,
                             fontVariantNumeric: "tabular-nums",
                             cursor: "pointer",
                             flexShrink: 0,
+                            whiteSpace: "nowrap",
                         }}
                     >
                         <span
@@ -2711,9 +5403,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                 background: scoreTone.dot,
                             }}
                         />
-                        <span>
-                            {lint.readinessScore}% {t("Ready", "Ready")}
-                        </span>
+                        <span>{lint.readinessScore}% Ready</span>
                     </button>
 
                     {/* Template Badge */}
@@ -2722,159 +5412,30 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                             display: "inline-flex",
                             alignItems: "center",
                             height: 24,
-                            padding: "0 8px",
+                            padding: "0 7px",
                             borderRadius: 5,
                             border: "1px solid #e4e4e7",
                             background: "#fafafa",
                             color: "#27272a",
                             fontFamily: MONO_FONT,
-                            fontSize: 10.5,
+                            fontSize: 10,
                             fontWeight: 650,
                             letterSpacing: "0.04em",
                             flexShrink: 0,
+                            whiteSpace: "nowrap",
                         }}
                     >
                         {templateLabel(spec.header.templateKind)}
                     </span>
-
-                    {/* Inline Transient Status Toast */}
-                    {toast && (
-                        <div
-                            role="status"
-                            style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 6,
-                                height: 26,
-                                padding: "0 9px",
-                                borderRadius: 6,
-                                border: `1px solid ${toast.ok ? "#a7f3d0" : "#fecaca"}`,
-                                background: toast.ok ? "#ecfdf5" : "#fef2f2",
-                                color: toast.ok ? "#065f46" : "#991b1b",
-                                fontSize: 11.5,
-                                fontWeight: 500,
-                                maxWidth: 360,
-                                overflow: "hidden",
-                            }}
-                        >
-                            <span
-                                style={{
-                                    width: 5,
-                                    height: 5,
-                                    borderRadius: 999,
-                                    background: toast.ok ? "#10b981" : "#ef4444",
-                                    flexShrink: 0,
-                                }}
-                            />
-                            <span style={{overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>
-                                {toast.text}
-                            </span>
-                            {toast.openKind && toast.openUnitId && onOpenUnit && (
-                                <button
-                                    type="button"
-                                    onClick={() => onOpenUnit(toast.openKind!, toast.openUnitId!)}
-                                    style={{
-                                        display: "inline-flex",
-                                        alignItems: "center",
-                                        gap: 2,
-                                        border: "none",
-                                        background: "transparent",
-                                        color: "#065f46",
-                                        fontWeight: 650,
-                                        fontSize: 11,
-                                        cursor: "pointer",
-                                        padding: "0 2px",
-                                        textDecoration: "underline",
-                                        flexShrink: 0,
-                                    }}
-                                >
-                                    <span>{t("열기", "Open")}</span>
-                                    <ArrowUpRight size={10} />
-                                </button>
-                            )}
-                        </div>
-                    )}
                 </div>
 
-                {/* Right cluster */}
-                <div style={{display: "flex", alignItems: "center", gap: 6, flexShrink: 0}}>
+                {/* Right cluster — single row, zero wrapping at 1280px */}
+                <div style={{display: "flex", alignItems: "center", gap: 5, flexShrink: 0}}>
                     <button
                         type="button"
                         className="spec-btn"
                         onClick={handleSyncBindings}
                         title={t("문서 내 {{sheet!/nb!}} 실시간 바인딩 동기화", "Sync live {{sheet!/nb!}} data bindings")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            height: 28,
-                            padding: "0 9px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: "#27272a",
-                            fontSize: 11.5,
-                            fontWeight: 500,
-                            cursor: "pointer",
-                        }}
-                    >
-                        <RefreshCw size={12} />
-                        <span>{t("바인딩 동기화", "Sync Data")}</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        className="spec-btn"
-                        onClick={handleSyncToDb}
-                        title={t("요구사항을 실행 Database에 양방향 동기화", "Sync requirements bidirectionally to Database")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            height: 28,
-                            padding: "0 9px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: "#27272a",
-                            fontSize: 11.5,
-                            fontWeight: 550,
-                            cursor: "pointer",
-                        }}
-                    >
-                        <Database size={12} />
-                        <span style={{fontFamily: MONO_FONT, fontSize: 11}}>REQ → DB</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        className="spec-btn-primary"
-                        onClick={handleGenerateDeck}
-                        title={t("경영진 보고 슬라이드 덱 자동 생성", "Generate executive slide deck from spec")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            height: 28,
-                            padding: "0 10px",
-                            borderRadius: 6,
-                            border: "1px solid #09090b",
-                            background: "#09090b",
-                            color: "#ffffff",
-                            fontSize: 11.5,
-                            fontWeight: 550,
-                            cursor: "pointer",
-                        }}
-                    >
-                        <Presentation size={12} />
-                        <span>{t("Deck 생성", "Generate Deck")}</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        className="spec-btn"
-                        onClick={handleExportMarkdown}
-                        title={t("Markdown(.md)으로 내보내기", "Download as Markdown (.md)")}
                         style={{
                             display: "inline-flex",
                             alignItems: "center",
@@ -2885,17 +5446,196 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                             border: "1px solid #e4e4e7",
                             background: "#ffffff",
                             color: "#27272a",
-                            fontFamily: MONO_FONT,
                             fontSize: 11,
+                            fontWeight: 500,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                        }}
+                    >
+                        <RefreshCw size={11} />
+                        <span>{t("동기화", "Sync")}</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        className="spec-btn"
+                        onClick={handleSyncToDb}
+                        title={t("요구사항을 실행 Database에 양방향 동기화", "Sync requirements bidirectionally to Database")}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            height: 28,
+                            padding: "0 8px",
+                            borderRadius: 6,
+                            border: "1px solid #e4e4e7",
+                            background: "#ffffff",
+                            color: "#27272a",
+                            fontSize: 11,
+                            fontWeight: 550,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                        }}
+                    >
+                        <Database size={11} />
+                        <span>{t("DB 동기화", "REQ→DB")}</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        className="spec-btn"
+                        onClick={handleGenerateDeck}
+                        title={t("경영진 보고 슬라이드 덱 자동 생성", "Generate executive slide deck from spec")}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            height: 28,
+                            padding: "0 8px",
+                            borderRadius: 6,
+                            border: "1px solid #e4e4e7",
+                            background: "#ffffff",
+                            color: "#27272a",
+                            fontSize: 11,
+                            fontWeight: 550,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                        }}
+                    >
+                        <Presentation size={11} />
+                        <span>{t("슬라이드", "Deck")}</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        className="spec-btn"
+                        data-testid="spec-flow-board-btn"
+                        onClick={handleGenerateFlowBoard}
+                        title={t("유저 플로우/시나리오에서 실시간 보드 다이어그램 생성", "Generate live Flow Board diagram from spec")}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            height: 28,
+                            padding: "0 8px",
+                            borderRadius: 6,
+                            border: "1px solid #e4e4e7",
+                            background: "#ffffff",
+                            color: "#09090b",
+                            fontSize: 11,
+                            fontWeight: 550,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                        }}
+                    >
+                        <GitBranch size={11} />
+                        <span>{t("플로우→보드", "Flow→Board")}</span>
+                    </button>
+
+                    <button
+                        type="button"
+                        className="spec-btn-primary"
+                        data-testid="spec-copy-agent-bundle-btn"
+                        onClick={handleCopyAgentBundle}
+                        title={t("AI 코딩 에이전트용 SDD 프롬프트 번들 복사", "Copy SDD Agent Prompt Bundle")}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            height: 28,
+                            padding: "0 9px",
+                            borderRadius: 6,
+                            border: "1px solid #09090b",
+                            background: "#09090b",
+                            color: "#ffffff",
+                            fontSize: 11,
+                            fontWeight: 550,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                        }}
+                    >
+                        <Copy size={11} />
+                        <span>Agent SDD</span>
+                    </button>
+
+                    <div style={{display: "inline-flex", alignItems: "center", gap: 3}}>
+                        <button
+                            type="button"
+                            className="spec-btn"
+                            data-testid="spec-review-mode-toggle"
+                            onClick={() => toggleReviewMode(true)}
+                            title={t("리뷰 및 이해관계자 승인 모드로 전환", "Switch to Review & Sign-off mode")}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                height: 28,
+                                padding: "0 8px",
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: "#fafafa",
+                                color: "#09090b",
+                                fontSize: 11,
+                                fontWeight: 550,
+                                cursor: "pointer",
+                                whiteSpace: "nowrap",
+                            }}
+                        >
+                            <Eye size={11} />
+                            <span>{t("리뷰 모드", "Review")}</span>
+                        </button>
+                        <button
+                            type="button"
+                            className="spec-btn"
+                            data-testid="spec-copy-review-link-btn"
+                            onClick={handleCopyReviewLink}
+                            title={t("리뷰 링크 복사 (?mode=review)", "Copy review link (?mode=review)")}
+                            aria-label={t("리뷰 링크 복사", "Copy review link")}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                width: 28,
+                                height: 28,
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: "#ffffff",
+                                color: "#27272a",
+                                cursor: "pointer",
+                                flexShrink: 0,
+                            }}
+                        >
+                            <Link2 size={12} />
+                        </button>
+                    </div>
+
+                    <button
+                        type="button"
+                        className="spec-btn"
+                        onClick={handleExportMarkdown}
+                        title={t("Markdown(.md)으로 내보내기", "Download as Markdown (.md)")}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 3,
+                            height: 28,
+                            padding: "0 7px",
+                            borderRadius: 6,
+                            border: "1px solid #e4e4e7",
+                            background: "#ffffff",
+                            color: "#27272a",
+                            fontFamily: MONO_FONT,
+                            fontSize: 10.5,
                             fontWeight: 600,
                             cursor: "pointer",
+                            whiteSpace: "nowrap",
                         }}
                     >
                         <Download size={11} />
                         <span>MD</span>
                     </button>
 
-                    <span style={{width: 1, height: 16, background: "#e4e4e7"}} />
+                    <span style={{width: 1, height: 16, background: "#e4e4e7", flexShrink: 0}} />
 
                     <button
                         type="button"
@@ -2905,33 +5645,88 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                         style={{
                             display: "inline-flex",
                             alignItems: "center",
-                            gap: 5,
+                            gap: 4,
                             height: 28,
-                            padding: "0 9px",
+                            padding: "0 8px",
                             borderRadius: 6,
                             border: "1px solid #e4e4e7",
                             background: rightOpen ? "#f4f4f5" : "#ffffff",
                             color: "#27272a",
-                            fontSize: 11.5,
+                            fontSize: 11,
                             fontWeight: 500,
                             cursor: "pointer",
+                            whiteSpace: "nowrap",
                         }}
                     >
                         {rightOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
                         <span>{t("인스펙터", "Inspector")}</span>
-                        {lint.staleSignoffIds.length > 0 && (
+                        {(lint.staleSignoffIds.length > 0 || clarifications.length > 0) && (
                             <span
                                 style={{
                                     width: 6,
                                     height: 6,
                                     borderRadius: 999,
-                                    background: "#f59e0b",
+                                    background: lint.staleSignoffIds.length > 0 ? "#f59e0b" : "#09090b",
                                 }}
                             />
                         )}
                     </button>
                 </div>
             </div>
+
+            {/* Floating Transient Status Toast (never crowds 42px toolbar) */}
+            {toast && (
+                <div
+                    role="status"
+                    style={{
+                        position: "absolute",
+                        top: 48,
+                        left: "50%",
+                        transform: "translateX(-50%)",
+                        zIndex: 45,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 8,
+                        height: 30,
+                        padding: "0 12px",
+                        borderRadius: 8,
+                        border: `1px solid ${toast.ok ? "#e4e4e7" : "#fecaca"}`,
+                        background: toast.ok ? "#09090b" : "#fef2f2",
+                        color: toast.ok ? "#ffffff" : "#991b1b",
+                        fontSize: 11.5,
+                        fontWeight: 550,
+                        maxWidth: 520,
+                        boxShadow: "0 6px 20px rgba(0,0,0,0.12)",
+                    }}
+                >
+                    <span style={{overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>
+                        {toast.text}
+                    </span>
+                    {toast.openKind && toast.openUnitId && onOpenUnit && (
+                        <button
+                            type="button"
+                            onClick={() => onOpenUnit(toast.openKind!, toast.openUnitId!)}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 3,
+                                border: "none",
+                                background: "transparent",
+                                color: toast.ok ? "#ffffff" : "#991b1b",
+                                fontWeight: 650,
+                                fontSize: 11,
+                                cursor: "pointer",
+                                padding: "0 2px",
+                                textDecoration: "underline",
+                                flexShrink: 0,
+                            }}
+                        >
+                            <span>{toast.openLabel ?? t("열기", "Open")}</span>
+                            <ArrowUpRight size={10} />
+                        </button>
+                    )}
+                </div>
+            )}
 
             {/* ──────────── 3-Pane Workspace Body ──────────── */}
             <div style={{flex: 1, minHeight: 0, display: "flex", overflow: "hidden"}}>
@@ -3007,6 +5802,49 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                 fontSize={12}
                                 fullWidth
                             />
+
+                            {/* Project Hub Overview Toggle */}
+                            <button
+                                type="button"
+                                className={showProjectOverview ? "spec-btn-primary" : "spec-btn"}
+                                data-testid="spec-project-overview-btn"
+                                onClick={() => setShowProjectOverview(v => !v)}
+                                style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    gap: 6,
+                                    height: 30,
+                                    padding: "0 9px",
+                                    borderRadius: 6,
+                                    border: `1px solid ${showProjectOverview ? "#09090b" : "#e4e4e7"}`,
+                                    background: showProjectOverview ? "#09090b" : "#ffffff",
+                                    color: showProjectOverview ? "#ffffff" : "#09090b",
+                                    fontSize: 12,
+                                    fontWeight: 600,
+                                    cursor: "pointer",
+                                }}
+                            >
+                                <span style={{display: "inline-flex", alignItems: "center", gap: 6}}>
+                                    <Home size={12} />
+                                    <span>{t("프로젝트 홈", "Project Overview")}</span>
+                                </span>
+                                {overviewProject && (
+                                    <span
+                                        style={{
+                                            fontFamily: MONO_FONT,
+                                            fontSize: 10,
+                                            fontWeight: 650,
+                                            padding: "1px 5px",
+                                            borderRadius: 4,
+                                            background: showProjectOverview ? "#27272a" : "#f4f4f5",
+                                            color: showProjectOverview ? "#fafafa" : "#52525b",
+                                        }}
+                                    >
+                                        {overviewProject.key}
+                                    </span>
+                                )}
+                            </button>
 
                             {projectFilter !== "__all__" && spec.header.projectId !== projectFilter && (
                                 <button
@@ -3224,7 +6062,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         textAlign: "left",
                                                     }}
                                                 >
-                                                    {tk.toUpperCase()}
+                                                    {formatTemplateBadge(tk)}
                                                 </button>
                                             );
                                         })}
@@ -3293,14 +6131,17 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
 
                             <div style={{display: "flex", flexDirection: "column", gap: 3}}>
                                 {specUnits.map(({meta, info}) => {
-                                    const active = meta.id === unit.id;
+                                    const active = !showProjectOverview && meta.id === unit.id;
                                     const st = SPEC_STATUS_META[info.status];
                                     return (
                                         <button
                                             key={meta.id}
                                             type="button"
                                             className="spec-rail-item"
-                                            onClick={() => onOpenUnit?.("spec", meta.id)}
+                                            onClick={() => {
+                                                setShowProjectOverview(false);
+                                                onOpenUnit?.("spec", meta.id);
+                                            }}
                                             style={{
                                                 display: "flex",
                                                 flexDirection: "column",
@@ -3477,7 +6318,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                     </aside>
                 )}
 
-                {/* ──────────── 3. Center Editorial Spec Canvas ──────────── */}
+                {/* ──────────── 3. Center Editorial Spec Canvas / Project Overview ──────────── */}
                 <main
                     style={{
                         flex: 1,
@@ -3486,6 +6327,25 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                         background: "#ffffff",
                     }}
                 >
+                    {showProjectOverview ? (
+                        <ProjectOverviewPanel
+                            workspace={workspace}
+                            projectId={overviewProjectId}
+                            currentUnitId={unit.id}
+                            onSelectSpec={specUnitId => {
+                                setShowProjectOverview(false);
+                                if (specUnitId !== unit.id) {
+                                    onOpenUnit?.("spec", specUnitId);
+                                }
+                            }}
+                            onQuickCreateSpec={handleQuickCreateSpecForProject}
+                            onOpenUnit={onOpenUnit}
+                            onMutateProject={refresh}
+                            onBackToEditor={() => setShowProjectOverview(false)}
+                            onShowToast={showToast}
+                            t={t}
+                        />
+                    ) : (
                     <div
                         style={{
                             maxWidth: 840,
@@ -4188,13 +7048,14 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                             </button>
                         </div>
                     </div>
+                    )}
                 </main>
 
-                {/* ──────────── 4. Right Rail (312px, 3 Tabs) ──────────── */}
+                {/* ──────────── 4. Right Rail (332px, 4 Tabs) ──────────── */}
                 {rightOpen && (
                     <aside
                         style={{
-                            width: 312,
+                            width: 332,
                             flexShrink: 0,
                             background: "#fafafa",
                             borderLeft: "1px solid #e4e4e7",
@@ -4203,11 +7064,11 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                             minHeight: 0,
                         }}
                     >
-                        {/* 3-Tab Switcher */}
+                        {/* 4-Tab Switcher */}
                         <div
                             style={{
-                                display: "grid",
-                                gridTemplateColumns: "1fr 1fr 1fr",
+                                display: "flex",
+                                alignItems: "center",
                                 background: "#ffffff",
                                 borderBottom: "1px solid #e4e4e7",
                                 padding: "6px 8px",
@@ -4217,7 +7078,12 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                         >
                             {(
                                 [
-                                    {id: "readiness" as const, ko: "완성도", en: "Readiness"},
+                                    {id: "readiness" as const, ko: "완성도", en: "Ready"},
+                                    {
+                                        id: "clarify" as const,
+                                        ko: `모호성 (${clarifications.length})`,
+                                        en: `Clarify (${clarifications.length})`,
+                                    },
                                     {id: "trace" as const, ko: "추적성", en: "Trace"},
                                     {id: "signoff" as const, ko: "승인", en: "Sign-off"},
                                 ] as const
@@ -4227,20 +7093,24 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     <button
                                         key={tab.id}
                                         type="button"
+                                        data-testid={`spec-inspector-tab-${tab.id}`}
                                         onClick={() => setInspectorTab(tab.id)}
                                         style={{
+                                            flex: tab.id === "clarify" ? "1.3 1 auto" : "1 1 auto",
                                             display: "inline-flex",
                                             alignItems: "center",
                                             justifyContent: "center",
-                                            gap: 5,
+                                            gap: 4,
                                             height: 28,
+                                            padding: "0 6px",
                                             borderRadius: 6,
                                             border: `1px solid ${active ? "#e4e4e7" : "transparent"}`,
                                             background: active ? "#f4f4f5" : "transparent",
                                             color: active ? "#09090b" : "#71717a",
-                                            fontSize: 11.5,
-                                            fontWeight: active ? 600 : 500,
+                                            fontSize: 11,
+                                            fontWeight: active ? 650 : 500,
                                             cursor: "pointer",
+                                            whiteSpace: "nowrap",
                                         }}
                                     >
                                         <span>{t(tab.ko, tab.en)}</span>
@@ -4381,6 +7251,41 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                             })}
                                         </div>
                                     </div>
+
+                                    {/* Clarification Queue Quick Jump */}
+                                    <button
+                                        type="button"
+                                        className="spec-btn"
+                                        onClick={() => setInspectorTab("clarify")}
+                                        style={{
+                                            display: "flex",
+                                            alignItems: "center",
+                                            justifyContent: "space-between",
+                                            gap: 8,
+                                            padding: "9px 11px",
+                                            borderRadius: 8,
+                                            border: "1px solid #e4e4e7",
+                                            background: "#ffffff",
+                                            color: "#09090b",
+                                            fontSize: 11.5,
+                                            fontWeight: 550,
+                                            cursor: "pointer",
+                                            textAlign: "left",
+                                        }}
+                                    >
+                                        <span style={{display: "inline-flex", alignItems: "center", gap: 6}}>
+                                            <HelpCircle size={13} color="#09090b" />
+                                            <span>
+                                                {clarifications.length > 0
+                                                    ? t(
+                                                          `모호성 해소 (${clarifications.length}건 대기)`,
+                                                          `Clarify (${clarifications.length} pending)`,
+                                                      )
+                                                    : t("모호성 해소 완료", "All clarified")}
+                                            </span>
+                                        </span>
+                                        <ChevronRight size={13} color="#71717a" />
+                                    </button>
 
                                     {/* Quick 1-Click Auto-Fix Bar */}
                                     <div style={{display: "flex", flexDirection: "column", gap: 6}}>
@@ -4589,7 +7494,16 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                 </>
                             )}
 
-                            {/* ─── TAB 2: Traceability ─── */}
+                            {/* ─── TAB 2: Interactive Clarification Queue (v1.8.0) ─── */}
+                            {inspectorTab === "clarify" && (
+                                <ClarificationQueuePanel
+                                    questions={clarifications}
+                                    onAnswer={handleAnswerClarification}
+                                    t={t}
+                                />
+                            )}
+
+                            {/* ─── TAB 3: Traceability ─── */}
                             {inspectorTab === "trace" && (
                                 <>
                                     <div style={{display: "flex", flexDirection: "column", gap: 7}}>

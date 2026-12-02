@@ -55,7 +55,7 @@ export const OFFICE_SPEC_SCHEMA: DocumentSchema = {
                 summary: {default: ""},
                 templateKind: {
                     default: "prd",
-                    values: ["prd", "rfc", "proposal", "gtm", "brief", "postmortem", "custom"],
+                    values: ["prd", "ux_spec", "rfc", "proposal", "gtm", "brief", "postmortem", "custom"],
                 },
                 status: {
                     default: "draft",

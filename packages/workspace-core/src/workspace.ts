@@ -47,6 +47,8 @@ export interface CreateProjectInput {
     defaultSheetUnitId?: string;
     defaultSlideUnitId?: string;
     defaultBoardUnitId?: string;
+    constitution?: string[];
+    nonGoals?: string[];
     linkedUnitIds?: string[];
 }
 
@@ -244,6 +246,8 @@ export class Workspace {
             ...(input.defaultSheetUnitId ? {defaultSheetUnitId: input.defaultSheetUnitId} : {}),
             ...(input.defaultSlideUnitId ? {defaultSlideUnitId: input.defaultSlideUnitId} : {}),
             ...(input.defaultBoardUnitId ? {defaultBoardUnitId: input.defaultBoardUnitId} : {}),
+            ...(Array.isArray(input.constitution) ? {constitution: input.constitution} : {}),
+            ...(Array.isArray(input.nonGoals) ? {nonGoals: input.nonGoals} : {}),
             linkedUnitIds: Array.isArray(input.linkedUnitIds) ? [...new Set(input.linkedUnitIds)] : [],
             createdAt: now,
             updatedAt: now,

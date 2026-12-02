@@ -1,6 +1,6 @@
 {
   "name": "@doc-office/server",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,9 +9,9 @@
   },
   "dependencies": {
     "@barocss/doc-sync": "^0.1.0",
-    "@barocss/office-ai-harness": "^1.7.0",
-    "@barocss/office-schemas": "^1.7.0",
-    "@barocss/office-sdk": "^1.7.0",
-    "@barocss/office-core": "^1.7.0"
+    "@barocss/office-ai-harness": "^1.8.0",
+    "@barocss/office-schemas": "^1.8.0",
+    "@barocss/office-sdk": "^1.8.0",
+    "@barocss/office-core": "^1.8.0"
   }
 }

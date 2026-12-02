@@ -57,7 +57,7 @@ test("v1.7.0 Spec Studio: 4 standardized templates (prd/rfc/proposal/gtm) and fu
     const office = createOffice(ws);
 
     // Verify re-exports from Wave 1A & 2B + Spec templates
-    assert.equal(Object.keys(SPEC_TEMPLATES).sort().join(","), "gtm,prd,proposal,rfc");
+    assert.equal(Object.keys(SPEC_TEMPLATES).sort().join(","), "gtm,prd,proposal,rfc,ux_spec");
     assert.ok(Array.isArray(FORM_TEMPLATES) && FORM_TEMPLATES.length >= 4);
     const paramCheck: NotebookParam = {id: "p1", name: "region", label: "Region", kind: "text", value: "KR"};
     assert.equal(paramCheck.name, "region");

@@ -20,6 +20,8 @@ export interface ProjectRecord {
     defaultSheetUnitId?: string;
     defaultSlideUnitId?: string;
     defaultBoardUnitId?: string;
+    constitution?: string[];
+    nonGoals?: string[];
     linkedUnitIds: string[];
     createdAt: string;
     updatedAt: string;

@@ -1,6 +1,6 @@
 # BaroCSS Office (`barocss/office`)
 
-**Open-Source Collaborative Office Suite & Multi-Agent AI Harness** — edit **Docs & Wiki**, **Sheets & Bases**, **Slides**, **Boards**, **Forms**, **Relational Database**, **Executable SQL/JS Notebook**, and **Project Spec Studio (PRD/RFC)** in the browser or directly from **Claude Code, OpenAI Codex, and Cursor** over standard MCP (`v1.7.0`).
+**Open-Source Collaborative Office Suite & Multi-Agent AI Harness** — edit **Docs & Wiki**, **Sheets & Bases**, **Slides**, **Boards**, **Forms**, **Relational Database**, **Executable SQL/JS Notebook**, and **Spec Studio Pro (PRD / UX Spec / RFC / SDD Hub)** in the browser or directly from **Claude Code, OpenAI Codex, and Cursor** over standard MCP (`v1.8.0`).
 
 - **Live Demo & Docs:** [https://barocss.github.io/office/](https://barocss.github.io/office/)
 - **Interactive SDK Playground:** [https://barocss.github.io/office/playground](https://barocss.github.io/office/playground)
@@ -37,17 +37,18 @@ npx @barocss/office-sdk mcp --file ./workspace.json
 
 ---
 
-## Seven Integrated Apps, One Real-Time Workspace
+## Eight Integrated Apps, One Real-Time Workspace
 
 | App | Key Capabilities | File Formats |
 | --- | --- | --- |
 | **Docs & Wiki** | A4 paginated & continuous web modes, Markdown instant input rules (`# `, `[] `, `> `, `` ``` ``), `/` slash menu, real-time `[[` wikilink autocomplete, clickable inline wiki chips, page tree & live backlinks, Track Changes, CRDT `commentId` anchors, live Sheet embeds, tables | **DOCX** (Import & Export), Markdown, HTML, Print PDF |
-| **Sheets & Bases** | 1,000×52 virtual-scrolled Canvas 2D grid with live agent lease overlays & AI provenance badges, 64 spreadsheet functions (`XLOOKUP`, `SUMIFS`, `INDEX/MATCH`, `SPARKLINE`, `PMT`, etc.), Borders, Wrap Text, decimal controls, per-column checkbox filters (`▼`), Find & Replace (`⌘H`), Pivot tables, live charts | **XLSX** (Import & Export), CSV, JSON |
-| **Slides** | 16:9 canvas with smart guides, tables, live Sheet-bound SVG charts (`sourceUnitId`/`sourceRange`), 1-click 4 design themes, split-screen **Presenter Console**, and Docs-to-Deck synthesis | **PPTX** (Import & Export), 2× PNG, Print PDF, SVG |
-| **Boards** | Infinite dot-grid whiteboard & mindmap, marquee multi-select, **Section Frames** (group-drag), freehand pen drawing, shapes & text labels, interactive connector labels/styles, tidy tree Auto-Layout, minimap, and real-time collaborator cursors | **SVG**, 2× **PNG**, JSON |
-| **Forms Pro** | Native `OFFICE_FORM_SCHEMA` CRDT builder (7 field types, conditional branching, regex validation), standalone respondent link (`?mode=fill`), atomic row append into linked `SheetUnit`, live analytics charts & CSV export | Linked `SheetUnit` rows + CSV |
-| **Database (Bases v2)** | Native `OFFICE_DATABASE_SCHEMA` typed relational tables (9 column types), **4 interactive views (`Table · Kanban · Timeline · Calendar`)**, record detail drawer, live search/filter/sort & CSV export | Native CRDT `.db` + CSV |
-| **Notebook (SQL + JS)** | Native `OFFICE_NOTEBOOK_SCHEMA` executable data app: zero-dependency **SQL-over-Sheets/Database** + sandboxed **JS** + Markdown cells, KPI/table/SVG chart outputs, and live **`{{nb-id!cellName}}`** bindings into Docs & Slides | Native CRDT `.nb` + Live Bindings |
+| **Sheets & Bases** | 1,000×52 virtual-scrolled Canvas 2D grid with live agent lease overlays & AI provenance badges, 68 spreadsheet functions (`XLOOKUP`, `SUMIFS`, `INDEX/MATCH`, `SPARKLINE`, `PMT`, etc.), Formula Autocomplete, Format Painter, Borders, Freeze Panes, Conditional Formatting, Multi-Sheet Tabs, Pivot tables, live charts | **XLSX** (Import & Export), CSV, JSON |
+| **Slides** | 16:9 canvas with smart guides, tables, live Sheet-bound SVG charts (`sourceUnitId`/`sourceRange`), 1-click 4 design themes, thumbnail DnD, Layers panel, master footer, split-screen **Presenter Console**, and Docs/Spec-to-Deck synthesis | **PPTX** (Import & Export), 2× PNG, Print PDF, SVG |
+| **Boards** | Infinite dot-grid whiteboard & mindmap, marquee multi-select, **Section Frames** (group-drag & Presentation Tour), Mermaid import, workshop timer, dot voting, color auto-clustering, `⌘F` search, freehand pen, tidy tree Auto-Layout, and Flow-to-Board synthesis | **SVG**, 2× **PNG**, JSON |
+| **Forms Pro** | Native `OFFICE_FORM_SCHEMA` CRDT builder (multi-page wizard, 4 templates, field DnD, URL pre-fill, conditional branching, regex validation), standalone respondent link (`?mode=fill`), atomic row append into linked `SheetUnit` or `DatabaseUnit`, live analytics charts & CSV export | Linked Sheet/DB rows + CSV |
+| **Database (Bases v2)** | Native `OFFICE_DATABASE_SCHEMA` typed relational tables (9+ column types, Relations & Rollups), **5 interactive views (`Table · Kanban · Timeline · Calendar · Gallery`)**, Table Group-By, CSV Import/Export, visual filter builder & saved views | Native CRDT `.db` + CSV |
+| **Notebook (SQL + JS)** | Native `OFFICE_NOTEBOOK_SCHEMA` executable data app: zero-dependency **SQL-over-Sheets/Database** (`INNER`/`LEFT JOIN`) + sandboxed **JS** + Markdown cells, Reactive Params & DAG auto-run, KPI/table/SVG/Pie chart outputs, `?mode=app` dashboard mode, and live **`{{nb-id!cellName}}`** bindings | Native CRDT `.nb` + Live Bindings |
+| **Spec Studio Pro** | Native `OFFICE_SPEC_SCHEMA` Project Planning Hub: **Project Constitution & Non-Goals**, **5 templates (`PRD · UX Spec · RFC · Proposal · GTM`)**, **0–100% Readiness & Ambiguity Linter** + interactive **Clarification Queue**, `Given/When/Then` Acceptance Criteria, **live 6-App Embeds & Bidirectional Backlinks**, `REQ↔DB` sync, `Spec→Deck`, `Flow→Board`, **`?mode=review`** executive Sign-off mode, and 1-click **AI Coding Agent SDD Prompt Bundle** | Native CRDT `.spec` + Markdown SDD Bundle |
 
 - **Multi-Agent Collaborative Editing (`office.collab` + `/api/collab/*` SSE):** Multiple AI agents edit one document or sheet concurrently without semantic trampling using TTL **2D Region Leases** (`range:B2:B5`, `block:1-3`), **`@agent` Handoff Comment Threads**, **Per-Agent Selective Rollback (`rollbackEdit`)**, **Cell-Level 3-Way Sheet Worktree Auto-Merge**, and live colored lease frames rendered right on the Sheets Canvas.
 - **Cross-Unit Live Data Bindings:** Reference live sheet cells inside Docs and Slides with `{{sheet-q4-rev!B5:currency}}` — when numbers change in Sheets or new Form responses arrive, reports and slides update in 1 click without manual copy-paste.

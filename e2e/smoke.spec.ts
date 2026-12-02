@@ -16,7 +16,7 @@ test("Public site, KO/EN switcher, and interactive Multi-Agent Docs Sandbox work
 
     // Changelog & Packages page
     await page.goto("/changelog");
-    await expect(page.locator("body")).toContainText("1.7.0");
+    await expect(page.locator("body")).toContainText("1.8.0");
 
     expect(pageErrors).toEqual([]);
 });
@@ -79,11 +79,27 @@ test("All 8 Editors (Docs, Sheets, Slides, Boards, Forms, Database, Notebook, Sp
     await page.goto("/notebook/nb-q4-analysis?mode=app");
     await expect(page.locator("body")).toContainText("Q4 매출 분석 노트북");
 
-    // 8. Specs (8th App — Project-Based Spec Studio with 6-App Live Embeds & Readiness Linter)
+    // 8. Specs (8th App — Spec Studio Pro: Project Overview, Clarification Queue, Flow→Board, ?mode=review & Backlinks)
     await page.goto("/spec/spec-q4-search-prd");
     await expect(page.locator("body")).toContainText("PRD");
     await expect(page.locator("body")).toContainText("REQ-001");
     await expect(page.locator("body")).toContainText("%");
+
+    // 8b. Project Overview Dashboard (Constitution + Specs Matrix)
+    await page.getByTestId("spec-project-overview-btn").click();
+    await expect(page.getByTestId("spec-project-overview")).toBeVisible();
+    await expect(page.getByTestId("spec-project-constitution")).toContainText("400ms");
+
+    // 8c. Executive Review & Sign-off Mode (?mode=review)
+    await page.goto("/spec/spec-q4-search-prd?mode=review");
+    await expect(page.getByTestId("spec-review-view")).toBeVisible();
+    await expect(page.getByTestId("spec-review-signoff-panel")).toBeVisible();
+
+    // 8d. Bidirectional Backlinks Pill on Database linked from the Spec
+    await page.goto("/database/db-roadmap");
+    await expect(page.getByTestId("unit-backlinks-pill")).toBeVisible();
+    await page.getByTestId("unit-backlinks-pill").click();
+    await expect(page.getByTestId("unit-backlinks-popover")).toContainText("PRD-2026-Q4");
 
     // 9. Read-only share mode (?access=view)
     await page.goto("/doc/doc-q4-plan?access=view");

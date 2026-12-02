@@ -18,6 +18,7 @@ import {
     Globe,
     LayoutGrid,
     LayoutPanelTop,
+    Link2,
     Presentation,
     RefreshCw,
     Save,
@@ -30,8 +31,8 @@ import {
 } from "lucide-react";
 import {AIWorkspaceHarness} from "@barocss/office-ai-harness";
 import type {EditProposal} from "@barocss/office-ai-harness";
-import {createOffice} from "@barocss/office-sdk";
-import type {CollabSnapshot, UnitLintReport, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
+import {buildTraceabilityGraph, createOffice} from "@barocss/office-sdk";
+import type {CollabSnapshot, TraceabilityRelation, UnitLintReport, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
 import {appendSlide, addChart, addTable, connectSlideObjects, createShapeNode, createTextBoxNode, extractSlideDeck} from "@barocss/office-slide";
 import type {OfficeUnitMeta} from "@barocss/office-schemas";
 import {
@@ -161,7 +162,7 @@ function classifyUnitKind(meta: OfficeUnitMeta): AppKind {
 }
 
 function parseRoute(pathname: string): RouteState {
-    const clean = stripBase(pathname);
+    const clean = stripBase(pathname.split(/[?#]/)[0]);
     const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs)(?:\/([^/]+))?/.exec(clean);
     if (m) {
         const rawKind = m[1];
@@ -764,6 +765,15 @@ function seedDefaultDatabaseAndNotebook(ws: Workspace): void {
             defaultSlideUnitId: "slide-exec",
             defaultBoardUnitId: "board-strategy",
             linkedUnitIds: ["sheet-q4-rev", "db-roadmap", "nb-q4-analysis", "slide-exec", "board-strategy", "form-q4-feedback"],
+            constitution: [
+                "모든 하이브리드 검색 응답은 P95 400ms 이내를 보장해야 한다.",
+                "권한이 없는 워크스페이스 문서는 검색 결과 및 요약에 절대 노출 금지.",
+                "기존 키워드 검색 대비 NDCG@10 정확도 +15% 이상 개선을 지표로 검증한다.",
+            ],
+            nonGoals: [
+                "외부 공개 웹 크롤링 및 인터넷 검색 연동은 v1 범위에서 제외.",
+                "모바일 오프라인 로컬 벡터 인덱싱은 v2 로드맵으로 이월.",
+            ],
         });
     }
     if (!ws.getUnitMeta("spec-q4-search-prd")) {
@@ -900,6 +910,8 @@ export function App() {
     const [tick, setTick] = useState(0);
     const [notice, setNotice] = useState("");
     const [shareOpen, setShareOpen] = useState(false);
+    const [backlinksOpen, setBacklinksOpen] = useState(false);
+    const backlinksRef = useRef<HTMLDivElement | null>(null);
     const [nameDraft, setNameDraft] = useState("");
     const {self: localPeer, peers: unitPeers, setDisplayName} = useUnitPresence(route.unitId, runtime.serverConnected);
     const {locale, toggleLocale, t} = useLocale();
@@ -923,11 +935,27 @@ export function App() {
             } else if (e.key === "Escape") {
                 if (cmdkOpen) setCmdkOpen(false);
                 if (filesOpen) setFilesOpen(false);
+                if (backlinksOpen) setBacklinksOpen(false);
             }
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [cmdkOpen, filesOpen]);
+    }, [cmdkOpen, filesOpen, backlinksOpen]);
+
+    useEffect(() => {
+        if (!backlinksOpen) return;
+        const onMouseDown = (e: MouseEvent) => {
+            if (backlinksRef.current && !backlinksRef.current.contains(e.target as Node)) {
+                setBacklinksOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", onMouseDown);
+        return () => document.removeEventListener("mousedown", onMouseDown);
+    }, [backlinksOpen]);
+
+    useEffect(() => {
+        setBacklinksOpen(false);
+    }, [route.kind, route.unitId]);
 
     const switchLook = (next: OfficeLook) => {
         setLook(next);
@@ -1062,6 +1090,92 @@ export function App() {
             return null;
         }
     }, [runtime, tick]);
+
+    const linkedSpecs = useMemo(() => {
+        if (
+            route.kind !== "sheet" &&
+            route.kind !== "database" &&
+            route.kind !== "notebook" &&
+            route.kind !== "slide" &&
+            route.kind !== "board" &&
+            route.kind !== "form" &&
+            route.kind !== "doc"
+        ) {
+            return [];
+        }
+        try {
+            const edges = buildTraceabilityGraph(runtime.ownerWs).backlinksByUnitId[route.unitId] ?? [];
+            const bySpec = new Map<string, {relations: Set<TraceabilityRelation>; hints: string[]}>();
+            for (const edge of edges) {
+                if (edge.fromKind !== "spec") continue;
+                let bucket = bySpec.get(edge.fromUnitId);
+                if (!bucket) {
+                    bucket = {relations: new Set<TraceabilityRelation>(), hints: []};
+                    bySpec.set(edge.fromUnitId, bucket);
+                }
+                bucket.relations.add(edge.relation);
+                if (edge.label && !bucket.hints.includes(edge.label)) {
+                    bucket.hints.push(edge.label);
+                }
+            }
+            const results: Array<{
+                specUnitId: string;
+                specKey: string;
+                title: string;
+                relations: TraceabilityRelation[];
+                hints: string[];
+            }> = [];
+            for (const [specUnitId, info] of bySpec) {
+                const meta = runtime.ownerWs.getUnitMeta(specUnitId);
+                let specKey = "SPEC";
+                let title = meta?.title ?? specUnitId;
+                try {
+                    const specUnit = runtime.ownerWs.openUnit(specUnitId);
+                    if (specUnit instanceof DocUnit) {
+                        const headerNode = (specUnit.readModel().children ?? []).find(c => c.type === "spec-header");
+                        const attrs = (headerNode?.attrs ?? {}) as Record<string, unknown>;
+                        if (typeof attrs.specKey === "string" && attrs.specKey.trim()) {
+                            specKey = attrs.specKey.trim();
+                        }
+                        if (typeof attrs.title === "string" && attrs.title.trim() && attrs.title.trim() !== "새 기획서") {
+                            title = attrs.title.trim();
+                        }
+                    }
+                } catch {
+                    // Fallback to unit meta title
+                }
+                results.push({
+                    specUnitId,
+                    specKey,
+                    title,
+                    relations: Array.from(info.relations),
+                    hints: info.hints,
+                });
+            }
+            return results;
+        } catch {
+            return [];
+        }
+    }, [runtime, route.kind, route.unitId, tick]);
+
+    const formatBacklinkRelation = (rel: TraceabilityRelation): string => {
+        switch (rel) {
+            case "spec_embed":
+                return t("임베드", "Embed");
+            case "live_binding":
+                return t("라이브 바인딩", "Live Binding");
+            case "req_db_record":
+                return t("요구사항 연동", "REQ Link");
+            case "linked_sheet":
+                return t("KPI 시트", "KPI Sheet");
+            case "linked_db":
+                return t("실행 DB", "Execution DB");
+            case "linked_deck":
+                return t("요약 덱", "Summary Deck");
+            case "project_member":
+                return t("프로젝트 허브", "Project Hub");
+        }
+    };
 
     useEffect(() => {
         if (siteMode !== "editor" || route.kind !== "doc") return;
@@ -1205,6 +1319,7 @@ export function App() {
             setSiteMode(parsed.mode);
             setDocsSlug(parsed.docsSlug);
             if (parsed.mode === "editor") setRoute(parseRoute(window.location.pathname));
+            setTick(t => t + 1);
         };
         window.addEventListener("popstate", onPop);
         return () => window.removeEventListener("popstate", onPop);
@@ -1217,6 +1332,7 @@ export function App() {
         setRoute({kind, unitId});
         setPreviewSlideIdx(0);
         setLauncherOpen(false);
+        setBacklinksOpen(false);
     };
 
     const navigateToDocs = (slug = "getting-started") => {
@@ -1921,6 +2037,161 @@ export function App() {
                             <FolderOpen size={12} />
                             <span>{t("파일", "Files")} ({runtime.ownerWs.listUnits().length})</span>
                         </button>
+                        {linkedSpecs.length > 0 && (
+                            <div ref={backlinksRef} style={{position: "relative", display: "inline-flex", alignItems: "center"}}>
+                                <button
+                                    type="button"
+                                    data-testid="unit-backlinks-pill"
+                                    aria-expanded={backlinksOpen}
+                                    aria-haspopup="menu"
+                                    onClick={() => setBacklinksOpen(o => !o)}
+                                    title={t("이 문서를 참조하는 기획서 보기", "View specs referencing this unit")}
+                                    style={{
+                                        marginLeft: 4,
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: 4,
+                                        height: 26,
+                                        padding: "0 8px",
+                                        background: backlinksOpen ? "#f4f4f5" : "#fafafa",
+                                        border: "1px solid #e4e4e7",
+                                        color: "#18181b",
+                                        borderRadius: 6,
+                                        fontSize: 11.5,
+                                        fontWeight: 600,
+                                        cursor: "pointer",
+                                        whiteSpace: "nowrap",
+                                        flexShrink: 0,
+                                    }}
+                                >
+                                    <Link2 size={12} />
+                                    <span>{t(`기획서 (${linkedSpecs.length})`, `Specs (${linkedSpecs.length})`)}</span>
+                                </button>
+                                {backlinksOpen && (
+                                    <div
+                                        data-testid="unit-backlinks-popover"
+                                        role="menu"
+                                        style={{
+                                            position: "absolute",
+                                            top: "calc(100% + 6px)",
+                                            left: 4,
+                                            width: 280,
+                                            background: "#ffffff",
+                                            border: "1px solid #e4e4e7",
+                                            borderRadius: 8,
+                                            boxShadow: "0 8px 24px rgba(0,0,0,0.08)",
+                                            zIndex: 100,
+                                            padding: 6,
+                                        }}
+                                    >
+                                        <div
+                                            style={{
+                                                padding: "4px 8px 6px",
+                                                marginBottom: 4,
+                                                borderBottom: "1px solid #f4f4f5",
+                                                fontSize: 10.5,
+                                                fontWeight: 600,
+                                                color: "#71717a",
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "space-between",
+                                            }}
+                                        >
+                                            <span>{t("연결된 기획서", "Linked Specs")}</span>
+                                            <span>{linkedSpecs.length}</span>
+                                        </div>
+                                        <div style={{display: "flex", flexDirection: "column", gap: 2, maxHeight: 260, overflowY: "auto"}}>
+                                            {linkedSpecs.map(item => (
+                                                <button
+                                                    key={item.specUnitId}
+                                                    type="button"
+                                                    role="menuitem"
+                                                    onClick={() => {
+                                                        setBacklinksOpen(false);
+                                                        navigateTo("spec", item.specUnitId);
+                                                    }}
+                                                    style={{
+                                                        width: "100%",
+                                                        textAlign: "left",
+                                                        background: "transparent",
+                                                        border: "1px solid transparent",
+                                                        borderRadius: 6,
+                                                        padding: "7px 8px",
+                                                        cursor: "pointer",
+                                                        display: "flex",
+                                                        flexDirection: "column",
+                                                        gap: 3,
+                                                        color: "#18181b",
+                                                    }}
+                                                    onMouseEnter={e => {
+                                                        e.currentTarget.style.background = "#fafafa";
+                                                        e.currentTarget.style.borderColor = "#e4e4e7";
+                                                    }}
+                                                    onMouseLeave={e => {
+                                                        e.currentTarget.style.background = "transparent";
+                                                        e.currentTarget.style.borderColor = "transparent";
+                                                    }}
+                                                >
+                                                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6}}>
+                                                        <span
+                                                            style={{
+                                                                fontSize: 10,
+                                                                fontWeight: 700,
+                                                                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                                                                background: "#f4f4f5",
+                                                                border: "1px solid #e4e4e7",
+                                                                color: "#18181b",
+                                                                borderRadius: 4,
+                                                                padding: "1px 5px",
+                                                                flexShrink: 0,
+                                                            }}
+                                                        >
+                                                            {item.specKey}
+                                                        </span>
+                                                        <span
+                                                            style={{
+                                                                fontSize: 10.5,
+                                                                color: "#71717a",
+                                                                overflow: "hidden",
+                                                                textOverflow: "ellipsis",
+                                                                whiteSpace: "nowrap",
+                                                            }}
+                                                        >
+                                                            {item.relations.slice(0, 2).map(formatBacklinkRelation).join(" · ")}
+                                                        </span>
+                                                    </div>
+                                                    <div
+                                                        style={{
+                                                            fontSize: 12.5,
+                                                            fontWeight: 600,
+                                                            color: "#18181b",
+                                                            overflow: "hidden",
+                                                            textOverflow: "ellipsis",
+                                                            whiteSpace: "nowrap",
+                                                        }}
+                                                    >
+                                                        {item.title}
+                                                    </div>
+                                                    {item.hints.length > 0 && (
+                                                        <div
+                                                            style={{
+                                                                fontSize: 11,
+                                                                color: "#71717a",
+                                                                overflow: "hidden",
+                                                                textOverflow: "ellipsis",
+                                                                whiteSpace: "nowrap",
+                                                            }}
+                                                        >
+                                                            {item.hints[0]}
+                                                        </div>
+                                                    )}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     {launcherOpen && (

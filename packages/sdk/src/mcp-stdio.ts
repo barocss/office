@@ -8,6 +8,7 @@ import type {NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
 import {createOffice} from "./facade.js";
 import {discoverMcpTools, resolveExposedMcpTools} from "./mcp-discovery.js";
 import type {DiscoverToolsQuery, McpToolDefinition} from "./mcp-discovery.js";
+import {buildProjectContextBundle} from "./spec.js";
 import type {
     SpecAcceptanceCriterion,
     SpecEmbedTargetKind,
@@ -693,11 +694,12 @@ const LOCAL_MCP_TOOLS = [
     },
     {
         name: "project_create",
-        description: "Create a new workspace Project to group Specs, Sheets, Databases, Notebooks, Boards, Forms, and Slides.",
+        description: "Create a new workspace Project to group Specs, Sheets, Databases, Notebooks, Boards, Forms, and Slides, with optional Constitution guardrails and Non-Goals.",
         inputSchema: {
             type: "object",
             required: ["name"],
             properties: {
+                id: {type: "string"},
                 name: {type: "string"},
                 key: {type: "string"},
                 description: {type: "string"},
@@ -705,6 +707,16 @@ const LOCAL_MCP_TOOLS = [
                 targetRelease: {type: "string"},
                 status: {type: "string", enum: ["discovery", "planning", "in_progress", "launched", "archived"]},
                 color: {type: "string"},
+                constitution: {
+                    type: "array",
+                    items: {type: "string"},
+                    description: "Non-negotiable project guardrails/rules (Constitution).",
+                },
+                nonGoals: {
+                    type: "array",
+                    items: {type: "string"},
+                    description: "Explicitly out-of-scope Non-Goals for this project.",
+                },
                 worktreeId: {type: "string"},
             },
         },
@@ -723,14 +735,14 @@ const LOCAL_MCP_TOOLS = [
     },
     {
         name: "spec_create_from_template",
-        description: "Create or initialize a Spec Studio document from a standardized template (prd, rfc, proposal, gtm, brief, postmortem, custom).",
+        description: "Create or initialize a Spec Studio document from a standardized template (prd, ux_spec, rfc, proposal, gtm, brief, postmortem, custom).",
         inputSchema: {
             type: "object",
             required: ["templateKind", "title"],
             properties: {
                 unitId: {type: "string"},
                 projectId: {type: "string"},
-                templateKind: {type: "string", enum: ["prd", "rfc", "proposal", "gtm", "brief", "postmortem", "custom"]},
+                templateKind: {type: "string", enum: ["prd", "ux_spec", "rfc", "proposal", "gtm", "brief", "postmortem", "custom"]},
                 title: {type: "string"},
                 owner: {type: "string"},
                 targetRelease: {type: "string"},
@@ -837,6 +849,50 @@ const LOCAL_MCP_TOOLS = [
                 unitId: {type: "string"},
                 slideUnitId: {type: "string"},
                 replace: {type: "boolean"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_clarify",
+        description: "List prioritized Spec Studio clarification questions (ambiguity, missing sections/AC/KPI/sign-offs) or submit an answer to resolve a question and improve Readiness Score.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                questionId: {type: "string"},
+                answer: {type: "string"},
+                targetId: {type: "string"},
+                term: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_generate_flow_board",
+        description: "Generate a left-to-right CRDT Whiteboard Flow Diagram from a Spec's user flows/scenarios/requirements, auto-layout nodes/edges, and embed its SVG snapshot back into the Spec.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                boardUnitId: {type: "string"},
+                title: {type: "string"},
+                embedInSectionId: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_agent_bundle",
+        description: "Build a structured SDD AI Agent Implementation Bundle (Markdown + JSON) for a single Spec (unitId) or an aggregated Project Context Bundle across all Specs and linked 6-App assets (projectId).",
+        inputSchema: {
+            type: "object",
+            properties: {
+                unitId: {type: "string"},
+                projectId: {type: "string"},
+                includeMcpInstructions: {type: "boolean"},
                 worktreeId: {type: "string"},
             },
         },
@@ -1022,7 +1078,7 @@ export class OfficeStdioMcpHandler {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.7.0"},
+                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.8.0"},
                     capabilities: {tools: {}, resources: {}, prompts: {}},
                 },
             };
@@ -1074,6 +1130,14 @@ export class OfficeStdioMcpHandler {
                     });
                 }
             }
+            for (const proj of ws?.listProjects() ?? []) {
+                resources.push({
+                    uri: `office://project/${proj.id}/bundle`,
+                    name: `Project Bundle: ${proj.key} · ${proj.name}`,
+                    description: `Aggregated Project Context Bundle (Constitution, Non-Goals, Specs, Readiness, linked 6-App assets) for project ${proj.id}`,
+                    mimeType: "text/markdown",
+                });
+            }
             return {jsonrpc: "2.0", id, result: {resources}};
         }
         if (req.method === "resources/read") {
@@ -1106,6 +1170,20 @@ export class OfficeStdioMcpHandler {
                     id,
                     result: {
                         contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.bases(unitId), null, 2)}],
+                    },
+                };
+            }
+            if (uri.startsWith("office://project/") && uri.endsWith("/bundle")) {
+                const projectId = decodeURIComponent(uri.slice("office://project/".length, -"/bundle".length));
+                if (!ws.getProject(projectId)) {
+                    return {jsonrpc: "2.0", id, error: {code: -32602, message: `Project not found: ${projectId}`}};
+                }
+                const bundle = buildProjectContextBundle(ws, projectId);
+                return {
+                    jsonrpc: "2.0",
+                    id,
+                    result: {
+                        contents: [{uri, mimeType: "text/markdown", text: bundle.markdown}],
                     },
                 };
             }
@@ -1544,6 +1622,7 @@ export class OfficeStdioMcpHandler {
             if (!projName) throw new Error("name is required");
             const validStatuses = new Set<ProjectStatus>(["discovery", "planning", "in_progress", "launched", "archived"]);
             const project = targetSdk.createProject({
+                id: typeof args.id === "string" && args.id.trim() ? args.id.trim() : undefined,
                 name: projName,
                 key: typeof args.key === "string" && args.key.trim() ? args.key.trim() : undefined,
                 description: typeof args.description === "string" ? args.description : undefined,
@@ -1554,6 +1633,12 @@ export class OfficeStdioMcpHandler {
                         ? (args.status as ProjectStatus)
                         : undefined,
                 color: typeof args.color === "string" ? args.color : undefined,
+                constitution: Array.isArray(args.constitution)
+                    ? args.constitution.map(String).filter(s => s.trim().length > 0)
+                    : undefined,
+                nonGoals: Array.isArray(args.nonGoals)
+                    ? args.nonGoals.map(String).filter(s => s.trim().length > 0)
+                    : undefined,
             });
             if (!wtId) this.persist();
             return {project, worktreeId: wtId || undefined};
@@ -1580,6 +1665,31 @@ export class OfficeStdioMcpHandler {
             });
             if (!wtId) this.persist();
             return {unitId: targetUnitId, worktreeId: wtId || undefined, spec, lint: specFacade.lint()};
+        }
+        if (name === "spec_agent_bundle") {
+            const targetUnitId = typeof args.unitId === "string" ? args.unitId.trim() : "";
+            const targetProjectId = typeof args.projectId === "string" ? args.projectId.trim() : "";
+            if (targetUnitId) {
+                const includeMcpInstructions =
+                    typeof args.includeMcpInstructions === "boolean" ? args.includeMcpInstructions : undefined;
+                const bundle = targetSdk.spec(targetUnitId).buildAgentPromptBundle({includeMcpInstructions});
+                return {
+                    kind: "spec",
+                    unitId: targetUnitId,
+                    worktreeId: wtId || undefined,
+                    markdown: bundle.markdown,
+                    json: bundle.json,
+                };
+            }
+            if (targetProjectId) {
+                const bundle = buildProjectContextBundle(targetSdk.workspace, targetProjectId);
+                return {
+                    kind: "project",
+                    worktreeId: wtId || undefined,
+                    ...bundle,
+                };
+            }
+            throw new Error("Either unitId or projectId is required");
         }
 
         // Allow invoking custom plugin tools registered via office.use() (even without unitId)
@@ -2009,6 +2119,50 @@ export class OfficeStdioMcpHandler {
             const result = specFacade.generateDeck(slideUnitId, {replace: Boolean(args.replace)});
             if (!wtId) this.persist();
             return {unitId, worktreeId: wtId || undefined, ...result};
+        }
+
+        if (name === "spec_clarify") {
+            const specFacade = targetSdk.spec(unitId);
+            const answer = typeof args.answer === "string" ? args.answer.trim() : "";
+            if (!answer) {
+                return {
+                    unitId,
+                    worktreeId: wtId || undefined,
+                    readinessScore: specFacade.lint().readinessScore,
+                    questions: specFacade.getClarificationQuestions(),
+                };
+            }
+            const result = specFacade.answerClarification({
+                questionId: typeof args.questionId === "string" ? args.questionId : "",
+                answer,
+                targetId: typeof args.targetId === "string" ? args.targetId : undefined,
+                term: typeof args.term === "string" ? args.term : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, ...result};
+        }
+
+        if (name === "spec_generate_flow_board") {
+            const specFacade = targetSdk.spec(unitId);
+            const result = specFacade.generateFlowBoard({
+                boardUnitId:
+                    typeof args.boardUnitId === "string" && args.boardUnitId.trim() ? args.boardUnitId.trim() : undefined,
+                title: typeof args.title === "string" && args.title.trim() ? args.title.trim() : undefined,
+                embedInSectionId:
+                    typeof args.embedInSectionId === "string" && args.embedInSectionId.trim()
+                        ? args.embedInSectionId.trim()
+                        : undefined,
+            });
+            if (!wtId) this.persist();
+            return {
+                unitId,
+                worktreeId: wtId || undefined,
+                boardUnitId: result.boardUnitId,
+                nodeCount: result.nodeCount,
+                edgeCount: result.edgeCount,
+                embedId: result.embedId,
+                svgLength: result.svg.length,
+            };
         }
 
         throw new Error(`Unknown MCP tool: ${name}`);

@@ -1,7 +1,15 @@
 import {AI_TOOL_DEFINITIONS, ProposalManager} from "@barocss/office-ai-harness";
-import {Doc, readDocumentSlice} from "@barocss/doc-sync";
+import {Client, Doc, readDocumentSlice} from "@barocss/doc-sync";
 import type {EditOp, SliceQuery, SparseCellPatch} from "@barocss/doc-sync";
-import {createOffice, createOfficeWorktree, discoverMcpTools, resolveExposedMcpTools} from "@barocss/office-sdk";
+import type {SharedMap} from "@barocss/doc-sync/data";
+import type {ServerEvent, Transport} from "@barocss/doc-sync/sync";
+import {
+    buildProjectContextBundle,
+    createOffice,
+    createOfficeWorktree,
+    discoverMcpTools,
+    resolveExposedMcpTools,
+} from "@barocss/office-sdk";
 import type {
     DiscoverToolsQuery,
     OfficeWorktree,
@@ -18,7 +26,8 @@ import type {
     WorktreeDiffReport,
 } from "@barocss/office-sdk";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
-import type {OfficeUnitKind} from "@barocss/office-schemas";
+import {WORKSPACE_META_SCHEMA} from "@barocss/office-schemas";
+import type {OfficeUnitKind, ProjectRecord, ProjectStatus} from "@barocss/office-schemas";
 import {DurableCollabStore} from "./collab-store.ts";
 import type {DurableHubStore} from "./store.ts";
 import type {DurableSheetStore} from "./sheet-store.ts";
@@ -627,6 +636,46 @@ const SEMANTIC_MCP_TOOLS = [
         },
     },
     {
+        name: "project_list",
+        description: "List workspace Projects (with status, owner, targetRelease, constitution, nonGoals, primarySpecId, and linked units).",
+        inputSchema: {
+            type: "object",
+            properties: {
+                status: {type: "string", enum: ["discovery", "planning", "in_progress", "launched", "archived"]},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "project_create",
+        description: "Create a new workspace Project to group Specs, Sheets, Databases, Notebooks, Boards, Forms, and Slides, with optional Constitution guardrails and Non-Goals.",
+        inputSchema: {
+            type: "object",
+            required: ["name"],
+            properties: {
+                id: {type: "string"},
+                name: {type: "string"},
+                key: {type: "string"},
+                description: {type: "string"},
+                owner: {type: "string"},
+                targetRelease: {type: "string"},
+                status: {type: "string", enum: ["discovery", "planning", "in_progress", "launched", "archived"]},
+                color: {type: "string"},
+                constitution: {
+                    type: "array",
+                    items: {type: "string"},
+                    description: "Non-negotiable project guardrails/rules (Constitution).",
+                },
+                nonGoals: {
+                    type: "array",
+                    items: {type: "string"},
+                    description: "Explicitly out-of-scope Non-Goals for this project.",
+                },
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
         name: "spec_get",
         description: "Read a Spec Studio unit (header, sections, requirements, embeds, decisions, signoffs) along with readiness lint report and traceability graph.",
         inputSchema: {
@@ -640,14 +689,14 @@ const SEMANTIC_MCP_TOOLS = [
     },
     {
         name: "spec_create_from_template",
-        description: "Create or initialize a Spec Studio document from a standardized template (prd, rfc, proposal, gtm, brief, postmortem, custom).",
+        description: "Create or initialize a Spec Studio document from a standardized template (prd, ux_spec, rfc, proposal, gtm, brief, postmortem, custom).",
         inputSchema: {
             type: "object",
             required: ["templateKind", "title"],
             properties: {
                 unitId: {type: "string"},
                 projectId: {type: "string"},
-                templateKind: {type: "string", enum: ["prd", "rfc", "proposal", "gtm", "brief", "postmortem", "custom"]},
+                templateKind: {type: "string", enum: ["prd", "ux_spec", "rfc", "proposal", "gtm", "brief", "postmortem", "custom"]},
                 title: {type: "string"},
                 owner: {type: "string"},
                 targetRelease: {type: "string"},
@@ -758,6 +807,50 @@ const SEMANTIC_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "spec_clarify",
+        description: "List prioritized Spec Studio clarification questions (ambiguity, missing sections/AC/KPI/sign-offs) or submit an answer to resolve a question and improve Readiness Score.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                questionId: {type: "string"},
+                answer: {type: "string"},
+                targetId: {type: "string"},
+                term: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_generate_flow_board",
+        description: "Generate a left-to-right CRDT Whiteboard Flow Diagram from a Spec's user flows/scenarios/requirements, auto-layout nodes/edges, and embed its SVG snapshot back into the Spec.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                boardUnitId: {type: "string"},
+                title: {type: "string"},
+                embedInSectionId: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_agent_bundle",
+        description: "Build a structured SDD AI Agent Implementation Bundle (Markdown + JSON) for a single Spec (unitId) or an aggregated Project Context Bundle across all Specs and linked 6-App assets (projectId).",
+        inputSchema: {
+            type: "object",
+            properties: {
+                unitId: {type: "string"},
+                projectId: {type: "string"},
+                includeMcpInstructions: {type: "boolean"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
 ];
 
 /**
@@ -793,7 +886,100 @@ export class OfficeMcpBridge {
         return "doc";
     }
 
-    /** Materializes a temporary shadow Workspace from all live server DocHubs & Sheets. */
+    private withMetaClient<T>(
+        fn: (client: Client) => T,
+        options: {createIfMissing?: boolean} = {},
+    ): T | null {
+        if (!options.createIfMissing && !this.docs.listDocIds().includes("__workspace_meta__")) {
+            return null;
+        }
+        const metaHub = this.docs.getOrCreate("__workspace_meta__");
+        const deliverRef: {current: ((event: ServerEvent) => void) | null} = {current: null};
+        const transport: Transport = {
+            subscribe(_since, onEvent) {
+                deliverRef.current = onEvent;
+                onEvent(structuredClone(metaHub.hello(0)));
+                return () => {
+                    deliverRef.current = null;
+                };
+            },
+            send() {
+                return new Promise<void>(() => {});
+            },
+            sendPresence() {},
+        };
+        const client = new Client({
+            schema: WORKSPACE_META_SCHEMA,
+            actor: "antigravity-mcp-meta",
+            transport,
+        });
+        client.connect();
+        try {
+            const result = fn(client);
+            const pending = [...(client.sync?.pending ?? [])];
+            for (const change of pending) {
+                const env = metaHub.submit(structuredClone(change));
+                if (env && deliverRef.current) {
+                    deliverRef.current({type: "change", envelope: structuredClone(env)});
+                }
+            }
+            return result;
+        } finally {
+            client.clearHistory();
+            client.disconnect();
+            client.dispose();
+        }
+    }
+
+    private readServerProjects(status?: ProjectStatus): ProjectRecord[] {
+        const result = this.withMetaClient(
+            client => {
+                const rawProjects = client.data.root.get("projects");
+                if (!rawProjects || typeof rawProjects !== "object" || !("entries" in rawProjects)) {
+                    return [] as ProjectRecord[];
+                }
+                const map = rawProjects as SharedMap;
+                const out: ProjectRecord[] = [];
+                for (const [, raw] of map.entries()) {
+                    if (typeof raw !== "string") continue;
+                    try {
+                        const rec = JSON.parse(raw) as ProjectRecord;
+                        if (!status || rec.status === status) out.push(rec);
+                    } catch {
+                        // Ignore malformed project record
+                    }
+                }
+                return out.sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+            },
+            {createIfMissing: false},
+        );
+        return result ?? [];
+    }
+
+    private upsertServerProject(record: ProjectRecord): void {
+        this.withMetaClient(
+            client => {
+                let projects = client.data.root.get("projects");
+                if (!projects || typeof projects !== "object" || !("set" in projects)) {
+                    projects = client.data.createMap();
+                    client.data.root.set("projects", projects);
+                }
+                (projects as SharedMap).set(record.id, JSON.stringify(record));
+            },
+            {createIfMissing: true},
+        );
+    }
+
+    private syncWorkspaceProjectToMeta(ws: Workspace, projectId?: string): void {
+        const pid = projectId?.trim();
+        if (!pid) return;
+        const proj = ws.getProject(pid);
+        if (proj) {
+            this.upsertServerProject(proj);
+        }
+    }
+
+    /** Materializes a temporary shadow Workspace from all live server DocHubs, Sheets, and Workspace Meta Projects. */
     private snapshotServerWorkspace(actor = "mcp-snapshot"): Workspace {
         const ws = new Workspace({actor});
         for (const docId of this.docs.listDocIds()) {
@@ -816,6 +1002,9 @@ export class OfficeMcpBridge {
             const u = ws.createUnit({id: sheetId, kind: "sheet", title: sheetId}) as SheetUnit;
             const entries = room.sheet.getRange({row: 0, column: 0, rowCount: 200, columnCount: 52, limit: 10_000});
             for (const e of entries) u.setCell(e.row, e.column, {...e.cell});
+        }
+        for (const proj of this.readServerProjects()) {
+            ws.createProject(proj);
         }
         return ws;
     }
@@ -989,14 +1178,258 @@ export class OfficeMcpBridge {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "doc-office-mcp", version: "1.7.0"},
-                    capabilities: {tools: {}},
+                    serverInfo: {name: "doc-office-mcp", version: "1.8.0"},
+                    capabilities: {tools: {}, resources: {}},
                 },
             };
         }
 
         if (req.method === "notifications/initialized") {
             return {jsonrpc: "2.0", id, result: {ok: true}};
+        }
+
+        if (req.method === "resources/list") {
+            const snapWs = this.snapshotServerWorkspace("mcp-res-list");
+            try {
+                const sdk = createOffice(snapWs);
+                const resources: Array<{uri: string; name: string; description: string; mimeType: string}> = [
+                    {
+                        uri: "office://workspace/context",
+                        name: "Workspace Context Pack",
+                        description: "All Docs, Sheets, Slides, Boards and cross-unit live bindings in one compact summary",
+                        mimeType: "application/json",
+                    },
+                    {
+                        uri: "office://wiki/graph",
+                        name: "Office Wiki Knowledge Graph",
+                        description: "Page hierarchy, [[wikilinks]], bidirectional backlinks, and broken links",
+                        mimeType: "application/json",
+                    },
+                ];
+                for (const u of sdk.listUnits()) {
+                    resources.push({
+                        uri: `office://unit/${u.id}`,
+                        name: `${u.title || u.id} (.${u.kind})`,
+                        description: `Live CRDT ${u.kind} unit (${u.id})`,
+                        mimeType: u.kind === "doc" ? "text/markdown" : "application/json",
+                    });
+                    if (u.kind === "sheet") {
+                        resources.push({
+                            uri: `office://bases/${u.id}`,
+                            name: `${u.title || u.id} (Bases Kanban & Timeline)`,
+                            description: `Structured Bases tracker records for sheet ${u.id}`,
+                            mimeType: "application/json",
+                        });
+                    }
+                    if (u.kind === "spec") {
+                        resources.push({
+                            uri: `office://spec/${u.id}`,
+                            name: `${u.title || u.id} (Spec JSON + Readiness Lint)`,
+                            description: `Normalized Spec document and readiness lint report for ${u.id}`,
+                            mimeType: "application/json",
+                        });
+                        resources.push({
+                            uri: `office://spec/${u.id}/markdown`,
+                            name: `${u.title || u.id} (Spec Markdown)`,
+                            description: `Rendered Markdown export for Spec unit ${u.id}`,
+                            mimeType: "text/markdown",
+                        });
+                    }
+                }
+                for (const proj of snapWs.listProjects()) {
+                    resources.push({
+                        uri: `office://project/${proj.id}/bundle`,
+                        name: `Project Bundle: ${proj.key} · ${proj.name}`,
+                        description: `Aggregated Project Context Bundle (Constitution, Non-Goals, Specs, Readiness, linked 6-App assets) for project ${proj.id}`,
+                        mimeType: "text/markdown",
+                    });
+                }
+                return {jsonrpc: "2.0", id, result: {resources}};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (req.method === "resources/read") {
+            const uri = String(req.params?.uri ?? "");
+            const snapWs = this.snapshotServerWorkspace("mcp-res-read");
+            try {
+                const sdk = createOffice(snapWs);
+                if (uri === "office://workspace/context") {
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.contextPack(), null, 2)}],
+                        },
+                    };
+                }
+                if (uri === "office://wiki/graph") {
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.wikiGraph(), null, 2)}],
+                        },
+                    };
+                }
+                if (uri.startsWith("office://bases/")) {
+                    const unitId = decodeURIComponent(uri.slice("office://bases/".length));
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.bases(unitId), null, 2)}],
+                        },
+                    };
+                }
+                if (uri.startsWith("office://project/") && uri.endsWith("/bundle")) {
+                    const projectId = decodeURIComponent(uri.slice("office://project/".length, -"/bundle".length));
+                    if (!snapWs.getProject(projectId)) {
+                        return {jsonrpc: "2.0", id, error: {code: -32602, message: `Project not found: ${projectId}`}};
+                    }
+                    const bundle = buildProjectContextBundle(snapWs, projectId);
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "text/markdown", text: bundle.markdown}],
+                        },
+                    };
+                }
+                if (uri.startsWith("office://spec/")) {
+                    const rawTail = uri.slice("office://spec/".length);
+                    if (rawTail.endsWith("/markdown")) {
+                        const unitId = decodeURIComponent(rawTail.slice(0, -"/markdown".length));
+                        const meta = snapWs.getUnitMeta(unitId);
+                        if (!meta || meta.kind !== "spec") {
+                            return {jsonrpc: "2.0", id, error: {code: -32602, message: `Spec unit not found: ${unitId}`}};
+                        }
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "text/markdown", text: sdk.spec(unitId).exportMarkdown()}],
+                            },
+                        };
+                    }
+                    const unitId = decodeURIComponent(rawTail);
+                    const meta = snapWs.getUnitMeta(unitId);
+                    if (!meta || meta.kind !== "spec") {
+                        return {jsonrpc: "2.0", id, error: {code: -32602, message: `Spec unit not found: ${unitId}`}};
+                    }
+                    const specFacade = sdk.spec(unitId);
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [
+                                {
+                                    uri,
+                                    mimeType: "application/json",
+                                    text: JSON.stringify(
+                                        {
+                                            unitId,
+                                            spec: specFacade.getSpec(),
+                                            lint: specFacade.lint(),
+                                        },
+                                        null,
+                                        2,
+                                    ),
+                                },
+                            ],
+                        },
+                    };
+                }
+                if (uri.startsWith("office://unit/")) {
+                    const unitId = decodeURIComponent(uri.slice("office://unit/".length));
+                    const meta = snapWs.getUnitMeta(unitId);
+                    if (!meta) return {jsonrpc: "2.0", id, error: {code: -32602, message: `Unit not found: ${unitId}`}};
+                    if (meta.kind === "doc") {
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {contents: [{uri, mimeType: "text/markdown", text: sdk.doc(unitId).exportMarkdown()}]},
+                        };
+                    }
+                    if (meta.kind === "sheet") {
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [
+                                    {
+                                        uri,
+                                        mimeType: "application/json",
+                                        text: JSON.stringify(sdk.sheet(unitId).readRangeEvaluated("A1:H25"), null, 2),
+                                    },
+                                ],
+                            },
+                        };
+                    }
+                    if (meta.kind === "database") {
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.db(unitId).getSpec(), null, 2)}],
+                            },
+                        };
+                    }
+                    if (meta.kind === "notebook") {
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.notebook(unitId).getSpec(), null, 2)}],
+                            },
+                        };
+                    }
+                    if (meta.kind === "form") {
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.form(unitId).getSpec(), null, 2)}],
+                            },
+                        };
+                    }
+                    if (meta.kind === "spec") {
+                        const specFacade = sdk.spec(unitId);
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [
+                                    {
+                                        uri,
+                                        mimeType: "application/json",
+                                        text: JSON.stringify(
+                                            {
+                                                unitId,
+                                                spec: specFacade.getSpec(),
+                                                lint: specFacade.lint(),
+                                            },
+                                            null,
+                                            2,
+                                        ),
+                                    },
+                                ],
+                            },
+                        };
+                    }
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.slide(unitId).listSlides(), null, 2)}],
+                        },
+                    };
+                }
+                return {jsonrpc: "2.0", id, error: {code: -32602, message: `Unknown resource URI: ${uri}`}};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
         }
 
         if (req.method === "tools/list") {
@@ -1404,6 +1837,63 @@ export class OfficeMcpBridge {
             }
         }
 
+        if (name === "project_list") {
+            const validStatuses = new Set<ProjectStatus>(["discovery", "planning", "in_progress", "launched", "archived"]);
+            const status =
+                typeof args.status === "string" && validStatuses.has(args.status as ProjectStatus)
+                    ? (args.status as ProjectStatus)
+                    : undefined;
+            const wtIdOpt = typeof args.worktreeId === "string" && args.worktreeId ? args.worktreeId : "";
+            if (wtIdOpt) {
+                const wt = this.worktrees.get(wtIdOpt);
+                if (!wt) throw new Error(`Worktree not found: ${wtIdOpt}`);
+                const projects = wt.sdk.listProjects(status);
+                return {worktreeId: wtIdOpt, count: projects.length, projects};
+            }
+            const projects = this.readServerProjects(status);
+            return {count: projects.length, projects};
+        }
+
+        if (name === "project_create") {
+            const projName = String(args.name ?? "").trim();
+            if (!projName) throw new Error("name is required");
+            const validStatuses = new Set<ProjectStatus>(["discovery", "planning", "in_progress", "launched", "archived"]);
+            const projectInput = {
+                id: typeof args.id === "string" && args.id.trim() ? args.id.trim() : undefined,
+                name: projName,
+                key: typeof args.key === "string" && args.key.trim() ? args.key.trim() : undefined,
+                description: typeof args.description === "string" ? args.description : undefined,
+                owner: typeof args.owner === "string" ? args.owner : undefined,
+                targetRelease: typeof args.targetRelease === "string" ? args.targetRelease : undefined,
+                status:
+                    typeof args.status === "string" && validStatuses.has(args.status as ProjectStatus)
+                        ? (args.status as ProjectStatus)
+                        : undefined,
+                color: typeof args.color === "string" ? args.color : undefined,
+                constitution: Array.isArray(args.constitution)
+                    ? args.constitution.map(String).filter(s => s.trim().length > 0)
+                    : undefined,
+                nonGoals: Array.isArray(args.nonGoals)
+                    ? args.nonGoals.map(String).filter(s => s.trim().length > 0)
+                    : undefined,
+            };
+            const wtIdOpt = typeof args.worktreeId === "string" && args.worktreeId ? args.worktreeId : "";
+            if (wtIdOpt) {
+                const wt = this.worktrees.get(wtIdOpt);
+                if (!wt) throw new Error(`Worktree not found: ${wtIdOpt}`);
+                const project = wt.sdk.createProject(projectInput);
+                return {worktreeId: wtIdOpt, project};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-project-create");
+            try {
+                const project = snapWs.createProject(projectInput);
+                this.upsertServerProject(project);
+                return {applied: true, project};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
         if (name === "spec_create_from_template") {
             const title = String(args.title ?? "").trim();
             if (!title) throw new Error("title is required");
@@ -1441,7 +1931,51 @@ export class OfficeMcpBridge {
                     "antigravity-mcp",
                     specFacade.unit.schemaVersion,
                 );
+                this.syncWorkspaceProjectToMeta(snapWs, spec.header.projectId);
                 return {unitId: targetUnitId, applied: true, seq, spec, lint: specFacade.lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "spec_agent_bundle") {
+            const targetUnitId = typeof args.unitId === "string" ? args.unitId.trim() : "";
+            const targetProjectId = typeof args.projectId === "string" ? args.projectId.trim() : "";
+            if (!targetUnitId && !targetProjectId) {
+                throw new Error("Either unitId or projectId is required");
+            }
+            const includeMcpInstructions =
+                typeof args.includeMcpInstructions === "boolean" ? args.includeMcpInstructions : undefined;
+            const wtIdOpt = typeof args.worktreeId === "string" && args.worktreeId ? args.worktreeId : "";
+            if (wtIdOpt) {
+                const wt = this.worktrees.get(wtIdOpt);
+                if (!wt) throw new Error(`Worktree not found: ${wtIdOpt}`);
+                if (targetUnitId) {
+                    const bundle = wt.sdk.spec(targetUnitId).buildAgentPromptBundle({includeMcpInstructions});
+                    return {
+                        kind: "spec",
+                        worktreeId: wtIdOpt,
+                        unitId: targetUnitId,
+                        markdown: bundle.markdown,
+                        json: bundle.json,
+                    };
+                }
+                const bundle = buildProjectContextBundle(wt.shadowWorkspace, targetProjectId);
+                return {kind: "project", worktreeId: wtIdOpt, ...bundle};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-bundle");
+            try {
+                if (targetUnitId) {
+                    const bundle = createOffice(snapWs).spec(targetUnitId).buildAgentPromptBundle({includeMcpInstructions});
+                    return {
+                        kind: "spec",
+                        unitId: targetUnitId,
+                        markdown: bundle.markdown,
+                        json: bundle.json,
+                    };
+                }
+                const bundle = buildProjectContextBundle(snapWs, targetProjectId);
+                return {kind: "project", ...bundle};
             } finally {
                 snapWs.dispose({discardHistory: true});
             }
@@ -2117,7 +2651,114 @@ export class OfficeMcpBridge {
                     "antigravity-mcp",
                     specFacade.unit.schemaVersion,
                 );
+                this.syncWorkspaceProjectToMeta(snapWs, specFacade.getSpec().header.projectId);
                 return {unitId, applied: true, seq, slideSeq, ...result};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "spec_clarify") {
+            const answer = typeof args.answer === "string" ? args.answer.trim() : "";
+            const questionId = typeof args.questionId === "string" ? args.questionId : "";
+            const targetId = typeof args.targetId === "string" ? args.targetId : undefined;
+            const term = typeof args.term === "string" ? args.term : undefined;
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const specFacade = wt.sdk.spec(unitId);
+                if (!answer) {
+                    return {
+                        worktreeId: wtId,
+                        unitId,
+                        readinessScore: specFacade.lint().readinessScore,
+                        questions: specFacade.getClarificationQuestions(),
+                    };
+                }
+                const result = specFacade.answerClarification({questionId, answer, targetId, term});
+                return {worktreeId: wtId, unitId, ...result, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-clarify");
+            try {
+                const specFacade = createOffice(snapWs).spec(unitId);
+                if (!answer) {
+                    return {
+                        unitId,
+                        readinessScore: specFacade.lint().readinessScore,
+                        questions: specFacade.getClarificationQuestions(),
+                    };
+                }
+                const result = specFacade.answerClarification({questionId, answer, targetId, term});
+                const seq = this.commitDocChildrenToHub(
+                    unitId,
+                    specFacade.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    specFacade.unit.schemaVersion,
+                );
+                return {unitId, applied: true, seq, ...result};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "spec_generate_flow_board") {
+            const flowOpts = {
+                boardUnitId:
+                    typeof args.boardUnitId === "string" && args.boardUnitId.trim() ? args.boardUnitId.trim() : undefined,
+                title: typeof args.title === "string" && args.title.trim() ? args.title.trim() : undefined,
+                embedInSectionId:
+                    typeof args.embedInSectionId === "string" && args.embedInSectionId.trim()
+                        ? args.embedInSectionId.trim()
+                        : undefined,
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const specFacade = wt.sdk.spec(unitId);
+                const result = specFacade.generateFlowBoard(flowOpts);
+                return {
+                    worktreeId: wtId,
+                    unitId,
+                    boardUnitId: result.boardUnitId,
+                    nodeCount: result.nodeCount,
+                    edgeCount: result.edgeCount,
+                    embedId: result.embedId,
+                    svgLength: result.svg.length,
+                    diff: wt.diff(),
+                };
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-flow-board");
+            try {
+                const specFacade = createOffice(snapWs).spec(unitId);
+                const result = specFacade.generateFlowBoard(flowOpts);
+                const boardUnit = snapWs.openUnit(result.boardUnitId);
+                const boardSeq =
+                    boardUnit instanceof DocUnit
+                        ? this.commitDocChildrenToHub(
+                              result.boardUnitId,
+                              boardUnit.readModel().children ?? [],
+                              "antigravity-mcp",
+                              boardUnit.schemaVersion,
+                          )
+                        : undefined;
+                const seq = this.commitDocChildrenToHub(
+                    unitId,
+                    specFacade.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    specFacade.unit.schemaVersion,
+                );
+                this.syncWorkspaceProjectToMeta(snapWs, specFacade.getSpec().header.projectId);
+                return {
+                    unitId,
+                    applied: true,
+                    seq,
+                    boardSeq,
+                    boardUnitId: result.boardUnitId,
+                    nodeCount: result.nodeCount,
+                    edgeCount: result.edgeCount,
+                    embedId: result.embedId,
+                    svgLength: result.svg.length,
+                };
             } finally {
                 snapWs.dispose({discardHistory: true});
             }

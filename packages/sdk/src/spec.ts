@@ -1,13 +1,15 @@
 import type {EditOp, NodeJSON} from "@barocss/doc-sync";
-import {DocUnit, Workspace} from "@barocss/office-core";
-import type {OfficeUnitKind} from "@barocss/office-schemas";
+import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
+import type {OfficeUnitKind, ProjectRecord} from "@barocss/office-schemas";
+import {SafeFormulaEvaluator, colIndexToLabel, formatCellValue, parseCellRef} from "@barocss/office-sheet";
 import {appendSlide, createShapeNode, createTextBoxNode, extractSlideDeck} from "@barocss/office-slide";
 import {BINDING_TOKEN_RE, formatBindingDisplay, listCrossUnitBindings, syncCrossUnitBindings} from "./binding.js";
 import {DatabaseFacade} from "./database.js";
 import type {DatabaseColumn} from "./database.js";
+import {BoardFacade} from "./facade.js";
 
-export type SpecTemplateKind = "prd" | "rfc" | "proposal" | "gtm" | "brief" | "postmortem" | "custom";
-export type SpecStandardTemplateKind = "prd" | "rfc" | "proposal" | "gtm";
+export type SpecTemplateKind = "prd" | "ux_spec" | "rfc" | "proposal" | "gtm" | "brief" | "postmortem" | "custom";
+export type SpecStandardTemplateKind = "prd" | "ux_spec" | "rfc" | "proposal" | "gtm";
 export type SpecStatus = "draft" | "in_review" | "approved" | "in_progress" | "shipped" | "archived";
 export type SpecPriority = "P0" | "P1" | "P2" | "P3";
 export type SpecReqPriority = "P0" | "P1" | "P2";
@@ -139,7 +141,8 @@ export type SpecLintCode =
     | "SPEC_BROKEN_EMBED"
     | "SPEC_UNRESOLVED_DECISION"
     | "SPEC_PENDING_SIGNOFF"
-    | "SPEC_STALE_SIGNOFF";
+    | "SPEC_STALE_SIGNOFF"
+    | "SPEC_AMBIGUOUS_LANGUAGE";
 
 export type SpecLintDomain = "structure" | "metrics" | "requirements" | "traceability" | "governance";
 
@@ -150,6 +153,9 @@ export interface SpecLintIssue {
     message: string;
     location: string;
     autoFixable?: boolean;
+    targetId?: string;
+    suggestion?: string;
+    term?: string;
 }
 
 export interface SpecReadinessBreakdown {
@@ -169,6 +175,77 @@ export interface SpecLintReport {
     staleSignoffIds: string[];
     errorCount: number;
     warningCount: number;
+    constitutionCount?: number;
+}
+
+export type SpecClarificationCategory =
+    | "ambiguity"
+    | "missing_section"
+    | "missing_ac"
+    | "missing_kpi"
+    | "missing_signoff";
+
+export interface SpecClarificationQuestion {
+    id: string;
+    category: SpecClarificationCategory;
+    severity: "error" | "warning" | "info";
+    targetId?: string;
+    targetTitle?: string;
+    term?: string;
+    question: string;
+    suggestedFormat: string;
+    impactPoints: number;
+}
+
+export interface SpecClarificationAnswerResult {
+    ok: boolean;
+    updatedTarget: string;
+    readinessBefore: number;
+    readinessAfter: number;
+    lint: SpecLintReport;
+}
+
+export interface SpecFlowBoardResult {
+    boardUnitId: string;
+    nodeCount: number;
+    edgeCount: number;
+    embedId: string;
+    svg: string;
+}
+
+export interface SpecEmbedRefreshResult {
+    refreshedCount: number;
+    embeds: SpecEmbed[];
+}
+
+export interface SpecAgentPromptBundle {
+    markdown: string;
+    json: Record<string, unknown>;
+}
+
+export interface ProjectContextSpecSummary {
+    unitId: string;
+    specKey: string;
+    title: string;
+    templateKind: string;
+    status: string;
+    readinessScore: number;
+    reqTotal: number;
+    reqVerified: number;
+}
+
+export interface ProjectContextLinkedAsset {
+    unitId: string;
+    kind: string;
+    title: string;
+}
+
+export interface ProjectContextBundle {
+    project: ProjectRecord | null;
+    specs: ProjectContextSpecSummary[];
+    linkedAssets: ProjectContextLinkedAsset[];
+    aggregateReqCompletion: number;
+    markdown: string;
 }
 
 export type TraceabilityRelation =
@@ -406,9 +483,99 @@ export const SPEC_TEMPLATES: Record<SpecStandardTemplateKind, SpecTemplateBluepr
             {role: "Exec", required: false},
         ],
     },
+    ux_spec: {
+        kind: "ux_spec",
+        nameKo: "UX Spec · 화면·플로우 설계서",
+        nameEn: "UX Specification (Flows & Screen States)",
+        description:
+            "정보 구조(IA), 단계별 유저 플로우, 4대 화면 상태(Default/Empty/Loading/Error), 인터랙션 규칙 및 접근성 기준을 명세합니다.",
+        defaultSpecKeyPrefix: "UX",
+        sections: [
+            {
+                sectionKey: "ia",
+                title: "1. 정보 구조 (IA) 및 내비게이션",
+                guidance: "화면 계층 구조, 메뉴·탭 내비게이션, 진입 경로(Entry Points)와 권한별 노출 규칙을 정리하세요.",
+                required: true,
+            },
+            {
+                sectionKey: "user_flows",
+                title: "2. 핵심 유저 플로우 (Step-by-Step)",
+                guidance: "단계별 사용자 행동(1. ... 2. ...), 분기 조건 및 예외 흐름을 작성하고 Flow → Board로 시각화하세요.",
+                required: true,
+            },
+            {
+                sectionKey: "screen_states",
+                title: "3. 화면별 상태 명세 (Default / Empty / Loading / Error)",
+                guidance: "각 화면의 Default, Empty(빈 상태 CTA), Loading(스켈레톤/스피너), Error(복구 액션) UI와 카피를 정의하세요.",
+                required: true,
+            },
+            {
+                sectionKey: "interactions",
+                title: "4. 인터랙션 및 피드백 규칙",
+                guidance: "버튼/폼 유효성 검사, 토스트·모달 피드백, 단축키 및 마이크로 인터랙션 전환 조건(ms)을 명시하세요.",
+                required: true,
+            },
+            {
+                sectionKey: "accessibility",
+                title: "5. 접근성(WCAG) 및 반응형 브레이크포인트",
+                guidance: "WCAG AA 명도 대비(4.5:1), 키보드 포커스 순서, ARIA 라벨 및 Mobile/Tablet/Desktop 브레이크포인트(px)를 정리하세요.",
+                required: false,
+            },
+            {
+                sectionKey: "signoff",
+                title: "6. 디자인·개발 승인",
+                guidance: "디자인 토큰·컴포넌트 핸드오프 체크리스트 및 구현 착수 전 합의 사항을 기록하세요.",
+                required: false,
+            },
+        ],
+        defaultSignoffRoles: [
+            {role: "PM", required: true},
+            {role: "Design", required: true},
+            {role: "Eng", required: true},
+            {role: "QA", required: true},
+        ],
+    },
 };
 
-const VALID_TEMPLATE_KINDS = new Set<SpecTemplateKind>(["prd", "rfc", "proposal", "gtm", "brief", "postmortem", "custom"]);
+export const AMBIGUOUS_TERMS_KO = [
+    "빠르게",
+    "적절히",
+    "적당히",
+    "추후",
+    "미정",
+    "가능하면",
+    "충분히",
+    "깔끔하게",
+    "예쁘게",
+    "등등",
+    "알아서",
+] as const;
+
+export const AMBIGUOUS_TERMS_EN = [
+    "TBD",
+    "TBA",
+    "TODO",
+    "FIXME",
+    "fast",
+    "soon",
+    "maybe",
+    "appropriate",
+    "properly",
+    "adequately",
+    "cleanly",
+    "[NEEDS CLARIFICATION]",
+] as const;
+
+const VALID_TEMPLATE_KINDS = new Set<SpecTemplateKind>([
+    "prd",
+    "ux_spec",
+    "rfc",
+    "proposal",
+    "gtm",
+    "brief",
+    "postmortem",
+    "custom",
+]);
 const VALID_SPEC_STATUSES = new Set<SpecStatus>(["draft", "in_review", "approved", "in_progress", "shipped", "archived"]);
 const VALID_SPEC_PRIORITIES = new Set<SpecPriority>(["P0", "P1", "P2", "P3"]);
 const VALID_REQ_PRIORITIES = new Set<SpecReqPriority>(["P0", "P1", "P2"]);
@@ -532,11 +699,185 @@ function extractRunsText(node: NodeJSON | undefined): string {
     return parts.join("");
 }
 
+function isStandardTemplateKind(kind: SpecTemplateKind): kind is SpecStandardTemplateKind {
+    return kind === "prd" || kind === "ux_spec" || kind === "rfc" || kind === "proposal" || kind === "gtm";
+}
+
 function getBlueprintFor(kind: SpecTemplateKind): SpecTemplateBlueprint {
-    if (kind === "prd" || kind === "rfc" || kind === "proposal" || kind === "gtm") {
+    if (isStandardTemplateKind(kind)) {
         return SPEC_TEMPLATES[kind];
     }
     return SPEC_TEMPLATES.prd;
+}
+
+interface SpecAmbiguityFinding {
+    targetKind: "header" | "section" | "req";
+    targetId: string;
+    targetTitle: string;
+    location: string;
+    term: string;
+    canonicalTerm: string;
+}
+
+function escapeRegExp(str: string): string {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildAmbiguousTermRegex(term: string, global = true): RegExp {
+    const flags = global ? "gi" : "i";
+    if (term === "[NEEDS CLARIFICATION]") {
+        return new RegExp(escapeRegExp(term), flags);
+    }
+    if (/^[A-Za-z0-9_]+$/.test(term)) {
+        return new RegExp(`\\b${escapeRegExp(term)}\\b`, flags);
+    }
+    return new RegExp(escapeRegExp(term), global ? "g" : "");
+}
+
+function findAmbiguousTermsInText(text: string): Array<{term: string; canonicalTerm: string}> {
+    if (!text.trim()) return [];
+    const found: Array<{term: string; canonicalTerm: string}> = [];
+    const seen = new Set<string>();
+
+    for (const term of AMBIGUOUS_TERMS_KO) {
+        if (text.includes(term) && !seen.has(term)) {
+            seen.add(term);
+            found.push({term, canonicalTerm: term});
+        }
+    }
+    for (const term of AMBIGUOUS_TERMS_EN) {
+        const re = buildAmbiguousTermRegex(term, false);
+        const match = re.exec(text);
+        const key = term.toLowerCase();
+        if (match && !seen.has(key)) {
+            seen.add(key);
+            found.push({term: match[0], canonicalTerm: term});
+        }
+    }
+    return found;
+}
+
+function collectAmbiguityFindings(spec: SpecDocument): SpecAmbiguityFinding[] {
+    const findings: SpecAmbiguityFinding[] = [];
+    const seen = new Set<string>();
+
+    const pushFindings = (
+        targetKind: "header" | "section" | "req",
+        targetId: string,
+        targetTitle: string,
+        location: string,
+        text: string,
+    ) => {
+        for (const hit of findAmbiguousTermsInText(text)) {
+            const dedupKey = `${targetId}|${hit.canonicalTerm.toLowerCase()}`;
+            if (seen.has(dedupKey)) continue;
+            seen.add(dedupKey);
+            findings.push({
+                targetKind,
+                targetId,
+                targetTitle,
+                location,
+                term: hit.term,
+                canonicalTerm: hit.canonicalTerm,
+            });
+        }
+    };
+
+    if (spec.header.summary.trim()) {
+        pushFindings("header", "spec-header", "기획서 요약 (Summary)", "spec-header", spec.header.summary);
+    }
+
+    for (const sec of spec.sections) {
+        if (sec.body.trim()) {
+            pushFindings("section", sec.sectionId, sec.title, `section:${sec.sectionId}`, sec.body);
+        }
+    }
+
+    for (const req of spec.requirements) {
+        if (req.status === "cut") continue;
+        const combined = [req.title, req.userStory, ...req.acceptanceCriteria.map(ac => ac.text)].join("\n");
+        if (combined.trim()) {
+            pushFindings("req", req.reqId, `${req.reqId} · ${req.title}`, `req:${req.reqId}`, combined);
+        }
+    }
+
+    return findings;
+}
+
+function replaceAmbiguousTermInText(text: string, term: string, replacement: string): {text: string; replaced: boolean} {
+    if (!text || !term) return {text, replaced: false};
+    const re = buildAmbiguousTermRegex(term, true);
+    if (!re.test(text)) {
+        return {text, replaced: false};
+    }
+    const next = text.replace(buildAmbiguousTermRegex(term, true), replacement);
+    return {text: next, replaced: next !== text};
+}
+
+function slugifyClarificationToken(raw: string): string {
+    const cleaned = raw
+        .toLowerCase()
+        .replace(/[^a-z0-9가-힣]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+    return cleaned || "term";
+}
+
+function extractFlowStepsFromSpec(spec: SpecDocument): {steps: string[]; sourceSectionId: string} {
+    const flowKeys = new Set(["user_flows", "flows", "flow", "architecture", "design"]);
+    const flowSection = spec.sections.find(s => flowKeys.has(s.sectionKey) && s.body.trim().length > 0);
+
+    if (flowSection) {
+        const rawLines = flowSection.body
+            .split(/\r?\n/)
+            .map(line => line.trim())
+            .filter(Boolean);
+        const bulletOrNumbered = rawLines.filter(line =>
+            /^(?:[-*•▪▸]|\d+[.)]|step\s*\d+[:.)\-]?|\[\d+\])/i.test(line),
+        );
+        const candidates = bulletOrNumbered.length > 0 ? bulletOrNumbered : rawLines;
+        const cleaned = candidates
+            .map(line =>
+                line
+                    .replace(/^(?:[-*•▪▸]\s*|\d+[.)]\s*|step\s*\d+[:.)\-]?\s*|\[\d+\]\s*)/i, "")
+                    .trim(),
+            )
+            .filter(Boolean)
+            .map(line => (line.length > 64 ? `${line.slice(0, 61)}...` : line))
+            .slice(0, 8);
+        if (cleaned.length > 0) {
+            return {steps: cleaned, sourceSectionId: flowSection.sectionId};
+        }
+    }
+
+    const activeReqs = spec.requirements.filter(r => r.status !== "cut");
+    if (activeReqs.length > 0) {
+        const reqSec = spec.sections.find(s => s.sectionKey === "requirements" || s.sectionKey === "user_flows");
+        return {
+            steps: activeReqs
+                .slice(0, 8)
+                .map(r => {
+                    const label = `${r.reqId} · ${r.title}`;
+                    return label.length > 64 ? `${label.slice(0, 61)}...` : label;
+                }),
+            sourceSectionId: reqSec?.sectionId ?? spec.sections[0]?.sectionId ?? "",
+        };
+    }
+
+    const nonEmptySections = spec.sections.filter(s => s.body.trim().length > 0);
+    const fallbackSections = nonEmptySections.length > 0 ? nonEmptySections : spec.sections;
+    if (fallbackSections.length > 0) {
+        return {
+            steps: fallbackSections
+                .slice(0, 8)
+                .map(s => (s.title.length > 64 ? `${s.title.slice(0, 61)}...` : s.title)),
+            sourceSectionId: fallbackSections[0].sectionId,
+        };
+    }
+
+    return {
+        steps: [spec.header.title || "Flow Step 1"],
+        sourceSectionId: "",
+    };
 }
 
 function headerToNode(header: SpecHeader): NodeJSON {
@@ -1438,13 +1779,9 @@ export class SpecFacade {
             });
         }
 
-        const blueprint =
-            spec.header.templateKind === "prd" ||
-            spec.header.templateKind === "rfc" ||
-            spec.header.templateKind === "proposal" ||
-            spec.header.templateKind === "gtm"
-                ? SPEC_TEMPLATES[spec.header.templateKind]
-                : null;
+        const blueprint = isStandardTemplateKind(spec.header.templateKind)
+            ? SPEC_TEMPLATES[spec.header.templateKind]
+            : null;
         const requiredKeys = blueprint ? blueprint.sections.filter(s => s.required) : [];
         const presentKeys = new Set(spec.sections.map(s => s.sectionKey));
         let presentRequiredCount = 0;
@@ -1660,7 +1997,29 @@ export class SpecFacade {
         }
         const governance = Math.max(0, Math.min(15, decisionPts + signoffPts));
 
-        const readinessScore = Math.max(0, Math.min(100, structure + metrics + requirements + traceability + governance));
+        // 6. Ambiguity Linter (v1.8.0): detect vague/unmeasurable terms across summary, sections, and active requirements
+        const ambiguityFindings = collectAmbiguityFindings(spec);
+        for (const finding of ambiguityFindings) {
+            issues.push({
+                code: "SPEC_AMBIGUOUS_LANGUAGE",
+                severity: "warning",
+                domain: finding.targetKind === "req" ? "requirements" : "structure",
+                message: `모호한 표현 "${finding.term}" 발견 (${finding.targetTitle}): 구체적인 수치·기준 또는 예외 조건으로 명확화해 주세요.`,
+                location: finding.location,
+                targetId: finding.targetId,
+                term: finding.term,
+                suggestion: "구체적인 수치 목표(예: P95 < 400ms, 최대 3회 재시도) 또는 명시적 동작 규칙으로 치환하세요.",
+            });
+        }
+        const ambiguityPenalty = Math.min(16, ambiguityFindings.length * 4);
+
+        const project = spec.header.projectId ? this.workspace.getProject(spec.header.projectId) : null;
+        const constitutionCount = Array.isArray(project?.constitution) ? project.constitution.length : 0;
+
+        const readinessScore = Math.max(
+            0,
+            Math.min(100, structure + metrics + requirements + traceability + governance - ambiguityPenalty),
+        );
         const errorCount = issues.filter(i => i.severity === "error").length;
         const warningCount = issues.filter(i => i.severity === "warning").length;
 
@@ -1679,6 +2038,776 @@ export class SpecFacade {
             staleSignoffIds,
             errorCount,
             warningCount,
+            constitutionCount,
+        };
+    }
+
+    getClarificationQuestions(): SpecClarificationQuestion[] {
+        const spec = this.getSpec();
+        const questions: SpecClarificationQuestion[] = [];
+
+        // 1. Ambiguous language findings
+        const ambiguityFindings = collectAmbiguityFindings(spec);
+        for (const f of ambiguityFindings) {
+            const prefix =
+                f.targetKind === "req"
+                    ? `clarify-amb-req-${f.targetId}`
+                    : f.targetKind === "section"
+                      ? `clarify-amb-sec-${f.targetId}`
+                      : "clarify-amb-header";
+            questions.push({
+                id: `${prefix}-${slugifyClarificationToken(f.canonicalTerm)}`,
+                category: "ambiguity",
+                severity: "warning",
+                targetId: f.targetId,
+                targetTitle: f.targetTitle,
+                term: f.term,
+                question: `'${f.term}' 표현이 '${f.targetTitle}'에 포함되어 있습니다. 구체적인 수치·기준 또는 예외 조건은 무엇인가요?`,
+                suggestedFormat: "예: P95 < 400ms, 최대 3회 재시도, 실패 시 인라인 오류 배너 노출",
+                impactPoints: 4,
+            });
+        }
+
+        // 2. Missing or empty required sections
+        const blueprint = isStandardTemplateKind(spec.header.templateKind)
+            ? SPEC_TEMPLATES[spec.header.templateKind]
+            : null;
+        const presentKeys = new Set(spec.sections.map(s => s.sectionKey));
+        if (blueprint) {
+            for (const reqSec of blueprint.sections) {
+                if (!reqSec.required || presentKeys.has(reqSec.sectionKey)) continue;
+                questions.push({
+                    id: `clarify-missing-sec-${reqSec.sectionKey}`,
+                    category: "missing_section",
+                    severity: "error",
+                    targetId: `sec-${reqSec.sectionKey}`,
+                    targetTitle: reqSec.title,
+                    question: `필수 섹션 '${reqSec.title}'이 누락되었습니다. 핵심 내용이나 제약 조건을 입력해 주세요.`,
+                    suggestedFormat: reqSec.guidance || "핵심 목표, 제약 조건 및 정량 기준을 2~3문장으로 작성",
+                    impactPoints: 5,
+                });
+            }
+        }
+        for (const sec of spec.sections) {
+            if (!sec.required || sec.body.trim().length > 0) continue;
+            questions.push({
+                id: `clarify-sec-${sec.sectionId}`,
+                category: "missing_section",
+                severity: "error",
+                targetId: sec.sectionId,
+                targetTitle: sec.title,
+                question: `필수 섹션 '${sec.title}'이 비어 있습니다. 핵심 내용이나 제약 조건을 입력해 주세요.`,
+                suggestedFormat: sec.guidance || "핵심 목표, 제약 조건 및 정량 기준을 2~3문장으로 작성",
+                impactPoints: 4,
+            });
+        }
+
+        // 3. Active requirements with 0 Acceptance Criteria
+        for (const req of spec.requirements) {
+            if (req.status === "cut" || req.acceptanceCriteria.length > 0) continue;
+            questions.push({
+                id: `clarify-ac-${req.reqId}`,
+                category: "missing_ac",
+                severity: "error",
+                targetId: req.reqId,
+                targetTitle: `${req.reqId} · ${req.title}`,
+                question: `요구사항 '${req.reqId} · ${req.title}'의 인수 조건(Given/When/Then)이 비어 있습니다.`,
+                suggestedFormat: "Given [전제] / When [행동] / Then [기대 결과]",
+                impactPoints: 6,
+            });
+        }
+
+        // 4. Specs with 0 Sheet KPI / Notebook analysis embeds
+        const hasSheetOrNotebookEmbed = spec.embeds.some(
+            e => (e.targetKind === "sheet" || e.targetKind === "notebook") && Boolean(this.workspace.getUnitMeta(e.targetUnitId)),
+        );
+        if (!hasSheetOrNotebookEmbed) {
+            const allBodies = spec.sections.map(s => s.body).join("\n");
+            const hasQuantKpi =
+                KPI_QUANT_RE.test(allBodies) || spec.requirements.some(r => r.linkedKpiRef.trim().length > 0);
+            const kpiSection =
+                spec.sections.find(s => s.sectionKey === "goals_kpis" || s.sectionKey === "security_perf") ??
+                spec.sections[0];
+            questions.push({
+                id: "clarify-kpi-embed",
+                category: "missing_kpi",
+                severity: hasQuantKpi ? "info" : "warning",
+                targetId: kpiSection?.sectionId ?? "sec-goals_kpis",
+                targetTitle: kpiSection?.title ?? "목표 및 성공 지표 (KPI)",
+                question: "성공 지표를 검증할 Sheet KPI 또는 Notebook 분석 임베드가 없습니다.",
+                suggestedFormat: "예: 전환율 +15%, P95 < 250ms 또는 {{sheet-kpi!B2}} 바인딩 추가",
+                impactPoints: hasQuantKpi ? 5 : 10,
+            });
+        }
+
+        // 5. Pending required signoffs
+        for (const s of spec.signoffs) {
+            if (!s.required) continue;
+            if (s.status === "pending" || s.status === "changes_requested") {
+                questions.push({
+                    id: `clarify-signoff-${s.signoffId}`,
+                    category: "missing_signoff",
+                    severity: "info",
+                    targetId: s.signoffId,
+                    targetTitle: `${s.role} 승인`,
+                    question: `필수 승인자 '${s.role}'의 검토가 아직 완료되지 않았습니다.`,
+                    suggestedFormat: "승인자 이름 및 검토 코멘트 입력",
+                    impactPoints: 3,
+                });
+            }
+        }
+
+        const severityRank: Record<SpecClarificationQuestion["severity"], number> = {
+            error: 0,
+            warning: 1,
+            info: 2,
+        };
+        questions.sort((a, b) => {
+            const sevDiff = severityRank[a.severity] - severityRank[b.severity];
+            if (sevDiff !== 0) return sevDiff;
+            const impactDiff = b.impactPoints - a.impactPoints;
+            if (impactDiff !== 0) return impactDiff;
+            return a.id.localeCompare(b.id);
+        });
+        return questions;
+    }
+
+    answerClarification(input: {
+        questionId: string;
+        answer: string;
+        targetId?: string;
+        term?: string;
+    }): SpecClarificationAnswerResult {
+        const beforeLint = this.lint();
+        const readinessBefore = beforeLint.readinessScore;
+        const answer = input.answer.trim();
+        if (!answer) {
+            return {
+                ok: false,
+                updatedTarget: "",
+                readinessBefore,
+                readinessAfter: readinessBefore,
+                lint: beforeLint,
+            };
+        }
+
+        const spec = this.getSpec();
+        const questions = this.getClarificationQuestions();
+        const matched =
+            questions.find(q => q.id === input.questionId) ??
+            (input.targetId
+                ? questions.find(
+                      q => q.targetId === input.targetId && (!input.term || q.term === input.term),
+                  )
+                : undefined);
+
+        const targetId = input.targetId?.trim() || matched?.targetId || "";
+        const term = input.term?.trim() || matched?.term;
+        const category = matched?.category;
+
+        let updatedTarget = "";
+
+        // Case 1: Header summary ambiguity
+        if (targetId === "spec-header" || input.questionId.startsWith("clarify-amb-header-")) {
+            let nextSummary = spec.header.summary;
+            if (term) {
+                const res = replaceAmbiguousTermInText(nextSummary, term, answer);
+                nextSummary = res.replaced ? res.text : nextSummary ? `${nextSummary} (${answer})` : answer;
+            } else {
+                nextSummary = nextSummary ? `${nextSummary}\n${answer}` : answer;
+            }
+            this.setHeader({summary: nextSummary});
+            updatedTarget = "spec-header";
+        }
+
+        // Case 2: Requirement target (missing AC or ambiguous language in req)
+        if (
+            !updatedTarget &&
+            (input.questionId.startsWith("clarify-ac-") ||
+                input.questionId.startsWith("clarify-amb-req-") ||
+                spec.requirements.some(r => r.reqId === targetId))
+        ) {
+            const derivedReqId =
+                targetId ||
+                (input.questionId.startsWith("clarify-ac-")
+                    ? input.questionId.slice("clarify-ac-".length)
+                    : "");
+            const req = spec.requirements.find(r => r.reqId === derivedReqId);
+            if (req) {
+                let nextTitle = req.title;
+                let nextStory = req.userStory;
+                let nextAcs = req.acceptanceCriteria.map(ac => ({...ac}));
+                let anyReplaced = false;
+
+                if (term) {
+                    const rTitle = replaceAmbiguousTermInText(nextTitle, term, answer);
+                    if (rTitle.replaced) {
+                        nextTitle = rTitle.text;
+                        anyReplaced = true;
+                    }
+                    const rStory = replaceAmbiguousTermInText(nextStory, term, answer);
+                    if (rStory.replaced) {
+                        nextStory = rStory.text;
+                        anyReplaced = true;
+                    }
+                    nextAcs = nextAcs.map(ac => {
+                        const rAc = replaceAmbiguousTermInText(ac.text, term, answer);
+                        if (rAc.replaced) {
+                            anyReplaced = true;
+                            return {...ac, text: rAc.text};
+                        }
+                        return ac;
+                    });
+                    if (nextAcs.length === 0 || !anyReplaced) {
+                        nextAcs.push({
+                            id: `ac-${nextAcs.length + 1}`,
+                            text: answer,
+                            done: false,
+                        });
+                    }
+                } else {
+                    const acLines = answer
+                        .split(/\r?\n/)
+                        .map(l => l.replace(/^[-*•]\s*/, "").trim())
+                        .filter(Boolean);
+                    for (const line of acLines.length > 0 ? acLines : [answer]) {
+                        nextAcs.push({
+                            id: `ac-${nextAcs.length + 1}`,
+                            text: line,
+                            done: false,
+                        });
+                    }
+                }
+
+                this.upsertRequirement({
+                    reqId: req.reqId,
+                    title: nextTitle,
+                    userStory: nextStory,
+                    acceptanceCriteria: nextAcs,
+                });
+                updatedTarget = req.reqId;
+            }
+        }
+
+        // Case 3: Signoff target
+        if (
+            !updatedTarget &&
+            (category === "missing_signoff" ||
+                input.questionId.startsWith("clarify-signoff-") ||
+                spec.signoffs.some(s => s.signoffId === targetId))
+        ) {
+            const signoff = spec.signoffs.find(s => s.signoffId === targetId);
+            if (signoff) {
+                this.setSignoff({
+                    signoffId: signoff.signoffId,
+                    role: signoff.role,
+                    reviewer: signoff.reviewer || answer,
+                    status: "approved",
+                    comment: answer,
+                });
+                updatedTarget = signoff.signoffId;
+            }
+        }
+
+        // Case 4: Section target (ambiguity, empty section, missing required section, or KPI section)
+        if (!updatedTarget) {
+            const existingSec =
+                spec.sections.find(s => s.sectionId === targetId) ??
+                (targetId ? spec.sections.find(s => s.sectionKey === targetId.replace(/^sec-/, "")) : undefined) ??
+                (category === "missing_kpi" || input.questionId === "clarify-kpi-embed"
+                    ? spec.sections.find(s => s.sectionKey === "goals_kpis" || s.sectionKey === "security_perf") ??
+                      spec.sections[0]
+                    : undefined);
+
+            if (existingSec) {
+                let nextBody = existingSec.body;
+                if (!nextBody.trim()) {
+                    nextBody = answer;
+                } else if (term) {
+                    const res = replaceAmbiguousTermInText(nextBody, term, answer);
+                    if (res.replaced) {
+                        nextBody = res.text;
+                    } else {
+                        nextBody = `${nextBody}\n- [명확화 확정] ${answer}`;
+                    }
+                } else {
+                    nextBody = `${nextBody}\n- ${answer}`;
+                }
+                this.upsertSection({sectionId: existingSec.sectionId, body: nextBody});
+                updatedTarget = existingSec.sectionId;
+            } else if (category === "missing_section" || input.questionId.startsWith("clarify-missing-sec-")) {
+                const sectionKey = targetId
+                    ? targetId.replace(/^sec-/, "")
+                    : input.questionId.slice("clarify-missing-sec-".length);
+                const blueprint = getBlueprintFor(spec.header.templateKind);
+                const tplIdx = blueprint.sections.findIndex(s => s.sectionKey === sectionKey);
+                const tplSec = tplIdx >= 0 ? blueprint.sections[tplIdx] : undefined;
+                const created = this.upsertSection({
+                    sectionId: `sec-${sectionKey}`,
+                    sectionKey,
+                    title: tplSec?.title ?? sectionKey,
+                    guidance: tplSec?.guidance ?? "",
+                    required: tplSec?.required ?? true,
+                    order: tplIdx >= 0 ? tplIdx : spec.sections.length,
+                    body: answer,
+                });
+                updatedTarget = created.sectionId;
+            }
+        }
+
+        const afterLint = this.lint();
+        return {
+            ok: Boolean(updatedTarget),
+            updatedTarget,
+            readinessBefore,
+            readinessAfter: afterLint.readinessScore,
+            lint: afterLint,
+        };
+    }
+
+    refreshEmbeds(): SpecEmbedRefreshResult {
+        const spec = this.getSpec();
+        let refreshedCount = 0;
+
+        for (const emb of spec.embeds) {
+            if (!emb.targetUnitId || !this.workspace.getUnitMeta(emb.targetUnitId)) continue;
+            try {
+                const opened = this.workspace.openUnit(emb.targetUnitId);
+                let cachedSnapshot: unknown;
+
+                if (emb.targetKind === "board" && opened instanceof DocUnit && opened.kind === "slide") {
+                    const board = new BoardFacade(opened);
+                    const svg = board.exportSvg();
+                    const cards = board.listCards();
+                    cachedSnapshot = {
+                        kind: "board",
+                        cardCount: cards.length,
+                        svg,
+                    };
+                } else if (emb.targetKind === "sheet" && opened instanceof SheetUnit) {
+                    const ev = new SafeFormulaEvaluator(opened);
+                    const rangeCfg = typeof emb.config.range === "string" && emb.config.range.trim() ? emb.config.range.trim() : "A1:D6";
+                    const [a, b] = rangeCfg.split(":");
+                    const s = parseCellRef(a ?? "A1") ?? {row: 0, col: 0};
+                    const e = parseCellRef(b ?? a ?? "D6") ?? {row: 5, col: 3};
+                    const r0 = Math.min(s.row, e.row);
+                    const r1 = Math.min(r0 + 10, Math.max(s.row, e.row));
+                    const c0 = Math.min(s.col, e.col);
+                    const c1 = Math.min(c0 + 8, Math.max(s.col, e.col));
+                    const cells: Array<{ref: string; value: string}> = [];
+                    for (let r = r0; r <= r1; r++) {
+                        for (let c = c0; c <= c1; c++) {
+                            const cell = opened.getCell(r, c);
+                            const rawVal = ev.evaluateCell(r, c);
+                            if (rawVal === null || rawVal === "") continue;
+                            const nf = typeof cell.numberFormat === "string" ? cell.numberFormat : "";
+                            cells.push({
+                                ref: `${colIndexToLabel(c)}${r + 1}`,
+                                value: formatCellValue(rawVal, nf),
+                            });
+                        }
+                    }
+                    cachedSnapshot = {
+                        kind: "sheet",
+                        range: rangeCfg,
+                        nonEmptyCount: cells.length,
+                        preview: cells.slice(0, 8),
+                    };
+                } else if (emb.targetKind === "database" && opened instanceof DocUnit && opened.kind === "database") {
+                    const dbSpec = new DatabaseFacade(this.workspace, opened).getSpec();
+                    cachedSnapshot = {
+                        kind: "database",
+                        title: dbSpec.title,
+                        recordCount: dbSpec.records.length,
+                        columnCount: dbSpec.columns.length,
+                    };
+                } else if (emb.targetKind === "slide" && opened instanceof DocUnit && opened.kind === "slide") {
+                    const deck = extractSlideDeck(opened);
+                    cachedSnapshot = {
+                        kind: "slide",
+                        slideCount: deck.length,
+                        titles: deck.map(sl => sl.title),
+                    };
+                } else if (emb.targetKind === "notebook" && opened instanceof DocUnit) {
+                    const children = opened.readModel().children ?? [];
+                    const cells = children.filter(c => c.type === "nb-cell");
+                    cachedSnapshot = {
+                        kind: "notebook",
+                        cellCount: cells.length,
+                    };
+                } else if (emb.targetKind === "form" && opened instanceof DocUnit) {
+                    const children = opened.readModel().children ?? [];
+                    const fields = children.filter(c => c.type === "form-field");
+                    cachedSnapshot = {
+                        kind: "form",
+                        fieldCount: fields.length,
+                    };
+                }
+
+                if (cachedSnapshot !== undefined) {
+                    this.updateEmbed(emb.embedId, {
+                        cachedSnapshot,
+                        syncedAt: new Date().toISOString(),
+                    });
+                    refreshedCount++;
+                }
+            } catch {
+                // Skip embeds whose target unit cannot be snapshotted
+            }
+        }
+
+        return {
+            refreshedCount,
+            embeds: this.getSpec().embeds,
+        };
+    }
+
+    generateFlowBoard(options: {
+        boardUnitId?: string;
+        title?: string;
+        embedInSectionId?: string;
+    } = {}): SpecFlowBoardResult {
+        const spec = this.getSpec();
+        const {steps, sourceSectionId} = extractFlowStepsFromSpec(spec);
+
+        const defaultBoardId = `board-flow-${this.unit.id.replace(/^spec-/, "")}`;
+        const targetBoardId = options.boardUnitId?.trim() || defaultBoardId;
+        const boardTitle = options.title?.trim() || `${spec.header.title} · Flow Diagram`;
+
+        if (!this.workspace.getUnitMeta(targetBoardId)) {
+            // BaroCSS Office Boards use DocUnit("slide") with "board-" ID prefix so BoardFacade,
+            // Worktree, and SVG previews share the full OFFICE_SLIDE_SCHEMA canvas.
+            this.workspace.createUnit({
+                id: targetBoardId,
+                kind: "slide",
+                title: boardTitle,
+            });
+        }
+        const boardUnit = this.workspace.openUnit(targetBoardId);
+        if (!(boardUnit instanceof DocUnit) || boardUnit.kind !== "slide") {
+            throw new Error(`Target unit ${targetBoardId} is not a Board/Slide DocUnit("slide")`);
+        }
+
+        // Reset canvas slide cleanly while preserving CRDT non-empty root invariant
+        const existingChildrenCount = boardUnit.readModel().children?.length ?? 0;
+        appendSlide(boardUnit, {title: boardTitle, background: "#f8fafc"});
+        if (existingChildrenCount > 0) {
+            boardUnit.edit([{op: "delete", at: [0], count: existingChildrenCount}]);
+        }
+
+        const board = new BoardFacade(boardUnit);
+        const startLabel = `${spec.header.specKey}\n${(spec.header.title || "Flow").slice(0, 36)}`;
+        const startNode = board.addMindmapNode({
+            label: startLabel,
+            x: 64,
+            y: 120,
+            fill: "#e0e7ff",
+            stroke: "#4338ca",
+        });
+
+        let prevId = startNode.id;
+        let edgeCount = 0;
+        const palette = [
+            {fill: "#eff6ff", stroke: "#2563eb"},
+            {fill: "#f0fdf4", stroke: "#16a34a"},
+            {fill: "#faf5ff", stroke: "#7c3aed"},
+            {fill: "#fffbeb", stroke: "#d97706"},
+        ];
+        for (let i = 0; i < steps.length; i++) {
+            const isLast = i === steps.length - 1;
+            const style = isLast ? {fill: "#ecfdf5", stroke: "#059669"} : palette[i % palette.length];
+            const node = board.addMindmapNode({
+                label: `${i + 1}. ${steps[i]}`,
+                parentId: prevId,
+                fill: style.fill,
+                stroke: style.stroke,
+            });
+            if (node.connectorPath) edgeCount++;
+            prevId = node.id;
+        }
+
+        board.autoLayout({horizontalGap: 84, verticalGap: 32, startX: 64, startY: 80});
+        const svg = board.exportSvg();
+        const nodeCount = 1 + steps.length;
+
+        if (spec.header.projectId && this.workspace.getProject(spec.header.projectId)) {
+            this.workspace.linkUnitToProject(spec.header.projectId, targetBoardId);
+        }
+
+        const embedSectionId =
+            options.embedInSectionId?.trim() || sourceSectionId || spec.sections[0]?.sectionId || "";
+        const existingEmbed = spec.embeds.find(e => e.targetKind === "board" && e.targetUnitId === targetBoardId);
+
+        let embedId: string;
+        if (existingEmbed) {
+            this.updateEmbed(existingEmbed.embedId, {
+                sectionId: embedSectionId || existingEmbed.sectionId,
+                viewMode: "svg",
+                title: boardTitle,
+                caption: `${nodeCount} nodes · ${edgeCount} edges`,
+                cachedSnapshot: {kind: "board", cardCount: nodeCount, edgeCount, svg},
+            });
+            embedId = existingEmbed.embedId;
+        } else {
+            const created = this.addEmbed({
+                sectionId: embedSectionId,
+                targetKind: "board",
+                targetUnitId: targetBoardId,
+                viewMode: "svg",
+                title: boardTitle,
+                caption: `${nodeCount} nodes · ${edgeCount} edges`,
+                cachedSnapshot: {kind: "board", cardCount: nodeCount, edgeCount, svg},
+            });
+            embedId = created.embedId;
+        }
+
+        this.refreshEmbeds();
+
+        return {
+            boardUnitId: targetBoardId,
+            nodeCount,
+            edgeCount,
+            embedId,
+            svg,
+        };
+    }
+
+    buildAgentPromptBundle(options: {includeMcpInstructions?: boolean} = {}): SpecAgentPromptBundle {
+        const spec = this.getSpec();
+        const lint = this.lint();
+        const clarifications = this.getClarificationQuestions();
+        const project = spec.header.projectId ? this.workspace.getProject(spec.header.projectId) : null;
+        const includeMcp = options.includeMcpInstructions !== false;
+
+        const constitution = Array.isArray(project?.constitution) ? project.constitution.filter(Boolean) : [];
+        const projectNonGoals = Array.isArray(project?.nonGoals) ? project.nonGoals.filter(Boolean) : [];
+        const nonGoalsSection = spec.sections.find(s => s.sectionKey === "non_goals" && s.body.trim().length > 0);
+
+        // Collect all linked live 6-app assets (embeds + header links)
+        const assetMap = new Map<
+            string,
+            {unitId: string; kind: string; title: string; viewMode: string; cachedSnapshot?: unknown}
+        >();
+        for (const emb of spec.embeds) {
+            if (!emb.targetUnitId) continue;
+            assetMap.set(emb.targetUnitId, {
+                unitId: emb.targetUnitId,
+                kind: emb.targetKind,
+                title: emb.title || this.workspace.getUnitMeta(emb.targetUnitId)?.title || emb.targetUnitId,
+                viewMode: emb.viewMode,
+                ...(emb.cachedSnapshot !== undefined ? {cachedSnapshot: emb.cachedSnapshot} : {}),
+            });
+        }
+        const addHeaderLink = (unitId: string, fallbackKind: string, defaultMode: string) => {
+            if (!unitId || assetMap.has(unitId)) return;
+            const meta = this.workspace.getUnitMeta(unitId);
+            assetMap.set(unitId, {
+                unitId,
+                kind: meta?.kind === "slide" && unitId.startsWith("board-") ? "board" : meta?.kind ?? fallbackKind,
+                title: meta?.title || unitId,
+                viewMode: defaultMode,
+            });
+        };
+        addHeaderLink(spec.header.linkedSheetUnitId, "sheet", "kpi_card");
+        addHeaderLink(spec.header.linkedDbUnitId, "database", "kanban");
+        addHeaderLink(spec.header.linkedDeckUnitId, "slide", "strip");
+        const linkedAssets = [...assetMap.values()];
+
+        const lines: string[] = [];
+        lines.push(`# SDD Agent Implementation Bundle: ${spec.header.specKey} — ${spec.header.title}`);
+        lines.push("");
+
+        if (project) {
+            lines.push(`## Project Context: ${project.name} (\`${project.key}\`)`);
+            lines.push(
+                `- **Status**: \`${project.status}\` · **Owner**: ${project.owner || "Unassigned"} · **Target Release**: ${project.targetRelease || "TBD"}`,
+            );
+            if (project.description.trim()) {
+                lines.push(`- **Description**: ${project.description.trim()}`);
+            }
+            lines.push("");
+
+            if (constitution.length > 0) {
+                lines.push("### Project Constitution (Non-Negotiable Guardrails)");
+                for (const rule of constitution) {
+                    lines.push(`- [MUST] ${rule}`);
+                }
+                lines.push("");
+            }
+        }
+
+        if (projectNonGoals.length > 0 || nonGoalsSection) {
+            lines.push("### Non-Goals (Out of Scope)");
+            for (const ng of projectNonGoals) {
+                lines.push(`- ${ng}`);
+            }
+            if (nonGoalsSection) {
+                lines.push(formatBindingDisplay(nonGoalsSection.body.trim()));
+            }
+            lines.push("");
+        }
+
+        lines.push("## Spec Header");
+        lines.push(
+            `- **Spec Key**: \`${spec.header.specKey}\` · **Unit ID**: \`${this.unit.id}\` · **Template**: \`${spec.header.templateKind}\``,
+        );
+        lines.push(
+            `- **Status**: \`${spec.header.status}\` · **Priority**: \`${spec.header.priority}\` · **Readiness Score**: **${lint.readinessScore}/100**`,
+        );
+        if (spec.header.owner || spec.header.targetRelease) {
+            lines.push(
+                `- **Owner**: ${spec.header.owner || "Unassigned"} · **Target Release**: ${spec.header.targetRelease || "Unset"}`,
+            );
+        }
+        if (spec.header.summary.trim()) {
+            lines.push(`- **Summary**: ${formatBindingDisplay(spec.header.summary.trim())}`);
+        }
+        lines.push("");
+
+        const filledSections = spec.sections.filter(s => s.body.trim().length > 0 && s.sectionKey !== "non_goals");
+        if (filledSections.length > 0) {
+            lines.push("## Specification Sections");
+            for (const sec of filledSections) {
+                lines.push(`### ${sec.title}`);
+                lines.push(formatBindingDisplay(sec.body.trim()));
+                lines.push("");
+            }
+        }
+
+        const activeReqs = spec.requirements.filter(r => r.status !== "cut");
+        lines.push(`## Requirements (${activeReqs.length} active)`);
+        if (activeReqs.length === 0) {
+            lines.push("_(No active requirements defined yet.)_");
+        } else {
+            for (const req of activeReqs) {
+                lines.push(`### ${req.reqId} [${req.priority}] ${req.title} (\`${req.status}\`)`);
+                if (req.userStory.trim()) lines.push(`- **User Story**: ${req.userStory.trim()}`);
+                if (req.owner.trim()) lines.push(`- **Owner**: ${req.owner.trim()}`);
+                if (req.linkedDbUnitId && req.linkedDbRecordId) {
+                    lines.push(`- **Execution Task**: \`${req.linkedDbUnitId}#${req.linkedDbRecordId}\``);
+                }
+                if (req.linkedKpiRef.trim()) lines.push(`- **KPI Ref**: \`${req.linkedKpiRef.trim()}\``);
+                if (req.acceptanceCriteria.length > 0) {
+                    lines.push("- **Acceptance Criteria (Given / When / Then)**:");
+                    for (const ac of req.acceptanceCriteria) {
+                        lines.push(`  - [${ac.done ? "x" : " "}] ${ac.text}`);
+                    }
+                } else {
+                    lines.push("- **Acceptance Criteria**: _(Missing — clarify before implementation)_");
+                }
+            }
+        }
+        lines.push("");
+
+        const relevantDecisions = spec.decisions.filter(d => d.status === "accepted" || d.status === "proposed");
+        if (relevantDecisions.length > 0) {
+            lines.push("## Architecture & Key Decisions");
+            for (const dec of relevantDecisions) {
+                lines.push(`- **${dec.decisionId} [${dec.status}] ${dec.title}**: ${dec.decision || dec.context || "(pending)"}`);
+                if (dec.consequences.trim()) lines.push(`  - Consequences: ${dec.consequences.trim()}`);
+            }
+            lines.push("");
+        }
+
+        if (linkedAssets.length > 0) {
+            lines.push("## Linked Live 6-App Workspace Assets");
+            for (const asset of linkedAssets) {
+                let snapSummary = "";
+                if (asset.cachedSnapshot && typeof asset.cachedSnapshot === "object") {
+                    const snap = asset.cachedSnapshot as Record<string, unknown>;
+                    if (snap.kind === "sheet" && Array.isArray(snap.preview) && snap.preview.length > 0) {
+                        const kpis = (snap.preview as Array<{ref: string; value: string}>)
+                            .slice(0, 4)
+                            .map(c => `${c.ref}=${c.value}`)
+                            .join(", ");
+                        snapSummary = ` — KPIs: ${kpis}`;
+                    } else if (snap.kind === "database") {
+                        snapSummary = ` — ${snap.recordCount ?? 0} records`;
+                    } else if (snap.kind === "board") {
+                        snapSummary = ` — ${snap.cardCount ?? 0} diagram nodes (SVG cached)`;
+                    } else if (snap.kind === "slide") {
+                        snapSummary = ` — ${snap.slideCount ?? 0} slides`;
+                    } else if (snap.kind === "notebook") {
+                        snapSummary = ` — ${snap.cellCount ?? 0} cells`;
+                    }
+                }
+                lines.push(`- **[${asset.kind}]** \`${asset.unitId}\` — ${asset.title} (\`${asset.viewMode}\`)${snapSummary}`);
+            }
+            lines.push("");
+        }
+
+        if (clarifications.length > 0 || lint.issues.length > 0) {
+            lines.push("## Open Clarifications & Lint Warnings");
+            for (const q of clarifications.slice(0, 10)) {
+                lines.push(`- **[${q.severity.toUpperCase()} · ${q.category}]** (${q.id}): ${q.question}`);
+            }
+            const extraIssues = lint.issues.filter(
+                i => i.code === "SPEC_STALE_SIGNOFF" || i.code === "SPEC_BROKEN_EMBED" || i.code === "SPEC_STALE_BINDING",
+            );
+            for (const iss of extraIssues) {
+                lines.push(`- **[LINT · ${iss.code}]** ${iss.message}`);
+            }
+            lines.push("");
+        }
+
+        const mcpSteps = [
+            `Call \`office_connect\` and \`spec_read\` with \`unitId: "${this.unit.id}"\` to verify the latest CRDT spec revision before editing.`,
+            `After implementing or updating any \`REQ-xxx\`, run \`spec_req_sync_db\` to sync status back to the linked execution Database.`,
+            `Use \`worktree_propose\` to stage workspace mutations in an isolated Office Worktree, inspect diffs/lint, and merge cleanly.`,
+        ];
+
+        if (includeMcp) {
+            lines.push("## MCP Verification Loop");
+            for (let i = 0; i < mcpSteps.length; i++) {
+                lines.push(`${i + 1}. ${mcpSteps[i]}`);
+            }
+            lines.push("");
+        }
+
+        const json: Record<string, unknown> = {
+            project: project
+                ? {
+                      id: project.id,
+                      key: project.key,
+                      name: project.name,
+                      status: project.status,
+                      owner: project.owner,
+                      targetRelease: project.targetRelease,
+                      constitution,
+                      nonGoals: projectNonGoals,
+                  }
+                : null,
+            spec: {
+                unitId: this.unit.id,
+                specKey: spec.header.specKey,
+                title: spec.header.title,
+                summary: spec.header.summary,
+                templateKind: spec.header.templateKind,
+                status: spec.header.status,
+                priority: spec.header.priority,
+                owner: spec.header.owner,
+                targetRelease: spec.header.targetRelease,
+                readinessScore: lint.readinessScore,
+                breakdown: lint.breakdown,
+            },
+            sections: spec.sections.map(s => ({
+                sectionId: s.sectionId,
+                sectionKey: s.sectionKey,
+                title: s.title,
+                body: s.body,
+                required: s.required,
+            })),
+            requirements: activeReqs,
+            decisions: relevantDecisions,
+            linkedAssets,
+            openClarifications: clarifications,
+            lintIssues: lint.issues,
+            ...(includeMcp ? {mcpVerificationLoop: mcpSteps} : {}),
+        };
+
+        return {
+            markdown: lines.join("\n").trim(),
+            json,
         };
     }
 
@@ -2530,4 +3659,154 @@ export function buildTraceabilityGraph(workspace: Workspace): TraceabilityGraph 
     }
 
     return {edges, backlinksByUnitId};
+}
+
+/**
+ * Aggregates an entire Project (Constitution, Non-Goals, all Specs with Readiness Scores,
+ * aggregate REQ completion %, and linked 6-app assets) into a concise Markdown + structured bundle
+ * for AI coding agents and executive cross-spec visibility (v1.8.0).
+ */
+export function buildProjectContextBundle(workspace: Workspace, projectId: string): ProjectContextBundle {
+    const project = workspace.getProject(projectId);
+    if (!project) {
+        return {
+            project: null,
+            specs: [],
+            linkedAssets: [],
+            aggregateReqCompletion: 0,
+            markdown: `# Project Not Found: \`${projectId}\``,
+        };
+    }
+
+    const allUnits = workspace.listUnits();
+    const metaById = new Map(allUnits.map(u => [u.id, u]));
+    const linkedSet = new Set<string>(project.linkedUnitIds);
+    if (project.primarySpecId) linkedSet.add(project.primarySpecId);
+    if (project.defaultDbUnitId) linkedSet.add(project.defaultDbUnitId);
+    if (project.defaultSheetUnitId) linkedSet.add(project.defaultSheetUnitId);
+    if (project.defaultSlideUnitId) linkedSet.add(project.defaultSlideUnitId);
+    if (project.defaultBoardUnitId) linkedSet.add(project.defaultBoardUnitId);
+
+    const specs: ProjectContextSpecSummary[] = [];
+    const seenSpecIds = new Set<string>();
+    let totalReqs = 0;
+    let verifiedReqs = 0;
+
+    for (const meta of allUnits) {
+        if (meta.kind !== "spec") continue;
+        const unit = workspace.openUnit(meta.id);
+        if (!(unit instanceof DocUnit)) continue;
+        const rawDoc = readSpecDocumentRaw(workspace, unit);
+        const belongs =
+            rawDoc.header.projectId === projectId ||
+            linkedSet.has(meta.id) ||
+            project.primarySpecId === meta.id;
+        if (!belongs || seenSpecIds.has(meta.id)) continue;
+        seenSpecIds.add(meta.id);
+
+        const facade = new SpecFacade(workspace, unit);
+        const doc = facade.getSpec();
+        const report = facade.lint();
+        const activeReqs = doc.requirements.filter(r => r.status !== "cut");
+        const reqTotal = activeReqs.length;
+        const reqVerified = activeReqs.filter(r => r.status === "verified").length;
+        totalReqs += reqTotal;
+        verifiedReqs += reqVerified;
+
+        specs.push({
+            unitId: meta.id,
+            specKey: doc.header.specKey,
+            title: doc.header.title,
+            templateKind: doc.header.templateKind,
+            status: doc.header.status,
+            readinessScore: report.readinessScore,
+            reqTotal,
+            reqVerified,
+        });
+
+        for (const emb of doc.embeds) {
+            if (emb.targetUnitId) linkedSet.add(emb.targetUnitId);
+        }
+        if (doc.header.linkedDbUnitId) linkedSet.add(doc.header.linkedDbUnitId);
+        if (doc.header.linkedSheetUnitId) linkedSet.add(doc.header.linkedSheetUnitId);
+        if (doc.header.linkedDeckUnitId) linkedSet.add(doc.header.linkedDeckUnitId);
+    }
+
+    const linkedAssets: ProjectContextLinkedAsset[] = [];
+    for (const unitId of linkedSet) {
+        if (seenSpecIds.has(unitId)) continue;
+        const meta = metaById.get(unitId);
+        if (!meta) continue;
+        const classifiedKind = meta.kind === "slide" && unitId.startsWith("board-") ? "board" : meta.kind;
+        linkedAssets.push({
+            unitId,
+            kind: classifiedKind,
+            title: meta.title || unitId,
+        });
+    }
+
+    const aggregateReqCompletion = totalReqs > 0 ? Math.round((verifiedReqs / totalReqs) * 100) : 0;
+    const constitution = Array.isArray(project.constitution) ? project.constitution.filter(Boolean) : [];
+    const nonGoals = Array.isArray(project.nonGoals) ? project.nonGoals.filter(Boolean) : [];
+
+    const lines: string[] = [];
+    lines.push(`# Project Context Bundle: ${project.name} (\`${project.key}\`)`);
+    lines.push("");
+    lines.push(
+        `> **Status**: \`${project.status}\` · **Owner**: ${project.owner || "Unassigned"} · **Release**: ${project.targetRelease || "TBD"} · **Specs**: ${specs.length} · **REQ Completion**: **${aggregateReqCompletion}%** (${verifiedReqs}/${totalReqs})`,
+    );
+    if (project.description.trim()) {
+        lines.push("");
+        lines.push(project.description.trim());
+    }
+
+    if (constitution.length > 0) {
+        lines.push("");
+        lines.push("## Project Constitution (Non-Negotiable Guardrails)");
+        for (const rule of constitution) {
+            lines.push(`- [MUST] ${rule}`);
+        }
+    }
+
+    if (nonGoals.length > 0) {
+        lines.push("");
+        lines.push("## Non-Goals");
+        for (const ng of nonGoals) {
+            lines.push(`- ${ng}`);
+        }
+    }
+
+    lines.push("");
+    lines.push("## Project Specs");
+    if (specs.length === 0) {
+        lines.push("_(No specs linked to this project yet.)_");
+    } else {
+        lines.push("| Spec Key | Title | Template | Status | Readiness | REQs Verified |");
+        lines.push("| --- | --- | --- | --- | --- | --- |");
+        for (const s of specs) {
+            lines.push(
+                `| \`${s.specKey}\` | ${s.title} | \`${s.templateKind}\` | \`${s.status}\` | ${s.readinessScore}/100 | ${s.reqVerified}/${s.reqTotal} |`,
+            );
+        }
+    }
+
+    lines.push("");
+    lines.push("## Linked 6-App Assets");
+    if (linkedAssets.length === 0) {
+        lines.push("_(No linked companion assets.)_");
+    } else {
+        lines.push("| Kind | Unit ID | Title |");
+        lines.push("| --- | --- | --- |");
+        for (const a of linkedAssets) {
+            lines.push(`| ${a.kind} | \`${a.unitId}\` | ${a.title} |`);
+        }
+    }
+
+    return {
+        project,
+        specs,
+        linkedAssets,
+        aggregateReqCompletion,
+        markdown: lines.join("\n"),
+    };
 }
