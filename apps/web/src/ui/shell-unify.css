@@ -426,6 +426,9 @@ body,
 :root[data-theme="dark"] .slide-inspector,
 :root[data-theme="dark"] .slide-notes-bar,
 :root[data-theme="dark"] .doc-outline-rail,
+:root[data-theme="dark"] .space-toolbar,
+:root[data-theme="dark"] .space-sheet-toolbar,
+:root[data-theme="dark"] .status-footer,
 :root[data-theme="dark"] .sheet-formula-bar,
 :root[data-theme="dark"] .sheet-bottom-tabs,
 :root[data-theme="dark"] .board-floating-bar,
@@ -433,6 +436,15 @@ body,
   background: var(--ds-bg-surface) !important;
   border-color: var(--ds-border) !important;
   color: var(--ds-text) !important;
+}
+
+:root[data-theme="dark"] .mode-pill-group {
+  background: var(--ds-bg-subtle) !important;
+  border-color: var(--ds-border) !important;
+}
+
+:root[data-theme="dark"] .mode-pill-btn {
+  color: var(--ds-text-secondary) !important;
 }
 
 :root[data-theme="dark"] .slide-notes-bar input,
@@ -470,8 +482,49 @@ body,
 
 :root[data-theme="dark"] .doc-page-sheet,
 :root[data-theme="dark"] .slide-canvas {
+  --ds-text: #09090b;
+  --ds-text-secondary: #3f3f46;
+  --ds-text-muted: #71717a;
+  --ds-border: #e4e4e7;
+  --ds-bg-surface: #ffffff;
+  --ds-bg-subtle: #f4f4f5;
   background: #ffffff !important;
   color: #09090b !important;
+}
+
+:root[data-theme="dark"] .doc-page-sheet .doc-editor-host,
+:root[data-theme="dark"] .doc-page-sheet .doc-blk,
+:root[data-theme="dark"] .doc-page-sheet h1,
+:root[data-theme="dark"] .doc-page-sheet h2,
+:root[data-theme="dark"] .doc-page-sheet h3,
+:root[data-theme="dark"] .doc-page-sheet p,
+:root[data-theme="dark"] .doc-page-sheet li {
+  color: #09090b !important;
+}
+
+/* Responsive Forms & Sheets toolbars at 1280px with sidebar open */
+.form-stage-bar {
+  flex-wrap: wrap !important;
+  height: auto !important;
+  min-height: var(--ds-h-subbar) !important;
+  padding: 5px 12px !important;
+  row-gap: 6px !important;
+}
+
+.form-target-sheet-select select {
+  max-width: 170px !important;
+}
+
+.sheet-ribbon,
+.space-sheet-toolbar {
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+  min-width: 0 !important;
+}
+
+.sheet-ribbon::-webkit-scrollbar,
+.space-sheet-toolbar::-webkit-scrollbar {
+  display: none;
 }
 
 :root[data-theme="dark"] .board-stage,

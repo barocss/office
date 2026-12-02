@@ -620,21 +620,41 @@ export function SheetStage({
         }
     }, [selected.row, selected.col, colOffsets, rowOffsets, colWidths, rowHeights, freezeFirstCol, freezeTopRow, sheetView]);
 
-    // ── Live HTTP/SSE Sync with apps/server (/api/sheets/:id/* or /api/w/:wsId/sheets/:id/*) ──
+    // ── Live Zero-Socket-Hold HTTP Sync with apps/server (/api/sheets/:id/ops or /api/w/:wsId/sheets/:id/ops) ──
     useEffect(() => {
         if (!serverConnected) return;
         syncedRemoteRef.current = false;
+        let active = true;
+        let knownTotal = 0;
+        let initialized = false;
         const base = workspaceId
             ? `/api/w/${encodeURIComponent(workspaceId)}/sheets/${encodeURIComponent(unit.id)}`
             : `/api/sheets/${encodeURIComponent(unit.id)}`;
-        const es = new EventSource(`${base}/stream`);
 
-        es.onmessage = ev => {
+        let channel: BroadcastChannel | null = null;
+        if (typeof BroadcastChannel !== "undefined") {
             try {
-                const msg = JSON.parse(ev.data) as {type: "snapshot" | "ops"; ops?: StructuralSheetOp[]};
-                if (msg.type === "snapshot") {
-                    if (msg.ops && msg.ops.length > 0) {
-                        unit.receive(msg.ops);
+                channel = new BroadcastChannel(`barocss-office-sheet:${base}`);
+            } catch {
+                channel = null;
+            }
+        }
+
+        const pullOps = async () => {
+            if (!active) return;
+            try {
+                const res = await fetch(`${base}/ops?since=${knownTotal}`, {
+                    credentials: "include",
+                    cache: "no-store",
+                });
+                if (!res.ok || !active) return;
+                const msg = (await res.json()) as {total?: number; ops?: StructuralSheetOp[]};
+                if (!active) return;
+                const ops = Array.isArray(msg.ops) ? msg.ops : [];
+                if (!initialized) {
+                    initialized = true;
+                    if (ops.length > 0) {
+                        unit.receive(ops);
                         onSheetMutated();
                     } else {
                         // Push initial seeded local state once if server sheet is empty
@@ -655,14 +675,28 @@ export function SheetStage({
                         }
                     }
                     syncedRemoteRef.current = true;
-                } else if (msg.type === "ops" && msg.ops?.length) {
-                    unit.receive(msg.ops);
+                } else if (ops.length > 0) {
+                    unit.receive(ops);
                     onSheetMutated();
                 }
+                if (typeof msg.total === "number") {
+                    knownTotal = Math.max(knownTotal, msg.total);
+                }
             } catch {
-                // Ignore malformed SSE packets
+                // Retry on next poll cycle
             }
         };
+
+        void pullOps();
+        if (channel) {
+            channel.onmessage = () => {
+                if (active) void pullOps();
+            };
+        }
+        const pollTimer = window.setInterval(() => {
+            if (!active || document.visibilityState === "hidden") return;
+            void pullOps();
+        }, 2000);
 
         const unsubLocal = unit.subscribeLocalOps(ops => {
             if (!ops.length) return;
@@ -671,12 +705,30 @@ export function SheetStage({
                 credentials: "include",
                 headers: {"content-type": "application/json"},
                 body: JSON.stringify({ops}),
-            }).catch(() => {});
+            })
+                .then(r => (r.ok ? r.json() : null))
+                .then((res: {totalOps?: number} | null) => {
+                    if (res && typeof res.totalOps === "number") {
+                        knownTotal = Math.max(knownTotal, res.totalOps);
+                    }
+                    try {
+                        channel?.postMessage({type: "ops"});
+                    } catch {
+                        // Ignore
+                    }
+                })
+                .catch(() => {});
         });
 
         return () => {
+            active = false;
+            window.clearInterval(pollTimer);
             unsubLocal();
-            es.close();
+            try {
+                channel?.close();
+            } catch {
+                // Ignore
+            }
         };
     }, [unit, serverConnected, workspaceId]);
 

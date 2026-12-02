@@ -3299,7 +3299,18 @@ export function App() {
         } else if (kind === "database" && created instanceof DocUnit) {
             createOffice(runtime.ownerWs).db(unitId).setHeader({title});
         } else if (kind === "notebook" && created instanceof DocUnit) {
-            createOffice(runtime.ownerWs).notebook(unitId).setHeader({title});
+            const nb = createOffice(runtime.ownerWs).notebook(unitId);
+            nb.setHeader({title, description: ""});
+            const dataSource = runtime.ownerWs
+                .listUnits()
+                .find(u => u.kind === "sheet" || u.kind === "database");
+            const nbCells = nb.getSpec().cells;
+            const sqlCell = nbCells.find(c => c.type === "sql");
+            if (sqlCell && dataSource) {
+                nb.updateCell(sqlCell.id, {
+                    source: `SELECT * FROM ${dataSource.id} LIMIT 10`,
+                });
+            }
         } else if (kind === "spec" && created instanceof DocUnit) {
             createOffice(runtime.ownerWs).spec(unitId).applyTemplate("prd", {title});
         }
@@ -4604,7 +4615,11 @@ export function App() {
                             <>
                                 <span
                                     className="app-badge"
-                                    style={{background: "var(--ds-primary)", color: "var(--ds-primary-fg)"}}
+                                    style={{
+                                        background: "var(--ds-bg-subtle)",
+                                        border: "1px solid var(--ds-border)",
+                                        color: "var(--ds-text)",
+                                    }}
                                 >
                                     <Home size={13} strokeWidth={2.2} />
                                 </span>

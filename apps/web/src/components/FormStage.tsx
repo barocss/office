@@ -405,7 +405,7 @@ export default function FormStage({workspace, unit, onOpenSheet, onOpenDatabase,
                                 },
                                 {
                                     value: "preview",
-                                    label: t("응답 제출 미리보기", "Live Preview"),
+                                    label: t("미리보기", "Preview"),
                                     icon: <Eye size={13} />,
                                 },
                                 {
@@ -507,11 +507,6 @@ export default function FormStage({workspace, unit, onOpenSheet, onOpenDatabase,
                                         </div>
                                     )}
                                 </div>
-                            )}
-                            {form.isNativeFormSchema && (
-                                <span title={t("필드 단위 CRDT 스키마(OFFICE_FORM_SCHEMA)로 저장됨", "Backed by native field-level CRDT OFFICE_FORM_SCHEMA")}>
-                                    <Badge mono>CRDT Form v2</Badge>
-                                </span>
                             )}
                             <label className="form-target-sheet-select">
                                 {isTargetDb ? <Database size={13} color="var(--ds-text-secondary)" /> : <FileSpreadsheet size={13} color="var(--ds-text-secondary)" />}

@@ -1,6 +1,5 @@
 import {DocHub, createDataHub} from "@barocss/doc-sync/server";
 import type {Schema} from "@barocss/doc-sync";
-import {HttpTransport} from "@barocss/doc-sync/sync";
 import type {Outbound, Presence, ServerEvent, Transport} from "@barocss/doc-sync/sync";
 import {WORKSPACE_META_SCHEMA} from "@barocss/office-schemas";
 
@@ -92,7 +91,178 @@ export class InMemoryHubRegistry implements SyncHubProvider {
 }
 
 /**
- * Browser HTTP/SSE hub provider connecting directly to apps/server (/api/docs/:id/*).
+ * HTTP/1.1-safe zero-permanent-socket Transport connecting directly to apps/server (/api/docs/:id/*).
+ * Uses one-shot GET /events + immediate POST /changes + BroadcastChannel cross-tab wakeups so opening
+ * dozens of browser tabs never exhausts Chromium's shared 6-connection-per-origin HTTP/1.1 socket pool.
+ */
+export class PollingHttpTransport implements Transport {
+    private readonly unitId: string;
+    private readonly actor: string;
+    private readonly origin: string;
+    private currentEpoch: string | undefined;
+    private triggerPull: (() => void) | null = null;
+    private channel: BroadcastChannel | null = null;
+
+    constructor(unitId: string, actor: string, origin = "") {
+        this.unitId = unitId;
+        this.actor = actor;
+        this.origin = origin.replace(/\/+$/, "");
+    }
+
+    private endpoint(action: string): string {
+        return `${this.origin}/api/docs/${encodeURIComponent(this.unitId)}/${action}`;
+    }
+
+    subscribe(
+        since: number,
+        onEvent: (event: ServerEvent) => void,
+        epoch?: string,
+        schemaVersion?: string,
+    ): () => void {
+        let active = true;
+        let lastSeq = since;
+        let initialized = false;
+        let inflight = false;
+        let pendingPull = false;
+        this.currentEpoch = epoch;
+
+        const pull = async (includeHello: boolean): Promise<void> => {
+            if (!active) return;
+            if (inflight) {
+                pendingPull = true;
+                return;
+            }
+            inflight = true;
+            try {
+                const params = new URLSearchParams();
+                params.set("since", String(lastSeq));
+                if (includeHello) params.set("hello", "1");
+                if (this.currentEpoch) params.set("epoch", this.currentEpoch);
+                if (schemaVersion) params.set("schemaVersion", schemaVersion);
+                const res = await fetch(`${this.endpoint("events")}?${params.toString()}`, {
+                    credentials: "include",
+                    cache: "no-store",
+                });
+                if (!res.ok || !active) return;
+                const data = (await res.json()) as {epoch?: string; events?: ServerEvent[]};
+                if (!active) return;
+                if (data.epoch) this.currentEpoch = data.epoch;
+                const events = Array.isArray(data.events) ? data.events : [];
+                for (const ev of events) {
+                    if (!active) return;
+                    if (ev.type === "hello") {
+                        initialized = true;
+                        if (ev.epoch) this.currentEpoch = ev.epoch;
+                        if (ev.snapshot !== null) {
+                            lastSeq = Math.max(lastSeq, ev.serverSeq);
+                        }
+                    } else if (ev.type === "change") {
+                        lastSeq = Math.max(lastSeq, ev.envelope.serverSeq);
+                    }
+                    onEvent(ev);
+                }
+            } catch {
+                // Retry on next poll cycle
+            } finally {
+                inflight = false;
+                if (pendingPull && active) {
+                    pendingPull = false;
+                    void pull(!initialized);
+                }
+            }
+        };
+
+        this.triggerPull = () => {
+            void pull(!initialized);
+        };
+
+        if (typeof BroadcastChannel !== "undefined") {
+            try {
+                const ch = new BroadcastChannel(`barocss-office-sync:${this.origin}:${this.unitId}`);
+                ch.onmessage = () => {
+                    if (active) void pull(!initialized);
+                };
+                this.channel = ch;
+            } catch {
+                // Ignore unsupported channel environments
+            }
+        }
+
+        void pull(true);
+
+        const pollMs = 1500;
+        const timer = setInterval(() => {
+            if (!active) return;
+            if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+            void pull(!initialized);
+        }, pollMs);
+
+        const onVis = () => {
+            if (active && typeof document !== "undefined" && document.visibilityState === "visible") {
+                void pull(!initialized);
+            }
+        };
+        if (typeof document !== "undefined") {
+            document.addEventListener("visibilitychange", onVis);
+        }
+
+        return () => {
+            active = false;
+            this.triggerPull = null;
+            clearInterval(timer);
+            if (typeof document !== "undefined") {
+                document.removeEventListener("visibilitychange", onVis);
+            }
+            if (this.channel) {
+                try {
+                    this.channel.close();
+                } catch {
+                    // Ignore
+                }
+                this.channel = null;
+            }
+        };
+    }
+
+    async send(message: Outbound): Promise<void> {
+        const action = message.kind === "change" ? "changes" : "ack";
+        const body = message.kind === "change" ? message.change : message.ack;
+        const headers: Record<string, string> = {"content-type": "application/json"};
+        if (this.currentEpoch) headers["x-doc-sync-epoch"] = this.currentEpoch;
+        const res = await fetch(this.endpoint(action), {
+            method: "POST",
+            credentials: "include",
+            headers,
+            body: JSON.stringify(body),
+        });
+        if (res.status === 409) {
+            this.currentEpoch = undefined;
+            this.triggerPull?.();
+            return;
+        }
+        if (res.ok && message.kind === "change") {
+            this.triggerPull?.();
+            try {
+                this.channel?.postMessage({type: "changed", actor: this.actor});
+            } catch {
+                // Ignore
+            }
+        }
+    }
+
+    sendPresence(presence: Presence): void {
+        void fetch(this.endpoint("presence"), {
+            method: "POST",
+            credentials: "include",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify(presence),
+        }).catch(() => {});
+    }
+}
+
+/**
+ * Browser HTTP hub provider connecting directly to apps/server (/api/docs/:id/*)
+ * with zero persistent SSE socket usage so multi-tab HTTP/1.1 never deadlocks.
  */
 export class HttpHubProvider implements SyncHubProvider {
     private readonly origin: string;
@@ -102,6 +272,6 @@ export class HttpHubProvider implements SyncHubProvider {
     }
 
     transportFor(unitId: string, actor: string, _schema: Schema): Transport {
-        return new HttpTransport(unitId, actor, this.origin);
+        return new PollingHttpTransport(unitId, actor, this.origin);
     }
 }

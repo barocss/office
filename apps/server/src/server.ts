@@ -2059,11 +2059,18 @@ export async function startOfficeServer(
         if (sheetMatch) {
             const sheetId = decodeURIComponent(sheetMatch[1]);
             const action = sheetMatch[2];
-            if (!checkRestrictedUnitAccess(runtime, actor, sheetId, action === "ops")) {
+            if (!checkRestrictedUnitAccess(runtime, actor, sheetId, action === "ops" && req.method === "POST")) {
                 sendJson(res, 403, {error: "Forbidden: restricted unit access denied"});
                 return;
             }
             const room = sheets.getOrCreate(sheetId);
+
+            if (req.method === "GET" && action === "ops") {
+                const since = Math.max(0, Number(url.searchParams.get("since") ?? "0") || 0);
+                const ops = since > 0 ? room.opsLog.slice(since) : room.opsLog;
+                sendJson(res, 200, {total: room.opsLog.length, ops});
+                return;
+            }
 
             if (req.method === "GET" && action === "stream") {
                 res.writeHead(200, {
@@ -2107,7 +2114,7 @@ export async function startOfficeServer(
         }
 
         // ── DocHub Sync Endpoints ─────────────────────────────────
-        const match = /^\/api\/docs\/([^/]+)\/(stream|changes|ack|presence|leave)$/.exec(effectivePath);
+        const match = /^\/api\/docs\/([^/]+)\/(stream|events|changes|ack|presence|leave)$/.exec(effectivePath);
         if (!match) {
             sendJson(res, 404, {error: "Not found"});
             return;
@@ -2123,6 +2130,30 @@ export async function startOfficeServer(
             ?? url.searchParams.get("schemaVersion")
             ?? undefined;
         const hub = store.getOrCreate(docId, schemaHeader);
+
+        if (req.method === "GET" && action === "events") {
+            const since = Number(url.searchParams.get("since") ?? "0") || 0;
+            const epoch = url.searchParams.get("epoch") ?? undefined;
+            const includeHello = url.searchParams.get("hello") === "1";
+            const events: ServerEvent[] = [];
+            if (includeHello) {
+                const hello = hub.hello(since, epoch);
+                events.push(hello);
+                if (hello.type === "hello" && hello.snapshot === null) {
+                    for (const envelope of hub.since(since)) {
+                        events.push({type: "change", envelope});
+                    }
+                }
+            } else if (epoch && epoch !== hub.epoch) {
+                events.push(hub.hello(since, epoch));
+            } else {
+                for (const envelope of hub.since(since)) {
+                    events.push({type: "change", envelope});
+                }
+            }
+            sendJson(res, 200, {epoch: hub.epoch, events});
+            return;
+        }
 
         if (req.method === "GET" && action === "stream") {
             const since = Number(url.searchParams.get("since") ?? "0") || 0;
