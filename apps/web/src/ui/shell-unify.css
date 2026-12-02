@@ -484,12 +484,13 @@ body,
   }
 }
 
-/* ── Editorial Inline [[WikiLink]] — Calm Underlined Link (No Loud Pill Box) ─ */
-.doc-wikilink-chip {
+/* ── Editorial Inline [[WikiLink]] & Links — Subtle Link Icon + Underline ── */
+.doc-wikilink-chip,
+.doc-editor-host .doc-link {
   display: inline !important;
-  padding: 1px 2px !important;
+  padding: 1px 3px 1px 2px !important;
   margin: 0 !important;
-  border-radius: 3px !important;
+  border-radius: 4px !important;
   background: transparent !important;
   border: none !important;
   color: #18181b !important;
@@ -503,8 +504,35 @@ body,
   transition: background 110ms ease, text-decoration-color 110ms ease, color 110ms ease !important;
 }
 
-.doc-wikilink-chip:hover {
+.doc-wikilink-chip::before,
+.doc-editor-host .doc-link::before {
+  content: "";
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 3px;
+  vertical-align: -0.1em;
+  background-color: #71717a;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 17H7A5 5 0 0 1 7 7h2'/%3E%3Cpath d='M15 7h2a5 5 0 1 1 0 10h-2'/%3E%3Cline x1='8' x2='16' y1='12' y2='12'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 17H7A5 5 0 0 1 7 7h2'/%3E%3Cpath d='M15 7h2a5 5 0 1 1 0 10h-2'/%3E%3Cline x1='8' x2='16' y1='12' y2='12'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-position: center;
+  mask-position: center;
+  text-decoration: none;
+  transition: background-color 110ms ease;
+}
+
+.doc-wikilink-chip:hover,
+.doc-editor-host .doc-link:hover {
   background: #f4f4f5 !important;
   color: #09090b !important;
   text-decoration-color: #09090b !important;
+}
+
+.doc-wikilink-chip:hover::before,
+.doc-editor-host .doc-link:hover::before {
+  background-color: #09090b;
 }
