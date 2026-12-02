@@ -24,6 +24,32 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "2.0.0",
+        date: "2026-12-02",
+        titleKo: "3단 워크스페이스 아키텍처 (개인 · 팀 · 회사) — 부서 격리 · 기밀 등급 · AI 거버넌스 · 감사 로그 · MCP 정책 강제",
+        titleEn: "3-Tier Workspace Architecture (Personal · Team · Company) — Teamspaces · Unit Classification · AI Governance · Audit Logs · MCP Policy Enforcement",
+        changes: [
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**3종 격리 멀티 워크스페이스 & 상단 Switcher** — 브라우저와 서버 모두에서 **개인용(`personal`) · 팀용(`team`) · 회사용(`company`)** 워크스페이스를 완전히 격리해 운영합니다. 좌측 상단 컴팩트 Switcher에서 1클릭 전환과 **새 워크스페이스 생성 마법사**(티어별 스타터 팩 자동 구성)를 제공합니다.",
+                en: "**3-Tier Isolated Multi-Workspace Runtime & Topbar Switcher** — run isolated **Personal**, **Team**, and **Company** workspaces in both browser local mode and SQLite server mode, with a single-line topbar Switcher and a 3-tier Create Workspace Wizard.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**티어 적응형 UI & 거버넌스 설정 콘솔** — 개인용에서는 멤버·승인·공유 UI를 숨겨 마찰 제로 환경을 제공하고, 팀/회사용에서는 `WorkspaceSettingsModal`(일반·부서·멤버 & AI 스코프·거버넌스 정책·감사 로그 CSV), 파일 매니저 부서 필터·기밀 등급(`Internal`/`Confidential`/`Restricted`), 외부 공유 차단, 그리고 **Spec Studio 전사 `ORG` Constitution 자동 상속**을 지원합니다.",
+                en: "**Tier-Adaptive UX & Governance Console** — friction-free Personal UI, Team/Company `WorkspaceSettingsModal` (General, Teamspaces, Members & Scoped AI Agents, Governance toggles & Org Constitution, Audit Log CSV), File Manager Teamspace filters & Confidentiality badges, external share blocking, and automatic `ORG` Constitution inheritance in Spec Studio.",
+            },
+            {
+                tag: "MCP",
+                group: "mcp",
+                ko: "**서버 SQLite 영속화 & MCP 정책 실시간 강제** — `workspaces(tier, profile_json)` 및 `audit_logs` SQLite 무손실 마이그레이션, `GET/POST/PATCH /api/workspaces`·`GET /api/w/:id/audit` API, 그리고 회사용 워크스페이스에서 직접 AI 쓰기 차단(`-32004 POLICY_WORKTREE_REQUIRED`) 및 `Restricted` 기밀 문서 접근 차단(`-32005 POLICY_RESTRICTED_UNIT`)을 MCP 레벨에서 강제합니다.",
+                en: "**SQLite Tenant Persistence & Live MCP Policy Enforcement** — lossless SQLite migrations for `tier`/`profile_json`/`audit_logs`, `GET/POST/PATCH /api/workspaces` & `GET /api/w/:id/audit`, and real MCP enforcement blocking direct writes (`-32004 POLICY_WORKTREE_REQUIRED`) and restricted units (`-32005 POLICY_RESTRICTED_UNIT`).",
+            },
+        ],
+    },
+    {
         version: "1.9.0",
         date: "2026-12-02",
         titleKo: "8대 에디터 전면 Design System v1 통일 · 다크 모드 · 분할 화면 반응형 · /docs/design-system 라이브 가이드",

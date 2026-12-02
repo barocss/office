@@ -20,7 +20,7 @@ test("Public site, KO/EN switcher, and interactive Multi-Agent Docs Sandbox work
 
     // Changelog & Packages page
     await page.goto("/changelog");
-    await expect(page.locator("body")).toContainText("1.9.0");
+    await expect(page.locator("body")).toContainText("2.0.0");
 
     expect(pageErrors).toEqual([]);
 });
@@ -113,8 +113,24 @@ test("All 8 Editors (Docs, Sheets, Slides, Boards, Forms, Database, Notebook, Sp
     await page.getByTestId("topbar-theme-toggle").click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
-    // 9. Read-only share mode (?access=view)
-    await page.goto("/doc/doc-q4-plan?access=view");
+    // 8f. 3-Tier Workspace Switcher (Team -> Personal -> Company + Governance Modal + Restricted Badge)
+    await page.getByTestId("workspace-switcher-btn").click();
+    await expect(page.getByTestId("workspace-switcher-popover")).toBeVisible();
+    await page.getByTestId("workspace-switcher-popover").getByText("내 개인 공간").click();
+    await expect(page.getByTestId("personal-tier-badge")).toBeVisible();
+
+    await page.getByTestId("workspace-switcher-btn").click();
+    await page.getByTestId("workspace-switcher-popover").getByText("BaroCSS 전사").click();
+    await page.goto("/doc/doc-company-security?ws=ws-company");
+    await expect(page.getByTestId("unit-classification-badge")).toContainText("RESTRICTED");
+
+    await page.getByTestId("workspace-switcher-btn").click();
+    await page.getByTestId("ws-switcher-settings-btn").click();
+    await expect(page.getByTestId("workspace-settings-modal")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Restore default Team workspace before read-only share check
+    await page.goto("/doc/doc-q4-plan?ws=ws-team&access=view");
     await expect(page.locator("body")).toContainText("읽기 전용 공유 모드");
 
     expect(pageErrors).toEqual([]);

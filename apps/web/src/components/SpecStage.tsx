@@ -26,6 +26,7 @@ import {
     LayoutTemplate,
     Link2,
     ListChecks,
+    Lock,
     MoreHorizontal,
     PanelLeft,
     PanelRight,
@@ -2553,6 +2554,8 @@ function ProjectOverviewPanel({
         );
     }
 
+    const wsProfile = workspace.getWorkspaceProfile();
+    const orgConstitution = (wsProfile?.policy.orgConstitution ?? []).filter(Boolean);
     const constitution = Array.isArray(project.constitution) ? project.constitution : [];
     const nonGoals = Array.isArray(project.nonGoals) ? project.nonGoals : [];
     const totalReqs = bundle.specs.reduce((sum, s) => sum + s.reqTotal, 0);
@@ -2933,11 +2936,61 @@ function ProjectOverviewPanel({
                             </span>
                         </div>
                         <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "var(--ds-text-muted)"}}>
-                            {constitution.length}
+                            {orgConstitution.length + constitution.length}
                         </span>
                     </div>
 
                     <div style={{display: "flex", flexDirection: "column", gap: 6}}>
+                        {orgConstitution.map((rule, i) => (
+                            <div
+                                key={`org-${i}-${rule.slice(0, 16)}`}
+                                data-testid="spec-org-constitution-item"
+                                title={t(
+                                    "전사 워크스페이스 거버넌스에서 자동 상속된 원칙",
+                                    "Automatically inherited from organization workspace governance",
+                                )}
+                                style={{
+                                    display: "flex",
+                                    alignItems: "flex-start",
+                                    justifyContent: "space-between",
+                                    gap: 8,
+                                    padding: "7px 9px",
+                                    borderRadius: 6,
+                                    border: "1px solid var(--ds-border-strong)",
+                                    background: "var(--ds-bg-subtle)",
+                                }}
+                            >
+                                <div style={{display: "flex", alignItems: "flex-start", gap: 7, minWidth: 0}}>
+                                    <Badge tone="dark" mono style={{flexShrink: 0, marginTop: 1}}>
+                                        ORG
+                                    </Badge>
+                                    <span style={{fontSize: 12, lineHeight: 1.48, color: "var(--ds-text)", wordBreak: "break-word"}}>
+                                        {rule}
+                                    </span>
+                                </div>
+                                <span
+                                    title={t(
+                                        "전사 워크스페이스 거버넌스에서 자동 상속된 원칙",
+                                        "Automatically inherited from organization workspace governance",
+                                    )}
+                                    aria-label={t(
+                                        "전사 워크스페이스 거버넌스에서 자동 상속된 원칙",
+                                        "Automatically inherited from organization workspace governance",
+                                    )}
+                                    style={{
+                                        width: 20,
+                                        height: 20,
+                                        color: "var(--ds-text-muted)",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        flexShrink: 0,
+                                    }}
+                                >
+                                    <Lock size={11} />
+                                </span>
+                            </div>
+                        ))}
                         {constitution.map((rule, i) => (
                             <div
                                 key={`${i}-${rule.slice(0, 16)}`}
@@ -2996,7 +3049,7 @@ function ProjectOverviewPanel({
                                 </button>
                             </div>
                         ))}
-                        {constitution.length === 0 && (
+                        {orgConstitution.length === 0 && constitution.length === 0 && (
                             <div style={{fontSize: 12, color: "var(--ds-text-muted)", padding: "4px 2px"}}>
                                 {t(
                                     "아직 등록된 프로젝트 불변 원칙(Guardrails)이 없습니다.",
@@ -3606,6 +3659,10 @@ function SpecReviewView({
     const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
     const [reviewerDrafts, setReviewerDrafts] = useState<Record<string, string>>({});
 
+    const wsProfile = workspace.getWorkspaceProfile();
+    const orgConstitution = (wsProfile?.policy.orgConstitution ?? []).filter(Boolean);
+    const isPersonalTier = wsProfile?.tier === "personal";
+    const enforceSpecSignoff = wsProfile?.policy.enforceSpecSignoff ?? false;
     const statusMeta = SPEC_STATUS_META[spec.header.status];
     const scoreTone = readinessTone(lint.readinessScore);
     const constitution = Array.isArray(activeProject?.constitution) ? activeProject.constitution.filter(Boolean) : [];
@@ -3698,6 +3755,13 @@ function SpecReviewView({
                         <span style={{width: 5, height: 5, borderRadius: 999, background: scoreTone.dot}} />
                         {lint.readinessScore}% Ready
                     </span>
+                    {enforceSpecSignoff && (
+                        <span data-testid="spec-review-enforce-signoff-badge" style={{display: "inline-flex", flexShrink: 0}}>
+                            <Badge tone="warn" dot>
+                                {t("승인 게이트 필수 (Company Policy)", "Sign-off Gate Required (Company Policy)")}
+                            </Badge>
+                        </span>
+                    )}
                 </div>
 
                 <div style={{display: "flex", alignItems: "center", gap: 6, flexShrink: 0}}>
@@ -3792,7 +3856,7 @@ function SpecReviewView({
                     }}
                 >
                     {/* Project Constitution & Non-Goals Callout Strip */}
-                    {(constitution.length > 0 || nonGoals.length > 0) && (
+                    {(orgConstitution.length > 0 || constitution.length > 0 || nonGoals.length > 0) && (
                         <div
                             data-testid="spec-review-constitution-strip"
                             style={{
@@ -3817,8 +3881,25 @@ function SpecReviewView({
                                     </span>
                                 )}
                             </div>
-                            {constitution.length > 0 && (
+                            {(orgConstitution.length > 0 || constitution.length > 0) && (
                                 <div style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                    {orgConstitution.map((rule, i) => (
+                                        <div
+                                            key={`org-c-${i}`}
+                                            data-testid="spec-org-constitution-item"
+                                            title={t(
+                                                "전사 워크스페이스 거버넌스에서 자동 상속된 원칙",
+                                                "Automatically inherited from organization workspace governance",
+                                            )}
+                                            style={{display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "var(--ds-text)"}}
+                                        >
+                                            <Badge tone="dark" mono style={{flexShrink: 0}}>
+                                                ORG
+                                            </Badge>
+                                            <span style={{flex: 1}}>{rule}</span>
+                                            <Lock size={11} color="var(--ds-text-muted)" style={{flexShrink: 0}} />
+                                        </div>
+                                    ))}
                                     {constitution.map((rule, i) => (
                                         <div
                                             key={`c-${i}`}
@@ -4311,6 +4392,31 @@ function SpecReviewView({
                             </span>
                         </div>
 
+                        {isPersonalTier && !enforceSpecSignoff && (
+                            <div
+                                data-testid="spec-review-signoff-personal-hint"
+                                style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 7,
+                                    padding: "7px 10px",
+                                    borderRadius: 7,
+                                    border: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-surface)",
+                                    fontSize: 11.5,
+                                    color: "var(--ds-text-muted)",
+                                }}
+                            >
+                                <Badge tone="neutral">{t("개인 기획 모드", "Personal Planning Mode")}</Badge>
+                                <span>
+                                    {t(
+                                        "개인 워크스페이스에서는 승인이 차단 게이트가 아닌 선택 체크리스트로 동작합니다.",
+                                        "In Personal workspaces, sign-offs are optional rather than blocking.",
+                                    )}
+                                </span>
+                            </div>
+                        )}
+
                         <div style={{display: "flex", flexDirection: "column", gap: 9}}>
                             {spec.signoffs.map(s => {
                                 const st = SIGNOFF_STATUS_META[s.status];
@@ -4799,6 +4905,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
     const projects = useMemo(() => workspace.listProjects(), [workspace, rev, unitRev]);
     const allUnits = useMemo(() => workspace.listUnits(), [workspace, rev, unitRev]);
     const traceGraph = useMemo(() => buildTraceabilityGraph(workspace), [workspace, rev, unitRev]);
+    const wsProfile = workspace.getWorkspaceProfile();
+    const isPersonalTier = wsProfile?.tier === "personal";
+    const enforceSpecSignoff = wsProfile?.policy.enforceSpecSignoff ?? false;
 
     const activeProject: ProjectRecord | null = useMemo(
         () => (spec.header.projectId ? projects.find(p => p.id === spec.header.projectId) ?? null : null),
@@ -6823,7 +6932,11 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     {
                                         value: "signoff",
                                         label: t("승인", "Sign-off"),
-                                        dot: lint.staleSignoffIds.length > 0 ? "warn" : false,
+                                        dot:
+                                            lint.staleSignoffIds.length > 0 ||
+                                            (enforceSpecSignoff && pendingSignoffs > 0)
+                                                ? "warn"
+                                                : false,
                                     },
                                 ]}
                             />
@@ -7395,6 +7508,58 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                             {/* ─── TAB 3: Sign-off ─── */}
                             {inspectorTab === "signoff" && (
                                 <>
+                                    {enforceSpecSignoff && (
+                                        <div
+                                            data-testid="spec-signoff-policy-banner"
+                                            style={{
+                                                padding: "8px 10px",
+                                                borderRadius: 8,
+                                                background: "var(--ds-warn-bg)",
+                                                border: "1px solid var(--ds-warn-border)",
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                gap: 5,
+                                            }}
+                                        >
+                                            <div>
+                                                <Badge tone="warn" dot>
+                                                    {t("승인 게이트 필수 (Company Policy)", "Sign-off Gate Required (Company Policy)")}
+                                                </Badge>
+                                            </div>
+                                            <span style={{fontSize: 11, color: "var(--ds-warn)", lineHeight: 1.45}}>
+                                                {t(
+                                                    "전사 거버넌스 정책에 따라 배포 전 필수 역할 승인이 요구됩니다.",
+                                                    "Company governance policy requires all required role sign-offs before shipping.",
+                                                )}
+                                            </span>
+                                        </div>
+                                    )}
+
+                                    {isPersonalTier && !enforceSpecSignoff && (
+                                        <div
+                                            data-testid="spec-signoff-personal-hint"
+                                            style={{
+                                                padding: "8px 10px",
+                                                borderRadius: 8,
+                                                background: "var(--ds-bg-canvas)",
+                                                border: "1px solid var(--ds-border)",
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                gap: 4,
+                                            }}
+                                        >
+                                            <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                                <Badge tone="neutral">{t("개인 기획 모드", "Personal Planning Mode")}</Badge>
+                                            </div>
+                                            <span style={{fontSize: 11, color: "var(--ds-text-muted)", lineHeight: 1.45}}>
+                                                {t(
+                                                    "개인 워크스페이스에서는 승인(Sign-off)이 차단 게이트가 아닌 선택적 체크리스트로 동작합니다.",
+                                                    "In Personal workspaces, sign-offs are optional checklists rather than blocking gates.",
+                                                )}
+                                            </span>
+                                        </div>
+                                    )}
+
                                     <div
                                         style={{
                                             padding: "10px 12px",

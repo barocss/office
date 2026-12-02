@@ -27,7 +27,14 @@ import type {
 } from "@barocss/office-sdk";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import {WORKSPACE_META_SCHEMA} from "@barocss/office-schemas";
-import type {OfficeUnitKind, ProjectRecord, ProjectStatus} from "@barocss/office-schemas";
+import type {
+    OfficeUnitKind,
+    ProjectRecord,
+    ProjectStatus,
+    UnitClassification,
+    WorkspaceAuditEntry,
+    WorkspacePolicy,
+} from "@barocss/office-schemas";
 import {DurableCollabStore} from "./collab-store.ts";
 import type {DurableHubStore} from "./store.ts";
 import type {DurableSheetStore} from "./sheet-store.ts";
@@ -44,6 +51,102 @@ export interface JsonRpcResponse {
     id: string | number | null;
     result?: unknown;
     error?: {code: number; message: string};
+}
+
+export interface McpGovernanceHooks {
+    workspaceId: string;
+    getPolicy: () => WorkspacePolicy | null;
+    getUnitClassification: (unitId: string) => UnitClassification | null;
+    recordAudit: (entry: Omit<WorkspaceAuditEntry, "id" | "timestamp" | "workspaceId">) => void;
+}
+
+export interface OfficeMcpBridgeOptions {
+    governance?: McpGovernanceHooks;
+}
+
+class McpPolicyError extends Error {
+    readonly code: number;
+
+    constructor(code: number, message: string) {
+        super(message);
+        this.name = "McpPolicyError";
+        this.code = code;
+    }
+}
+
+const READ_ONLY_MCP_TOOLS = new Set([
+    "office_discover_tools",
+    "workspace_list",
+    "unit_read_slice",
+    "unit_preview_edits",
+    "office_lint",
+    "office_render_preview",
+    "office_list_plugins",
+    "office_search",
+    "office_context_pack",
+    "office_pivot",
+    "wiki_graph",
+    "bases_list_records",
+    "form_get",
+    "collab_list_leases",
+    "collab_list_comments",
+    "db_get",
+    "db_query",
+    "notebook_get",
+    "project_list",
+    "spec_get",
+    "spec_lint",
+    "spec_agent_bundle",
+    "worktree_list",
+    "doc_read",
+    "sheet_read_range",
+]);
+
+function isReadOnlyToolCall(name: string, args: Record<string, unknown>): boolean {
+    if (READ_ONLY_MCP_TOOLS.has(name)) return true;
+    if (name === "collab_audit_log") {
+        return !(typeof args.rollbackEditId === "string" && args.rollbackEditId.trim().length > 0);
+    }
+    if (name === "spec_clarify") {
+        return !(typeof args.answer === "string" && args.answer.trim().length > 0);
+    }
+    if (name === "office_sync_bindings") {
+        return Boolean(args.dryRun);
+    }
+    return false;
+}
+
+function isExemptFromWorktreeRequirement(name: string, args: Record<string, unknown>): boolean {
+    if (isReadOnlyToolCall(name, args)) return true;
+    if (name.startsWith("worktree_")) return true;
+    if (name === "collab_add_comment" || name.startsWith("collab_list_")) return true;
+    if (typeof args.worktreeId === "string" && args.worktreeId.trim().length > 0) return true;
+    return false;
+}
+
+function extractTargetUnitIds(args: Record<string, unknown>): string[] {
+    const candidates = [
+        args.unitId,
+        args.specUnitId,
+        args.sheetUnitId,
+        args.dbUnitId,
+        args.targetUnitId,
+        args.docUnitId,
+        args.slideUnitId,
+        args.boardUnitId,
+    ];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of candidates) {
+        if (typeof raw === "string") {
+            const trimmed = raw.trim();
+            if (trimmed && !seen.has(trimmed)) {
+                seen.add(trimmed);
+                out.push(trimmed);
+            }
+        }
+    }
+    return out;
 }
 
 const SEMANTIC_MCP_TOOLS = [
@@ -860,14 +963,21 @@ export class OfficeMcpBridge {
     private readonly docs: DurableHubStore;
     private readonly sheets: DurableSheetStore;
     private readonly collab: DurableCollabStore;
+    private readonly governance?: McpGovernanceHooks;
     private readonly actorSeq = new Map<string, number>();
     private readonly worktrees = new Map<string, OfficeWorktree>();
     readonly proposals = new ProposalManager();
 
-    constructor(docs: DurableHubStore, sheets: DurableSheetStore, collab?: DurableCollabStore) {
+    constructor(
+        docs: DurableHubStore,
+        sheets: DurableSheetStore,
+        collab?: DurableCollabStore,
+        options?: OfficeMcpBridgeOptions,
+    ) {
         this.docs = docs;
         this.sheets = sheets;
         this.collab = collab ?? new DurableCollabStore(null);
+        this.governance = options?.governance;
     }
 
     private inferDocKind(docId: string, rootType?: string): Exclude<OfficeUnitKind, "sheet"> {
@@ -1170,8 +1280,12 @@ export class OfficeMcpBridge {
         return {worktreeId, discarded: true};
     }
 
-    handle(req: JsonRpcRequest, options?: {toolset?: string}): JsonRpcResponse {
+    handle(req: JsonRpcRequest, options?: {toolset?: string; actor?: string}): JsonRpcResponse {
         const id = req.id ?? null;
+        const requestActor =
+            options?.actor && options.actor.trim() && options.actor !== "anonymous"
+                ? options.actor.trim()
+                : "antigravity-mcp";
         if (req.method === "initialize") {
             return {
                 jsonrpc: "2.0",
@@ -1252,6 +1366,43 @@ export class OfficeMcpBridge {
 
         if (req.method === "resources/read") {
             const uri = String(req.params?.uri ?? "");
+            if (this.governance) {
+                const policy = this.governance.getPolicy();
+                if (policy && policy.allowAgentAccessRestricted === false) {
+                    let targetResourceUnitId: string | null = null;
+                    if (uri.startsWith("office://unit/")) {
+                        targetResourceUnitId = decodeURIComponent(uri.slice("office://unit/".length));
+                    } else if (uri.startsWith("office://bases/")) {
+                        targetResourceUnitId = decodeURIComponent(uri.slice("office://bases/".length));
+                    } else if (uri.startsWith("office://spec/")) {
+                        const rawTail = uri.slice("office://spec/".length);
+                        targetResourceUnitId = rawTail.endsWith("/markdown")
+                            ? decodeURIComponent(rawTail.slice(0, -"/markdown".length))
+                            : decodeURIComponent(rawTail);
+                    }
+                    if (
+                        targetResourceUnitId &&
+                        this.governance.getUnitClassification(targetResourceUnitId) === "restricted"
+                    ) {
+                        this.governance.recordAudit({
+                            actor: requestActor,
+                            actorKind: "agent",
+                            action: "mcp.blocked_by_policy",
+                            targetId: targetResourceUnitId,
+                            detail: `Blocked access to restricted unit ${targetResourceUnitId} via resources/read (POLICY_RESTRICTED_UNIT)`,
+                            outcome: "blocked",
+                        });
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            error: {
+                                code: -32005,
+                                message: `POLICY_RESTRICTED_UNIT: Access to restricted unit "${targetResourceUnitId}" is blocked by workspace policy`,
+                            },
+                        };
+                    }
+                }
+            }
             const snapWs = this.snapshotServerWorkspace("mcp-res-read");
             try {
                 const sdk = createOffice(snapWs);
@@ -1451,7 +1602,7 @@ export class OfficeMcpBridge {
             const name = String(req.params?.name ?? "");
             const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
             try {
-                const payload = this.executeTool(name, args);
+                const payload = this.executeTool(name, args, requestActor);
                 return {
                     jsonrpc: "2.0",
                     id,
@@ -1461,6 +1612,13 @@ export class OfficeMcpBridge {
                     },
                 };
             } catch (error) {
+                if (error instanceof McpPolicyError) {
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        error: {code: error.code, message: error.message},
+                    };
+                }
                 return {
                     jsonrpc: "2.0",
                     id,
@@ -1479,15 +1637,62 @@ export class OfficeMcpBridge {
         };
     }
 
-    private executeTool(name: string, args: Record<string, unknown>): unknown {
-        if (name === "office_discover_tools") {
-            return discoverMcpTools(SEMANTIC_MCP_TOOLS, {
-                query: typeof args.query === "string" ? args.query : undefined,
-                category: typeof args.category === "string" ? args.category : undefined,
-                includeSchema: typeof args.includeSchema === "boolean" ? args.includeSchema : true,
-                limit: typeof args.limit === "number" ? args.limit : undefined,
-            } satisfies DiscoverToolsQuery);
+    private enforceToolPolicy(
+        toolName: string,
+        args: Record<string, unknown>,
+        actor: string,
+    ): {isMutating: boolean; targetUnitId?: string} {
+        const targetUnitIds = extractTargetUnitIds(args);
+        const primaryUnitId = targetUnitIds[0];
+        const isMutating = !isReadOnlyToolCall(toolName, args);
+
+        if (!this.governance) {
+            return {isMutating, targetUnitId: primaryUnitId};
         }
+
+        const policy = this.governance.getPolicy();
+        if (policy) {
+            // Policy 2: Block agent access to restricted units
+            if (policy.allowAgentAccessRestricted === false) {
+                for (const uid of targetUnitIds) {
+                    if (this.governance.getUnitClassification(uid) === "restricted") {
+                        this.governance.recordAudit({
+                            actor,
+                            actorKind: "agent",
+                            action: "mcp.blocked_by_policy",
+                            targetId: uid,
+                            detail: `Blocked access to restricted unit ${uid} via ${toolName} (POLICY_RESTRICTED_UNIT)`,
+                            outcome: "blocked",
+                        });
+                        throw new McpPolicyError(
+                            -32005,
+                            `POLICY_RESTRICTED_UNIT: Access to restricted unit "${uid}" via ${toolName} is blocked by workspace policy`,
+                        );
+                    }
+                }
+            }
+
+            // Policy 1: Require Worktree PR isolation for direct mutating tools
+            if (policy.requireWorktreeForAgents === true && !isExemptFromWorktreeRequirement(toolName, args)) {
+                this.governance.recordAudit({
+                    actor,
+                    actorKind: "agent",
+                    action: "mcp.blocked_by_policy",
+                    ...(primaryUnitId ? {targetId: primaryUnitId} : {}),
+                    detail: `Blocked direct write tool ${toolName} (POLICY_WORKTREE_REQUIRED)`,
+                    outcome: "blocked",
+                });
+                throw new McpPolicyError(
+                    -32004,
+                    `POLICY_WORKTREE_REQUIRED: Direct write tool "${toolName}" requires an isolated worktree (create one with worktree_create and pass worktreeId)`,
+                );
+            }
+        }
+
+        return {isMutating, targetUnitId: primaryUnitId};
+    }
+
+    private executeTool(name: string, args: Record<string, unknown>, defaultActor = "antigravity-mcp"): unknown {
         if (name === "office_invoke") {
             const targetTool = String(args.tool ?? "").trim();
             if (!targetTool || targetTool === "office_invoke") {
@@ -1497,7 +1702,57 @@ export class OfficeMcpBridge {
                 args.arguments && typeof args.arguments === "object"
                     ? (args.arguments as Record<string, unknown>)
                     : {};
-            return this.executeTool(targetTool, targetArgs);
+            return this.executeTool(targetTool, targetArgs, defaultActor);
+        }
+        if (name === "office_batch") {
+            const steps = Array.isArray(args.steps)
+                ? (args.steps as Array<{tool: string; arguments?: Record<string, unknown>}>)
+                : [];
+            if (steps.length === 0 || steps.length > 20) {
+                throw new Error("steps must contain between 1 and 20 actions");
+            }
+            const results: Array<{index: number; tool: string; result: unknown}> = [];
+            for (let i = 0; i < steps.length; i++) {
+                const step = steps[i];
+                if (!step.tool || step.tool === "office_batch") {
+                    throw new Error(`Invalid batch step tool at index ${i}: ${String(step.tool)}`);
+                }
+                results.push({
+                    index: i,
+                    tool: step.tool,
+                    result: this.executeTool(step.tool, step.arguments ?? {}, defaultActor),
+                });
+            }
+            return {executed: results.length, results};
+        }
+
+        const actor =
+            (typeof args.actor === "string" && args.actor.trim()) ||
+            (typeof args.author === "string" && args.author.trim()) ||
+            defaultActor;
+        const {isMutating, targetUnitId} = this.enforceToolPolicy(name, args, actor);
+        const result = this.dispatchTool(name, args);
+        if (this.governance && isMutating) {
+            this.governance.recordAudit({
+                actor,
+                actorKind: "agent",
+                action: "mcp.tool_called",
+                ...(targetUnitId ? {targetId: targetUnitId} : {}),
+                detail: name,
+                outcome: "allowed",
+            });
+        }
+        return result;
+    }
+
+    private dispatchTool(name: string, args: Record<string, unknown>): unknown {
+        if (name === "office_discover_tools") {
+            return discoverMcpTools(SEMANTIC_MCP_TOOLS, {
+                query: typeof args.query === "string" ? args.query : undefined,
+                category: typeof args.category === "string" ? args.category : undefined,
+                includeSchema: typeof args.includeSchema === "boolean" ? args.includeSchema : true,
+                limit: typeof args.limit === "number" ? args.limit : undefined,
+            } satisfies DiscoverToolsQuery);
         }
         if (name === "workspace_list") {
             return {
@@ -1686,24 +1941,6 @@ export class OfficeMcpBridge {
             } finally {
                 snapWs.dispose({discardHistory: true});
             }
-        }
-
-        if (name === "office_batch") {
-            const steps = Array.isArray(args.steps)
-                ? (args.steps as Array<{tool: string; arguments?: Record<string, unknown>}>)
-                : [];
-            if (steps.length === 0 || steps.length > 20) {
-                throw new Error("steps must contain between 1 and 20 actions");
-            }
-            const results: Array<{index: number; tool: string; result: unknown}> = [];
-            for (let i = 0; i < steps.length; i++) {
-                const step = steps[i];
-                if (!step.tool || step.tool === "office_batch") {
-                    throw new Error(`Invalid batch step tool at index ${i}: ${String(step.tool)}`);
-                }
-                results.push({index: i, tool: step.tool, result: this.executeTool(step.tool, step.arguments ?? {})});
-            }
-            return {executed: results.length, results};
         }
 
         if (name === "slide_generate_from_doc") {

@@ -3,16 +3,39 @@ import fs from "node:fs";
 import http from "node:http";
 import type {IncomingMessage, ServerResponse} from "node:http";
 import path from "node:path";
+import {Client} from "@barocss/doc-sync";
 import type {StructuralSheetOp} from "@barocss/doc-sync";
-import type {Ack, Change, Presence, ServerEvent} from "@barocss/doc-sync/sync";
+import type {SharedMap} from "@barocss/doc-sync/data";
+import type {Ack, Change, Presence, ServerEvent, Transport} from "@barocss/doc-sync/sync";
+import {WORKSPACE_META_SCHEMA} from "@barocss/office-schemas";
+import type {
+    OfficeUnitMeta,
+    TeamspaceRecord,
+    UnitClassification,
+    WorkspaceAuditEntry,
+    WorkspaceMember,
+    WorkspacePolicy,
+    WorkspaceProfile,
+    WorkspaceTier,
+} from "@barocss/office-schemas";
 import {OfficeMcpBridge} from "./mcp.ts";
 import type {JsonRpcRequest} from "./mcp.ts";
 import {ServerAuthGuard} from "./auth.ts";
 import type {ScopedAgentToken} from "./auth.ts";
 import {DurableCollabStore} from "./collab-store.ts";
 import {DurableSheetStore} from "./sheet-store.ts";
-import {SqliteWorkspaceStore} from "./sqlite-store.ts";
-import type {StorageMode, WorkspaceRecord} from "./sqlite-store.ts";
+import {
+    applyWorkspaceProfilePatch,
+    buildWorkspaceProfile,
+    isWorkspaceTier,
+    SqliteWorkspaceStore,
+} from "./sqlite-store.ts";
+import type {
+    StorageMode,
+    WorkspaceCreateOptions,
+    WorkspaceProfilePatch,
+    WorkspaceRecord,
+} from "./sqlite-store.ts";
 import {DurableHubStore} from "./store.ts";
 
 export interface OfficeServerOptions {
@@ -77,7 +100,7 @@ const VALID_WORKSPACE_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 
 function setCors(res: ServerResponse): void {
     res.setHeader("access-control-allow-origin", "*");
-    res.setHeader("access-control-allow-methods", "GET, POST, DELETE, OPTIONS");
+    res.setHeader("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
     res.setHeader(
         "access-control-allow-headers",
         "content-type, authorization, x-api-key, x-mcp-toolset, x-doc-sync-protocol, x-doc-sync-epoch, x-doc-sync-schema",
@@ -111,6 +134,58 @@ function inferUnitKindFromId(unitId: string): string {
     if (unitId.startsWith("nb-") || unitId.startsWith("notebook-")) return "notebook";
     if (unitId.startsWith("spec-")) return "spec";
     return "doc";
+}
+
+function readUnitClassification(store: DurableHubStore, unitId: string): UnitClassification | null {
+    if (!store.listDocIds().includes("__workspace_meta__")) return null;
+    const metaHub = store.getOrCreate("__workspace_meta__");
+    const transport: Transport = {
+        subscribe(_since, onEvent) {
+            const hello = structuredClone(metaHub.hello(0));
+            onEvent(hello);
+            if (hello.type === "hello" && hello.snapshot === null) {
+                for (const envelope of metaHub.since(0)) {
+                    onEvent({type: "change", envelope: structuredClone(envelope)});
+                }
+            }
+            return () => {};
+        },
+        send() {
+            return new Promise<void>(() => {});
+        },
+        sendPresence() {},
+    };
+    const client = new Client({
+        schema: WORKSPACE_META_SCHEMA,
+        actor: "governance-meta-reader",
+        transport,
+    });
+    client.connect();
+    try {
+        const rawUnits = client.data.root.get("units");
+        if (!rawUnits || typeof rawUnits !== "object" || !("get" in rawUnits)) {
+            return null;
+        }
+        const rawMeta = (rawUnits as SharedMap).get(unitId);
+        if (typeof rawMeta !== "string") return null;
+        const meta = JSON.parse(rawMeta) as Partial<OfficeUnitMeta>;
+        const classification = meta.classification;
+        if (
+            classification === "public" ||
+            classification === "internal" ||
+            classification === "confidential" ||
+            classification === "restricted"
+        ) {
+            return classification;
+        }
+        return null;
+    } catch {
+        return null;
+    } finally {
+        client.clearHistory();
+        client.disconnect();
+        client.dispose();
+    }
 }
 
 function deriveWorkspaceId(rawId: unknown, rawName: unknown): string {
@@ -147,21 +222,50 @@ export async function startOfficeServer(
     const auth = new ServerAuthGuard({apiKey: options.apiKey, agentTokens: options.agentTokens});
     const activeStreams = new Set<ServerResponse>();
 
-    // Workspace registry for JSON mode (SQLite mode uses SqliteWorkspaceStore directly)
+    // Workspace registry & audit logs for JSON mode (SQLite mode uses SqliteWorkspaceStore directly)
     const jsonRegistryFile = !sqliteStore && dataDir ? path.join(dataDir, "workspaces.json") : null;
+    const defaultCreatedAt = new Date().toISOString();
+    const defaultProfile = buildWorkspaceProfile({
+        id: "default",
+        name: "Default Workspace",
+        tier: "team",
+        createdAt: defaultCreatedAt,
+        updatedAt: defaultCreatedAt,
+    });
     const jsonWorkspaces = new Map<string, WorkspaceRecord>([
-        ["default", {id: "default", name: "Default Workspace", createdAt: new Date().toISOString()}],
+        [
+            "default",
+            {
+                id: "default",
+                name: "Default Workspace",
+                tier: defaultProfile.tier,
+                profile: defaultProfile,
+                createdAt: defaultCreatedAt,
+            },
+        ],
     ]);
+    const jsonAuditLogs = new Map<string, WorkspaceAuditEntry[]>();
     if (jsonRegistryFile && fs.existsSync(jsonRegistryFile)) {
         try {
-            const loaded = JSON.parse(fs.readFileSync(jsonRegistryFile, "utf8")) as WorkspaceRecord[];
+            const loaded = JSON.parse(fs.readFileSync(jsonRegistryFile, "utf8")) as Array<Partial<WorkspaceRecord>>;
             if (Array.isArray(loaded)) {
                 for (const item of loaded) {
                     if (item && typeof item.id === "string" && typeof item.name === "string") {
+                        const createdAt =
+                            typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString();
+                        const profile = buildWorkspaceProfile({
+                            id: item.id,
+                            name: item.name,
+                            tier: isWorkspaceTier(item.tier) ? item.tier : undefined,
+                            profile: item.profile,
+                            createdAt,
+                        });
                         jsonWorkspaces.set(item.id, {
                             id: item.id,
                             name: item.name,
-                            createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
+                            tier: profile.tier,
+                            profile,
+                            createdAt,
                         });
                     }
                 }
@@ -191,20 +295,97 @@ export async function startOfficeServer(
         return jsonWorkspaces.get(id) ?? null;
     };
 
-    const registerWorkspaceRecord = (id: string, name: string): WorkspaceRecord => {
-        if (sqliteStore) return sqliteStore.ensureWorkspace(id, name);
+    const registerWorkspaceRecord = (
+        id: string,
+        name: string,
+        wsOptions: WorkspaceCreateOptions = {},
+    ): WorkspaceRecord => {
+        if (sqliteStore) return sqliteStore.createWorkspace(id, name, wsOptions);
         const existing = jsonWorkspaces.get(id);
         if (existing) return existing;
-        const rec: WorkspaceRecord = {id, name, createdAt: new Date().toISOString()};
+        const createdAt = new Date().toISOString();
+        const profile = buildWorkspaceProfile({
+            id,
+            name,
+            tier: wsOptions.tier,
+            description: wsOptions.description,
+            icon: wsOptions.icon,
+            teamspaces: wsOptions.teamspaces,
+            members: wsOptions.members,
+            policy: wsOptions.policy,
+            profile: wsOptions.profile,
+            createdAt,
+            updatedAt: createdAt,
+        });
+        const rec: WorkspaceRecord = {
+            id,
+            name,
+            tier: profile.tier,
+            profile,
+            createdAt,
+        };
         jsonWorkspaces.set(id, rec);
         persistJsonWorkspaces();
         return rec;
+    };
+
+    const updateWorkspaceRecord = (id: string, patch: WorkspaceProfilePatch): WorkspaceRecord | null => {
+        if (sqliteStore) return sqliteStore.updateWorkspaceProfile(id, patch);
+        const existing = jsonWorkspaces.get(id);
+        if (!existing) return null;
+        const nextProfile = applyWorkspaceProfilePatch(existing.profile, patch);
+        const updated: WorkspaceRecord = {
+            id: existing.id,
+            name: nextProfile.name,
+            tier: nextProfile.tier,
+            profile: nextProfile,
+            createdAt: existing.createdAt,
+        };
+        jsonWorkspaces.set(id, updated);
+        persistJsonWorkspaces();
+        return updated;
+    };
+
+    const recordWorkspaceAudit = (
+        entry: Omit<WorkspaceAuditEntry, "id" | "timestamp"> & {id?: string; timestamp?: string},
+    ): WorkspaceAuditEntry => {
+        if (sqliteStore) return sqliteStore.recordAudit(entry);
+        const record: WorkspaceAuditEntry = {
+            id:
+                entry.id && entry.id.trim()
+                    ? entry.id.trim()
+                    : `aud-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 6)}`,
+            timestamp:
+                entry.timestamp && entry.timestamp.trim()
+                    ? entry.timestamp.trim()
+                    : new Date().toISOString(),
+            workspaceId: entry.workspaceId,
+            actor: entry.actor,
+            actorKind: entry.actorKind,
+            action: entry.action,
+            ...(entry.targetId !== undefined ? {targetId: entry.targetId} : {}),
+            detail: entry.detail,
+            outcome: entry.outcome,
+        };
+        const list = jsonAuditLogs.get(entry.workspaceId) ?? [];
+        list.unshift(record);
+        if (list.length > 1000) list.length = 1000;
+        jsonAuditLogs.set(entry.workspaceId, list);
+        return record;
+    };
+
+    const listWorkspaceAudit = (workspaceId: string, limit = 100): WorkspaceAuditEntry[] => {
+        if (sqliteStore) return sqliteStore.listAuditLogs(workspaceId, limit);
+        const safeLimit = Number.isFinite(limit) ? Math.max(1, Math.min(1000, Math.floor(limit))) : 100;
+        const list = jsonAuditLogs.get(workspaceId) ?? [];
+        return list.slice(0, safeLimit);
     };
 
     const deleteWorkspaceRecord = (id: string): boolean => {
         if (sqliteStore) return sqliteStore.deleteWorkspace(id);
         const deleted = jsonWorkspaces.delete(id);
         if (deleted) {
+            jsonAuditLogs.delete(id);
             persistJsonWorkspaces();
             if (dataDir) {
                 const wsDir = path.join(dataDir, "workspaces", id);
@@ -240,7 +421,16 @@ export async function startOfficeServer(
             collab = new DurableCollabStore(wsDir);
         }
 
-        const mcp = new OfficeMcpBridge(store, sheets, collab);
+        const mcp = new OfficeMcpBridge(store, sheets, collab, {
+            governance: {
+                workspaceId,
+                getPolicy: () => getWorkspaceRecord(workspaceId)?.profile.policy ?? null,
+                getUnitClassification: (unitId: string) => readUnitClassification(store, unitId),
+                recordAudit: entry => {
+                    recordWorkspaceAudit({...entry, workspaceId});
+                },
+            },
+        });
         const collabStreams = new Set<ServerResponse>();
         const unsubscribeCollab = collab.subscribe(snapshot => {
             const frame = `data: ${JSON.stringify({type: "collab", snapshot})}\n\n`;
@@ -367,11 +557,27 @@ export async function startOfficeServer(
         }
         if (req.method === "POST" && url.pathname === "/api/workspaces") {
             try {
-                const body = await readJsonBody<{id?: string; name?: string}>(req);
+                const body = await readJsonBody<{
+                    id?: string;
+                    name?: string;
+                    tier?: WorkspaceTier;
+                    description?: string;
+                    icon?: WorkspaceProfile["icon"];
+                    teamspaces?: TeamspaceRecord[];
+                    members?: WorkspaceMember[];
+                    policy?: Partial<WorkspacePolicy>;
+                    profile?: Partial<WorkspaceProfile>;
+                }>(req);
                 const id = deriveWorkspaceId(body?.id, body?.name);
                 if (!VALID_WORKSPACE_ID.test(id)) {
                     sendJson(res, 400, {
                         error: "Invalid workspace id (must match /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/)",
+                    });
+                    return;
+                }
+                if (body?.tier !== undefined && !isWorkspaceTier(body.tier)) {
+                    sendJson(res, 400, {
+                        error: `Invalid workspace tier: ${String(body.tier)} (expected personal | team | company)`,
                     });
                     return;
                 }
@@ -380,7 +586,24 @@ export async function startOfficeServer(
                     return;
                 }
                 const name = typeof body?.name === "string" && body.name.trim() ? body.name.trim() : id;
-                const record = registerWorkspaceRecord(id, name);
+                const record = registerWorkspaceRecord(id, name, {
+                    tier: body?.tier,
+                    description: body?.description,
+                    icon: body?.icon,
+                    teamspaces: body?.teamspaces,
+                    members: body?.members,
+                    policy: body?.policy,
+                    profile: body?.profile,
+                });
+                recordWorkspaceAudit({
+                    workspaceId: record.id,
+                    actor: principal?.actor ?? "anonymous",
+                    actorKind: "human",
+                    action: "workspace.created",
+                    targetId: record.id,
+                    detail: `Created ${record.tier} workspace "${record.name}"`,
+                    outcome: "allowed",
+                });
                 const item = {...record, unitCount: countWorkspaceUnits(record.id)};
                 sendJson(res, 201, {ok: true, ...item, workspace: item});
             } catch (error) {
@@ -388,9 +611,100 @@ export async function startOfficeServer(
             }
             return;
         }
-        const wsDeleteMatch = /^\/api\/workspaces\/([^/]+)$/.exec(url.pathname);
-        if (wsDeleteMatch && req.method === "DELETE") {
-            const workspaceId = decodeURIComponent(wsDeleteMatch[1]);
+        const wsItemMatch = /^\/api\/workspaces\/([^/]+)$/.exec(url.pathname);
+        if (wsItemMatch && req.method === "PATCH") {
+            const workspaceId = decodeURIComponent(wsItemMatch[1]);
+            if (!getWorkspaceRecord(workspaceId)) {
+                sendJson(res, 404, {error: `Workspace not found: ${workspaceId}`});
+                return;
+            }
+            try {
+                const body = await readJsonBody<{
+                    name?: string;
+                    tier?: WorkspaceTier;
+                    description?: string;
+                    icon?: WorkspaceProfile["icon"];
+                    teamspaces?: TeamspaceRecord[];
+                    members?: WorkspaceMember[];
+                    policy?: Partial<WorkspacePolicy>;
+                }>(req);
+                if (body?.tier !== undefined && !isWorkspaceTier(body.tier)) {
+                    sendJson(res, 400, {
+                        error: `Invalid workspace tier: ${String(body.tier)} (expected personal | team | company)`,
+                    });
+                    return;
+                }
+                const updated = updateWorkspaceRecord(workspaceId, {
+                    ...(typeof body?.name === "string" ? {name: body.name} : {}),
+                    ...(body?.tier !== undefined ? {tier: body.tier} : {}),
+                    ...(typeof body?.description === "string" ? {description: body.description} : {}),
+                    ...(body?.icon !== undefined ? {icon: body.icon} : {}),
+                    ...(Array.isArray(body?.teamspaces) ? {teamspaces: body.teamspaces} : {}),
+                    ...(Array.isArray(body?.members) ? {members: body.members} : {}),
+                    ...(body?.policy && typeof body.policy === "object" ? {policy: body.policy} : {}),
+                });
+                if (!updated) {
+                    sendJson(res, 404, {error: `Workspace not found: ${workspaceId}`});
+                    return;
+                }
+                const actor = principal?.actor ?? "anonymous";
+                let logged = false;
+                if (body?.policy !== undefined || body?.tier !== undefined) {
+                    recordWorkspaceAudit({
+                        workspaceId,
+                        actor,
+                        actorKind: "human",
+                        action: "policy.updated",
+                        targetId: workspaceId,
+                        detail: `Updated workspace policy/tier (${updated.tier})`,
+                        outcome: "allowed",
+                    });
+                    logged = true;
+                }
+                if (Array.isArray(body?.teamspaces)) {
+                    recordWorkspaceAudit({
+                        workspaceId,
+                        actor,
+                        actorKind: "human",
+                        action: "teamspace.updated",
+                        targetId: workspaceId,
+                        detail: `Updated teamspaces (${updated.profile.teamspaces.length})`,
+                        outcome: "allowed",
+                    });
+                    logged = true;
+                }
+                if (Array.isArray(body?.members)) {
+                    recordWorkspaceAudit({
+                        workspaceId,
+                        actor,
+                        actorKind: "human",
+                        action: "member.updated",
+                        targetId: workspaceId,
+                        detail: `Updated workspace members (${updated.profile.members.length})`,
+                        outcome: "allowed",
+                    });
+                    logged = true;
+                }
+                if (!logged) {
+                    recordWorkspaceAudit({
+                        workspaceId,
+                        actor,
+                        actorKind: "human",
+                        action: "policy.updated",
+                        targetId: workspaceId,
+                        detail: `Updated workspace profile "${updated.name}"`,
+                        outcome: "allowed",
+                    });
+                }
+                const item = {...updated, unitCount: countWorkspaceUnits(updated.id)};
+                sendJson(res, 200, {ok: true, ...item, workspace: item});
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+        if (wsItemMatch && req.method === "DELETE") {
+            const workspaceId = decodeURIComponent(wsItemMatch[1]);
             if (workspaceId === "default") {
                 sendJson(res, 400, {error: "Cannot delete the default workspace"});
                 return;
@@ -433,6 +747,17 @@ export async function startOfficeServer(
         }
 
         const {store, sheets, collab, mcp, collabStreams, presenceRooms, presenceListeners} = runtime;
+
+        // ── Workspace Audit Log Endpoint (/api/audit & /api/w/:workspaceId/audit) ──
+        if (req.method === "GET" && effectivePath === "/api/audit") {
+            const limitRaw = url.searchParams.get("limit");
+            const limit = limitRaw !== null ? Number.parseInt(limitRaw, 10) || 100 : 100;
+            sendJson(res, 200, {
+                workspaceId: runtime.id,
+                entries: listWorkspaceAudit(runtime.id, limit),
+            });
+            return;
+        }
 
         // ── Workspace Units Listing Endpoint ─────────────────────
         if (req.method === "GET" && effectivePath === "/api/units") {
@@ -485,6 +810,17 @@ export async function startOfficeServer(
             const force = url.searchParams.get("force") === "1" || url.searchParams.get("force") === "true";
             try {
                 const result = action === "merge" ? mcp.mergeWorktree(wtId, {force}) : mcp.discardWorktree(wtId);
+                if (action === "merge") {
+                    recordWorkspaceAudit({
+                        workspaceId: runtime.id,
+                        actor: principal?.actor ?? "anonymous",
+                        actorKind: "human",
+                        action: "worktree.merged",
+                        targetId: wtId,
+                        detail: `Merged worktree ${wtId}`,
+                        outcome: "allowed",
+                    });
+                }
                 sendJson(res, 200, result);
             } catch (error) {
                 const msg = error instanceof Error ? error.message : String(error);
@@ -713,7 +1049,7 @@ export async function startOfficeServer(
                     (typeof req.headers["x-mcp-toolset"] === "string" ? req.headers["x-mcp-toolset"] : undefined) ??
                     process.env.OFFICE_MCP_TOOLSET ??
                     undefined;
-                sendJson(res, 200, mcp.handle(rpc, {toolset}));
+                sendJson(res, 200, mcp.handle(rpc, {toolset, actor: principal?.actor}));
             } catch (error) {
                 sendJson(res, 400, {
                     jsonrpc: "2.0",

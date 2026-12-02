@@ -10,8 +10,22 @@ export {
     OFFICE_BOARD_SCHEMA,
     OFFICE_BOARD_SCHEMA_VERSION,
 } from "./slide.js";
-export {WORKSPACE_META_SCHEMA, WORKSPACE_META_SCHEMA_VERSION} from "./workspace.js";
-export type {OfficeUnitKind, OfficeUnitMeta, ProjectRecord, ProjectStatus} from "./workspace.js";
+export {WORKSPACE_META_SCHEMA, WORKSPACE_META_SCHEMA_VERSION, defaultPolicyForTier} from "./workspace.js";
+export type {
+    OfficeUnitKind,
+    OfficeUnitMeta,
+    ProjectRecord,
+    ProjectStatus,
+    TeamspaceRecord,
+    UnitClassification,
+    WorkspaceAuditAction,
+    WorkspaceAuditEntry,
+    WorkspaceMember,
+    WorkspaceMemberRole,
+    WorkspacePolicy,
+    WorkspaceProfile,
+    WorkspaceTier,
+} from "./workspace.js";
 export {
     LEGACY_FORM_SPEC_PREFIX,
     WORKSPACE_SNAPSHOT_SCHEMA_VERSION,

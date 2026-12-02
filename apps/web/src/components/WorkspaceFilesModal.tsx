@@ -1,5 +1,6 @@
 import {useMemo, useRef, useState} from "react";
 import {
+    Building2,
     Check,
     ClipboardCheck,
     ClipboardList,
@@ -25,11 +26,17 @@ import {
     X,
 } from "lucide-react";
 import type {Workspace} from "@barocss/office-core";
-import type {OfficeUnitMeta, SerializedWorkspaceSnapshot} from "@barocss/office-schemas";
+import type {
+    OfficeUnitMeta,
+    SerializedWorkspaceSnapshot,
+    UnitClassification,
+    WorkspaceProfile,
+} from "@barocss/office-schemas";
 import {exportWorkspaceSnapshot, importWorkspaceSnapshot} from "@barocss/office-sdk";
 import type {WorkspaceCheckpoint} from "@barocss/office-sdk";
 import {useLocale} from "../lib/i18n.ts";
 import {Badge, Button, IconButton, Input, SegmentedControl, Select} from "../ui/index.tsx";
+import type {BadgeTone, SelectOption} from "../ui/index.tsx";
 
 export type WorkspaceAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
 
@@ -56,7 +63,7 @@ function saveCheckpoints(items: WorkspaceCheckpoint[]): void {
     }
 }
 
-interface WorkspaceFilesModalProps {
+export interface WorkspaceFilesModalProps {
     workspace?: Workspace;
     units: OfficeUnitMeta[];
     activeUnitId: string;
@@ -68,7 +75,30 @@ interface WorkspaceFilesModalProps {
     onDuplicateUnit: (kind: WorkspaceAppKind, unitId: string) => void;
     onDeleteUnit: (unitId: string) => void;
     onWorkspaceRestored?: (notice: string) => void;
+    profile?: WorkspaceProfile | null;
+    onChangeUnitTeamspace?: (unitId: string, teamspaceId: string | null) => void;
+    onChangeUnitClassification?: (unitId: string, classification: UnitClassification) => void;
     onClose: () => void;
+}
+
+const CLASSIFICATION_OPTIONS: Array<SelectOption<UnitClassification>> = [
+    {value: "public", label: "Public"},
+    {value: "internal", label: "Internal"},
+    {value: "confidential", label: "Confidential"},
+    {value: "restricted", label: "Restricted"},
+];
+
+function classificationTone(classification: UnitClassification): BadgeTone {
+    if (classification === "restricted") return "danger";
+    if (classification === "confidential") return "warn";
+    return "neutral";
+}
+
+function classificationLabel(classification: UnitClassification): string {
+    if (classification === "restricted") return "Restricted";
+    if (classification === "confidential") return "Confidential";
+    if (classification === "internal") return "Internal";
+    return "Public";
 }
 
 const KIND_META: Record<WorkspaceAppKind, {labelKo: string; labelEn: string; color: string; ext: string}> = {
@@ -105,11 +135,15 @@ export default function WorkspaceFilesModal({
     onDuplicateUnit,
     onDeleteUnit,
     onWorkspaceRestored,
+    profile,
+    onChangeUnitTeamspace,
+    onChangeUnitClassification,
     onClose,
 }: WorkspaceFilesModalProps) {
     const {locale, t} = useLocale();
     const [tab, setTab] = useState<"files" | "snapshots">("files");
     const [filter, setFilter] = useState<"all" | WorkspaceAppKind>("all");
+    const [teamspaceFilter, setTeamspaceFilter] = useState<string>("all");
     const [query, setQuery] = useState("");
     const [newKind, setNewKind] = useState<WorkspaceAppKind>("doc");
     const [newTitle, setNewTitle] = useState("");
@@ -120,6 +154,24 @@ export default function WorkspaceFilesModal({
     const [statusMsg, setStatusMsg] = useState("");
     const [copiedViewLink, setCopiedViewLink] = useState(false);
     const importRef = useRef<HTMLInputElement | null>(null);
+
+    const teamspaces = profile?.teamspaces ?? [];
+    const showGovernance = profile?.tier === "company" || teamspaces.length > 0;
+    const defaultClassification: UnitClassification = profile?.policy.defaultClassification ?? "internal";
+
+    const teamspaceById = useMemo(() => {
+        const map = new Map<string, (typeof teamspaces)[number]>();
+        for (const ts of teamspaces) map.set(ts.id, ts);
+        return map;
+    }, [teamspaces]);
+
+    const teamspaceOptions = useMemo<Array<SelectOption<string>>>(
+        () => [
+            {value: "", label: t("부서 미지정", "Unassigned")},
+            ...teamspaces.map(ts => ({value: ts.id, label: `${ts.key} · ${ts.name}`})),
+        ],
+        [teamspaces, t],
+    );
 
     const enriched = useMemo(
         () =>
@@ -134,10 +186,21 @@ export default function WorkspaceFilesModal({
         const q = query.trim().toLowerCase();
         return enriched.filter(item => {
             if (filter !== "all" && item.appKind !== filter) return false;
+            if (showGovernance && teamspaceFilter !== "all") {
+                if (teamspaceFilter === "unassigned") {
+                    if (item.meta.teamspaceId) return false;
+                } else if (item.meta.teamspaceId !== teamspaceFilter) {
+                    return false;
+                }
+            }
             if (!q) return true;
-            return `${item.meta.title} ${item.meta.id} ${item.appKind}`.toLowerCase().includes(q);
+            const ts = item.meta.teamspaceId ? teamspaceById.get(item.meta.teamspaceId) : undefined;
+            const cls = item.meta.classification ?? defaultClassification;
+            return `${item.meta.title} ${item.meta.id} ${item.appKind} ${ts?.name ?? ""} ${ts?.key ?? ""} ${cls}`
+                .toLowerCase()
+                .includes(q);
         });
-    }, [enriched, filter, query]);
+    }, [enriched, filter, showGovernance, teamspaceFilter, query, teamspaceById, defaultClassification]);
 
     const handleCreate = (e: React.FormEvent) => {
         e.preventDefault();
@@ -253,6 +316,7 @@ export default function WorkspaceFilesModal({
                 role="dialog"
                 aria-label={t("워크스페이스 파일 관리", "Workspace Files")}
                 style={{
+                    maxWidth: showGovernance ? 840 : undefined,
                     background: "var(--ds-bg-surface)",
                     border: "1px solid var(--ds-border)",
                     borderRadius: "var(--ds-radius-lg)",
@@ -378,6 +442,66 @@ export default function WorkspaceFilesModal({
                             </Button>
                         </form>
 
+                        {/* Teamspace Filter Bar (Company / Teamspaces active) */}
+                        {showGovernance && (
+                            <div
+                                data-testid="files-teamspace-filter"
+                                style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    padding: "7px 14px",
+                                    background: "var(--ds-bg-canvas)",
+                                    borderBottom: "1px solid var(--ds-border)",
+                                    flexWrap: "wrap",
+                                }}
+                            >
+                                <span
+                                    style={{
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        gap: 4,
+                                        fontSize: 11,
+                                        fontWeight: 600,
+                                        color: "var(--ds-text-muted)",
+                                        marginRight: 2,
+                                    }}
+                                >
+                                    <Building2 size={12} />
+                                    {t("부서 필터", "Teamspace")}
+                                </span>
+                                <Button
+                                    variant={teamspaceFilter === "all" ? "primary" : "ghost"}
+                                    size="xs"
+                                    onClick={() => setTeamspaceFilter("all")}
+                                >
+                                    {t("전체 부서", "All Teamspaces")} ({units.length})
+                                </Button>
+                                {teamspaces.map(ts => {
+                                    const cnt = units.filter(u => u.teamspaceId === ts.id).length;
+                                    return (
+                                        <Button
+                                            key={ts.id}
+                                            variant={teamspaceFilter === ts.id ? "primary" : "ghost"}
+                                            size="xs"
+                                            onClick={() => setTeamspaceFilter(ts.id)}
+                                        >
+                                            {ts.name} ({cnt})
+                                        </Button>
+                                    );
+                                })}
+                                {units.some(u => !u.teamspaceId) && (
+                                    <Button
+                                        variant={teamspaceFilter === "unassigned" ? "primary" : "ghost"}
+                                        size="xs"
+                                        onClick={() => setTeamspaceFilter("unassigned")}
+                                    >
+                                        {t("미지정", "Unassigned")} ({units.filter(u => !u.teamspaceId).length})
+                                    </Button>
+                                )}
+                            </div>
+                        )}
+
                         {/* Filter + Search Bar */}
                         <div
                             className="files-filter-bar"
@@ -442,6 +566,11 @@ export default function WorkspaceFilesModal({
                                     const info = KIND_META[appKind];
                                     const isCurrent = meta.id === activeUnitId;
                                     const isRenaming = renamingId === meta.id;
+                                    const unitClassification: UnitClassification =
+                                        meta.classification ?? defaultClassification;
+                                    const unitTeamspace = meta.teamspaceId
+                                        ? teamspaceById.get(meta.teamspaceId)
+                                        : undefined;
                                     return (
                                         <div
                                             key={meta.id}
@@ -493,6 +622,22 @@ export default function WorkspaceFilesModal({
                                                                 {t("열림", "Open")}
                                                             </Badge>
                                                         )}
+                                                        {showGovernance && (
+                                                            <Badge
+                                                                tone={classificationTone(unitClassification)}
+                                                                style={{height: 18, padding: "0 6px", fontSize: 10}}
+                                                            >
+                                                                {classificationLabel(unitClassification)}
+                                                            </Badge>
+                                                        )}
+                                                        {showGovernance && unitTeamspace && (
+                                                            <Badge
+                                                                mono
+                                                                style={{height: 18, padding: "0 6px", fontSize: 10}}
+                                                            >
+                                                                {unitTeamspace.key}
+                                                            </Badge>
+                                                        )}
                                                     </div>
                                                     <div className="files-row-meta" style={{color: "var(--ds-text-muted)"}}>
                                                         <code>{meta.id}</code>
@@ -500,6 +645,43 @@ export default function WorkspaceFilesModal({
                                                         <span>{info.ext}</span>
                                                     </div>
                                                 </button>
+                                            )}
+
+                                            {showGovernance && !isRenaming && (
+                                                <div
+                                                    style={{
+                                                        display: "inline-flex",
+                                                        alignItems: "center",
+                                                        gap: 4,
+                                                        flexShrink: 0,
+                                                    }}
+                                                    onClick={e => e.stopPropagation()}
+                                                >
+                                                    {onChangeUnitTeamspace && teamspaces.length > 0 && (
+                                                        <Select
+                                                            value={meta.teamspaceId ?? ""}
+                                                            onChange={nextTs =>
+                                                                onChangeUnitTeamspace(meta.id, nextTs || null)
+                                                            }
+                                                            options={teamspaceOptions}
+                                                            ariaLabel={t("부서 지정", "Assign teamspace")}
+                                                            testId={`unit-teamspace-select-${meta.id}`}
+                                                            style={{maxWidth: 112}}
+                                                        />
+                                                    )}
+                                                    {onChangeUnitClassification && (
+                                                        <Select
+                                                            value={unitClassification}
+                                                            onChange={nextCls =>
+                                                                onChangeUnitClassification(meta.id, nextCls)
+                                                            }
+                                                            options={CLASSIFICATION_OPTIONS}
+                                                            ariaLabel={t("기밀 등급", "Classification")}
+                                                            testId={`unit-classification-select-${meta.id}`}
+                                                            style={{maxWidth: 108}}
+                                                        />
+                                                    )}
+                                                </div>
                                             )}
 
                                             <div className="files-row-actions">

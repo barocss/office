@@ -402,7 +402,7 @@ export default function DocsSite({
                     <header className="docs-article-header">
                         <div className="docs-article-meta">
                             <span className="docs-badge-pill">{page.badge}</span>
-                            <span className="docs-version-tag">v1.9.0</span>
+                            <span className="docs-version-tag">v2.0.0</span>
                         </div>
                         <h1>{page.title}</h1>
                         <p>{renderRichText(page.description)}</p>

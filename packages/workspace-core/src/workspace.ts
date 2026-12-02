@@ -6,7 +6,16 @@ import {
     schemaVersionForUnitKind,
     treeSchemaForUnitKind,
 } from "@barocss/office-schemas";
-import type {OfficeUnitKind, OfficeUnitMeta, ProjectRecord, ProjectStatus} from "@barocss/office-schemas";
+import type {
+    OfficeUnitKind,
+    OfficeUnitMeta,
+    ProjectRecord,
+    ProjectStatus,
+    UnitClassification,
+    WorkspaceAuditAction,
+    WorkspaceAuditEntry,
+    WorkspaceProfile,
+} from "@barocss/office-schemas";
 import {CommandBus} from "./commands.js";
 import type {CommandContext} from "./commands.js";
 import {MemoryStorageAdapter} from "./storage.js";
@@ -31,6 +40,8 @@ export interface CreateUnitInput {
     kind: OfficeUnitKind;
     title: string;
     folderId?: string | null;
+    teamspaceId?: string | null;
+    classification?: UnitClassification;
 }
 
 export interface CreateProjectInput {
@@ -159,11 +170,14 @@ export class Workspace {
             throw new Error(`Unit already exists: ${id}`);
         }
         const now = new Date().toISOString();
+        const profile = this.getWorkspaceProfile();
         const meta: OfficeUnitMeta = {
             id,
             kind: input.kind,
             title: input.title.trim() || "Untitled",
             folderId: input.folderId ?? null,
+            ...(input.teamspaceId !== undefined ? {teamspaceId: input.teamspaceId} : {}),
+            classification: input.classification ?? profile?.policy.defaultClassification ?? "internal",
             createdAt: now,
             updatedAt: now,
             schemaVersion: schemaVersionForUnitKind(input.kind),
@@ -219,6 +233,98 @@ export class Workspace {
             updatedAt: new Date().toISOString(),
         };
         this.unitsMap().set(unitId, JSON.stringify(updated));
+    }
+
+    setUnitTeamspace(unitId: string, teamspaceId: string | null): void {
+        const meta = this.getUnitMeta(unitId);
+        if (!meta) throw new Error(`Unknown unit: ${unitId}`);
+        const updated: OfficeUnitMeta = {
+            ...meta,
+            teamspaceId,
+            updatedAt: new Date().toISOString(),
+        };
+        this.unitsMap().set(unitId, JSON.stringify(updated));
+    }
+
+    setUnitClassification(unitId: string, classification: UnitClassification): void {
+        const meta = this.getUnitMeta(unitId);
+        if (!meta) throw new Error(`Unknown unit: ${unitId}`);
+        const updated: OfficeUnitMeta = {
+            ...meta,
+            classification,
+            updatedAt: new Date().toISOString(),
+        };
+        this.unitsMap().set(unitId, JSON.stringify(updated));
+    }
+
+    getWorkspaceProfile(): WorkspaceProfile | null {
+        const raw = this.metaClient.data.root.get("workspaceProfile");
+        if (typeof raw !== "string") return null;
+        try {
+            return JSON.parse(raw) as WorkspaceProfile;
+        } catch {
+            return null;
+        }
+    }
+
+    setWorkspaceProfile(profile: WorkspaceProfile): WorkspaceProfile {
+        const updated: WorkspaceProfile = {
+            ...profile,
+            updatedAt: new Date().toISOString(),
+        };
+        this.metaClient.data.root.set("workspaceProfile", JSON.stringify(updated));
+        return updated;
+    }
+
+    private auditMap(): SharedMap {
+        const existing = this.metaClient.data.root.get("auditLogs");
+        if (existing && typeof existing === "object" && "get" in existing && "set" in existing) {
+            return existing as SharedMap;
+        }
+        const created = this.metaClient.data.createMap();
+        this.metaClient.data.root.set("auditLogs", created);
+        return created;
+    }
+
+    recordAudit(input: {
+        actor?: string;
+        actorKind?: "human" | "agent";
+        action: WorkspaceAuditAction;
+        targetId?: string;
+        detail: string;
+        outcome?: "allowed" | "blocked";
+        workspaceId?: string;
+    }): WorkspaceAuditEntry {
+        const entry: WorkspaceAuditEntry = {
+            id: `aud-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 6)}`,
+            timestamp: new Date().toISOString(),
+            workspaceId: input.workspaceId ?? this.getWorkspaceProfile()?.id ?? "default",
+            actor: input.actor ?? this.actor,
+            actorKind: input.actorKind ?? "human",
+            action: input.action,
+            ...(input.targetId ? {targetId: input.targetId} : {}),
+            detail: input.detail,
+            outcome: input.outcome ?? "allowed",
+        };
+        this.auditMap().set(entry.id, JSON.stringify(entry));
+        return entry;
+    }
+
+    listAuditLogs(limit = 100): WorkspaceAuditEntry[] {
+        const map = this.auditMap();
+        const out: WorkspaceAuditEntry[] = [];
+        for (const [, raw] of map.entries()) {
+            if (typeof raw === "string") {
+                try {
+                    out.push(JSON.parse(raw) as WorkspaceAuditEntry);
+                } catch {
+                    // Ignore malformed audit entries
+                }
+            }
+        }
+        return out
+            .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+            .slice(0, Math.max(1, limit));
     }
 
     createProject(input: CreateProjectInput): ProjectRecord {

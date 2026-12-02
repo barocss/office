@@ -2,8 +2,10 @@ import {Suspense, lazy, useEffect, useMemo, useRef, useState} from "react";
 import {
     AlertTriangle,
     Bot,
+    Building2,
     Check,
     CheckCircle2,
+    ChevronDown,
     ClipboardCheck,
     ClipboardList,
     Code2,
@@ -22,13 +24,18 @@ import {
     Link2,
     Moon,
     MoreHorizontal,
+    Plus,
     Presentation,
     RefreshCw,
     Save,
     Search,
+    Settings,
     Sheet,
+    ShieldAlert,
     Sparkles,
     Sun,
+    User,
+    Users,
     Wand2,
     Workflow,
     X,
@@ -38,7 +45,16 @@ import type {EditProposal} from "@barocss/office-ai-harness";
 import {buildTraceabilityGraph, createOffice} from "@barocss/office-sdk";
 import type {CollabSnapshot, TraceabilityRelation, UnitLintReport, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
 import {appendSlide, addChart, addTable, connectSlideObjects, createShapeNode, createTextBoxNode, extractSlideDeck} from "@barocss/office-slide";
-import type {OfficeUnitMeta} from "@barocss/office-schemas";
+import {defaultPolicyForTier} from "@barocss/office-schemas";
+import type {
+    OfficeUnitMeta,
+    TeamspaceRecord,
+    UnitClassification,
+    WorkspaceAuditAction,
+    WorkspaceMember,
+    WorkspaceProfile,
+    WorkspaceTier,
+} from "@barocss/office-schemas";
 import {
     BrowserLocalStorageAdapter,
     DocUnit,
@@ -51,7 +67,7 @@ import type {TemplateId} from "./components/ShowcasePage.tsx";
 import type {WorkspaceAppKind} from "./components/WorkspaceFilesModal.tsx";
 import {useUnitPresence} from "./lib/presence.ts";
 import {useLocale} from "./lib/i18n.ts";
-import {Button, DropdownMenu, IconButton} from "./ui/index.tsx";
+import {Badge, Button, DropdownMenu, IconButton} from "./ui/index.tsx";
 import type {DropdownMenuEntry} from "./ui/index.tsx";
 
 const DocStage = lazy(() => import("./components/DocStage.tsx"));
@@ -63,6 +79,8 @@ const DatabaseStage = lazy(() => import("./components/DatabaseStage.tsx"));
 const NotebookStage = lazy(() => import("./components/NotebookStage.tsx"));
 const SpecStage = lazy(() => import("./components/SpecStage.tsx"));
 const WorkspaceFilesModal = lazy(() => import("./components/WorkspaceFilesModal.tsx"));
+const WorkspaceCreateModal = lazy(() => import("./components/WorkspaceCreateModal.tsx"));
+const WorkspaceSettingsModal = lazy(() => import("./components/WorkspaceSettingsModal.tsx"));
 const WorktreeReviewModal = lazy(() => import("./components/WorktreeReviewModal.tsx"));
 const MultiAgentPopover = lazy(() => import("./components/MultiAgentPopover.tsx"));
 const LandingSite = lazy(() => import("./components/LandingSite.tsx"));
@@ -194,6 +212,292 @@ function parseRoute(pathname: string): RouteState {
         return {kind, unitId: m[2] ? decodeURIComponent(m[2]) : DEFAULT_ROUTES[kind].unitId};
     }
     return {kind: "doc", unitId: DEFAULT_ROUTES.doc.unitId};
+}
+
+function parseExplicitUnitId(pathname: string): string | null {
+    const clean = stripBase(pathname.split(/[?#]/)[0]);
+    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs)\/([^/]+)/.exec(clean);
+    return m && m[2] ? decodeURIComponent(m[2]) : null;
+}
+
+const WS_PROFILES_STORAGE_KEY = "barocss-office-ws-profiles";
+const WS_ACTIVE_STORAGE_KEY = "barocss-office-active-ws";
+
+const KNOWN_WORKSPACE_UNITS: Record<string, string> = {
+    // ws-personal
+    "doc-personal-notes": "ws-personal",
+    "db-personal-tasks": "ws-personal",
+    "sheet-personal-budget": "ws-personal",
+    "spec-personal-idea": "ws-personal",
+    // ws-team
+    "doc-q4-plan": "ws-team",
+    "doc-wiki-home": "ws-team",
+    "doc-wiki-ops": "ws-team",
+    "sheet-q4-rev": "ws-team",
+    "slide-exec": "ws-team",
+    "board-strategy": "ws-team",
+    "form-q4-feedback": "ws-team",
+    "db-roadmap": "ws-team",
+    "nb-q4-analysis": "ws-team",
+    "spec-q4-search-prd": "ws-team",
+    // ws-company
+    "doc-company-handbook": "ws-company",
+    "db-company-okr": "ws-company",
+    "sheet-company-fin": "ws-company",
+    "doc-company-security": "ws-company",
+    "spec-company-rfc": "ws-company",
+};
+
+function createDefaultWorkspaceProfiles(): WorkspaceProfile[] {
+    const baseTs = "2026-12-01T00:00:00.000Z";
+    return [
+        {
+            id: "ws-personal",
+            name: "내 개인 공간",
+            tier: "personal",
+            description: "개인 메모, 할 일, 목표와 아이디어를 마찰 없이 기록하는 로컬 퍼스트 개인 공간",
+            icon: "user",
+            teamspaces: [],
+            members: [
+                {
+                    id: "usr-me",
+                    name: "나",
+                    role: "owner",
+                    kind: "human",
+                    teamspaceIds: [],
+                    addedAt: baseTs,
+                },
+            ],
+            policy: defaultPolicyForTier("personal"),
+            createdAt: baseTs,
+            updatedAt: baseTs,
+        },
+        {
+            id: "ws-team",
+            name: "제품팀 스페이스",
+            tier: "team",
+            description: "Q4 제품 로드맵, 기획서(PRD) 리뷰, 실시간 시트·슬라이드·위키 협업 공간",
+            icon: "users",
+            teamspaces: [],
+            members: [
+                {
+                    id: "usr-jihoon",
+                    name: "김지훈 (PM)",
+                    email: "jihoon@barocss.dev",
+                    role: "owner",
+                    kind: "human",
+                    teamspaceIds: [],
+                    addedAt: baseTs,
+                },
+                {
+                    id: "usr-seoyeon",
+                    name: "이서연 (Design)",
+                    email: "seoyeon@barocss.dev",
+                    role: "editor",
+                    kind: "human",
+                    teamspaceIds: [],
+                    addedAt: baseTs,
+                },
+                {
+                    id: "usr-doyun",
+                    name: "박도윤 (Eng)",
+                    email: "doyun@barocss.dev",
+                    role: "editor",
+                    kind: "human",
+                    teamspaceIds: [],
+                    addedAt: baseTs,
+                },
+                {
+                    id: "usr-minji",
+                    name: "최민지 (QA)",
+                    email: "minji@barocss.dev",
+                    role: "editor",
+                    kind: "human",
+                    teamspaceIds: [],
+                    addedAt: baseTs,
+                },
+                {
+                    id: "agent-claude-spec",
+                    name: "claude-spec-agent",
+                    role: "editor",
+                    kind: "agent",
+                    teamspaceIds: [],
+                    agentToolset: "compact",
+                    addedAt: baseTs,
+                },
+                {
+                    id: "agent-analyst",
+                    name: "analyst-agent",
+                    role: "viewer",
+                    kind: "agent",
+                    teamspaceIds: [],
+                    agentToolset: "sheets,notebook",
+                    addedAt: baseTs,
+                },
+            ],
+            policy: defaultPolicyForTier("team"),
+            createdAt: baseTs,
+            updatedAt: baseTs,
+        },
+        {
+            id: "ws-company",
+            name: "BaroCSS 전사",
+            tier: "company",
+            description: "부서별 격리, 기밀 등급 통제, Worktree PR 강제 및 감사 로그가 적용된 전사 거버넌스 공간",
+            icon: "building",
+            teamspaces: [
+                {
+                    id: "ts-exec",
+                    key: "EXEC",
+                    name: "경영·전략",
+                    description: "전사 OKR, 핸드북, 분기 재무 실적 및 이사회 보고",
+                    defaultRole: "viewer",
+                    memberIds: ["usr-corp-ceo", "usr-corp-vpp", "usr-corp-ciso"],
+                    createdAt: baseTs,
+                },
+                {
+                    id: "ts-product",
+                    key: "PROD",
+                    name: "제품·디자인",
+                    description: "전사 제품 로드맵, 디자인 시스템 및 스펙 거버넌스",
+                    defaultRole: "editor",
+                    memberIds: ["usr-corp-vpp", "usr-corp-design", "agent-corp-doc"],
+                    createdAt: baseTs,
+                },
+                {
+                    id: "ts-eng",
+                    key: "ENG",
+                    name: "엔지니어링",
+                    description: "멀티테넌트 아키텍처, 인프라 보안 및 RFC 리뷰",
+                    defaultRole: "editor",
+                    memberIds: ["usr-corp-ciso", "usr-corp-eng", "agent-corp-doc", "agent-sec-auditor"],
+                    createdAt: baseTs,
+                },
+            ],
+            members: [
+                {
+                    id: "usr-corp-ceo",
+                    name: "한승우 (CEO)",
+                    email: "ceo@barocss.com",
+                    role: "owner",
+                    kind: "human",
+                    teamspaceIds: ["ts-exec", "ts-product", "ts-eng"],
+                    addedAt: baseTs,
+                },
+                {
+                    id: "usr-corp-vpp",
+                    name: "김지훈 (VP Product)",
+                    email: "jihoon@barocss.com",
+                    role: "admin",
+                    kind: "human",
+                    teamspaceIds: ["ts-exec", "ts-product"],
+                    addedAt: baseTs,
+                },
+                {
+                    id: "usr-corp-ciso",
+                    name: "정하윤 (CISO)",
+                    email: "security@barocss.com",
+                    role: "admin",
+                    kind: "human",
+                    teamspaceIds: ["ts-exec", "ts-eng"],
+                    addedAt: baseTs,
+                },
+                {
+                    id: "usr-corp-eng",
+                    name: "박도윤 (Staff Eng)",
+                    email: "doyun@barocss.com",
+                    role: "editor",
+                    kind: "human",
+                    teamspaceIds: ["ts-eng"],
+                    addedAt: baseTs,
+                },
+                {
+                    id: "usr-corp-design",
+                    name: "이서연 (Design Lead)",
+                    email: "seoyeon@barocss.com",
+                    role: "editor",
+                    kind: "human",
+                    teamspaceIds: ["ts-product"],
+                    addedAt: baseTs,
+                },
+                {
+                    id: "agent-corp-doc",
+                    name: "corp-doc-bot",
+                    role: "editor",
+                    kind: "agent",
+                    teamspaceIds: ["ts-product", "ts-eng"],
+                    agentToolset: "compact",
+                    addedAt: baseTs,
+                },
+                {
+                    id: "agent-sec-auditor",
+                    name: "sec-auditor-bot",
+                    role: "viewer",
+                    kind: "agent",
+                    teamspaceIds: ["ts-eng"],
+                    agentToolset: "compact",
+                    addedAt: baseTs,
+                },
+            ],
+            policy: defaultPolicyForTier("company"),
+            createdAt: baseTs,
+            updatedAt: baseTs,
+        },
+    ];
+}
+
+function loadWorkspaceProfiles(): WorkspaceProfile[] {
+    try {
+        const raw = window.localStorage.getItem(WS_PROFILES_STORAGE_KEY);
+        if (!raw) return createDefaultWorkspaceProfiles();
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || parsed.length === 0) return createDefaultWorkspaceProfiles();
+        const valid = parsed.filter(
+            (item): item is WorkspaceProfile =>
+                Boolean(item) &&
+                typeof item === "object" &&
+                typeof (item as WorkspaceProfile).id === "string" &&
+                typeof (item as WorkspaceProfile).name === "string" &&
+                typeof (item as WorkspaceProfile).tier === "string" &&
+                Boolean((item as WorkspaceProfile).policy),
+        );
+        return valid.length > 0 ? valid : createDefaultWorkspaceProfiles();
+    } catch {
+        return createDefaultWorkspaceProfiles();
+    }
+}
+
+function saveWorkspaceProfiles(profiles: WorkspaceProfile[]): void {
+    try {
+        window.localStorage.setItem(WS_PROFILES_STORAGE_KEY, JSON.stringify(profiles));
+    } catch {
+        // Ignore storage quota errors
+    }
+}
+
+function resolveInitialWorkspaceId(profiles: WorkspaceProfile[], pathname: string, search: string): string {
+    const validIds = new Set(profiles.map(p => p.id));
+    const fallback = validIds.has("ws-team") ? "ws-team" : profiles[0].id;
+    const explicitUnitId = parseExplicitUnitId(pathname);
+    if (explicitUnitId) {
+        const mapped = KNOWN_WORKSPACE_UNITS[explicitUnitId];
+        if (mapped && validIds.has(mapped)) return mapped;
+    }
+    const wsParam = new URLSearchParams(search).get("ws");
+    if (wsParam && validIds.has(wsParam)) return wsParam;
+
+    const siteMode = parseSitePageMode(pathname).mode;
+    try {
+        const saved = window.localStorage.getItem(WS_ACTIVE_STORAGE_KEY);
+        if (saved && validIds.has(saved)) {
+            if (siteMode !== "editor" || !explicitUnitId) {
+                return saved;
+            }
+        }
+    } catch {
+        // Ignore storage errors
+    }
+    return fallback;
 }
 
 function isDocEmpty(doc: DocUnit): boolean {
@@ -986,25 +1290,446 @@ function seedOfficeSuite(ws: Workspace): void {
     seedDefaultDatabaseAndNotebook(ws);
 }
 
-function createOfficeRuntime(mode: SessionMode): OfficeRuntime {
-    const storage = new BrowserLocalStorageAdapter("doc-office-v3:");
-    if (mode === "local") {
-        const ownerWs = new Workspace({actor: "solo-owner", storage});
-        seedOfficeSuite(ownerWs);
-        const harness = new AIWorkspaceHarness({workspace: ownerWs, autonomy: "proposal"});
-        return {mode, serverConnected: false, ownerWs, harness, storage};
+function seedPersonalWorkspace(ws: Workspace): void {
+    const office = createOffice(ws);
+    if (!ws.getUnitMeta("doc-personal-notes")) {
+        ws.createUnit({id: "doc-personal-notes", kind: "doc", title: "개인 메모 & 데일리 노트"});
+        office.doc("doc-personal-notes").appendSection({
+            heading: "개인 메모 & 데일리 노트",
+            level: 1,
+            body: "군더더기 없는 로컬 퍼스트 개인 워크스페이스입니다. 오늘의 집중 과제, 독서 메모, 사이드 프로젝트 아이디어를 자유롭게 기록하세요.",
+            bullets: [
+                "오늘의 핵심 목표 3가지를 정리하고 완료 체크하기",
+                "사이드 프로젝트 아이디어는 Specs에서 가볍게 PRD로 정리",
+                "주간 예산과 목표 달성률은 2026 개인 목표 & 예산 시트에서 추적",
+            ],
+        });
+    }
+    if (!ws.getUnitMeta("db-personal-tasks")) {
+        ws.createUnit({id: "db-personal-tasks", kind: "database", title: "개인 할 일 & 습관 트래커"});
+        const db = office.db("db-personal-tasks");
+        db.setHeader({
+            title: "개인 할 일 & 습관 트래커",
+            description: "매일의 집중 과제와 습관을 Table · Kanban · Calendar 뷰로 가볍게 관리합니다.",
+        });
+        db.addRecord({"c-title": "아침 30분 기술 서적 독서", "c-status": "완료", "c-owner": "나", "c-start": "2026-12-01", "c-due": "2026-12-02", "c-priority": 4});
+        db.addRecord({"c-title": "사이드 프로젝트 MVP 와이어프레임 정리", "c-status": "진행 중", "c-owner": "나", "c-start": "2026-12-01", "c-due": "2026-12-06", "c-priority": 5});
+        db.addRecord({"c-title": "주간 지출 내역 시트 업데이트", "c-status": "대기", "c-owner": "나", "c-start": "2026-12-03", "c-due": "2026-12-07", "c-priority": 3});
+        db.addRecord({"c-title": "주 3회 5km 러닝 기록", "c-status": "진행 중", "c-owner": "나", "c-start": "2026-12-01", "c-due": "2026-12-08", "c-priority": 4});
+    }
+    if (!ws.getUnitMeta("sheet-personal-budget")) {
+        const s = ws.createUnit({id: "sheet-personal-budget", kind: "sheet", title: "2026 개인 목표 & 예산"}) as SheetUnit;
+        s.setCell(0, 0, {value: "카테고리", bold: true, fill: "#f4f4f5"});
+        s.setCell(0, 1, {value: "월 예산 (원)", bold: true, fill: "#f4f4f5", align: "right"});
+        s.setCell(0, 2, {value: "실제 지출 (원)", bold: true, fill: "#f4f4f5", align: "right"});
+        s.setCell(0, 3, {value: "잔여 예산", bold: true, fill: "#f4f4f5", align: "right"});
+
+        s.setCell(1, 0, {value: "주거 · 생활"});
+        s.setCell(1, 1, {value: 1200000, numberFormat: "currency"});
+        s.setCell(1, 2, {value: 1120000, numberFormat: "currency"});
+        s.setCell(1, 3, {formula: "=B2-C2", numberFormat: "currency"});
+
+        s.setCell(2, 0, {value: "식비 · 카페"});
+        s.setCell(2, 1, {value: 600000, numberFormat: "currency"});
+        s.setCell(2, 2, {value: 485000, numberFormat: "currency"});
+        s.setCell(2, 3, {formula: "=B3-C3", numberFormat: "currency"});
+
+        s.setCell(3, 0, {value: "자기계발 · 도서"});
+        s.setCell(3, 1, {value: 250000, numberFormat: "currency"});
+        s.setCell(3, 2, {value: 180000, numberFormat: "currency"});
+        s.setCell(3, 3, {formula: "=B4-C4", numberFormat: "currency"});
+
+        s.setCell(4, 0, {value: "저축 · 투자"});
+        s.setCell(4, 1, {value: 1500000, numberFormat: "currency"});
+        s.setCell(4, 2, {value: 1500000, numberFormat: "currency"});
+        s.setCell(4, 3, {formula: "=B5-C5", numberFormat: "currency"});
+
+        s.setCell(5, 0, {value: "합계 (SUM)", bold: true, fill: "#fafafa"});
+        s.setCell(5, 1, {formula: "=SUM(B2:B5)", bold: true, fill: "#fafafa", numberFormat: "currency"});
+        s.setCell(5, 2, {formula: "=SUM(C2:C5)", bold: true, fill: "#fafafa", numberFormat: "currency"});
+        s.setCell(5, 3, {formula: "=SUM(D2:D5)", bold: true, fill: "#fafafa", numberFormat: "currency"});
+    }
+    if (!ws.getUnitMeta("spec-personal-idea")) {
+        ws.createUnit({id: "spec-personal-idea", kind: "spec", title: "사이드 프로젝트 아이디어 기획"});
+        try {
+            const spec = office.spec("spec-personal-idea");
+            spec.applyTemplate("prd", {
+                specKey: "IDEA-001",
+                title: "사이드 프로젝트 아이디어 기획",
+                owner: "나",
+                targetRelease: "2026-Q4",
+            });
+            spec.setHeader({
+                summary: "오프라인 퍼스트 로컬 마크다운 노트와 개인 재무 트래커를 하나로 결합한 마이크로 SaaS 아이디어 기획서입니다.",
+                status: "draft",
+                priority: "P1",
+                linkedDbUnitId: "db-personal-tasks",
+                linkedSheetUnitId: "sheet-personal-budget",
+            });
+            spec.upsertRequirement({
+                title: "오프라인 즉시 저장 및 JSON 백업",
+                userStory: "개인 사용자로서 네트워크 없이도 즉시 메모를 저장하고 원클릭으로 백업할 수 있어야 한다.",
+                priority: "P0",
+                status: "ready",
+                owner: "나",
+                acceptanceCriteria: [
+                    {id: "ac-1", text: "입력 후 50ms 이내 로컬 스토리지 반영", done: false},
+                    {id: "ac-2", text: "단일 JSON 스냅샷 내보내기 및 복원 지원", done: false},
+                ],
+            });
+        } catch {
+            // Non-fatal during initial seed
+        }
+    }
+}
+
+function seedCompanyWorkspace(ws: Workspace, profile: WorkspaceProfile): void {
+    const office = createOffice(ws);
+    if (!ws.getProject("proj-corp-platform")) {
+        ws.createProject({
+            id: "proj-corp-platform",
+            key: "CORP-01",
+            name: "전사 멀티테넌트 플랫폼 아키텍처",
+            description: "부서별 격리(Teamspace), 기밀 등급 정책, Worktree PR 감사 체계를 전사 표준으로 통합하는 플랫폼 이니셔티브",
+            status: "in_progress",
+            owner: "박도윤 (Staff Eng)",
+            targetRelease: "2026-Q4",
+            primarySpecId: "spec-company-rfc",
+            defaultDbUnitId: "db-company-okr",
+            defaultSheetUnitId: "sheet-company-fin",
+            linkedUnitIds: [
+                "doc-company-handbook",
+                "db-company-okr",
+                "sheet-company-fin",
+                "doc-company-security",
+                "spec-company-rfc",
+            ],
+            constitution: [
+                "테넌트 간 데이터 경계는 스토리지 키 및 CRDT 허브 레벨에서 강제 격리한다.",
+                "모든 권한 변경 및 기밀 등급 변경은 불변 감사 로그(Audit Log)에 기록한다.",
+            ],
+            nonGoals: [
+                "외부 게스트 익명 쓰기 권한은 전사 보안 정책상 지원하지 않는다.",
+            ],
+        });
+    }
+    if (!ws.getUnitMeta("doc-company-handbook")) {
+        ws.createUnit({
+            id: "doc-company-handbook",
+            kind: "doc",
+            title: "전사 핸드북 & 온보딩",
+            teamspaceId: "ts-exec",
+            classification: "internal",
+        });
+        office.doc("doc-company-handbook").appendSection({
+            heading: "BaroCSS 전사 핸드북 & 온보딩",
+            level: 1,
+            body: "BaroCSS 전사 오피스는 경영·전략(EXEC), 제품·디자인(PROD), 엔지니어링(ENG) 부서별 격리와 전사 보안 거버넌스 정책을 기반으로 운영됩니다.",
+            callout: {
+                tone: "info",
+                text: "전사 보안 정책 활성화됨: AI 직접 쓰기 차단(Worktree PR 강제) · 외부 공유 차단 · Restricted 기밀 문서 AI 접근 금지",
+            },
+            bullets: [
+                "경영·전략(EXEC): 전사 핸드북, OKR 트래커, 분기 재무 실적(Confidential)",
+                "제품·디자인(PROD): 로드맵 기획, 디자인 시스템, Spec Sign-off 리뷰",
+                "엔지니어링(ENG): 멀티테넌트 아키텍처 RFC, 보안·인프라 접근 통제 정책(Restricted)",
+            ],
+        });
+    }
+    if (!ws.getUnitMeta("db-company-okr")) {
+        ws.createUnit({
+            id: "db-company-okr",
+            kind: "database",
+            title: "2026 전사 OKR 트래커",
+            teamspaceId: "ts-exec",
+            classification: "internal",
+        });
+        const db = office.db("db-company-okr");
+        db.setHeader({
+            title: "2026 전사 OKR 트래커",
+            description: "경영·전략(EXEC), 제품·디자인(PROD), 엔지니어링(ENG) 분기 핵심 목표 달성 현황",
+        });
+        db.addRecord({"c-title": "[EXEC] 엔터프라이즈 ARR ₩24억 달성", "c-status": "진행 중", "c-owner": "한승우 (CEO)", "c-start": "2026-10-01", "c-due": "2026-12-31", "c-priority": 5, "c-budget": 2400000000});
+        db.addRecord({"c-title": "[PROD] 전사 Spec Sign-off 준수율 100% 달성", "c-status": "검토", "c-owner": "김지훈 (VP Product)", "c-start": "2026-10-15", "c-due": "2026-12-20", "c-priority": 5, "c-budget": 180000000});
+        db.addRecord({"c-title": "[ENG] 멀티테넌트 격리 & 감사 로그 ISO-27001 대응", "c-status": "진행 중", "c-owner": "정하윤 (CISO)", "c-start": "2026-10-10", "c-due": "2026-12-28", "c-priority": 5, "c-budget": 320000000});
+        db.addRecord({"c-title": "[ENG] AI Worktree PR 자동 검증 파이프라인 가동", "c-status": "완료", "c-owner": "박도윤 (Staff Eng)", "c-start": "2026-10-01", "c-due": "2026-11-30", "c-priority": 4, "c-budget": 140000000});
+    }
+    if (!ws.getUnitMeta("sheet-company-fin")) {
+        const s = ws.createUnit({
+            id: "sheet-company-fin",
+            kind: "sheet",
+            title: "전사 분기 재무 실적",
+            teamspaceId: "ts-exec",
+            classification: "confidential",
+        }) as SheetUnit;
+        s.setCell(0, 0, {value: "분기", bold: true, fill: "#f4f4f5"});
+        s.setCell(0, 1, {value: "매출 (원)", bold: true, fill: "#f4f4f5", align: "right"});
+        s.setCell(0, 2, {value: "영업비용 (원)", bold: true, fill: "#f4f4f5", align: "right"});
+        s.setCell(0, 3, {value: "영업이익 (원)", bold: true, fill: "#f4f4f5", align: "right"});
+
+        s.setCell(1, 0, {value: "2026 Q1"});
+        s.setCell(1, 1, {value: 420000000, numberFormat: "currency"});
+        s.setCell(1, 2, {value: 310000000, numberFormat: "currency"});
+        s.setCell(1, 3, {formula: "=B2-C2", numberFormat: "currency"});
+
+        s.setCell(2, 0, {value: "2026 Q2"});
+        s.setCell(2, 1, {value: 540000000, numberFormat: "currency"});
+        s.setCell(2, 2, {value: 360000000, numberFormat: "currency"});
+        s.setCell(2, 3, {formula: "=B3-C3", numberFormat: "currency"});
+
+        s.setCell(3, 0, {value: "2026 Q3"});
+        s.setCell(3, 1, {value: 680000000, numberFormat: "currency"});
+        s.setCell(3, 2, {value: 410000000, numberFormat: "currency"});
+        s.setCell(3, 3, {formula: "=B4-C4", numberFormat: "currency"});
+
+        s.setCell(4, 0, {value: "2026 Q4 (추정)"});
+        s.setCell(4, 1, {value: 820000000, numberFormat: "currency"});
+        s.setCell(4, 2, {value: 460000000, numberFormat: "currency"});
+        s.setCell(4, 3, {formula: "=B5-C5", numberFormat: "currency"});
+
+        s.setCell(5, 0, {value: "연간 합계 (SUM)", bold: true, fill: "#fafafa"});
+        s.setCell(5, 1, {formula: "=SUM(B2:B5)", bold: true, fill: "#fafafa", numberFormat: "currency"});
+        s.setCell(5, 2, {formula: "=SUM(C2:C5)", bold: true, fill: "#fafafa", numberFormat: "currency"});
+        s.setCell(5, 3, {formula: "=SUM(D2:D5)", bold: true, fill: "#fafafa", numberFormat: "currency"});
+    }
+    if (!ws.getUnitMeta("doc-company-security")) {
+        ws.createUnit({
+            id: "doc-company-security",
+            kind: "doc",
+            title: "보안 · 인프라 접근 통제 정책",
+            teamspaceId: "ts-eng",
+            classification: "restricted",
+        });
+        office.doc("doc-company-security").appendSection({
+            heading: "보안 · 인프라 접근 통제 정책 (RESTRICTED)",
+            level: 1,
+            body: "본 문서는 Restricted 극비 등급으로 분류되어 외부 공유 링크 발급 및 비인가 AI 에이전트(MCP) 접근이 정책 엔진에 의해 자동 차단됩니다.",
+            callout: {
+                tone: "warning",
+                text: "RESTRICTED 정책: 외부 링크 공유 금지(allowExternalShare=false) · AI 에이전트 접근 차단(allowAgentAccessRestricted=false)",
+            },
+            bullets: [
+                "모든 AI 에이전트 변경 요청은 Worktree PR 격리 브랜치에서만 제출 가능",
+                "프로덕션 인프라 키·인증서 관련 문서는 ENG 부서 Admin 이상만 열람",
+                "정책 위반 및 차단 이벤트는 실시간 Audit Log에 기록되어 CSV 감사 증적으로 보관",
+            ],
+        });
+    }
+    if (!ws.getUnitMeta("spec-company-rfc")) {
+        ws.createUnit({
+            id: "spec-company-rfc",
+            kind: "spec",
+            title: "전사 멀티테넌트 아키텍처 RFC",
+            folderId: "proj-corp-platform",
+            teamspaceId: "ts-eng",
+            classification: "internal",
+        });
+        try {
+            const spec = office.spec("spec-company-rfc");
+            spec.applyTemplate("rfc", {
+                projectId: "proj-corp-platform",
+                specKey: "RFC-001",
+                title: "전사 멀티테넌트 아키텍처 RFC",
+                owner: "박도윤 (Staff Eng)",
+                targetRelease: "2026-Q4",
+            });
+            spec.setHeader({
+                summary: "Personal · Team · Company 3-Tier 격리 런타임, Teamspace 부서 권한, Worktree PR 정책 게이트 및 전사 Constitution 상속 구조를 정의하는 아키텍처 RFC입니다.",
+                status: "in_review",
+                priority: "P0",
+                linkedDbUnitId: "db-company-okr",
+                linkedSheetUnitId: "sheet-company-fin",
+            });
+            spec.upsertRequirement({
+                title: "워크스페이스별 CRDT 런타임 & 스토리지 네임스페이스 완전 격리",
+                userStory: "보안 관리자로서 개인·팀·전사 워크스페이스 데이터가 서로 교차 노출되지 않도록 보장받아야 한다.",
+                priority: "P0",
+                status: "implemented",
+                owner: "박도윤 (Staff Eng)",
+                acceptanceCriteria: [
+                    {id: "ac-1", text: "워크스페이스별 독립 Workspace 인스턴스 및 스토리지 프리픽스 분리", done: true},
+                    {id: "ac-2", text: "Company 티어에서 Restricted 문서 AI 접근 차단 및 감사 로그 기록", done: true},
+                ],
+            });
+            spec.upsertRequirement({
+                title: "전사 Org Constitution 자동 상속 및 Spec Sign-off 강제",
+                userStory: "CISO로서 모든 전사 프로젝트 Spec에 전사 보안 헌장이 자동 상속되고 필수 승인을 거쳐야 한다.",
+                priority: "P0",
+                status: "in_progress",
+                owner: "정하윤 (CISO)",
+                acceptanceCriteria: [
+                    {id: "ac-1", text: "SpecStage에 WorkspaceProfile.policy.orgConstitution 읽기 전용 표시", done: true},
+                    {id: "ac-2", text: "enforceSpecSignoff 활성화 시 필수 승인 완료 전 배포 차단", done: false},
+                ],
+            });
+        } catch {
+            // Non-fatal during initial seed
+        }
+    }
+    if (ws.listAuditLogs(1).length === 0) {
+        ws.recordAudit({
+            workspaceId: profile.id,
+            actor: "한승우 (CEO)",
+            actorKind: "human",
+            action: "workspace.created",
+            detail: "BaroCSS 전사 워크스페이스 생성 (tier: company, 부서 3개)",
+            outcome: "allowed",
+        });
+        ws.recordAudit({
+            workspaceId: profile.id,
+            actor: "정하윤 (CISO)",
+            actorKind: "human",
+            action: "policy.updated",
+            detail: "전사 거버넌스 정책 적용: Worktree PR 강제 · 외부 공유 차단 · Restricted AI 차단",
+            outcome: "allowed",
+        });
+        ws.recordAudit({
+            workspaceId: profile.id,
+            actor: "corp-doc-bot",
+            actorKind: "agent",
+            action: "mcp.blocked_by_policy",
+            targetId: "doc-company-security",
+            detail: "AI 직접 쓰기 차단 (POLICY_WORKTREE_REQUIRED)",
+            outcome: "blocked",
+        });
+    }
+}
+
+function seedCustomWorkspace(ws: Workspace, profile: WorkspaceProfile): void {
+    const office = createOffice(ws);
+    const defaultTsId = profile.teamspaces[0]?.id ?? null;
+    const defaultCls = profile.policy.defaultClassification;
+    const prefix = profile.id.replace(/[^a-z0-9]/gi, "").slice(-6) || "ws";
+
+    if (profile.tier === "personal") {
+        const docId = `doc-${prefix}-notes`;
+        const dbId = `db-${prefix}-tasks`;
+        const sheetId = `sheet-${prefix}-goals`;
+        ws.createUnit({id: docId, kind: "doc", title: `${profile.name} 메모`, classification: defaultCls});
+        office.doc(docId).appendSection({
+            heading: `${profile.name}`,
+            level: 1,
+            body: profile.description || "새 개인 워크스페이스가 준비되었습니다. 메모, 할 일, 목표 시트를 자유롭게 편집하세요.",
+        });
+        ws.createUnit({id: dbId, kind: "database", title: "할 일 트래커", classification: defaultCls});
+        const db = office.db(dbId);
+        db.setHeader({title: "할 일 트래커", description: "개인 목표와 일정을 추적합니다."});
+        db.addRecord({"c-title": "첫 번째 작업 추가하기", "c-status": "진행 중", "c-owner": "나", "c-priority": 4});
+        const s = ws.createUnit({id: sheetId, kind: "sheet", title: "목표 & 예산 시트", classification: defaultCls}) as SheetUnit;
+        s.setCell(0, 0, {value: "항목", bold: true, fill: "#f4f4f5"});
+        s.setCell(0, 1, {value: "목표", bold: true, fill: "#f4f4f5", align: "right"});
+        s.setCell(1, 0, {value: "기본 항목"});
+        s.setCell(1, 1, {value: 100000, numberFormat: "currency"});
+        s.setCell(2, 0, {value: "합계", bold: true, fill: "#fafafa"});
+        s.setCell(2, 1, {formula: "=SUM(B2:B2)", bold: true, fill: "#fafafa", numberFormat: "currency"});
+        return;
     }
 
-    const hubs = new InMemoryHubRegistry();
-    const ownerWs = new Workspace({actor: "owner-user", hubProvider: hubs});
-    seedOfficeSuite(ownerWs);
+    if (profile.tier === "company") {
+        const execTs = profile.teamspaces[0]?.id ?? defaultTsId;
+        const engTs = profile.teamspaces[profile.teamspaces.length - 1]?.id ?? defaultTsId;
+        const docId = `doc-${prefix}-handbook`;
+        const secId = `doc-${prefix}-security`;
+        const specId = `spec-${prefix}-rfc`;
+        ws.createUnit({
+            id: docId,
+            kind: "doc",
+            title: `${profile.name} 핸드북`,
+            teamspaceId: execTs,
+            classification: "internal",
+        });
+        office.doc(docId).appendSection({
+            heading: `${profile.name} 전사 핸드북`,
+            level: 1,
+            body: profile.description || "전사 거버넌스 정책(Worktree PR 강제, 외부 공유 차단, 감사 로그)이 기본 적용된 워크스페이스입니다.",
+        });
+        ws.createUnit({
+            id: secId,
+            kind: "doc",
+            title: "보안 · 접근 통제 정책",
+            teamspaceId: engTs,
+            classification: "restricted",
+        });
+        office.doc(secId).appendSection({
+            heading: "보안 · 접근 통제 정책 (RESTRICTED)",
+            level: 1,
+            body: "Restricted 기밀 문서로 외부 공유 및 비인가 AI 접근이 차단됩니다.",
+        });
+        ws.createUnit({
+            id: specId,
+            kind: "spec",
+            title: "전사 표준 아키텍처 RFC",
+            teamspaceId: engTs,
+            classification: "internal",
+        });
+        try {
+            office.spec(specId).applyTemplate("rfc", {title: "전사 표준 아키텍처 RFC"});
+        } catch {
+            // Non-fatal
+        }
+        return;
+    }
+
+    // team tier
+    const docId = `doc-${prefix}-home`;
+    const dbId = `db-${prefix}-roadmap`;
+    const specId = `spec-${prefix}-prd`;
+    ws.createUnit({id: docId, kind: "doc", title: `${profile.name} 팀 홈`, classification: defaultCls});
+    office.doc(docId).appendSection({
+        heading: `${profile.name}`,
+        level: 1,
+        body: profile.description || "팀 협업과 실시간 문서·로드맵·기획서(PRD) 리뷰를 시작하세요.",
+    });
+    ws.createUnit({id: dbId, kind: "database", title: "팀 로드맵 DB", classification: defaultCls});
+    office.db(dbId).setHeader({title: "팀 로드맵 DB", description: "팀 스프린트 및 마일스톤 추적"});
+    ws.createUnit({id: specId, kind: "spec", title: "신규 기능 기획서 (PRD)", classification: defaultCls});
+    try {
+        office.spec(specId).applyTemplate("prd", {title: "신규 기능 기획서 (PRD)"});
+    } catch {
+        // Non-fatal
+    }
+}
+
+function createWorkspaceRuntime(profile: WorkspaceProfile, mode: SessionMode): OfficeRuntime {
+    const storage = new BrowserLocalStorageAdapter(`doc-office-v3:${profile.id}:`);
+    const ownerWs =
+        mode === "local"
+            ? new Workspace({actor: "solo-owner", storage})
+            : new Workspace({actor: "owner-user", hubProvider: new InMemoryHubRegistry()});
+    ownerWs.setWorkspaceProfile(profile);
+    if (profile.id === "ws-team") {
+        seedOfficeSuite(ownerWs);
+    } else if (profile.id === "ws-personal") {
+        seedPersonalWorkspace(ownerWs);
+    } else if (profile.id === "ws-company") {
+        seedCompanyWorkspace(ownerWs, profile);
+    } else {
+        seedCustomWorkspace(ownerWs, profile);
+    }
     const harness = new AIWorkspaceHarness({workspace: ownerWs, autonomy: "proposal"});
     return {mode, serverConnected: false, ownerWs, harness, storage};
 }
 
+function firstRouteForWorkspace(ws: Workspace, preferredKind?: AppKind): RouteState {
+    const units = ws.listUnits();
+    if (preferredKind) {
+        const match = units.find(u => classifyUnitKind(u) === preferredKind);
+        if (match) return {kind: classifyUnitKind(match), unitId: match.id};
+    }
+    const first = units[0];
+    if (first) return {kind: classifyUnitKind(first), unitId: first.id};
+    return {kind: "doc", unitId: DEFAULT_ROUTES.doc.unitId};
+}
+
+function tierIconFor(tier: WorkspaceTier) {
+    if (tier === "company") return Building2;
+    if (tier === "team") return Users;
+    return User;
+}
+
 let liveConnectPromise: Promise<OfficeRuntime | null> | null = null;
 
-async function connectLiveServerRuntime(): Promise<OfficeRuntime | null> {
+async function connectLiveServerRuntime(teamProfile?: WorkspaceProfile): Promise<OfficeRuntime | null> {
     if (liveConnectPromise) return liveConnectPromise;
     liveConnectPromise = (async () => {
         try {
@@ -1013,9 +1738,12 @@ async function connectLiveServerRuntime(): Promise<OfficeRuntime | null> {
                 liveConnectPromise = null;
                 return null;
             }
-            const storage = new BrowserLocalStorageAdapter("doc-office-v3:");
+            const storage = new BrowserLocalStorageAdapter("doc-office-v3:ws-team:");
             const actor = `web_owner_${Math.random().toString(36).slice(2, 6)}`;
             const ownerWs = new Workspace({actor, hubProvider: new HttpHubProvider("")});
+            if (teamProfile) {
+                ownerWs.setWorkspaceProfile(teamProfile);
+            }
             const doc = ownerWs.createUnit({id: "doc-q4-plan", kind: "doc", title: "Q4 제품 전략 보고서"}) as DocUnit;
             const wikiHome = ownerWs.createUnit({id: "doc-wiki-home", kind: "doc", title: "팀 지식베이스 (Wiki)"}) as DocUnit;
             const wikiOps = ownerWs.createUnit({id: "doc-wiki-ops", kind: "doc", title: "API & MCP 운영 가이드"}) as DocUnit;
@@ -1079,12 +1807,39 @@ export function App() {
     const initialSite = useMemo(() => parseSitePageMode(window.location.pathname), []);
     const [siteMode, setSiteMode] = useState<SitePageMode>(initialSite.mode);
     const [docsSlug, setDocsSlug] = useState<string>(initialSite.docsSlug);
-    const [route, setRoute] = useState<RouteState>(() => parseRoute(window.location.pathname));
+    const [profiles, setProfiles] = useState<WorkspaceProfile[]>(() => loadWorkspaceProfiles());
+    const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(() =>
+        resolveInitialWorkspaceId(loadWorkspaceProfiles(), window.location.pathname, window.location.search),
+    );
+    const runtimeCacheRef = useRef<Map<string, OfficeRuntime>>(new Map());
+    const [mode, setMode] = useState<SessionMode>("sync");
+    const [runtime, setRuntime] = useState<OfficeRuntime>(() => {
+        const initProfiles = loadWorkspaceProfiles();
+        const initWsId = resolveInitialWorkspaceId(initProfiles, window.location.pathname, window.location.search);
+        const initProfile = initProfiles.find(p => p.id === initWsId) ?? initProfiles[0];
+        const rt = createWorkspaceRuntime(initProfile, "sync");
+        runtimeCacheRef.current.set(initProfile.id, rt);
+        return rt;
+    });
+    const [route, setRoute] = useState<RouteState>(() => {
+        const parsed = parseRoute(window.location.pathname);
+        const explicitId = parseExplicitUnitId(window.location.pathname);
+        if (explicitId) return parsed;
+        const initProfiles = loadWorkspaceProfiles();
+        const initWsId = resolveInitialWorkspaceId(initProfiles, window.location.pathname, window.location.search);
+        const cached = runtimeCacheRef.current.get(initWsId);
+        if (cached && initWsId !== "ws-team") {
+            return firstRouteForWorkspace(cached.ownerWs, parsed.kind);
+        }
+        return parsed;
+    });
     const [look, setLook] = useState<OfficeLook>(() => parseInitialLook());
     const [theme, setTheme] = useState<OfficeTheme>(() => parseInitialTheme());
-    const [mode, setMode] = useState<SessionMode>("sync");
-    const [runtime, setRuntime] = useState<OfficeRuntime>(() => createOfficeRuntime("sync"));
     const [launcherOpen, setLauncherOpen] = useState(false);
+    const [wsMenuOpen, setWsMenuOpen] = useState(false);
+    const wsMenuRef = useRef<HTMLDivElement | null>(null);
+    const [wsCreateOpen, setWsCreateOpen] = useState(false);
+    const [wsSettingsOpen, setWsSettingsOpen] = useState(false);
     const [filesOpen, setFilesOpen] = useState(false);
     const [reviewOpen, setReviewOpen] = useState(false);
     const [agentsOpen, setAgentsOpen] = useState(false);
@@ -1107,6 +1862,22 @@ export function App() {
     const {self: localPeer, peers: unitPeers, setDisplayName} = useUnitPresence(route.unitId, runtime.serverConnected);
     const {locale, toggleLocale, t} = useLocale();
 
+    const activeProfile: WorkspaceProfile = useMemo(
+        () => profiles.find(p => p.id === activeWorkspaceId) ?? profiles[0] ?? createDefaultWorkspaceProfiles()[1],
+        [profiles, activeWorkspaceId],
+    );
+
+    const getOrCreateCachedRuntime = (profile: WorkspaceProfile, targetMode: SessionMode = mode): OfficeRuntime => {
+        const cached = runtimeCacheRef.current.get(profile.id);
+        if (cached && cached.mode === targetMode) {
+            cached.ownerWs.setWorkspaceProfile(profile);
+            return cached;
+        }
+        const created = createWorkspaceRuntime(profile, targetMode);
+        runtimeCacheRef.current.set(profile.id, created);
+        return created;
+    };
+
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -1127,11 +1898,12 @@ export function App() {
                 if (cmdkOpen) setCmdkOpen(false);
                 if (filesOpen) setFilesOpen(false);
                 if (backlinksOpen) setBacklinksOpen(false);
+                if (wsMenuOpen) setWsMenuOpen(false);
             }
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [cmdkOpen, filesOpen, backlinksOpen]);
+    }, [cmdkOpen, filesOpen, backlinksOpen, wsMenuOpen]);
 
     useEffect(() => {
         if (!backlinksOpen) return;
@@ -1143,6 +1915,17 @@ export function App() {
         document.addEventListener("mousedown", onMouseDown);
         return () => document.removeEventListener("mousedown", onMouseDown);
     }, [backlinksOpen]);
+
+    useEffect(() => {
+        if (!wsMenuOpen) return;
+        const onMouseDown = (e: MouseEvent) => {
+            if (wsMenuRef.current && !wsMenuRef.current.contains(e.target as Node)) {
+                setWsMenuOpen(false);
+            }
+        };
+        document.addEventListener("mousedown", onMouseDown);
+        return () => document.removeEventListener("mousedown", onMouseDown);
+    }, [wsMenuOpen]);
 
     useEffect(() => {
         setBacklinksOpen(false);
@@ -1175,28 +1958,34 @@ export function App() {
 
     const bump = () => setTick(t => t + 1);
 
-    // Upgrade automatically to live HTTP/SSE + MCP sync server when apps/server is running
+    // Upgrade automatically to live HTTP/SSE + MCP sync server when apps/server is running (ws-team only)
     useEffect(() => {
-        if (mode !== "sync" || runtime.serverConnected) return;
+        if (mode !== "sync" || activeWorkspaceId !== "ws-team" || runtime.serverConnected) return;
         let cancelled = false;
-        void connectLiveServerRuntime().then(live => {
+        const teamProfile = profiles.find(p => p.id === "ws-team") ?? activeProfile;
+        void connectLiveServerRuntime(teamProfile).then(live => {
             if (!live || cancelled) return;
-            const oldWs = runtime.ownerWs;
+            live.ownerWs.setWorkspaceProfile(teamProfile);
+            const oldRt = runtimeCacheRef.current.get("ws-team");
+            runtimeCacheRef.current.set("ws-team", live);
             setRuntime(live);
             setTick(t => t + 1);
             // Defer disposal until after React unmounts editors bound to oldWs
-            setTimeout(() => {
-                try {
-                    oldWs.dispose({discardHistory: true});
-                } catch {
-                    // Ignore if doc-sync has pending local state during handoff
-                }
-            }, 50);
+            if (oldRt && oldRt.ownerWs !== live.ownerWs) {
+                const oldWs = oldRt.ownerWs;
+                setTimeout(() => {
+                    try {
+                        oldWs.dispose({discardHistory: true});
+                    } catch {
+                        // Ignore if doc-sync has pending local state during handoff
+                    }
+                }, 50);
+            }
         });
         return () => {
             cancelled = true;
         };
-    }, [mode, runtime.serverConnected]);
+    }, [mode, activeWorkspaceId, runtime.serverConnected]);
 
     // Poll pending AI Worktrees from apps/server for Human PR Review & 1-click Merge
     useEffect(() => {
@@ -1522,21 +2311,281 @@ export function App() {
             const parsed = parseSitePageMode(window.location.pathname);
             setSiteMode(parsed.mode);
             setDocsSlug(parsed.docsSlug);
+            const targetWsId = resolveInitialWorkspaceId(profiles, window.location.pathname, window.location.search);
+            const targetProfile = profiles.find(p => p.id === targetWsId);
+            if (targetProfile && targetProfile.id !== activeWorkspaceId) {
+                const nextRt = getOrCreateCachedRuntime(targetProfile);
+                setActiveWorkspaceId(targetProfile.id);
+                setRuntime(nextRt);
+            }
             if (parsed.mode === "editor") setRoute(parseRoute(window.location.pathname));
             setTick(t => t + 1);
         };
         window.addEventListener("popstate", onPop);
         return () => window.removeEventListener("popstate", onPop);
-    }, []);
+    }, [profiles, activeWorkspaceId, mode]);
 
-    const navigateTo = (kind: AppKind, unitId = DEFAULT_ROUTES[kind].unitId) => {
-        const target = `${withBase(`/${kind}/${encodeURIComponent(unitId)}`)}?look=${look}`;
+    const buildUnitHref = (kind: AppKind, unitId: string, wsIdOverride?: string): string => {
+        const params = new URLSearchParams();
+        params.set("look", look);
+        const targetWs = wsIdOverride ?? activeWorkspaceId;
+        const hasWsInUrl = new URLSearchParams(window.location.search).has("ws");
+        if (wsIdOverride !== undefined || targetWs !== "ws-team" || hasWsInUrl) {
+            params.set("ws", targetWs);
+        }
+        return `${withBase(`/${kind}/${encodeURIComponent(unitId)}`)}?${params.toString()}`;
+    };
+
+    const navigateTo = (kind: AppKind, unitId = DEFAULT_ROUTES[kind].unitId, wsIdOverride?: string) => {
+        const target = buildUnitHref(kind, unitId, wsIdOverride);
         window.history.pushState(null, "", target);
         setSiteMode("editor");
         setRoute({kind, unitId});
         setPreviewSlideIdx(0);
         setLauncherOpen(false);
         setBacklinksOpen(false);
+        setWsMenuOpen(false);
+    };
+
+    const switchWorkspace = (nextWsId: string) => {
+        const targetProfile = profiles.find(p => p.id === nextWsId);
+        if (!targetProfile) return;
+        const nextRt = getOrCreateCachedRuntime(targetProfile);
+        setActiveWorkspaceId(targetProfile.id);
+        setRuntime(nextRt);
+        try {
+            window.localStorage.setItem(WS_ACTIVE_STORAGE_KEY, targetProfile.id);
+        } catch {
+            // Ignore storage errors
+        }
+        const firstRoute = firstRouteForWorkspace(nextRt.ownerWs);
+        setWsMenuOpen(false);
+        setShareOpen(false);
+        setAgentsOpen(false);
+        setLintOpen(false);
+        setNotice(
+            t(
+                `'${targetProfile.name}' 워크스페이스로 전환했습니다.`,
+                `Switched to '${targetProfile.name}'.`,
+            ),
+        );
+        navigateTo(firstRoute.kind, firstRoute.unitId, targetProfile.id);
+        bump();
+    };
+
+    const handleCreateWorkspace = (input: {name: string; tier: WorkspaceTier; description: string}) => {
+        const now = new Date().toISOString();
+        const id = `ws-${input.tier}-${Date.now().toString(36)}`;
+        const icon: WorkspaceProfile["icon"] =
+            input.tier === "company" ? "building" : input.tier === "team" ? "users" : "user";
+        const ownerName = localPeer.name || "나";
+        const teamspaces: TeamspaceRecord[] =
+            input.tier === "company"
+                ? [
+                      {
+                          id: `ts-exec-${Date.now().toString(36)}`,
+                          key: "EXEC",
+                          name: "경영·전략",
+                          description: "전사 핸드북, OKR 및 주요 의사결정",
+                          defaultRole: "viewer",
+                          memberIds: ["usr-owner"],
+                          createdAt: now,
+                      },
+                      {
+                          id: `ts-prod-${(Date.now() + 1).toString(36)}`,
+                          key: "PROD",
+                          name: "제품·디자인",
+                          description: "제품 기획 및 디자인 시스템",
+                          defaultRole: "editor",
+                          memberIds: ["usr-owner"],
+                          createdAt: now,
+                      },
+                      {
+                          id: `ts-eng-${(Date.now() + 2).toString(36)}`,
+                          key: "ENG",
+                          name: "엔지니어링",
+                          description: "아키텍처 RFC 및 보안 정책",
+                          defaultRole: "editor",
+                          memberIds: ["usr-owner"],
+                          createdAt: now,
+                      },
+                  ]
+                : [];
+        const members: WorkspaceMember[] =
+            input.tier === "personal"
+                ? [{id: "usr-owner", name: ownerName, role: "owner", kind: "human", teamspaceIds: [], addedAt: now}]
+                : [
+                      {
+                          id: "usr-owner",
+                          name: ownerName,
+                          role: "owner",
+                          kind: "human",
+                          teamspaceIds: teamspaces.map(ts => ts.id),
+                          addedAt: now,
+                      },
+                      {
+                          id: `agent-assistant-${Date.now().toString(36)}`,
+                          name: input.tier === "company" ? "corp-doc-bot" : "team-spec-agent",
+                          role: "editor",
+                          kind: "agent",
+                          teamspaceIds: teamspaces.slice(1).map(ts => ts.id),
+                          agentToolset: "compact",
+                          addedAt: now,
+                      },
+                  ];
+        const newProfile: WorkspaceProfile = {
+            id,
+            name: input.name,
+            tier: input.tier,
+            description: input.description,
+            icon,
+            teamspaces,
+            members,
+            policy: defaultPolicyForTier(input.tier),
+            createdAt: now,
+            updatedAt: now,
+        };
+        const nextProfiles = [...profiles, newProfile];
+        setProfiles(nextProfiles);
+        saveWorkspaceProfiles(nextProfiles);
+
+        const nextRt = createWorkspaceRuntime(newProfile, mode);
+        nextRt.ownerWs.recordAudit({
+            workspaceId: newProfile.id,
+            actor: ownerName,
+            actorKind: "human",
+            action: "workspace.created",
+            detail: `새 ${input.tier} 워크스페이스 생성: ${input.name}`,
+            outcome: "allowed",
+        });
+        runtimeCacheRef.current.set(newProfile.id, nextRt);
+        setActiveWorkspaceId(newProfile.id);
+        setRuntime(nextRt);
+        try {
+            window.localStorage.setItem(WS_ACTIVE_STORAGE_KEY, newProfile.id);
+        } catch {
+            // Ignore storage errors
+        }
+        setWsCreateOpen(false);
+        const firstRoute = firstRouteForWorkspace(nextRt.ownerWs);
+        navigateTo(firstRoute.kind, firstRoute.unitId, newProfile.id);
+        setNotice(t(`'${input.name}' 워크스페이스를 생성했습니다.`, `Created workspace '${input.name}'.`));
+        bump();
+    };
+
+    const handleUpdateWorkspaceProfile = (
+        next: WorkspaceProfile,
+        auditAction?: string,
+        auditDetail?: string,
+    ) => {
+        const synced = runtime.ownerWs.setWorkspaceProfile(next);
+        const nextProfiles = profiles.map(p => (p.id === synced.id ? synced : p));
+        setProfiles(nextProfiles);
+        saveWorkspaceProfiles(nextProfiles);
+        const action: WorkspaceAuditAction =
+            auditAction === "workspace.created" ||
+            auditAction === "policy.updated" ||
+            auditAction === "member.updated" ||
+            auditAction === "teamspace.updated" ||
+            auditAction === "unit.created" ||
+            auditAction === "unit.classification_changed" ||
+            auditAction === "mcp.tool_called" ||
+            auditAction === "mcp.blocked_by_policy" ||
+            auditAction === "worktree.merged"
+                ? auditAction
+                : "policy.updated";
+        runtime.ownerWs.recordAudit({
+            workspaceId: synced.id,
+            actor: localPeer.name || "Owner",
+            actorKind: "human",
+            action,
+            detail: auditDetail || `워크스페이스 설정 업데이트: ${synced.name}`,
+            outcome: "allowed",
+        });
+        if (auditDetail) {
+            setNotice(auditDetail);
+        }
+        bump();
+    };
+
+    const handleDeleteWorkspace = () => {
+        if (profiles.length <= 1) return;
+        const deletingId = activeProfile.id;
+        const deletingName = activeProfile.name;
+        const remaining = profiles.filter(p => p.id !== deletingId);
+        setProfiles(remaining);
+        saveWorkspaceProfiles(remaining);
+
+        const oldRt = runtimeCacheRef.current.get(deletingId);
+        runtimeCacheRef.current.delete(deletingId);
+
+        const fallbackProfile = remaining.find(p => p.id === "ws-team") ?? remaining[0];
+        const nextRt = getOrCreateCachedRuntime(fallbackProfile);
+        setActiveWorkspaceId(fallbackProfile.id);
+        setRuntime(nextRt);
+        try {
+            window.localStorage.setItem(WS_ACTIVE_STORAGE_KEY, fallbackProfile.id);
+        } catch {
+            // Ignore storage errors
+        }
+        setWsSettingsOpen(false);
+        const firstRoute = firstRouteForWorkspace(nextRt.ownerWs);
+        navigateTo(firstRoute.kind, firstRoute.unitId, fallbackProfile.id);
+        setNotice(t(`'${deletingName}' 워크스페이스를 삭제했습니다.`, `Deleted workspace '${deletingName}'.`));
+        bump();
+
+        if (oldRt) {
+            setTimeout(() => {
+                try {
+                    oldRt.ownerWs.dispose({discardHistory: true});
+                } catch {
+                    // Ignore
+                }
+            }, 50);
+        }
+    };
+
+    const handleChangeUnitTeamspace = (unitId: string, teamspaceId: string | null) => {
+        try {
+            runtime.ownerWs.setUnitTeamspace(unitId, teamspaceId);
+            const ts = activeProfile.teamspaces.find(item => item.id === teamspaceId);
+            runtime.ownerWs.recordAudit({
+                workspaceId: activeProfile.id,
+                actor: localPeer.name || "Owner",
+                actorKind: "human",
+                action: "teamspace.updated",
+                targetId: unitId,
+                detail: `유닛 부서 지정: ${unitId} → ${ts ? `${ts.key} · ${ts.name}` : "미지정"}`,
+                outcome: "allowed",
+            });
+            bump();
+        } catch {
+            // Ignore
+        }
+    };
+
+    const handleChangeUnitClassification = (unitId: string, classification: UnitClassification) => {
+        try {
+            runtime.ownerWs.setUnitClassification(unitId, classification);
+            runtime.ownerWs.recordAudit({
+                workspaceId: activeProfile.id,
+                actor: localPeer.name || "Owner",
+                actorKind: "human",
+                action: "unit.classification_changed",
+                targetId: unitId,
+                detail: `기밀 등급 변경: ${unitId} → ${classification.toUpperCase()}`,
+                outcome: "allowed",
+            });
+            setNotice(
+                t(
+                    `기밀 등급을 ${classification.toUpperCase()}로 변경했습니다.`,
+                    `Updated classification to ${classification.toUpperCase()}.`,
+                ),
+            );
+            bump();
+        } catch {
+            // Ignore
+        }
     };
 
     const navigateToDocs = (slug = "getting-started") => {
@@ -1606,6 +2655,17 @@ export function App() {
             id: unitId,
             kind: unitKindForApp(kind),
             title,
+            teamspaceId: activeProfile.teamspaces[0]?.id ?? null,
+            classification: activeProfile.policy.defaultClassification,
+        });
+        runtime.ownerWs.recordAudit({
+            workspaceId: activeProfile.id,
+            actor: localPeer.name || "Owner",
+            actorKind: "human",
+            action: "unit.created",
+            targetId: unitId,
+            detail: `새 파일 생성: ${title} (${kind}, ${activeProfile.policy.defaultClassification})`,
+            outcome: "allowed",
         });
         if (kind === "doc" && created instanceof DocUnit) {
             createOffice(runtime.ownerWs).doc(unitId).appendSection({heading: title, level: 1, body: "새 문서를 작성하세요."});
@@ -1825,7 +2885,9 @@ export function App() {
         const next: SessionMode = mode === "sync" ? "local" : "sync";
         const oldWs = runtime.ownerWs;
         liveConnectPromise = null;
-        setRuntime(createOfficeRuntime(next));
+        const nextRt = createWorkspaceRuntime(activeProfile, next);
+        runtimeCacheRef.current.set(activeProfile.id, nextRt);
+        setRuntime(nextRt);
         setMode(next);
         setNotice("");
         bump();
@@ -2094,6 +3156,20 @@ export function App() {
                 },
             },
             {id: "open-files", label: t("워크스페이스 파일 매니저 열기 (생성 · 이름변경 · 삭제)", "Open Workspace File Manager (Create · Rename · Delete)"), hint: "⌘O", keywords: "files file manager 파일 생성 삭제 이름변경", run: () => setFilesOpen(true)},
+            {
+                id: "open-workspace-settings",
+                label: t("워크스페이스 설정 열기", "Open Workspace Settings"),
+                hint: activeProfile.name,
+                keywords: "workspace settings 워크스페이스 설정 등급 부서 거버넌스 정책 감사",
+                run: () => setWsSettingsOpen(true),
+            },
+            {
+                id: "create-workspace",
+                label: t("새 워크스페이스 만들기", "Create New Workspace"),
+                hint: "Personal · Team · Company",
+                keywords: "new create workspace 새 워크스페이스 만들기 생성 개인 팀 회사",
+                run: () => setWsCreateOpen(true),
+            },
             {id: "open-pr-inbox", label: t(`AI Worktree PR 리뷰 인박스 열기 (${worktrees.length}건 대기)`, `Open AI Worktree PR Review Inbox (${worktrees.length} pending)`), hint: "PR Diff", keywords: "worktree pr review diff merge 인박스 리뷰 병합", run: () => setReviewOpen(true)},
             {
                 id: "run-multi-agent-demo",
@@ -2146,7 +3222,7 @@ export function App() {
         } catch {
             return matchedCommands;
         }
-    }, [cmdkQuery, bindingStatus.totalBindings, activeLint, route.kind, mode, look, theme, runtime, tick, t]);
+    }, [cmdkQuery, bindingStatus.totalBindings, activeLint, route.kind, mode, look, theme, runtime, tick, t, activeProfile.name]);
 
     if (siteMode === "landing") {
         return (
@@ -2231,6 +3307,21 @@ export function App() {
     })();
 
     const moreMenuItems: DropdownMenuEntry[] = [
+        {type: "label", label: t("워크스페이스", "Workspace")},
+        {
+            id: "open-ws-settings",
+            label: t("워크스페이스 설정", "Workspace Settings"),
+            icon: <Settings size={13} />,
+            hint: activeProfile.tier.toUpperCase(),
+            onSelect: () => setWsSettingsOpen(true),
+        },
+        {
+            id: "open-ws-create",
+            label: t("새 워크스페이스 만들기", "New Workspace"),
+            icon: <Plus size={13} />,
+            onSelect: () => setWsCreateOpen(true),
+        },
+        {type: "separator"},
         {type: "label", label: t("화면 · 언어", "View & Language")},
         {
             id: "look-space",
@@ -2330,39 +3421,298 @@ export function App() {
     ];
 
     const activeFileTitle = activeMeta?.title ?? DEFAULT_ROUTES[route.kind].fileName;
+    const ActiveTierIcon = tierIconFor(activeProfile.tier);
+    const activeUnitClassification: UnitClassification =
+        activeMeta?.classification ?? activeProfile.policy.defaultClassification ?? "internal";
+    const showClassificationBadge =
+        activeProfile.tier === "company" &&
+        (activeUnitClassification === "confidential" || activeUnitClassification === "restricted");
+    const workspaceUnits = runtime.ownerWs.listUnits();
 
     return (
         <div className={`office-shell look-${look}`} data-look={look}>
-            <header className="office-topbar">
+            <header className="office-topbar" style={{whiteSpace: "nowrap"}}>
                 <div
                     className="topbar-left"
-                    style={{position: "relative", flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6}}
+                    style={{position: "relative", flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap"}}
                 >
                     <IconButton
                         aria-label="오피스 앱 전환기"
                         title="다른 오피스 앱 / 파일 열기"
                         active={launcherOpen}
-                        onClick={() => setLauncherOpen(o => !o)}
+                        onClick={() => {
+                            setLauncherOpen(o => !o);
+                            setWsMenuOpen(false);
+                        }}
                     >
                         <LayoutGrid size={15} />
                     </IconButton>
 
-                    <div className="app-file-identity">
+                    <div ref={wsMenuRef} className="ds-menu-wrap">
+                        <Button
+                            variant="subtle"
+                            size="sm"
+                            active={wsMenuOpen}
+                            data-testid="workspace-switcher-btn"
+                            aria-expanded={wsMenuOpen}
+                            aria-haspopup="menu"
+                            onClick={() => {
+                                setWsMenuOpen(o => !o);
+                                setLauncherOpen(false);
+                            }}
+                            icon={<ActiveTierIcon size={13} />}
+                            rightIcon={<ChevronDown size={11} />}
+                            style={{maxWidth: 148, flexShrink: 0}}
+                            title={`${activeProfile.name} (${activeProfile.tier})`}
+                        >
+                            <span
+                                style={{
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    whiteSpace: "nowrap",
+                                    display: "block",
+                                    minWidth: 0,
+                                }}
+                            >
+                                {activeProfile.name}
+                            </span>
+                        </Button>
+                        {wsMenuOpen && (
+                            <div
+                                data-testid="workspace-switcher-popover"
+                                role="menu"
+                                className="ds-popover no-print"
+                                style={{left: 0, width: 288, padding: 0, overflow: "hidden"}}
+                            >
+                                <div
+                                    style={{
+                                        maxHeight: 320,
+                                        overflowY: "auto",
+                                        padding: 6,
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        gap: 6,
+                                    }}
+                                >
+                                    {(
+                                        [
+                                            {tier: "personal" as WorkspaceTier, label: "개인 · Personal"},
+                                            {tier: "team" as WorkspaceTier, label: "팀 · Team"},
+                                            {tier: "company" as WorkspaceTier, label: "회사 · Company"},
+                                        ]
+                                    ).map(group => {
+                                        const items = profiles.filter(p => p.tier === group.tier);
+                                        if (items.length === 0) return null;
+                                        const GroupIcon = tierIconFor(group.tier);
+                                        return (
+                                            <div key={group.tier} style={{display: "flex", flexDirection: "column", gap: 2}}>
+                                                <div
+                                                    style={{
+                                                        padding: "4px 8px 2px",
+                                                        fontSize: 10.5,
+                                                        fontWeight: 600,
+                                                        color: "var(--ds-text-muted)",
+                                                        letterSpacing: "0.01em",
+                                                    }}
+                                                >
+                                                    {group.label}
+                                                </div>
+                                                {items.map(wsItem => {
+                                                    const isSelected = wsItem.id === activeProfile.id;
+                                                    const subtitle =
+                                                        wsItem.tier === "personal"
+                                                            ? t("로컬", "Local")
+                                                            : wsItem.tier === "team"
+                                                              ? t(`멤버 ${wsItem.members.length}`, `${wsItem.members.length} members`)
+                                                              : t(
+                                                                    `부서 ${wsItem.teamspaces.length} · 보안 정책`,
+                                                                    `${wsItem.teamspaces.length} teamspaces · Policy`,
+                                                                );
+                                                    return (
+                                                        <button
+                                                            key={wsItem.id}
+                                                            type="button"
+                                                            role="menuitemradio"
+                                                            aria-checked={isSelected}
+                                                            data-testid={`ws-switcher-item-${wsItem.id}`}
+                                                            onClick={() => switchWorkspace(wsItem.id)}
+                                                            style={{
+                                                                width: "100%",
+                                                                display: "flex",
+                                                                alignItems: "center",
+                                                                gap: 8,
+                                                                padding: "6px 8px",
+                                                                borderRadius: "var(--ds-radius-sm)",
+                                                                border: "none",
+                                                                background: isSelected ? "var(--ds-bg-subtle)" : "transparent",
+                                                                color: "var(--ds-text)",
+                                                                cursor: "pointer",
+                                                                textAlign: "left",
+                                                                fontFamily: "var(--ds-font-sans)",
+                                                            }}
+                                                        >
+                                                            <span
+                                                                style={{
+                                                                    width: 24,
+                                                                    height: 24,
+                                                                    borderRadius: "var(--ds-radius-xs)",
+                                                                    background: isSelected ? "var(--ds-primary)" : "var(--ds-bg-subtle)",
+                                                                    color: isSelected ? "var(--ds-primary-fg)" : "var(--ds-text-secondary)",
+                                                                    border: "1px solid var(--ds-border)",
+                                                                    display: "inline-flex",
+                                                                    alignItems: "center",
+                                                                    justifyContent: "center",
+                                                                    flexShrink: 0,
+                                                                }}
+                                                            >
+                                                                <GroupIcon size={13} />
+                                                            </span>
+                                                            <div style={{minWidth: 0, flex: 1}}>
+                                                                <div
+                                                                    style={{
+                                                                        fontSize: 12.5,
+                                                                        fontWeight: isSelected ? 600 : 500,
+                                                                        color: "var(--ds-text)",
+                                                                        overflow: "hidden",
+                                                                        textOverflow: "ellipsis",
+                                                                        whiteSpace: "nowrap",
+                                                                    }}
+                                                                >
+                                                                    {wsItem.name}
+                                                                </div>
+                                                                <div
+                                                                    style={{
+                                                                        fontSize: 10.5,
+                                                                        color: "var(--ds-text-muted)",
+                                                                        overflow: "hidden",
+                                                                        textOverflow: "ellipsis",
+                                                                        whiteSpace: "nowrap",
+                                                                    }}
+                                                                >
+                                                                    {subtitle}
+                                                                </div>
+                                                            </div>
+                                                            {isSelected && (
+                                                                <Check size={13} style={{color: "var(--ds-text)", flexShrink: 0}} />
+                                                            )}
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                                <div
+                                    style={{
+                                        borderTop: "1px solid var(--ds-border)",
+                                        padding: 6,
+                                        background: "var(--ds-bg-canvas)",
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        gap: 2,
+                                    }}
+                                >
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        data-testid="ws-switcher-create-btn"
+                                        onClick={() => {
+                                            setWsMenuOpen(false);
+                                            setWsCreateOpen(true);
+                                        }}
+                                        style={{
+                                            width: "100%",
+                                            display: "flex",
+                                            alignItems: "center",
+                                            gap: 8,
+                                            padding: "6px 8px",
+                                            borderRadius: "var(--ds-radius-sm)",
+                                            border: "none",
+                                            background: "transparent",
+                                            color: "var(--ds-text)",
+                                            fontSize: 12,
+                                            fontWeight: 500,
+                                            cursor: "pointer",
+                                            textAlign: "left",
+                                            fontFamily: "var(--ds-font-sans)",
+                                        }}
+                                    >
+                                        <Plus size={13} style={{color: "var(--ds-text-secondary)", flexShrink: 0}} />
+                                        <span>{t("새 워크스페이스 만들기", "New Workspace")}</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        data-testid="ws-switcher-settings-btn"
+                                        onClick={() => {
+                                            setWsMenuOpen(false);
+                                            setWsSettingsOpen(true);
+                                        }}
+                                        style={{
+                                            width: "100%",
+                                            display: "flex",
+                                            alignItems: "center",
+                                            gap: 8,
+                                            padding: "6px 8px",
+                                            borderRadius: "var(--ds-radius-sm)",
+                                            border: "none",
+                                            background: "transparent",
+                                            color: "var(--ds-text)",
+                                            fontSize: 12,
+                                            fontWeight: 500,
+                                            cursor: "pointer",
+                                            textAlign: "left",
+                                            fontFamily: "var(--ds-font-sans)",
+                                        }}
+                                    >
+                                        <Settings size={13} style={{color: "var(--ds-text-secondary)", flexShrink: 0}} />
+                                        <span>{t("워크스페이스 설정", "Workspace Settings")}</span>
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="app-file-identity" style={{minWidth: 0, whiteSpace: "nowrap", flexWrap: "nowrap"}}>
                         <span className="app-badge" style={{background: appColor}}>
                             <AppIcon size={13} strokeWidth={2.2} />
                         </span>
-                        <span className="app-file-title" title={activeFileTitle}>
+                        <span
+                            className="app-file-title"
+                            title={activeFileTitle}
+                            style={{
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                                maxWidth: 210,
+                                minWidth: 0,
+                            }}
+                        >
                             {activeFileTitle}
                         </span>
-                        <span className="app-ext-chip">.{route.kind}</span>
+                        <span className="app-ext-chip" style={{flexShrink: 0}}>.{route.kind}</span>
+                        {showClassificationBadge && (
+                            <span
+                                data-testid="unit-classification-badge"
+                                style={{display: "inline-flex", alignItems: "center", flexShrink: 0}}
+                            >
+                                <Badge
+                                    tone={activeUnitClassification === "restricted" ? "danger" : "warn"}
+                                    mono
+                                >
+                                    {activeUnitClassification.toUpperCase()}
+                                </Badge>
+                            </span>
+                        )}
                         <Button
                             variant="subtle"
                             size="sm"
                             icon={<FolderOpen size={13} />}
                             onClick={() => setFilesOpen(true)}
+                            style={{flexShrink: 0}}
                             title={t("워크스페이스 파일 관리 (⌘O)", "Workspace Files (⌘O)")}
                         >
-                            {t("파일", "Files")} ({runtime.ownerWs.listUnits().length})
+                            {t("파일", "Files")} ({workspaceUnits.length})
                         </Button>
                         {linkedSpecs.length > 0 && (
                             <div
@@ -2504,8 +3854,13 @@ export function App() {
                             <div className="launcher-backdrop" onClick={() => setLauncherOpen(false)} />
                             <div className="launcher-popover" role="menu">
                                 <div className="launcher-heading">{t("8대 오피스 앱", "8 Office Apps")}</div>
-                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"] as AppKind[]).map(k => {
+                                {(
+                                    ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"] as AppKind[]
+                                ).map(k => {
                                     const item = DEFAULT_ROUTES[k];
+                                    const matchedUnit = workspaceUnits.find(u => classifyUnitKind(u) === k);
+                                    const targetUnitId = matchedUnit?.id ?? item.unitId;
+                                    const targetFileName = matchedUnit?.title ?? item.fileName;
                                     const Icon =
                                         k === "doc"
                                             ? FileText
@@ -2522,20 +3877,20 @@ export function App() {
                                                       : k === "spec"
                                                         ? ClipboardCheck
                                                         : Presentation;
-                                    const href = `${withBase(`/${k}/${encodeURIComponent(item.unitId)}`)}?look=${look}`;
+                                    const href = buildUnitHref(k, targetUnitId);
                                     return (
                                         <div key={k} className={`launcher-row ${route.kind === k ? "active" : ""}`}>
                                             <button
                                                 type="button"
                                                 className="launcher-item-main"
-                                                onClick={() => navigateTo(k, item.unitId)}
+                                                onClick={() => navigateTo(k, targetUnitId)}
                                             >
                                                 <span className="app-badge" style={{background: item.color}}>
                                                     <Icon size={13} />
                                                 </span>
                                                 <div style={{textAlign: "left"}}>
                                                     <div style={{fontWeight: 700, fontSize: 12}}>{item.label}</div>
-                                                    <div style={{fontSize: 11, color: "#64748b"}}>{item.fileName}.{k}</div>
+                                                    <div style={{fontSize: 11, color: "#64748b"}}>{targetFileName}.{k}</div>
                                                 </div>
                                             </button>
                                             <a
@@ -2588,7 +3943,7 @@ export function App() {
                     )}
                 </div>
 
-                <div className="topbar-right" style={{position: "relative", flexShrink: 0}}>
+                <div className="topbar-right" style={{position: "relative", flexShrink: 0, flexWrap: "nowrap", whiteSpace: "nowrap"}}>
                     {notice && (
                         <span
                             title={notice}
@@ -2596,7 +3951,7 @@ export function App() {
                                 fontSize: 11.5,
                                 color: "var(--ds-text-muted)",
                                 fontWeight: 500,
-                                maxWidth: 200,
+                                maxWidth: 180,
                                 overflow: "hidden",
                                 textOverflow: "ellipsis",
                                 whiteSpace: "nowrap",
@@ -2630,17 +3985,26 @@ export function App() {
                             PR ({worktrees.length})
                         </Button>
                     )}
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        active={agentsOpen}
-                        icon={<Bot size={13} />}
-                        onClick={() => setAgentsOpen(o => !o)}
-                        title={t("멀티 에이전트 영역 잠금 · 핸드오프 · 선택적 롤백", "Multi-Agent Leases, Handoffs & Rollback")}
-                    >
-                        {t("에이전트", "Agents")}
-                        {collabCount > 0 ? ` (${collabCount})` : ""}
-                    </Button>
+                    {activeProfile.tier === "personal" ? (
+                        <span
+                            data-testid="personal-tier-badge"
+                            style={{display: "inline-flex", alignItems: "center", flexShrink: 0}}
+                        >
+                            <Badge tone="neutral">{t("개인", "Personal")}</Badge>
+                        </span>
+                    ) : (
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            active={agentsOpen}
+                            icon={<Bot size={13} />}
+                            onClick={() => setAgentsOpen(o => !o)}
+                            title={t("멀티 에이전트 영역 잠금 · 핸드오프 · 선택적 롤백", "Multi-Agent Leases, Handoffs & Rollback")}
+                        >
+                            {t("에이전트", "Agents")}
+                            {collabCount > 0 ? ` (${collabCount})` : ""}
+                        </Button>
+                    )}
                     {agentsOpen && (
                         <Suspense fallback={null}>
                             <MultiAgentPopover
@@ -2653,11 +4017,13 @@ export function App() {
                             />
                         </Suspense>
                     )}
+                    {activeProfile.tier !== "personal" && (
                     <div style={{position: "relative", display: "inline-flex", alignItems: "center", flexShrink: 0}}>
                         <Button
                             variant="secondary"
                             size="sm"
                             active={shareOpen}
+                            data-testid="topbar-share-btn"
                             onClick={() => {
                                 setNameDraft(localPeer.name);
                                 setShareOpen(o => !o);
@@ -2686,14 +4052,40 @@ export function App() {
                         {shareOpen && (
                             <div
                                 className="ds-popover no-print"
-                                style={{right: 0, width: 280, padding: 12}}
+                                style={{right: 0, width: 288, padding: 12, whiteSpace: "normal"}}
                             >
                                 <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8}}>
-                                    <strong style={{fontSize: 12.5, color: "#09090b"}}>{t("실시간 협업 · 공유", "Real-Time Share")}</strong>
-                                    <span style={{fontSize: 11, color: runtime.serverConnected ? "#059669" : "#71717a", fontWeight: 600}}>
+                                    <strong style={{fontSize: 12.5, color: "var(--ds-text)"}}>{t("실시간 협업 · 공유", "Real-Time Share")}</strong>
+                                    <span style={{fontSize: 11, color: runtime.serverConnected ? "#059669" : "var(--ds-text-muted)", fontWeight: 600}}>
                                         {runtime.serverConnected ? t("SSE 서버 연동", "Live SSE Server") : t("로컬 멀티탭", "Local Multi-Tab")}
                                     </span>
                                 </div>
+                                {!activeProfile.policy.allowExternalShare && (
+                                    <div
+                                        data-testid="share-blocked-banner"
+                                        style={{
+                                            display: "flex",
+                                            alignItems: "flex-start",
+                                            gap: 6,
+                                            padding: "7px 9px",
+                                            marginBottom: 8,
+                                            borderRadius: "var(--ds-radius-sm)",
+                                            border: "1px solid var(--ds-danger-border)",
+                                            background: "var(--ds-danger-bg)",
+                                            color: "var(--ds-danger)",
+                                            fontSize: 11.5,
+                                            lineHeight: 1.4,
+                                        }}
+                                    >
+                                        <ShieldAlert size={13} style={{flexShrink: 0, marginTop: 1}} />
+                                        <span>
+                                            {t(
+                                                "전사 보안 정책으로 외부 공유 링크가 차단되었습니다.",
+                                                "External share links are blocked by organization security policy.",
+                                            )}
+                                        </span>
+                                    </div>
+                                )}
                                 <form
                                     style={{display: "flex", gap: 6, marginBottom: 10}}
                                     onSubmit={e => {
@@ -2721,35 +4113,38 @@ export function App() {
                                     </Button>
                                 </form>
                                 <div style={{display: "flex", flexDirection: "column", gap: 5, marginBottom: 10}}>
-                                    <div style={{fontSize: 11, fontWeight: 600, color: "#71717a"}}>
+                                    <div style={{fontSize: 11, fontWeight: 600, color: "var(--ds-text-muted)"}}>
                                         {t(`현재 접속 (${unitPeers.length + 1}명)`, `Active now (${unitPeers.length + 1})`)}
                                     </div>
-                                    <div style={{display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "#18181b"}}>
+                                    <div style={{display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "var(--ds-text)"}}>
                                         <span className="presence-dot" style={{background: localPeer.color, color: "#ffffff", width: 20, height: 20, fontSize: 10}}>
                                             {localPeer.name.slice(0, 1)}
                                         </span>
                                         <span style={{fontWeight: 600}}>{localPeer.name} ({t("나", "You")})</span>
                                     </div>
                                     {unitPeers.map(p => (
-                                        <div key={p.peerId} style={{display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "#18181b"}}>
+                                        <div key={p.peerId} style={{display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "var(--ds-text)"}}>
                                             <span className="presence-dot" style={{background: p.color, color: "#ffffff", width: 20, height: 20, fontSize: 10}}>
                                                 {p.name.slice(0, 1)}
                                             </span>
                                             <span>{p.name}</span>
                                             {p.cell?.ref && (
-                                                <span style={{marginLeft: "auto", fontSize: 10.5, color: "#71717a", fontFamily: "monospace"}}>
+                                                <span style={{marginLeft: "auto", fontSize: 10.5, color: "var(--ds-text-muted)", fontFamily: "monospace"}}>
                                                     {p.cell.ref}
                                                 </span>
                                             )}
                                         </div>
                                     ))}
                                 </div>
-                                <div style={{display: "flex", gap: 6, borderTop: "1px solid #f4f4f5", paddingTop: 8}}>
+                                <div style={{display: "flex", gap: 6, borderTop: "1px solid var(--ds-border-subtle)", paddingTop: 8}}>
                                     <Button
                                         variant="secondary"
                                         size="xs"
                                         style={{flex: 1}}
+                                        disabled={!activeProfile.policy.allowExternalShare}
+                                        data-testid="share-copy-link-btn"
                                         onClick={() => {
+                                            if (!activeProfile.policy.allowExternalShare) return;
                                             void navigator.clipboard?.writeText(window.location.href);
                                             setNotice(t("현재 문서 공유 링크를 복사했습니다.", "Copied shareable link."));
                                             setShareOpen(false);
@@ -2772,6 +4167,7 @@ export function App() {
                             </div>
                         )}
                     </div>
+                    )}
                     <Button
                         variant="secondary"
                         size="sm"
@@ -2948,7 +4344,7 @@ export function App() {
             <Suspense fallback={<div className="stage-loading">에디터 모듈을 불러오는 중...</div>}>
             {route.kind === "spec" && activeUnit instanceof DocUnit ? (
                 <SpecStage
-                    key={`spec-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    key={`${activeWorkspaceId}-spec-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     workspace={runtime.ownerWs}
                     unit={activeUnit}
                     onOpenUnit={(k, id) => navigateTo(k, id)}
@@ -2956,21 +4352,21 @@ export function App() {
                 />
             ) : route.kind === "database" && activeUnit instanceof DocUnit ? (
                 <DatabaseStage
-                    key={`db-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    key={`${activeWorkspaceId}-db-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     workspace={runtime.ownerWs}
                     unit={activeUnit}
                     onMutated={bump}
                 />
             ) : route.kind === "notebook" && activeUnit instanceof DocUnit ? (
                 <NotebookStage
-                    key={`nb-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    key={`${activeWorkspaceId}-nb-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     workspace={runtime.ownerWs}
                     unit={activeUnit}
                     onMutated={bump}
                 />
             ) : route.kind === "form" && activeUnit instanceof DocUnit ? (
                 <FormStage
-                    key={`form-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    key={`${activeWorkspaceId}-form-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     workspace={runtime.ownerWs}
                     unit={activeUnit}
                     onOpenSheet={sheetId => navigateTo("sheet", sheetId)}
@@ -2979,14 +4375,14 @@ export function App() {
                 />
             ) : route.kind === "board" && activeUnit instanceof DocUnit ? (
                 <BoardStage
-                    key={`board-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    key={`${activeWorkspaceId}-board-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     unit={activeUnit}
                     look={look}
                     onBoardMutated={bump}
                 />
             ) : route.kind === "slide" && activeUnit instanceof DocUnit ? (
                 <SlideStage
-                    key={`slide-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    key={`${activeWorkspaceId}-slide-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     unit={activeUnit}
                     workspace={runtime.ownerWs}
                     look={look}
@@ -2995,7 +4391,7 @@ export function App() {
                 />
             ) : route.kind === "sheet" && activeUnit instanceof SheetUnit ? (
                 <SheetStage
-                    key={`sheet-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    key={`${activeWorkspaceId}-sheet-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     unit={activeUnit}
                     workspace={runtime.ownerWs}
                     onSelectSheet={sheetId => navigateTo("sheet", sheetId)}
@@ -3010,7 +4406,7 @@ export function App() {
                 />
             ) : activeUnit instanceof DocUnit ? (
                 <DocStage
-                    key={`doc-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    key={`${activeWorkspaceId}-doc-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     unit={activeUnit}
                     workspace={runtime.ownerWs}
                     look={look}
@@ -3221,10 +4617,10 @@ export function App() {
                 <Suspense fallback={null}>
                     <WorkspaceFilesModal
                         workspace={runtime.ownerWs}
-                        units={runtime.ownerWs.listUnits()}
+                        units={workspaceUnits}
                         activeUnitId={route.unitId}
                         classifyUnit={classifyUnitKind}
-                        hrefForUnit={(k, id) => `${withBase(`/${k}/${encodeURIComponent(id)}`)}?look=${look}`}
+                        hrefForUnit={(k, id) => buildUnitHref(k, id)}
                         onOpenUnit={(k, id) => navigateTo(k, id)}
                         onCreateUnit={handleCreateWorkspaceFile}
                         onRenameUnit={handleRenameWorkspaceFile}
@@ -3234,7 +4630,31 @@ export function App() {
                             bump();
                             setNotice(msg);
                         }}
+                        profile={activeProfile}
+                        onChangeUnitTeamspace={handleChangeUnitTeamspace}
+                        onChangeUnitClassification={handleChangeUnitClassification}
                         onClose={() => setFilesOpen(false)}
+                    />
+                </Suspense>
+            )}
+            {wsCreateOpen && (
+                <Suspense fallback={null}>
+                    <WorkspaceCreateModal
+                        onCreate={handleCreateWorkspace}
+                        onClose={() => setWsCreateOpen(false)}
+                    />
+                </Suspense>
+            )}
+            {wsSettingsOpen && (
+                <Suspense fallback={null}>
+                    <WorkspaceSettingsModal
+                        profile={activeProfile}
+                        unitCount={workspaceUnits.length}
+                        auditLogs={runtime.ownerWs.listAuditLogs(200)}
+                        onUpdateProfile={handleUpdateWorkspaceProfile}
+                        onDeleteWorkspace={handleDeleteWorkspace}
+                        canDelete={profiles.length > 1}
+                        onClose={() => setWsSettingsOpen(false)}
                     />
                 </Suspense>
             )}
