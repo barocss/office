@@ -42,7 +42,10 @@ function createLocalIdentity(): {peerId: string; name: string; color: string} {
  * 1. Instant zero-config BroadcastChannel across same-origin tabs
  * 2. Live HTTP/SSE `/api/presence/:unitId` bridge across browsers & devices when connected to sync server
  */
-export function useUnitPresence(unitId: string, serverConnected = false) {
+export function useUnitPresence(unitId: string, serverConnected = false, workspaceId?: string) {
+    const presenceBase = workspaceId
+        ? `/api/w/${encodeURIComponent(workspaceId)}/presence/${encodeURIComponent(unitId)}`
+        : `/api/presence/${encodeURIComponent(unitId)}`;
     const baseIdentity = useMemo(() => createLocalIdentity(), []);
     const [displayName, setDisplayNameState] = useState(baseIdentity.name);
     const identity = useMemo(
@@ -89,14 +92,29 @@ export function useUnitPresence(unitId: string, serverConnected = false) {
             }
             if (serverConnected && (force || now - lastServerPostRef.current >= 140)) {
                 lastServerPostRef.current = now;
-                void fetch(`/api/presence/${encodeURIComponent(unitId)}`, {
+                void fetch(presenceBase, {
                     method: "POST",
+                    credentials: "include",
                     headers: {"content-type": "application/json"},
                     body: JSON.stringify(payload),
-                }).catch(() => {});
+                })
+                    .then(r => (r.ok ? r.json() : null))
+                    .then((msg: {peers?: PeerPresence[]} | null) => {
+                        if (msg && Array.isArray(msg.peers)) {
+                            setPeersMap(prev => {
+                                const next = {...prev};
+                                for (const p of msg.peers!) {
+                                    if (p.peerId === identity.peerId) continue;
+                                    next[p.peerId] = {...p, lastSeen: Date.now()};
+                                }
+                                return next;
+                            });
+                        }
+                    })
+                    .catch(() => {});
             }
         },
-        [identity, unitId, serverConnected],
+        [identity, unitId, serverConnected, presenceBase],
     );
 
     // Local same-origin BroadcastChannel
@@ -148,7 +166,7 @@ export function useUnitPresence(unitId: string, serverConnected = false) {
             }
             if (serverConnected && typeof navigator.sendBeacon === "function") {
                 navigator.sendBeacon(
-                    `/api/presence/${encodeURIComponent(unitId)}`,
+                    presenceBase,
                     new Blob([JSON.stringify({peerId: identity.peerId, leave: true})], {type: "application/json"}),
                 );
             }
@@ -169,36 +187,18 @@ export function useUnitPresence(unitId: string, serverConnected = false) {
         };
     }, [identity.peerId, unitId, serverConnected, postPresence]);
 
-    // Cross-device SSE presence stream when connected to sync server
+    // Leave notification on unmount / unit switch when connected to sync server (uses zero persistent SSE sockets)
     useEffect(() => {
-        if (!serverConnected || typeof EventSource === "undefined") return;
-        const es = new EventSource(`/api/presence/${encodeURIComponent(unitId)}/stream`);
-        es.onmessage = ev => {
-            try {
-                const msg = JSON.parse(ev.data) as {type?: string; peers?: PeerPresence[]};
-                if (msg.type === "peers" && Array.isArray(msg.peers)) {
-                    setPeersMap(prev => {
-                        const next = {...prev};
-                        for (const p of msg.peers!) {
-                            if (p.peerId === identity.peerId) continue;
-                            next[p.peerId] = {...p, lastSeen: Date.now()};
-                        }
-                        return next;
-                    });
-                }
-            } catch {
-                // Ignore parse errors
-            }
-        };
+        if (!serverConnected) return;
         return () => {
-            es.close();
-            void fetch(`/api/presence/${encodeURIComponent(unitId)}`, {
+            void fetch(presenceBase, {
                 method: "POST",
+                credentials: "include",
                 headers: {"content-type": "application/json"},
                 body: JSON.stringify({peerId: identity.peerId, leave: true}),
             }).catch(() => {});
         };
-    }, [unitId, serverConnected, identity.peerId]);
+    }, [unitId, serverConnected, identity.peerId, presenceBase]);
 
     const broadcastCursor = useCallback(
         (x: number, y: number) => {

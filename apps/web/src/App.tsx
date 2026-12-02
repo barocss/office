@@ -1747,80 +1747,59 @@ function tierIconFor(tier: WorkspaceTier) {
     return User;
 }
 
-let liveConnectPromise: Promise<OfficeRuntime | null> | null = null;
+const liveConnectPromises = new Map<string, Promise<OfficeRuntime | null>>();
 
-async function connectLiveServerRuntime(teamProfile?: WorkspaceProfile): Promise<OfficeRuntime | null> {
-    if (liveConnectPromise) return liveConnectPromise;
-    liveConnectPromise = (async () => {
+async function connectLiveWorkspaceRuntime(
+    profile: WorkspaceProfile,
+    useTenantPath: boolean,
+): Promise<OfficeRuntime | null> {
+    const cacheKey = useTenantPath ? `tenant:${profile.id}` : "default";
+    const inflight = liveConnectPromises.get(cacheKey);
+    if (inflight) return inflight;
+
+    const promise = (async (): Promise<OfficeRuntime | null> => {
         try {
-            const res = await fetch("/api/health", {signal: AbortSignal.timeout(4000)});
+            const res = await fetch("/api/health", {
+                credentials: "include",
+                signal: AbortSignal.timeout(4000),
+            });
             if (!res.ok) {
-                liveConnectPromise = null;
+                liveConnectPromises.delete(cacheKey);
                 return null;
             }
-            const storage = new BrowserLocalStorageAdapter("doc-office-v3:ws-team:");
+            const origin = useTenantPath ? `/api/w/${encodeURIComponent(profile.id)}` : "";
+            const storage = new BrowserLocalStorageAdapter(`doc-office-v3:${profile.id}:`);
             const actor = `web_owner_${Math.random().toString(36).slice(2, 6)}`;
-            const ownerWs = new Workspace({actor, hubProvider: new HttpHubProvider("")});
-            if (teamProfile) {
-                ownerWs.setWorkspaceProfile(teamProfile);
-            }
-            const doc = ownerWs.createUnit({id: "doc-q4-plan", kind: "doc", title: "Q4 제품 전략 보고서"}) as DocUnit;
-            const wikiHome = ownerWs.createUnit({id: "doc-wiki-home", kind: "doc", title: "팀 지식베이스 (Wiki)"}) as DocUnit;
-            const wikiOps = ownerWs.createUnit({id: "doc-wiki-ops", kind: "doc", title: "API & MCP 운영 가이드"}) as DocUnit;
-            const sheet = ownerWs.createUnit({id: "sheet-q4-rev", kind: "sheet", title: "Q4 매출 지표"}) as SheetUnit;
-            const slide = ownerWs.createUnit({id: "slide-exec", kind: "slide", title: "임원 보고 덱"}) as DocUnit;
-            const board = ownerWs.createUnit({id: "board-strategy", kind: "slide", title: "Q4 전략 마인드맵"}) as DocUnit;
+            const ownerWs = new Workspace({actor, hubProvider: new HttpHubProvider(origin)});
+            await ownerWs.waitUntilMetaReady(4000);
+            ownerWs.setWorkspaceProfile(profile);
 
-            await Promise.all([
-                doc.waitUntilReady(4000),
-                wikiHome.waitUntilReady(4000),
-                wikiOps.waitUntilReady(4000),
-                slide.waitUntilReady(4000),
-                board.waitUntilReady(4000),
-            ]);
-            if (isDocEmpty(doc)) seedDocContent(doc);
-            if (isDocEmpty(wikiHome)) {
-                createOffice(ownerWs).doc("doc-wiki-home").appendSection({
-                    heading: "팀 지식베이스 (Wiki)",
-                    level: 1,
-                    body: "이 공간은 BaroCSS Office 문서들이 [[위키링크]]로 서로 연결되는 팀 위키 홈입니다. 주요 문서는 [[Q4 제품 전략 보고서]]와 [[API & MCP 운영 가이드]]에서 바로 이동할 수 있습니다.",
-                    bullets: [
-                        "제품 전략 및 분기 목표: [[Q4 제품 전략 보고서]]",
-                        "Claude · Codex · Cursor 연동 가이드: [[API & MCP 운영 가이드]]",
-                    ],
-                });
+            // Seed starter units ONLY when this workspace has zero units persisted on the server
+            if (ownerWs.listUnits().length === 0) {
+                if (!useTenantPath || profile.id === "ws-team") {
+                    seedOfficeSuite(ownerWs);
+                } else if (profile.id === "ws-personal") {
+                    seedPersonalWorkspace(ownerWs);
+                } else if (profile.id === "ws-company") {
+                    seedCompanyWorkspace(ownerWs, profile);
+                } else {
+                    seedCustomWorkspace(ownerWs, profile);
+                }
+                // Wait briefly for initial seeded envelopes to flush, then release background unit SSE streams
+                // so HTTP/1.1 never exhausts the browser's 6-connection-per-origin pool
+                await new Promise(r => setTimeout(r, 350));
+                ownerWs.closeOtherUnits(null);
             }
-            if (isDocEmpty(wikiOps)) {
-                createOffice(ownerWs).doc("doc-wiki-ops").appendSection({
-                    heading: "API & MCP 운영 가이드",
-                    level: 1,
-                    body: "상위: [[팀 지식베이스 (Wiki)]]\nClaude Code, Codex, Cursor에서 BaroCSS Office MCP(33 Tools + Resources + Prompts)를 연결하는 팀 표준 절차입니다.",
-                    bullets: [
-                        "원클릭 설정: npx @barocss/office-sdk setup --client claude --write",
-                        "Codex CLI 연결: npx @barocss/office-sdk setup --client codex --write",
-                        "AI 초안은 반드시 Worktree(worktree_create)에서 작업 후 검토·병합합니다.",
-                    ],
-                });
-            }
-            if (!(slide.readModel().children ?? []).some(c => c.type === "slide")) seedSlideContent(slide);
-            if (!(board.readModel().children ?? []).some(c => c.type === "slide")) seedBoardContent(board);
-            seedSheetContent(sheet);
-            try {
-                createOffice(ownerWs).syncBindings("slide-exec");
-            } catch {
-                // Non-fatal during initial seed
-            }
-            seedDefaultForm(ownerWs);
-            seedDefaultDatabaseAndNotebook(ownerWs);
 
             const harness = new AIWorkspaceHarness({workspace: ownerWs, autonomy: "proposal"});
             return {mode: "sync", serverConnected: true, ownerWs, harness, storage};
         } catch {
-            liveConnectPromise = null;
+            liveConnectPromises.delete(cacheKey);
             return null;
         }
     })();
-    return liveConnectPromise;
+    liveConnectPromises.set(cacheKey, promise);
+    return promise;
 }
 
 interface ServerAuthState {
@@ -1990,7 +1969,13 @@ export function App() {
     const [backlinksOpen, setBacklinksOpen] = useState(false);
     const backlinksRef = useRef<HTMLDivElement | null>(null);
     const [nameDraft, setNameDraft] = useState("");
-    const {self: localPeer, peers: unitPeers, setDisplayName} = useUnitPresence(route.unitId, runtime.serverConnected);
+    const useTenantApiPath = serverAuthState.accountsActive || activeWorkspaceId !== "ws-team";
+    const apiPrefix = useTenantApiPath ? `/api/w/${encodeURIComponent(activeWorkspaceId)}` : "/api";
+    const {self: localPeer, peers: unitPeers, setDisplayName} = useUnitPresence(
+        route.unitId,
+        runtime.serverConnected,
+        useTenantApiPath ? activeWorkspaceId : undefined,
+    );
     const {locale, toggleLocale, t} = useLocale();
 
     const activeProfile: WorkspaceProfile = useMemo(
@@ -2209,6 +2194,7 @@ export function App() {
         } catch {
             // Clear client auth state even if network request fails
         }
+        liveConnectPromises.clear();
         setServerAuthState(prev => ({
             ...prev,
             authenticated: false,
@@ -2334,17 +2320,31 @@ export function App() {
 
     const bump = () => setTick(t => t + 1);
 
-    // Upgrade automatically to live HTTP/SSE + MCP sync server when apps/server is running (ws-team only)
+    // Subscribe to live __workspace_meta__ updates so Sidebar & Home Dashboard stay synced across tabs & reloads
     useEffect(() => {
-        if (mode !== "sync" || activeWorkspaceId !== "ws-team" || runtime.serverConnected) return;
+        return runtime.ownerWs.subscribeMeta(() => {
+            setTick(t => t + 1);
+        });
+    }, [runtime]);
+
+    // Upgrade automatically to live HTTP/SSE + SQLite sync server for EVERY workspace when apps/server is running
+    useEffect(() => {
+        if (mode !== "sync" || runtime.serverConnected) return;
+        if (!serverAuthState.checked || !serverAuthState.available) return;
+        if (serverAuthState.accountsActive && !serverAuthState.authenticated) return;
         let cancelled = false;
-        const teamProfile = profiles.find(p => p.id === "ws-team") ?? activeProfile;
-        void connectLiveServerRuntime(teamProfile).then(live => {
+        const targetProfile = profiles.find(p => p.id === activeWorkspaceId) ?? activeProfile;
+        const tenantScoped = serverAuthState.accountsActive || targetProfile.id !== "ws-team";
+        void connectLiveWorkspaceRuntime(targetProfile, tenantScoped).then(live => {
             if (!live || cancelled) return;
-            live.ownerWs.setWorkspaceProfile(teamProfile);
-            const oldRt = runtimeCacheRef.current.get("ws-team");
-            runtimeCacheRef.current.set("ws-team", live);
+            live.ownerWs.setWorkspaceProfile(targetProfile);
+            const oldRt = runtimeCacheRef.current.get(targetProfile.id);
+            runtimeCacheRef.current.set(targetProfile.id, live);
             setRuntime(live);
+            if (!workspaceHomeOpen && !live.ownerWs.getUnitMeta(route.unitId)) {
+                const nextRoute = firstRouteForWorkspace(live.ownerWs, route.kind);
+                setRoute(nextRoute);
+            }
             setTick(t => t + 1);
             // Defer disposal until after React unmounts editors bound to oldWs
             if (oldRt && oldRt.ownerWs !== live.ownerWs) {
@@ -2361,7 +2361,15 @@ export function App() {
         return () => {
             cancelled = true;
         };
-    }, [mode, activeWorkspaceId, runtime.serverConnected]);
+    }, [
+        mode,
+        activeWorkspaceId,
+        runtime.serverConnected,
+        serverAuthState.checked,
+        serverAuthState.available,
+        serverAuthState.accountsActive,
+        serverAuthState.authenticated,
+    ]);
 
     // Poll pending AI Worktrees from apps/server for Human PR Review & 1-click Merge
     useEffect(() => {
@@ -2372,7 +2380,7 @@ export function App() {
         let active = true;
         const fetchWorktrees = async () => {
             try {
-                const res = await fetch("/api/worktrees");
+                const res = await fetch(`${apiPrefix}/worktrees`, {credentials: "include"});
                 if (!res.ok || !active) return;
                 const data = (await res.json()) as {worktrees?: WorktreeDiffReport[]};
                 if (active && Array.isArray(data.worktrees)) setWorktrees(data.worktrees);
@@ -2386,29 +2394,78 @@ export function App() {
             active = false;
             clearInterval(timer);
         };
-    }, [runtime.serverConnected]);
+    }, [runtime.serverConnected, apiPrefix]);
 
-    // Subscribe to live Multi-Agent Coordination SSE stream (/api/collab/stream) when server is connected
+    // Keep at most 1 live unit SSE stream + 1 active workspace meta SSE stream open per tab (max 2 SSE sockets total),
+    // even under rapid file switching (never debounce-starve cleanup of older units!)
+    const prevLiveUnitRef = useRef<{ws: Workspace; unitId: string | null} | null>(null);
     useEffect(() => {
-        if (!runtime.serverConnected || typeof EventSource === "undefined") return;
-        const es = new EventSource("/api/collab/stream");
-        es.onmessage = ev => {
+        if (!runtime.serverConnected) return;
+        const keepId = workspaceHomeOpen ? null : route.unitId;
+        const prev = prevLiveUnitRef.current;
+        prevLiveUnitRef.current = {ws: runtime.ownerWs, unitId: keepId};
+
+        // Immediately close all older cached units except current + just-left unit so rapid navigation never piles up sockets
+        if (prev && prev.ws === runtime.ownerWs && prev.unitId && prev.unitId !== keepId) {
+            for (const meta of runtime.ownerWs.listUnits()) {
+                if (meta.id !== keepId && meta.id !== prev.unitId) {
+                    runtime.ownerWs.closeUnit(meta.id);
+                }
+            }
+            const leavingWs = prev.ws;
+            const leavingId = prev.unitId;
+            window.setTimeout(() => {
+                if (prevLiveUnitRef.current?.ws === leavingWs && prevLiveUnitRef.current?.unitId === leavingId) return;
+                leavingWs.closeUnit(leavingId);
+            }, 250);
+        } else {
+            runtime.ownerWs.closeOtherUnits(keepId);
+        }
+
+        // Dispose any other inactive server-connected workspaces so their __workspace_meta__ streams don't accumulate
+        for (const [wsId, cachedRt] of [...runtimeCacheRef.current.entries()]) {
+            if (cachedRt === runtime || !cachedRt.serverConnected) continue;
+            runtimeCacheRef.current.delete(wsId);
+            liveConnectPromises.delete(`tenant:${wsId}`);
+            window.setTimeout(() => {
+                try {
+                    cachedRt.ownerWs.dispose({discardHistory: true});
+                } catch {
+                    // Ignore disposal errors
+                }
+            }, 250);
+        }
+    }, [runtime, route.unitId, workspaceHomeOpen]);
+
+    // Poll Multi-Agent Coordination state (/collab/state) when server is connected (zero persistent SSE sockets)
+    useEffect(() => {
+        if (!runtime.serverConnected) return;
+        let active = true;
+        const pollCollab = async () => {
             try {
-                const payload = JSON.parse(ev.data) as {type?: string; snapshot?: CollabSnapshot};
-                if (payload.type === "collab" && payload.snapshot) {
-                    createOffice(runtime.ownerWs).collab.importSnapshot(payload.snapshot);
+                const res = await fetch(`${apiPrefix}/collab/state`, {credentials: "include"});
+                if (!res.ok || !active) return;
+                const snapshot = (await res.json()) as CollabSnapshot;
+                if (active && snapshot) {
+                    createOffice(runtime.ownerWs).collab.importSnapshot(snapshot);
                     setTick(t => t + 1);
                 }
             } catch {
-                // Ignore malformed SSE frame
+                // Ignore transient poll errors
             }
         };
-        return () => es.close();
-    }, [runtime]);
+        void pollCollab();
+        const timer = window.setInterval(() => void pollCollab(), 4000);
+        return () => {
+            active = false;
+            window.clearInterval(timer);
+        };
+    }, [runtime, apiPrefix]);
 
     const handleMergeWorktree = async (worktreeId: string, force = false) => {
-        const res = await fetch(`/api/worktrees/${encodeURIComponent(worktreeId)}/merge`, {
+        const res = await fetch(`${apiPrefix}/worktrees/${encodeURIComponent(worktreeId)}/merge`, {
             method: "POST",
+            credentials: "include",
             headers: {"content-type": "application/json"},
             body: JSON.stringify({force}),
         });
@@ -2420,7 +2477,10 @@ export function App() {
     };
 
     const handleDiscardWorktree = async (worktreeId: string) => {
-        const res = await fetch(`/api/worktrees/${encodeURIComponent(worktreeId)}/discard`, {method: "POST"});
+        const res = await fetch(`${apiPrefix}/worktrees/${encodeURIComponent(worktreeId)}/discard`, {
+            method: "POST",
+            credentials: "include",
+        });
         if (res.ok) {
             setWorktrees(prev => prev.filter(w => w.worktreeId !== worktreeId));
             setNotice("AI Worktree 초안을 거절했습니다.");
@@ -2429,6 +2489,7 @@ export function App() {
 
     const activeLint: UnitLintReport | null = useMemo(() => {
         if (
+            workspaceHomeOpen ||
             route.kind === "board" ||
             route.kind === "form" ||
             route.kind === "database" ||
@@ -2442,9 +2503,13 @@ export function App() {
         } catch {
             return null;
         }
-    }, [runtime, route.kind, route.unitId, tick]);
+    }, [runtime, route.kind, route.unitId, workspaceHomeOpen, tick]);
 
     const bindingStatus = useMemo(() => {
+        // In live HTTP/SSE mode, avoid scanning every closed unit in the workspace (which would open SSE streams per unit)
+        if (runtime.serverConnected) {
+            return {totalBindings: 0, updatedCount: 0, staleCount: 0, errorCount: 0, bindings: []};
+        }
         try {
             return createOffice(runtime.ownerWs).listBindings();
         } catch {
@@ -2453,6 +2518,25 @@ export function App() {
     }, [runtime, tick]);
 
     const wikiGraph = useMemo(() => {
+        if (runtime.serverConnected) {
+            // Build lightweight metadata-only wiki page tree without opening background DocUnits over SSE
+            const docUnits = runtime.ownerWs.listUnits().filter(u => u.kind === "doc");
+            const pages = docUnits.map(u => ({
+                unitId: u.id,
+                title: u.title,
+                parentId: null as string | null,
+                excerpt: "",
+                wordCount: 0,
+                outgoingLinks: [] as Array<{raw: string; targetUnitId: string | null; targetTitle: string}>,
+                backlinks: [] as Array<{fromUnitId: string; fromTitle: string; snippet: string}>,
+            }));
+            return {
+                totalPages: pages.length,
+                totalLinks: 0,
+                brokenLinks: [] as Array<{fromUnitId: string; targetRaw: string}>,
+                pages,
+            };
+        }
         try {
             return createOffice(runtime.ownerWs).wikiGraph();
         } catch {
@@ -2462,13 +2546,15 @@ export function App() {
 
     const linkedSpecs = useMemo(() => {
         if (
-            route.kind !== "sheet" &&
-            route.kind !== "database" &&
-            route.kind !== "notebook" &&
-            route.kind !== "slide" &&
-            route.kind !== "board" &&
-            route.kind !== "form" &&
-            route.kind !== "doc"
+            workspaceHomeOpen ||
+            runtime.serverConnected ||
+            (route.kind !== "sheet" &&
+                route.kind !== "database" &&
+                route.kind !== "notebook" &&
+                route.kind !== "slide" &&
+                route.kind !== "board" &&
+                route.kind !== "form" &&
+                route.kind !== "doc")
         ) {
             return [];
         }
@@ -2672,15 +2758,17 @@ export function App() {
         }
     };
 
-    // Keep browser URL in sync with current independent file route (preserving ?look=)
+    // Keep browser URL in sync with current independent file route or /workspace home (preserving ?look= & ?ws=)
     useEffect(() => {
         if (siteMode !== "editor") return;
-        const expectedPath = withBase(`/${route.kind}/${encodeURIComponent(route.unitId)}`);
+        const expectedPath = workspaceHomeOpen
+            ? withBase("/workspace")
+            : withBase(`/${route.kind}/${encodeURIComponent(route.unitId)}`);
         const qs = window.location.search;
         if (window.location.pathname !== expectedPath) {
             window.history.replaceState(null, "", `${expectedPath}${qs}`);
         }
-    }, [route, siteMode]);
+    }, [route, siteMode, workspaceHomeOpen]);
 
     useEffect(() => {
         const onPop = () => {
@@ -2867,7 +2955,11 @@ export function App() {
         setProfiles(nextProfiles);
         saveWorkspaceProfiles(nextProfiles);
 
-        const nextRt = createWorkspaceRuntime(newProfile, mode);
+        const liveRt =
+            liveBackendConnected && (!serverAuthState.accountsActive || serverAuthState.authenticated)
+                ? await connectLiveWorkspaceRuntime(newProfile, true)
+                : null;
+        const nextRt = liveRt ?? createWorkspaceRuntime(newProfile, mode);
         nextRt.ownerWs.recordAudit({
             workspaceId: newProfile.id,
             actor: ownerName,
@@ -3073,7 +3165,11 @@ export function App() {
         navigateTo(kind, unitId);
     };
 
-    const handleCreateWorkspaceFile = (kind: AppKind, title: string) => {
+    const handleCreateWorkspaceFile = (
+        kind: AppKind,
+        title: string,
+        options?: {openAfter?: boolean},
+    ) => {
         const slug = title
             .toLowerCase()
             .replace(/[^a-z0-9가-힣]+/g, "-")
@@ -3138,7 +3234,9 @@ export function App() {
         setNotice(t(`'${title}' 파일을 생성했습니다.`, `Created '${title}'.`));
         setFilesOpen(false);
         bump();
-        navigateTo(kind, unitId);
+        if (options?.openAfter !== false) {
+            navigateTo(kind, unitId);
+        }
     };
 
     const createDefaultUnitByKind = (kind: AppKind) => {
@@ -3167,11 +3265,11 @@ export function App() {
         }
     };
 
-    const handleDuplicateWorkspaceFile = (kind: AppKind, unitId: string) => {
+    const handleDuplicateWorkspaceFile = (kind: AppKind, unitId: string, openAfter = true) => {
         const meta = runtime.ownerWs.getUnitMeta(unitId);
         if (!meta) return;
         const copyTitle = `${meta.title} (${t("사본", "Copy")})`;
-        handleCreateWorkspaceFile(kind, copyTitle);
+        handleCreateWorkspaceFile(kind, copyTitle, {openAfter});
     };
 
     const handleDeleteWorkspaceFile = (unitId: string) => {
@@ -3319,6 +3417,7 @@ export function App() {
         }
     }, [siteMode, route.kind, activeMeta?.title]);
     const activeUnit = useMemo(() => {
+        if (workspaceHomeOpen) return null;
         if (!runtime.ownerWs.getUnitMeta(route.unitId)) {
             const created = runtime.ownerWs.createUnit({
                 id: route.unitId,
@@ -3331,7 +3430,7 @@ export function App() {
             return created;
         }
         return runtime.ownerWs.openUnit(route.unitId);
-    }, [runtime, route.unitId, route.kind, tick]);
+    }, [runtime, route.unitId, route.kind, workspaceHomeOpen, tick]);
 
     const pendingProposals: EditProposal[] = useMemo(
         () => runtime.harness.proposals.list({unitId: route.unitId, status: "pending"}),
@@ -3341,7 +3440,7 @@ export function App() {
     const toggleMode = () => {
         const next: SessionMode = mode === "sync" ? "local" : "sync";
         const oldWs = runtime.ownerWs;
-        liveConnectPromise = null;
+        liveConnectPromises.clear();
         const nextRt = createWorkspaceRuntime(activeProfile, next);
         runtimeCacheRef.current.set(activeProfile.id, nextRt);
         setRuntime(nextRt);
@@ -3391,7 +3490,33 @@ export function App() {
                         : Presentation;
 
     const paletteActions = useMemo(() => {
+        const liveUnitItems = runtime.ownerWs.listUnits().map(u => {
+            const k = classifyUnitKind(u);
+            return {
+                id: `open-unit-${u.id}`,
+                label: u.title,
+                hint: `.${k}`,
+                keywords: `${u.title} ${u.id} ${k} ${DEFAULT_ROUTES[k].label}`,
+                run: () => navigateTo(k, u.id),
+            };
+        });
         const items: Array<{id: string; label: string; hint: string; keywords: string; run: () => void}> = [
+            ...liveUnitItems,
+            {
+                id: "open-workspace-home",
+                label: t("홈 대시보드 열기", "Open Workspace Home"),
+                hint: activeProfile.name,
+                keywords: "home dashboard files 홈 대시보드 파일 목록",
+                run: () => {
+                    const params = new URLSearchParams();
+                    params.set("look", look);
+                    if (activeWorkspaceId !== "ws-team" || new URLSearchParams(window.location.search).has("ws")) {
+                        params.set("ws", activeWorkspaceId);
+                    }
+                    window.history.pushState(null, "", `${withBase("/workspace")}?${params.toString()}`);
+                    setWorkspaceHomeOpen(true);
+                },
+            },
             // Context-Aware AI Quick Workflows (non-intrusive, deterministic CRDT SDK)
             ...(route.kind === "doc"
                 ? [
@@ -4022,6 +4147,12 @@ export function App() {
                     }
                 }}
                 onOpenHome={() => {
+                    const params = new URLSearchParams();
+                    params.set("look", look);
+                    if (activeWorkspaceId !== "ws-team" || new URLSearchParams(window.location.search).has("ws")) {
+                        params.set("ws", activeWorkspaceId);
+                    }
+                    window.history.pushState(null, "", `${withBase("/workspace")}?${params.toString()}`);
                     setWorkspaceHomeOpen(true);
                     if (isSidebarOverlay) setSidebarOpen(false);
                 }}
@@ -4989,7 +5120,7 @@ export function App() {
                     onRenameUnit={handleRenameWorkspaceFile}
                     onDuplicateUnit={unitId => {
                         const meta = runtime.ownerWs.getUnitMeta(unitId);
-                        if (meta) handleDuplicateWorkspaceFile(classifyUnitKind(meta), unitId);
+                        if (meta) handleDuplicateWorkspaceFile(classifyUnitKind(meta), unitId, false);
                     }}
                     onDeleteUnit={handleDeleteWorkspaceFile}
                     onOpenSettings={multiWorkspaceEnabled ? () => setWsSettingsOpen(true) : undefined}
@@ -4999,6 +5130,7 @@ export function App() {
                     key={`${activeWorkspaceId}-spec-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     workspace={runtime.ownerWs}
                     unit={activeUnit}
+                    serverConnected={runtime.serverConnected}
                     onOpenUnit={(k, id) => navigateTo(k, id)}
                     onMutated={bump}
                 />
@@ -5049,6 +5181,7 @@ export function App() {
                     onSelectSheet={sheetId => navigateTo("sheet", sheetId)}
                     look={look}
                     serverConnected={runtime.serverConnected}
+                    workspaceId={useTenantApiPath ? activeWorkspaceId : undefined}
                     activeLeases={createOffice(runtime.ownerWs).collab.listLeases(route.unitId)}
                     pendingProposals={pendingProposals}
                     version={tick}
@@ -5235,12 +5368,12 @@ export function App() {
                             <span>CLI: <code>cli.js preview {route.unitId} --lint-overlay --out preview.svg</code></span>
                             {runtime.serverConnected && (
                                 <a
-                                    href={`/api/preview/${encodeURIComponent(route.unitId)}.svg?lintOverlay=${previewLintOverlay ? "1" : "0"}${route.kind === "slide" ? `&slideIndex=${previewSlideIdx}` : ""}`}
+                                    href={`${apiPrefix}/preview/${encodeURIComponent(route.unitId)}.svg?lintOverlay=${previewLintOverlay ? "1" : "0"}${route.kind === "slide" ? `&slideIndex=${previewSlideIdx}` : ""}`}
                                     target="_blank"
                                     rel="noreferrer"
                                     style={{color: "#4f46e5", fontWeight: 600, textDecoration: "none"}}
                                 >
-                                    /api/preview/{route.unitId}.svg ↗
+                                    {apiPrefix}/preview/{route.unitId}.svg ↗
                                 </a>
                             )}
                         </div>
@@ -5255,7 +5388,7 @@ export function App() {
                         onDiscard={wtId => void handleDiscardWorktree(wtId)}
                         onRefresh={() => {
                             if (!runtime.serverConnected) return;
-                            fetch("/api/worktrees")
+                            fetch(`${apiPrefix}/worktrees`, {credentials: "include"})
                                 .then(r => (r.ok ? r.json() : null))
                                 .then(d => {
                                     if (d && Array.isArray(d.worktrees)) setWorktrees(d.worktrees);
@@ -5353,7 +5486,7 @@ export function App() {
                     className="no-print"
                     style={{
                         position: "fixed",
-                        bottom: 16,
+                        bottom: 44,
                         right: 16,
                         zIndex: 9400,
                         maxWidth: 360,

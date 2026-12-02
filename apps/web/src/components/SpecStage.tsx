@@ -106,6 +106,7 @@ import type {BadgeTone} from "../ui/index.tsx";
 export interface SpecStageProps {
     workspace: Workspace;
     unit: DocUnit;
+    serverConnected?: boolean;
     onOpenUnit?: (
         kind: "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec",
         unitId: string,
@@ -369,12 +370,20 @@ function isDbStatusDone(raw: unknown): boolean {
     return v === "완료" || v === "done" || v === "completed" || v === "verified" || v === "true";
 }
 
-function readSpecMetaQuick(workspace: Workspace, meta: OfficeUnitMeta): {
+function readSpecMetaQuick(
+    workspace: Workspace,
+    meta: OfficeUnitMeta,
+    skipBackgroundOpen = false,
+    activeUnitId?: string,
+): {
     specKey: string;
     title: string;
     status: SpecStatus;
     projectId: string;
 } {
+    if (skipBackgroundOpen && meta.id !== activeUnitId) {
+        return {specKey: "SPEC", title: meta.title, status: "draft", projectId: ""};
+    }
     try {
         const opened = workspace.openUnit(meta.id);
         if (opened instanceof DocUnit) {
@@ -4813,11 +4822,15 @@ function ClarificationQueuePanel({
 
 /* ──────────────────────────── Main Component: SpecStage ──────────────────────────── */
 
-export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: SpecStageProps) {
+export default function SpecStage({workspace, unit, serverConnected = false, onOpenUnit, onMutated}: SpecStageProps) {
     const {locale, t} = useLocale();
     const [rev, setRev] = useState(0);
     const [leftOpen, setLeftOpen] = useState<boolean>(() =>
-        typeof window === "undefined" ? true : window.innerWidth >= 900,
+        typeof window === "undefined"
+            ? true
+            : serverConnected
+              ? window.innerWidth >= 1440
+              : window.innerWidth >= 900,
     );
     const [rightOpen, setRightOpen] = useState<boolean>(() =>
         typeof window === "undefined" ? true : window.innerWidth >= 1120,
@@ -4904,7 +4917,10 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
     const clarifications = useMemo(() => facade.getClarificationQuestions(), [facade, rev, unitRev]);
     const projects = useMemo(() => workspace.listProjects(), [workspace, rev, unitRev]);
     const allUnits = useMemo(() => workspace.listUnits(), [workspace, rev, unitRev]);
-    const traceGraph = useMemo(() => buildTraceabilityGraph(workspace), [workspace, rev, unitRev]);
+    const traceGraph = useMemo(
+        () => (serverConnected ? {edges: [], backlinksByUnitId: {}} : buildTraceabilityGraph(workspace)),
+        [workspace, serverConnected, rev, unitRev],
+    );
     const wsProfile = workspace.getWorkspaceProfile();
     const isPersonalTier = wsProfile?.tier === "personal";
     const enforceSpecSignoff = wsProfile?.policy.enforceSpecSignoff ?? false;
@@ -4927,10 +4943,10 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
     const specUnits = useMemo(() => {
         const list = allUnits
             .filter(u => u.kind === "spec")
-            .map(u => ({meta: u, info: readSpecMetaQuick(workspace, u)}));
+            .map(u => ({meta: u, info: readSpecMetaQuick(workspace, u, serverConnected, unit.id)}));
         if (projectFilter === "__all__") return list;
         return list.filter(item => item.info.projectId === projectFilter);
-    }, [allUnits, workspace, projectFilter]);
+    }, [allUnits, workspace, serverConnected, unit.id, projectFilter]);
 
     const companionArtifacts = useMemo(() => {
         const allowed = new Set<OfficeUnitKind>(ARTIFACT_KINDS);
@@ -6584,7 +6600,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     }}
                                                     style={{
                                                         flex: 1,
-                                                        minWidth: 160,
+                                                        minWidth: 0,
+                                                        overflow: "hidden",
+                                                        textOverflow: "ellipsis",
                                                         border: "none",
                                                         outline: "none",
                                                         background: "transparent",

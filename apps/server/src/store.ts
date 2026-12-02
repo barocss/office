@@ -42,7 +42,7 @@ export function resolveSchemaByVersion(version: string | null | undefined, docId
     if (docId.startsWith("slide-")) return OFFICE_SLIDE_SCHEMA;
     if (docId.startsWith("board-")) return OFFICE_BOARD_SCHEMA;
     if (docId.startsWith("form-")) return OFFICE_FORM_SCHEMA;
-    if (docId.startsWith("db-")) return OFFICE_DATABASE_SCHEMA;
+    if (docId.startsWith("db-") || docId.startsWith("database-")) return OFFICE_DATABASE_SCHEMA;
     if (docId.startsWith("nb-") || docId.startsWith("notebook-")) return OFFICE_NOTEBOOK_SCHEMA;
     if (docId.startsWith("spec-")) return OFFICE_SPEC_SCHEMA;
     return OFFICE_DOC_SCHEMA;

@@ -500,6 +500,54 @@ body,
   }
 }
 
+/* Symmetrical 8-app Quick-Create Grid on Workspace Home (never 7+1 orphan wrap) */
+.ds-home-create-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 1420px) {
+  .ds-home-create-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .ds-home-create-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Landing hero 8-app CTA strip: symmetrical 4+4 wrap instead of 7+1 orphan */
+.site-hero-ctas {
+  max-width: 660px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* Ensure Space Doc toolbar never overflows horizontally when sidebar is expanded */
+.space-toolbar {
+  min-width: 0 !important;
+  gap: 6px !important;
+}
+
+.space-toolbar-left {
+  min-width: 0 !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+}
+
+.space-toolbar-left::-webkit-scrollbar {
+  display: none;
+}
+
+.space-toolbar-right {
+  flex-shrink: 0 !important;
+  flex-wrap: nowrap !important;
+}
+
 /* ── Editorial Inline [[WikiLink]] & Links — Subtle Link Icon + Underline ── */
 .doc-wikilink-chip,
 .doc-editor-host .doc-link {

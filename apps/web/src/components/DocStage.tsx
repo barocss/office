@@ -1686,10 +1686,7 @@ export function DocStage({
                             }}
                             title="실시간 크로스 유닛 바인딩 선택 ({{Sheets / Notebook}})"
                         >
-                            <Braces size={13} /><span>{"{{ 바인딩"}</span>
-                        </button>
-                        <button type="button" className="space-btn" onClick={handleInsertLiveSheetBinding} title="실시간 Sheets 셀 값 KPI 블록 삽입 ({{sheet-q4-rev!B5}})">
-                            <Database size={13} /><span>시트 연동</span>
+                            <Braces size={13} /><span>바인딩</span>
                         </button>
                         {staleBindingCount > 0 && onSyncBindings && (
                             <button type="button" className="space-btn active" onClick={onSyncBindings} title="변경된 Sheets 값으로 문서 내 바인딩 동기화">
@@ -1740,22 +1737,23 @@ export function DocStage({
                         </button>
                         <button
                             type="button"
-                            className={`space-btn ${openPopover === "headerFooter" ? "active" : ""}`}
+                            className={`space-icon-btn ${openPopover === "headerFooter" ? "active" : ""}`}
                             onClick={() => setOpenPopover(p => (p === "headerFooter" ? null : "headerFooter"))}
                             title="A4 머리글/바닥글 및 페이지 번호 설정"
+                            aria-label="머리글/바닥글 설정"
                         >
-                            <PanelTop size={13} /><span>머리글/바닥글</span>
+                            <PanelTop size={14} />
                         </button>
                         {openPopover === "headerFooter" && renderHeaderFooterPopover({right: 0, top: 38})}
                         <button
                             type="button"
-                            className={`space-btn ${focusMode ? "active" : ""}`}
+                            className={`space-icon-btn ${focusMode ? "active" : ""}`}
                             onClick={toggleFocusMode}
                             title="집중 모드 (Focus / Zen Mode · Esc로 종료)"
+                            aria-label="집중 모드"
                             aria-pressed={focusMode}
                         >
-                            {focusMode ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-                            <span>집중 모드</span>
+                            {focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
                         </button>
                         <button
                             type="button"

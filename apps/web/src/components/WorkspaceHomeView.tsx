@@ -386,13 +386,7 @@ export function WorkspaceHomeView({
                         </h2>
                     </div>
 
-                    <div
-                        style={{
-                            display: "grid",
-                            gridTemplateColumns: "repeat(auto-fill, minmax(118px, 1fr))",
-                            gap: 8,
-                        }}
-                    >
+                    <div className="ds-home-create-grid">
                         {APP_KINDS.map(item => {
                             const isHovered = hoveredCreate === item.kind;
                             return (

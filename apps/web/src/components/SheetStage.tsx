@@ -90,6 +90,7 @@ interface SheetStageProps {
     unit: SheetUnit;
     look?: "space" | "classic";
     serverConnected?: boolean;
+    workspaceId?: string;
     activeLeases?: RegionLease[];
     pendingProposals: EditProposal[];
     version: number;
@@ -273,6 +274,7 @@ export function SheetStage({
     unit: primaryUnit,
     look = "classic",
     serverConnected = false,
+    workspaceId,
     activeLeases = [],
     pendingProposals,
     version,
@@ -618,11 +620,13 @@ export function SheetStage({
         }
     }, [selected.row, selected.col, colOffsets, rowOffsets, colWidths, rowHeights, freezeFirstCol, freezeTopRow, sheetView]);
 
-    // ── Live HTTP/SSE Sync with apps/server (/api/sheets/:id/*) ──────────
+    // ── Live HTTP/SSE Sync with apps/server (/api/sheets/:id/* or /api/w/:wsId/sheets/:id/*) ──
     useEffect(() => {
         if (!serverConnected) return;
         syncedRemoteRef.current = false;
-        const base = `/api/sheets/${encodeURIComponent(unit.id)}`;
+        const base = workspaceId
+            ? `/api/w/${encodeURIComponent(workspaceId)}/sheets/${encodeURIComponent(unit.id)}`
+            : `/api/sheets/${encodeURIComponent(unit.id)}`;
         const es = new EventSource(`${base}/stream`);
 
         es.onmessage = ev => {
@@ -643,6 +647,7 @@ export function SheetStage({
                             if (initOps.length > 0) {
                                 void fetch(`${base}/ops`, {
                                     method: "POST",
+                                    credentials: "include",
                                     headers: {"content-type": "application/json"},
                                     body: JSON.stringify({ops: initOps}),
                                 }).catch(() => {});
@@ -663,6 +668,7 @@ export function SheetStage({
             if (!ops.length) return;
             void fetch(`${base}/ops`, {
                 method: "POST",
+                credentials: "include",
                 headers: {"content-type": "application/json"},
                 body: JSON.stringify({ops}),
             }).catch(() => {});
@@ -672,7 +678,7 @@ export function SheetStage({
             unsubLocal();
             es.close();
         };
-    }, [unit, serverConnected]);
+    }, [unit, serverConnected, workspaceId]);
 
     useEffect(() => {
         const rawFormula = typeof selectedCell.formula === "string" && selectedCell.formula ? selectedCell.formula : null;

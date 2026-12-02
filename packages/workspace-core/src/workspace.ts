@@ -110,6 +110,38 @@ export class Workspace {
         return this.metaClient.mode;
     }
 
+    waitUntilMetaReady(timeoutMs = 3000): Promise<void> {
+        if (this.metaClient.mode === "local" || this.metaClient.synchronized) {
+            return Promise.resolve();
+        }
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => {
+                stop();
+                resolve();
+            }, timeoutMs);
+            const stop = this.metaClient.subscribe({
+                update: () => {
+                    if (this.metaClient.synchronized) {
+                        clearTimeout(timer);
+                        stop();
+                        resolve();
+                    }
+                },
+            });
+            if (this.metaClient.synchronized) {
+                clearTimeout(timer);
+                stop();
+                resolve();
+            }
+        });
+    }
+
+    subscribeMeta(listener: () => void): () => void {
+        return this.metaClient.subscribe({
+            update: () => listener(),
+        });
+    }
+
     private unitsMap(): SharedMap {
         const existing = this.metaClient.data.root.get("units");
         if (existing && typeof existing === "object" && "get" in existing && "set" in existing) {
@@ -217,11 +249,38 @@ export class Workspace {
     deleteUnit(unitId: string): void {
         const existing = this.units.get(unitId);
         if (existing) {
-            existing.dispose();
+            if (existing instanceof DocUnit) existing.dispose({discardHistory: true});
+            else existing.dispose();
             this.units.delete(unitId);
         }
         this.restoredUnitStates.delete(unitId);
         this.unitsMap().delete(unitId);
+    }
+
+    /**
+     * Releases an in-memory unit client (and its live transport/SSE stream) without deleting the unit from the workspace.
+     * Re-opening via openUnit(unitId) reconnects cleanly to persisted server state.
+     */
+    closeUnit(unitId: string): void {
+        const existing = this.units.get(unitId);
+        if (!existing) return;
+        try {
+            if (existing instanceof DocUnit) existing.dispose({discardHistory: true});
+            else existing.dispose();
+        } catch {
+            // Ignore disposal errors during connection cleanup
+        }
+        this.units.delete(unitId);
+    }
+
+    /**
+     * Releases all cached unit clients except an optional active unitId, keeping HTTP/1.1 SSE connections bounded.
+     */
+    closeOtherUnits(keepUnitId?: string | null): void {
+        for (const id of [...this.units.keys()]) {
+            if (keepUnitId && id === keepUnitId) continue;
+            this.closeUnit(id);
+        }
     }
 
     setUnitFolder(unitId: string, folderId: string | null): void {

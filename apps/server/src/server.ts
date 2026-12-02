@@ -269,7 +269,7 @@ function inferUnitKindFromId(unitId: string): string {
     if (unitId.startsWith("slide-")) return "slide";
     if (unitId.startsWith("board-")) return "board";
     if (unitId.startsWith("form-")) return "form";
-    if (unitId.startsWith("db-")) return "database";
+    if (unitId.startsWith("db-") || unitId.startsWith("database-")) return "database";
     if (unitId.startsWith("nb-") || unitId.startsWith("notebook-")) return "notebook";
     if (unitId.startsWith("spec-")) return "spec";
     return "doc";
@@ -1330,7 +1330,12 @@ export async function startOfficeServer(
 
         // ── Tenant / Default Workspace Auth & RBAC Enforcement ───
         const tenantMatch = /^\/api\/w\/([^/]+)(\/.*)$/.exec(url.pathname);
-        const effectivePath = tenantMatch ? `/api${tenantMatch[2]}` : url.pathname;
+        const tenantSuffix = tenantMatch ? tenantMatch[2] : "";
+        const effectivePath = tenantMatch
+            ? tenantSuffix.startsWith("/api/")
+                ? tenantSuffix
+                : `/api${tenantSuffix}`
+            : url.pathname;
         const targetWorkspaceId = tenantMatch ? decodeURIComponent(tenantMatch[1]) : "default";
 
         const actor = resolveRequestActor(req, url, targetWorkspaceId);
