@@ -19,6 +19,7 @@ import {
     GitBranch,
     GitPullRequest,
     Globe,
+    Home,
     LayoutGrid,
     LayoutPanelTop,
     Link2,
@@ -26,6 +27,7 @@ import {
     LogOut,
     Moon,
     MoreHorizontal,
+    PanelLeft,
     Plus,
     Presentation,
     RefreshCw,
@@ -69,6 +71,8 @@ import {
 import type {AuthUser, AuthWorkspaceItem} from "./components/AuthModal.tsx";
 import type {TemplateId} from "./components/ShowcasePage.tsx";
 import type {WorkspaceAppKind} from "./components/WorkspaceFilesModal.tsx";
+import {WorkspaceSidebar} from "./components/WorkspaceSidebar.tsx";
+import {WorkspaceHomeView} from "./components/WorkspaceHomeView.tsx";
 import {useUnitPresence} from "./lib/presence.ts";
 import {useLocale} from "./lib/i18n.ts";
 import {Badge, Button, DropdownMenu, IconButton} from "./ui/index.tsx";
@@ -227,6 +231,12 @@ function parseExplicitUnitId(pathname: string): string | null {
 
 const WS_PROFILES_STORAGE_KEY = "barocss-office-ws-profiles";
 const WS_ACTIVE_STORAGE_KEY = "barocss-office-active-ws";
+const SIDEBAR_STORAGE_KEY = "barocss-office-sidebar-open";
+
+function isWorkspaceHomePath(pathname: string): boolean {
+    const clean = stripBase(pathname.split(/[?#]/)[0]).replace(/\/+$/, "");
+    return clean === "/workspace" || clean.endsWith("/workspace");
+}
 
 const KNOWN_WORKSPACE_UNITS: Record<string, string> = {
     // ws-personal
@@ -1615,17 +1625,17 @@ function seedCustomWorkspace(ws: Workspace, profile: WorkspaceProfile): void {
         const docId = `doc-${prefix}-notes`;
         const dbId = `db-${prefix}-tasks`;
         const sheetId = `sheet-${prefix}-goals`;
-        ws.createUnit({id: docId, kind: "doc", title: `${profile.name} 메모`, classification: defaultCls});
+        ws.createUnit({id: docId, kind: "doc", title: "메모", classification: defaultCls});
         office.doc(docId).appendSection({
-            heading: `${profile.name}`,
+            heading: "메모",
             level: 1,
-            body: profile.description || "새 개인 워크스페이스가 준비되었습니다. 메모, 할 일, 목표 시트를 자유롭게 편집하세요.",
+            body: profile.description || "",
         });
-        ws.createUnit({id: dbId, kind: "database", title: "할 일 트래커", classification: defaultCls});
+        ws.createUnit({id: dbId, kind: "database", title: "할 일", classification: defaultCls});
         const db = office.db(dbId);
-        db.setHeader({title: "할 일 트래커", description: "개인 목표와 일정을 추적합니다."});
+        db.setHeader({title: "할 일", description: ""});
         db.addRecord({"c-title": "첫 번째 작업 추가하기", "c-status": "진행 중", "c-owner": "나", "c-priority": 4});
-        const s = ws.createUnit({id: sheetId, kind: "sheet", title: "목표 & 예산 시트", classification: defaultCls}) as SheetUnit;
+        const s = ws.createUnit({id: sheetId, kind: "sheet", title: "시트", classification: defaultCls}) as SheetUnit;
         s.setCell(0, 0, {value: "항목", bold: true, fill: "#f4f4f5"});
         s.setCell(0, 1, {value: "목표", bold: true, fill: "#f4f4f5", align: "right"});
         s.setCell(1, 0, {value: "기본 항목"});
@@ -1919,6 +1929,23 @@ export function App() {
     });
     const [look, setLook] = useState<OfficeLook>(() => parseInitialLook());
     const [theme, setTheme] = useState<OfficeTheme>(() => parseInitialTheme());
+    const [viewportWidth, setViewportWidth] = useState<number>(() =>
+        typeof window !== "undefined" ? window.innerWidth : 1280,
+    );
+    const isSidebarOverlay = viewportWidth < 960;
+    const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+        try {
+            const saved = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+            if (saved === "1") return true;
+            if (saved === "0") return false;
+        } catch {
+            // Ignore storage errors
+        }
+        return false;
+    });
+    const [workspaceHomeOpen, setWorkspaceHomeOpen] = useState<boolean>(() =>
+        typeof window !== "undefined" ? isWorkspaceHomePath(window.location.pathname) : false,
+    );
     const [launcherOpen, setLauncherOpen] = useState(false);
     const [wsMenuOpen, setWsMenuOpen] = useState(false);
     const wsMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1954,6 +1981,11 @@ export function App() {
     const [worktrees, setWorktrees] = useState<WorktreeDiffReport[]>([]);
     const [tick, setTick] = useState(0);
     const [notice, setNotice] = useState("");
+    useEffect(() => {
+        if (!notice) return;
+        const timer = window.setTimeout(() => setNotice(""), 2400);
+        return () => window.clearTimeout(timer);
+    }, [notice]);
     const [shareOpen, setShareOpen] = useState(false);
     const [backlinksOpen, setBacklinksOpen] = useState(false);
     const backlinksRef = useRef<HTMLDivElement | null>(null);
@@ -2186,6 +2218,39 @@ export function App() {
         setNotice(t("로그아웃되었습니다.", "Signed out."));
     };
 
+    const toggleSidebar = () => {
+        setSidebarOpen(prev => {
+            const next = !prev;
+            try {
+                window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+            } catch {
+                // Ignore storage errors
+            }
+            return next;
+        });
+    };
+
+    useEffect(() => {
+        const onResize = () => setViewportWidth(window.innerWidth);
+        window.addEventListener("resize", onResize);
+        return () => window.removeEventListener("resize", onResize);
+    }, []);
+
+    const prevAuthRef = useRef(serverAuthState.authenticated);
+    useEffect(() => {
+        const wasAuth = prevAuthRef.current;
+        prevAuthRef.current = serverAuthState.authenticated;
+        if (!wasAuth && serverAuthState.authenticated && viewportWidth >= 1180) {
+            try {
+                if (window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === null) {
+                    setSidebarOpen(true);
+                }
+            } catch {
+                setSidebarOpen(true);
+            }
+        }
+    }, [serverAuthState.authenticated, viewportWidth]);
+
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -2202,6 +2267,9 @@ export function App() {
             } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "o") {
                 e.preventDefault();
                 setFilesOpen(o => !o);
+            } else if ((e.metaKey || e.ctrlKey) && (e.key === "\\" || e.code === "Backslash")) {
+                e.preventDefault();
+                toggleSidebar();
             } else if (e.key === "Escape") {
                 if (cmdkOpen) setCmdkOpen(false);
                 if (filesOpen) setFilesOpen(false);
@@ -2626,7 +2694,10 @@ export function App() {
                 setActiveWorkspaceId(targetProfile.id);
                 setRuntime(nextRt);
             }
-            if (parsed.mode === "editor") setRoute(parseRoute(window.location.pathname));
+            if (parsed.mode === "editor") {
+                setRoute(parseRoute(window.location.pathname));
+                setWorkspaceHomeOpen(isWorkspaceHomePath(window.location.pathname));
+            }
             setTick(t => t + 1);
         };
         window.addEventListener("popstate", onPop);
@@ -2648,6 +2719,7 @@ export function App() {
         const target = buildUnitHref(kind, unitId, wsIdOverride);
         window.history.pushState(null, "", target);
         setSiteMode("editor");
+        setWorkspaceHomeOpen(false);
         setRoute({kind, unitId});
         setPreviewSlideIdx(0);
         setLauncherOpen(false);
@@ -2671,12 +2743,6 @@ export function App() {
         setShareOpen(false);
         setAgentsOpen(false);
         setLintOpen(false);
-        setNotice(
-            t(
-                `'${targetProfile.name}' 워크스페이스로 전환했습니다.`,
-                `Switched to '${targetProfile.name}'.`,
-            ),
-        );
         navigateTo(firstRoute.kind, firstRoute.unitId, targetProfile.id);
         bump();
     };
@@ -3073,6 +3139,22 @@ export function App() {
         setFilesOpen(false);
         bump();
         navigateTo(kind, unitId);
+    };
+
+    const createDefaultUnitByKind = (kind: AppKind) => {
+        const labels: Record<AppKind, string> = {
+            doc: "새 문서",
+            sheet: "새 시트",
+            slide: "새 슬라이드",
+            board: "새 보드",
+            form: "새 폼",
+            database: "새 데이터베이스",
+            notebook: "새 노트북",
+            spec: "새 기획서",
+        };
+        setWorkspaceHomeOpen(false);
+        handleCreateWorkspaceFile(kind, labels[kind] ?? "새 파일");
+        if (isSidebarOverlay) setSidebarOpen(false);
     };
 
     const handleRenameWorkspaceFile = (unitId: string, nextTitle: string) => {
@@ -3530,6 +3612,20 @@ export function App() {
                     setNotice("OpenAI Codex MCP 설정 명령을 복사했습니다.");
                 },
             },
+            {
+                id: "open-workspace-home",
+                label: t("워크스페이스 홈 대시보드 열기", "Open Workspace Home Dashboard"),
+                hint: activeProfile.name,
+                keywords: "home dashboard workspace 홈 대시보드 워크스페이스 파일 목록",
+                run: () => setWorkspaceHomeOpen(true),
+            },
+            {
+                id: "toggle-sidebar",
+                label: t("사이드바 열기 / 접기 (⌘\\)", "Toggle Workspace Sidebar (⌘\\)"),
+                hint: "⌘\\",
+                keywords: "sidebar toggle navigation panel 사이드바 열기 접기 토글 탐색",
+                run: toggleSidebar,
+            },
             {id: "open-files", label: t("워크스페이스 파일 매니저 열기 (생성 · 이름변경 · 삭제)", "Open Workspace File Manager (Create · Rename · Delete)"), hint: "⌘O", keywords: "files file manager 파일 생성 삭제 이름변경", run: () => setFilesOpen(true)},
             {
                 id: "open-workspace-settings",
@@ -3900,25 +3996,83 @@ export function App() {
     const workspaceUnits = runtime.ownerWs.listUnits();
 
     return (
-        <div className={`office-shell look-${look}`} data-look={look}>
+        <div
+            className={`office-shell look-${look}`}
+            data-look={look}
+            style={{display: "flex", flexDirection: "row", height: "100vh", width: "100vw", overflow: "hidden"}}
+        >
+            <WorkspaceSidebar
+                open={sidebarOpen}
+                isOverlay={isSidebarOverlay}
+                multiWorkspaceEnabled={multiWorkspaceEnabled}
+                profiles={profiles}
+                activeProfile={activeProfile}
+                units={workspaceUnits}
+                projects={runtime.ownerWs.listProjects()}
+                activeUnitId={route.unitId}
+                homeActive={workspaceHomeOpen}
+                classifyUnit={classifyUnitKind}
+                currentUser={serverAuthState.user}
+                onClose={() => {
+                    setSidebarOpen(false);
+                    try {
+                        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, "0");
+                    } catch {
+                        // Ignore storage errors
+                    }
+                }}
+                onOpenHome={() => {
+                    setWorkspaceHomeOpen(true);
+                    if (isSidebarOverlay) setSidebarOpen(false);
+                }}
+                onOpenSearch={() => {
+                    setCmdkOpen(true);
+                    setCmdkQuery("");
+                    setCmdkIdx(0);
+                    setTimeout(() => cmdkInputRef.current?.focus(), 0);
+                }}
+                onOpenUnit={(k, id) => {
+                    setWorkspaceHomeOpen(false);
+                    navigateTo(k, id);
+                    if (isSidebarOverlay) setSidebarOpen(false);
+                }}
+                onCreateUnit={createDefaultUnitByKind}
+                onSwitchWorkspace={id => switchWorkspace(id)}
+                onOpenCreateWorkspace={() => setWsCreateOpen(true)}
+                onOpenSettings={() => setWsSettingsOpen(true)}
+                onLogout={serverAuthState.authenticated ? () => void handleLogout() : undefined}
+            />
+            <div style={{flex: 1, minWidth: 0, display: "flex", flexDirection: "column", height: "100%", overflow: "hidden"}}>
             <header className="office-topbar" style={{whiteSpace: "nowrap"}}>
                 <div
                     className="topbar-left"
                     style={{position: "relative", flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6, flexWrap: "nowrap"}}
                 >
                     <IconButton
-                        aria-label="오피스 앱 전환기"
-                        title="다른 오피스 앱 / 파일 열기"
-                        active={launcherOpen}
-                        onClick={() => {
-                            setLauncherOpen(o => !o);
-                            setWsMenuOpen(false);
-                        }}
+                        data-testid="sidebar-toggle-btn"
+                        active={sidebarOpen}
+                        aria-label="사이드바 토글"
+                        title="워크스페이스 사이드바 토글 (⌘\)"
+                        onClick={toggleSidebar}
                     >
-                        <LayoutGrid size={15} />
+                        <PanelLeft size={15} />
                     </IconButton>
 
-                    {multiWorkspaceEnabled && (
+                    {(!sidebarOpen || isSidebarOverlay) && (
+                        <IconButton
+                            aria-label="오피스 앱 전환기"
+                            title="다른 오피스 앱 / 파일 열기"
+                            active={launcherOpen}
+                            onClick={() => {
+                                setLauncherOpen(o => !o);
+                                setWsMenuOpen(false);
+                            }}
+                        >
+                            <LayoutGrid size={15} />
+                        </IconButton>
+                    )}
+
+                    {multiWorkspaceEnabled && (!sidebarOpen || isSidebarOverlay) && (
                     <div ref={wsMenuRef} className="ds-menu-wrap">
                         <Button
                             variant="subtle"
@@ -4146,47 +4300,75 @@ export function App() {
                     )}
 
                     <div className="app-file-identity" style={{minWidth: 0, whiteSpace: "nowrap", flexWrap: "nowrap"}}>
-                        <span className="app-badge" style={{background: appColor}}>
-                            <AppIcon size={13} strokeWidth={2.2} />
-                        </span>
-                        <span
-                            className="app-file-title"
-                            title={activeFileTitle}
-                            style={{
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                                maxWidth: 210,
-                                minWidth: 0,
-                            }}
-                        >
-                            {activeFileTitle}
-                        </span>
-                        <span className="app-ext-chip" style={{flexShrink: 0}}>.{route.kind}</span>
-                        {showClassificationBadge && (
-                            <span
-                                data-testid="unit-classification-badge"
-                                style={{display: "inline-flex", alignItems: "center", flexShrink: 0}}
-                            >
-                                <Badge
-                                    tone={activeUnitClassification === "restricted" ? "danger" : "warn"}
-                                    mono
+                        {workspaceHomeOpen ? (
+                            <>
+                                <span
+                                    className="app-badge"
+                                    style={{background: "var(--ds-primary)", color: "var(--ds-primary-fg)"}}
                                 >
-                                    {activeUnitClassification.toUpperCase()}
-                                </Badge>
-                            </span>
+                                    <Home size={13} strokeWidth={2.2} />
+                                </span>
+                                <span
+                                    className="app-file-title"
+                                    title={`홈 · ${activeProfile.name}`}
+                                    style={{
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                        whiteSpace: "nowrap",
+                                        maxWidth: 240,
+                                        minWidth: 0,
+                                    }}
+                                >
+                                    홈 · {activeProfile.name}
+                                </span>
+                            </>
+                        ) : (
+                            <>
+                                <span className="app-badge" style={{background: appColor}}>
+                                    <AppIcon size={13} strokeWidth={2.2} />
+                                </span>
+                                <span
+                                    className="app-file-title"
+                                    title={activeFileTitle}
+                                    style={{
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                        whiteSpace: "nowrap",
+                                        maxWidth: 210,
+                                        minWidth: 0,
+                                    }}
+                                >
+                                    {activeFileTitle}
+                                </span>
+                                <span className="app-ext-chip" style={{flexShrink: 0}}>.{route.kind}</span>
+                                {showClassificationBadge && (
+                                    <span
+                                        data-testid="unit-classification-badge"
+                                        style={{display: "inline-flex", alignItems: "center", flexShrink: 0}}
+                                    >
+                                        <Badge
+                                            tone={activeUnitClassification === "restricted" ? "danger" : "warn"}
+                                            mono
+                                        >
+                                            {activeUnitClassification.toUpperCase()}
+                                        </Badge>
+                                    </span>
+                                )}
+                            </>
                         )}
-                        <Button
-                            variant="subtle"
-                            size="sm"
-                            icon={<FolderOpen size={13} />}
-                            onClick={() => setFilesOpen(true)}
-                            style={{flexShrink: 0}}
-                            title={t("워크스페이스 파일 관리 (⌘O)", "Workspace Files (⌘O)")}
-                        >
-                            {t("파일", "Files")} ({workspaceUnits.length})
-                        </Button>
-                        {linkedSpecs.length > 0 && (
+                        {(!sidebarOpen || isSidebarOverlay) && (
+                            <Button
+                                variant="subtle"
+                                size="sm"
+                                icon={<FolderOpen size={13} />}
+                                onClick={() => setFilesOpen(true)}
+                                style={{flexShrink: 0}}
+                                title={t("워크스페이스 파일 관리 (⌘O)", "Workspace Files (⌘O)")}
+                            >
+                                {t("파일", "Files")} ({workspaceUnits.length})
+                            </Button>
+                        )}
+                        {!workspaceHomeOpen && linkedSpecs.length > 0 && (
                             <div
                                 ref={backlinksRef}
                                 style={{position: "relative", display: "inline-flex", alignItems: "center", flexShrink: 0}}
@@ -4416,22 +4598,6 @@ export function App() {
                 </div>
 
                 <div className="topbar-right" style={{position: "relative", flexShrink: 0, flexWrap: "nowrap", whiteSpace: "nowrap"}}>
-                    {notice && (
-                        <span
-                            title={notice}
-                            style={{
-                                fontSize: 11.5,
-                                color: "var(--ds-text-muted)",
-                                fontWeight: 500,
-                                maxWidth: 180,
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                            }}
-                        >
-                            {notice}
-                        </span>
-                    )}
                     {bindingStatus.staleCount > 0 && (
                         <Button
                             variant="primary"
@@ -4457,14 +4623,7 @@ export function App() {
                             PR ({worktrees.length})
                         </Button>
                     )}
-                    {activeProfile.tier === "personal" ? (
-                        <span
-                            data-testid="personal-tier-badge"
-                            style={{display: "inline-flex", alignItems: "center", flexShrink: 0}}
-                        >
-                            <Badge tone="neutral">{t("개인", "Personal")}</Badge>
-                        </span>
-                    ) : (
+                    {activeProfile.tier !== "personal" && (
                         <Button
                             variant="ghost"
                             size="sm"
@@ -4807,6 +4966,7 @@ export function App() {
             )}
 
             <div
+                className="office-stage"
                 style={
                     typeof window !== "undefined" && new URLSearchParams(window.location.search).get("access") === "view"
                         ? {flex: 1, minHeight: 0, display: "flex", flexDirection: "column", pointerEvents: "none", userSelect: "text"}
@@ -4814,7 +4974,27 @@ export function App() {
                 }
             >
             <Suspense fallback={<div className="stage-loading">에디터 모듈을 불러오는 중...</div>}>
-            {route.kind === "spec" && activeUnit instanceof DocUnit ? (
+            {workspaceHomeOpen ? (
+                <WorkspaceHomeView
+                    profile={activeProfile}
+                    multiWorkspaceEnabled={multiWorkspaceEnabled}
+                    units={workspaceUnits}
+                    projects={runtime.ownerWs.listProjects()}
+                    classifyUnit={classifyUnitKind}
+                    onOpenUnit={(k, id) => {
+                        setWorkspaceHomeOpen(false);
+                        navigateTo(k, id);
+                    }}
+                    onCreateUnit={createDefaultUnitByKind}
+                    onRenameUnit={handleRenameWorkspaceFile}
+                    onDuplicateUnit={unitId => {
+                        const meta = runtime.ownerWs.getUnitMeta(unitId);
+                        if (meta) handleDuplicateWorkspaceFile(classifyUnitKind(meta), unitId);
+                    }}
+                    onDeleteUnit={handleDeleteWorkspaceFile}
+                    onOpenSettings={multiWorkspaceEnabled ? () => setWsSettingsOpen(true) : undefined}
+                />
+            ) : route.kind === "spec" && activeUnit instanceof DocUnit ? (
                 <SpecStage
                     key={`${activeWorkspaceId}-spec-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     workspace={runtime.ownerWs}
@@ -4896,6 +5076,7 @@ export function App() {
                 />
             ) : null}
             </Suspense>
+            </div>
             </div>
 
             {/* Universal ⌘K Command Palette */}
@@ -5165,6 +5346,33 @@ export function App() {
                     </div>
                 );
             })()}
+            {notice && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    className="no-print"
+                    style={{
+                        position: "fixed",
+                        bottom: 16,
+                        right: 16,
+                        zIndex: 9400,
+                        maxWidth: 360,
+                        padding: "8px 12px",
+                        borderRadius: "var(--ds-radius-md)",
+                        background: "var(--ds-primary)",
+                        color: "var(--ds-primary-fg)",
+                        fontSize: 12,
+                        fontWeight: 500,
+                        boxShadow: "var(--ds-shadow-popover)",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        pointerEvents: "none",
+                    }}
+                >
+                    {notice}
+                </div>
+            )}
         </div>
     );
 }

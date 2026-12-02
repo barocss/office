@@ -122,7 +122,14 @@ test("All 8 Editors (Docs, Sheets, Slides, Boards, Forms, Database, Notebook, Sp
     await page.getByTestId("workspace-switcher-btn").click();
     await expect(page.getByTestId("workspace-switcher-popover")).toBeVisible();
     await page.getByTestId("workspace-switcher-popover").getByText("내 개인 공간").click();
-    await expect(page.getByTestId("personal-tier-badge")).toBeVisible();
+    await expect(page.getByTestId("workspace-switcher-btn")).toContainText("내 개인 공간");
+
+    // 8g. Collapsible Workspace Sidebar & Full-Page Home Dashboard
+    await page.getByTestId("sidebar-toggle-btn").click();
+    await expect(page.getByTestId("workspace-sidebar")).toBeVisible();
+    await page.getByTestId("sidebar-home-btn").click();
+    await expect(page.getByTestId("workspace-home-view")).toBeVisible();
+    await page.getByTestId("sidebar-toggle-btn").click();
 
     await page.getByTestId("workspace-switcher-btn").click();
     await page.getByTestId("workspace-switcher-popover").getByText("BaroCSS 전사").click();

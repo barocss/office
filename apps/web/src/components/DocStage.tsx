@@ -357,7 +357,7 @@ export function DocStage({
     const [stats, setStats] = useState<DocEditorStats | null>(null);
     const [outlineOpen, setOutlineOpen] = useState(() => {
         if (typeof window !== "undefined" && window.innerWidth < 960) return false;
-        return look === "classic" || initialLeftTab === "wiki";
+        return look === "classic";
     });
     const [leftTab, setLeftTab] = useState<"outline" | "wiki">(initialLeftTab);
     const [newWikiTitle, setNewWikiTitle] = useState("");
@@ -1627,36 +1627,13 @@ export function DocStage({
                     <div className="space-toolbar-left">
                         <button
                             type="button"
-                            className={`space-btn ${outlineOpen && leftTab === "outline" ? "active" : ""}`}
-                            onClick={() => {
-                                if (outlineOpen && leftTab === "outline") setOutlineOpen(false);
-                                else {
-                                    setLeftTab("outline");
-                                    setOutlineOpen(true);
-                                }
-                            }}
-                            title="문서 목차 토글"
+                            className={`space-btn ${outlineOpen ? "active" : ""}`}
+                            onClick={() => setOutlineOpen(o => !o)}
+                            title="문서 목차 · 위키 패널 토글"
                         >
                             <PanelLeft size={14} />
                             <span>목차</span>
                         </button>
-                        {wikiGraph && (
-                            <button
-                                type="button"
-                                className={`space-btn ${outlineOpen && leftTab === "wiki" ? "active" : ""}`}
-                                onClick={() => {
-                                    if (outlineOpen && leftTab === "wiki") setOutlineOpen(false);
-                                    else {
-                                        setLeftTab("wiki");
-                                        setOutlineOpen(true);
-                                    }
-                                }}
-                                title="위키 페이지 트리 및 백링크 열기"
-                            >
-                                <ListTree size={14} />
-                                <span>위키</span>
-                            </button>
-                        )}
                         <ToolbarDivider />
                         <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.undo()} title="실행 취소 (⌘Z)">
                             <Undo2 size={14} />
@@ -2564,27 +2541,25 @@ export function DocStage({
                                     if (!current) return null;
                                     return (
                                         <>
-                                            <div className="wiki-section-label" style={{marginTop: 14}}>
-                                                백링크 ({current.backlinks.length})
-                                            </div>
-                                            {current.backlinks.length === 0 ? (
-                                                <div className="doc-outline-empty" style={{padding: "4px 6px"}}>
-                                                    다른 문서에서 <code>{`[[${current.title}]]`}</code>를 언급하면 이곳에 자동 표시됩니다.
-                                                </div>
-                                            ) : (
-                                                <div className="wiki-backlinks">
-                                                    {current.backlinks.map((bl, idx) => (
-                                                        <button
-                                                            key={`${bl.fromUnitId}-${idx}`}
-                                                            type="button"
-                                                            className="wiki-backlink-card"
-                                                            onClick={() => onJumpToUnit?.("doc", bl.fromUnitId)}
-                                                        >
-                                                            <strong>{bl.fromTitle}</strong>
-                                                            <span>{bl.snippet}</span>
-                                                        </button>
-                                                    ))}
-                                                </div>
+                                            {current.backlinks.length > 0 && (
+                                                <>
+                                                    <div className="wiki-section-label" style={{marginTop: 14}}>
+                                                        백링크 ({current.backlinks.length})
+                                                    </div>
+                                                    <div className="wiki-backlinks">
+                                                        {current.backlinks.map((bl, idx) => (
+                                                            <button
+                                                                key={`${bl.fromUnitId}-${idx}`}
+                                                                type="button"
+                                                                className="wiki-backlink-card"
+                                                                onClick={() => onJumpToUnit?.("doc", bl.fromUnitId)}
+                                                            >
+                                                                <strong>{bl.fromTitle}</strong>
+                                                                <span>{bl.snippet}</span>
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </>
                                             )}
 
                                             {current.outgoingLinks.length > 0 && (
@@ -3573,21 +3548,19 @@ export function DocStage({
                 <div className="status-footer no-print">
                     <span>
                         {stats
-                            ? `블록 ${stats.blocks} · 단어 ${stats.words} · 글자 ${stats.chars} · 약 ${Math.max(1, Math.ceil(stats.words / 200))}분 읽기 · ${
-                                stats.layoutMode === "paged" ? `${paperSize.toUpperCase()} ${stats.pages}페이지` : "연속 스크롤"
-                            } · "/" 명령 · "{{" 바인딩 · "[[" 위키링크 · "⌘V" 이미지`
-                            : "준비 중..."}
+                            ? `단어 ${stats.words} · 글자 ${stats.chars}${
+                                  stats.layoutMode === "paged" ? ` · ${stats.pages}페이지` : ""
+                              }`
+                            : ""}
                     </span>
                     <div style={{display: "inline-flex", alignItems: "center", gap: 6}}>
                         <button type="button" className="tool-btn" style={{padding: "2px 4px"}} onClick={() => setZoom(z => Math.max(0.75, +(z - 0.1).toFixed(2)))} title="축소">
                             <ZoomOut size={12} />
                         </button>
-                        <span style={{fontWeight: 700, minWidth: 36, textAlign: "center"}}>{Math.round(zoom * 100)}%</span>
+                        <span style={{fontWeight: 600, minWidth: 36, textAlign: "center"}}>{Math.round(zoom * 100)}%</span>
                         <button type="button" className="tool-btn" style={{padding: "2px 4px"}} onClick={() => setZoom(z => Math.min(1.25, +(z + 0.1).toFixed(2)))} title="확대">
                             <ZoomIn size={12} />
                         </button>
-                        <span style={{color: "#cbd5e1"}}>|</span>
-                        <span>경로 [{(stats?.activeNodePath ?? [0]).join(", ")}]</span>
                     </div>
                 </div>
             )}

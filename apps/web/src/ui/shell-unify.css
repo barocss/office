@@ -246,6 +246,22 @@ body,
   color: var(--ds-primary-fg) !important;
 }
 
+/* Unify legacy light-blue active buttons in Doc/Space sub-toolbars to calm monochrome */
+.space-btn.active,
+.space-icon-btn.active,
+.tool-btn.active,
+.mode-pill-group button.active,
+.mode-pill button.active,
+.office-shell.look-space .space-btn.active,
+.office-shell.look-space .space-icon-btn.active,
+.office-shell.look-space .mode-pill-group button.active {
+  background: var(--ds-bg-subtle) !important;
+  border-color: var(--ds-border-strong) !important;
+  color: var(--ds-text) !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+
 .ribbon-select {
   border-radius: var(--ds-radius-sm) !important;
   border: 1px solid var(--ds-border) !important;
