@@ -14,9 +14,13 @@ test("Public site, KO/EN switcher, and interactive Multi-Agent Docs Sandbox work
     await page.getByRole("button", {name: /rogue-bot: claim/}).click();
     await expect(page.locator("body")).toContainText("409");
 
+    // Design System live docs page
+    await page.goto("/docs/design-system");
+    await expect(page.locator("h1")).toContainText("디자인 시스템");
+
     // Changelog & Packages page
     await page.goto("/changelog");
-    await expect(page.locator("body")).toContainText("1.8.1");
+    await expect(page.locator("body")).toContainText("1.9.0");
 
     expect(pageErrors).toEqual([]);
 });
@@ -100,6 +104,14 @@ test("All 8 Editors (Docs, Sheets, Slides, Boards, Forms, Database, Notebook, Sp
     await expect(page.getByTestId("unit-backlinks-pill")).toBeVisible();
     await page.getByTestId("unit-backlinks-pill").click();
     await expect(page.getByTestId("unit-backlinks-popover")).toContainText("PRD-2026-Q4");
+
+    // 8e. Dark Mode toggle from Topbar overflow menu
+    await page.getByTestId("topbar-more-menu").click();
+    await page.getByTestId("topbar-theme-toggle").click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.getByTestId("topbar-more-menu").click();
+    await page.getByTestId("topbar-theme-toggle").click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 
     // 9. Read-only share mode (?access=view)
     await page.goto("/doc/doc-q4-plan?access=view");

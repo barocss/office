@@ -8,7 +8,11 @@ export type DocsDiagramId =
     | "mcp-topology"
     | "package-graph"
     | "multi-agent-collab";
-export type DocsInteractiveId = "unit-inspector" | "binding-sandbox" | "multi-agent-sandbox";
+export type DocsInteractiveId =
+    | "unit-inspector"
+    | "binding-sandbox"
+    | "multi-agent-sandbox"
+    | "design-system-live";
 
 export type DocEditorTarget = "doc" | "sheet" | "slide" | "board" | "form";
 
@@ -274,6 +278,152 @@ docker compose up -d`,
                     tone: "note",
                     title: "실행 취소(Undo) 경계 보장",
                     body: "AI Worktree 병합이나 원격 피어의 SSE 패치는 별도 액터 트랜잭션으로 적용됩니다. 사용자가 [kbd:⌘Z]를 누르면 원격 변경은 유지한 채 본인의 직전 편집만 정확히 되돌립니다.",
+                },
+            },
+        ],
+    },
+    {
+        slug: "design-system",
+        group: "시작하기",
+        badge: "Design System · v1",
+        title: "디자인 시스템 (Design System v1)",
+        description: "Swiss-Minimal Neutral Zinc 팔레트, Light/Dark 이중 테마 토큰(`--ds-*`), 9개 공유 프리미티브, 그리고 Single-Line Topbar 불변 규칙.",
+        editorTarget: "doc",
+        sections: [
+            {
+                id: "ds-overview",
+                heading: "BaroCSS Office Design System v1 개요",
+                paragraphs: [
+                    "BaroCSS Office Design System v1은 **Swiss-Minimal Neutral Zinc** 스케일을 기반으로 문서·시트·슬라이드·보드·폼·데이터베이스·노트북·Spec Studio Pro 8개 앱 전반에 동일한 밀도, 대비, 상호작용 질서를 제공합니다. 단일 진실 원천인 `apps/web/src/ui/tokens.css`와 9개의 공유 프리미티브(`apps/web/src/ui/primitives.tsx`)만으로 모든 에디터 크롬을 구성합니다.",
+                ],
+                cards: [
+                    {
+                        label: "PALETTE",
+                        title: "Swiss-Minimal Neutral Zinc",
+                        meta: "Light & Dark",
+                        body: "`#fafafa`–`#09090b` 무채색 계층 위에 `[data-theme=\"dark\"]`(Zinc 950)를 1:1 매핑하여 콘텐츠가 화면의 주인공이 되게 합니다.",
+                    },
+                    {
+                        label: "ZERO COLOR CLUTTER",
+                        title: "절제된 시맨틱 컬러",
+                        meta: "success · warn · danger",
+                        body: "그라데이션과 장식색을 금지합니다. 유채색은 6px 상태 점(`ds-dot`), 얇은 상태 배지, 경고/삭제 액션에만 제한적으로 사용합니다.",
+                    },
+                    {
+                        label: "PRIMITIVES",
+                        title: "9개 공유 UI 프리미티브",
+                        meta: "apps/web/src/ui",
+                        body: "`Button`, `IconButton`, `Badge`, `SegmentedControl`, `Toolbar`, `ToolbarDivider`, `DropdownMenu`, `Select`, `Input`으로 모든 상단바와 인스펙터를 조립합니다.",
+                    },
+                    {
+                        label: "INVARIANT",
+                        title: "Single-Line Topbar 규칙",
+                        meta: "46px / 42px · nowrap",
+                        body: "모든 툴바는 줄바꿈 없이 한 줄(`white-space: nowrap`)을 유지하며, 화면당 Primary CTA는 정확히 1개만 허용하고 보조 액션은 `DropdownMenu`로 접습니다.",
+                    },
+                ],
+            },
+            {
+                id: "ds-live-preview",
+                heading: "라이브 토큰 & 프리미티브 미리보기",
+                paragraphs: [
+                    "아래 샌드박스에서 **Light / Dark** 테마를 즉시 전환하며 실제 `apps/web/src/ui/index.tsx` 프리미티브와 `--ds-*` 색상 토큰, 버튼 위계, 그리고 42px 단일 행 툴바 표본을 직접 조작할 수 있습니다.",
+                ],
+                interactive: "design-system-live",
+            },
+            {
+                id: "ds-tokens",
+                heading: "핵심 디자인 토큰 레퍼런스 (`--ds-*`)",
+                paragraphs: [
+                    "모든 컴포넌트와 스타일시트는 하드코딩된 hex 대신 `--ds-*` CSS 변수를 참조합니다. `:root[data-theme=\"dark\"]`가 적용되면 전체 표면·테두리·텍스트·그림자 스케일이 자동으로 반전됩니다.",
+                ],
+                table: {
+                    headers: ["토큰", "Light 값", "Dark 값 (`[data-theme=\"dark\"]`)", "사용 규칙"],
+                    rows: [
+                        ["`--ds-bg-canvas`", "`#fafafa`", "`#09090b`", "앱 최상위 캔버스 및 사이드 레일 배경"],
+                        ["`--ds-bg-surface`", "`#ffffff`", "`#111113`", "에디터 상단바, 카드, 버튼 기본 표면"],
+                        ["`--ds-bg-subtle`", "`#f4f4f5`", "`#18181b`", "SegmentedControl 트랙, 배지, 활성 상태 배경"],
+                        ["`--ds-bg-hover` / `--ds-bg-active`", "`#f4f4f5` / `#e4e4e7`", "`#27272a` / `#3f3f46`", "인터랙티브 버튼·메뉴 항목 호버 및 눌림 상태"],
+                        ["`--ds-border` / `--ds-border-strong`", "`#e4e4e7` / `#d4d4d8`", "`#27272a` / `#3f3f46`", "1px hairline 구분선 및 호버 강조 테두리"],
+                        ["`--ds-border-focus`", "`#18181b`", "`#fafafa`", "키보드 `:focus-visible` 2px 아웃라인 및 입력 포커스"],
+                        ["`--ds-text` / `--ds-text-secondary`", "`#09090b` / `#3f3f46`", "`#fafafa` / `#d4d4d8`", "본문·제목 기본 잉크 및 보조 라벨"],
+                        ["`--ds-text-muted` / `--ds-text-faint`", "`#71717a` / `#a1a1aa`", "`#a1a1aa` / `#71717a`", "단축키 힌트, 메타데이터, 비활성 캡션"],
+                        ["`--ds-primary` / `--ds-primary-fg`", "`#18181b` / `#ffffff`", "`#fafafa` / `#09090b`", "단일 Primary CTA 전용 고대비 모노크롬 액션"],
+                        ["`--ds-success` / `--ds-success-bg`", "`#15803d` / `#f0fdf4`", "`#4ade80` / `rgba(34,197,94,0.14)`", "동기화 완료·통과 상태 점 및 배지 전용"],
+                        ["`--ds-warn` / `--ds-warn-bg`", "`#a16207` / `#fefce8`", "`#facc15` / `rgba(234,179,8,0.14)`", "바인딩 드리프트(`stale`)·리뷰 대기 경고 전용"],
+                        ["`--ds-danger` / `--ds-danger-bg`", "`#b91c1c` / `#fef2f2`", "`#f87171` / `rgba(239,68,68,0.14)`", "삭제·충돌(409 Conflict)·파괴적 메뉴 항목 전용"],
+                        ["`--ds-info` / `--ds-info-bg`", "`#1d4ed8` / `#eff6ff`", "`#60a5fa` / `rgba(59,130,246,0.14)`", "정보성 안내 배너 및 보조 힌트"],
+                        ["`--ds-radius-xs / sm / md / lg / pill`", "`4px / 6px / 8px / 12px / 9999px`", "동일", "xs=kbd, sm=버튼·입력, md=카드·팝오버, lg=모달, pill=상태 점 전용"],
+                        ["`--ds-h-topbar / subbar / btn-xs / sm / md`", "`46px / 42px / 24px / 28px / 32px`", "동일", "전 앱 공통 수직 리듬 및 컨트롤 밀도 규격"],
+                    ],
+                },
+            },
+            {
+                id: "ds-components",
+                heading: "컴포넌트 인벤토리 (9 Shared Primitives)",
+                paragraphs: [
+                    "모든 프리미티브는 `apps/web/src/ui/index.tsx`에서 단일 배럴로 export됩니다. 에디터 코드에서 원시 `<button>` 스타일을 중복 작성하지 않고 아래 9개 프리미티브를 조합합니다.",
+                ],
+                table: {
+                    headers: ["컴포넌트", "주요 Props / Variants", "표준 높이 · 반경", "권장 용도"],
+                    rows: [
+                        ["`Button`", "`variant`: `primary` · `secondary` · `subtle` · `ghost` · `danger`, `size`: `xs` · `sm` · `md`, `active`, `icon`, `rightIcon`", "`24 / 28 / 32px` · `6px`", "모든 텍스트·아이콘 CTA (화면당 `primary` 최대 1개)"],
+                        ["`IconButton`", "`size`: `xs` · `sm`, `bordered`, `active`, `dot`: `success` · `warn` · `danger` · `dark`", "`24×24` / `28×28px` · `6px`", "툴바 토글, 인스펙터 열기, 상태 점 포함 아이콘 액션"],
+                        ["`Badge`", "`tone`: `neutral` · `dark` · `success` · `warn` · `danger`, `dot`, `mono`", "`22px` · `4px`", "유닛 타입 태그, 동기화 상태, 버전·건수 표기 (`tabular-nums`)"],
+                        ["`SegmentedControl`", "`options`, `value`, `onChange`, `fullWidth`, `ariaLabel` (옵션별 `icon`·`badge`·`dot`)", "`24px` item · `8px` track", "모드 전환(편집/분할/미리보기), 테마 토글, 뷰 스위처"],
+                        ["`Toolbar`", "`left`, `center`, `right`, `className`, `style`", "`42px` (`--ds-h-subbar`)", "에디터 서브바 및 패널 헤더 — 3-슬롯 단일 행 flex 컨테이너"],
+                        ["`ToolbarDivider`", "Props 없음 (`aria-hidden=\"true\"`)", "`1×16px` hairline", "연관 컨트롤 그룹 간 시각적 경계 분리"],
+                        ["`DropdownMenu`", "`trigger`, `items` (`label` · `separator` · `item`), `align`: `left` · `right`, `width`", "Popover `8px` radius · `z-index: 9500`", "오버플로 메뉴, 내보내기 목록, 단축키 힌트·체크표시 지원"],
+                        ["`Select`", "`value`, `onChange`, `options`, `ghost`, `ariaLabel`, `testId`", "`28px` · `6px`", "글꼴·줌·정렬 등 컴팩트 네이티브 선택기 (커스텀 셰브론 포함)"],
+                        ["`Input`", "표준 `InputHTMLAttributes<HTMLInputElement>`", "`32px` (`--ds-h-input`) · `6px`", "검색 필드, 문서 제목, 모달 폼 텍스트 입력"],
+                    ],
+                },
+                code: {
+                    title: "EditorSubbar.tsx",
+                    lang: "typescript",
+                    body: `import { Badge, Button, DropdownMenu, IconButton, Toolbar, ToolbarDivider } from "../ui/index.tsx";
+import { MoreHorizontal, Plus, SlidersHorizontal } from "lucide-react";
+
+export function EditorSubbar({ onPublish, onToggleInspector }: Props) {
+  return (
+    <Toolbar
+      left={<><Badge mono>DOC</Badge><strong>Q4 Product Spec</strong><Badge tone="success" dot>Synced</Badge></>}
+      right={
+        <>
+          <IconButton aria-label="Inspector" onClick={onToggleInspector}><SlidersHorizontal size={13} /></IconButton>
+          <ToolbarDivider />
+          <DropdownMenu
+            trigger={({ toggle }) => <IconButton aria-label="More" onClick={toggle}><MoreHorizontal size={14} /></IconButton>}
+            items={[{ id: "export", label: "Export DOCX", hint: "⇧⌘E", onSelect: () => {} }]}
+          />
+          <Button variant="primary" icon={<Plus size={12} />} onClick={onPublish}>Publish</Button>
+        </>
+      }
+    />
+  );
+}`,
+                },
+            },
+            {
+                id: "ds-guardrails",
+                heading: "레이아웃 & 반응형 가드레일",
+                paragraphs: [
+                    "복잡한 오피스 툴바가 좁은 뷰포트에서 두 줄로 깨지거나 시각적 노이즈가 누적되지 않도록 4가지 정량 가드레일을 모든 에디터에 강제합니다.",
+                ],
+                table: {
+                    headers: ["규칙", "수치 / 토큰", "검증 기준"],
+                    rows: [
+                        ["글로벌 탑바 높이", "`46px` (`--ds-h-topbar`)", "앱 스위처·브레드크럼·협업 상태·테마 토글을 단일 행으로 고정"],
+                        ["에디터 서브바 높이", "`42px` (`--ds-h-subbar`)", "모든 `Toolbar`는 `flex-wrap: nowrap`과 `white-space: nowrap` 유지"],
+                        ["기본 컨트롤 밀도", "`28px` (`--ds-h-btn-sm`)", "툴바 버튼·셀렉트·아이콘 버튼의 기준 높이 (좁은 패널 `24px`, 폼/모달 `32px`)"],
+                        ["반응형 레일 자동 접힘", "`< 960px` 브레이크포인트", "뷰포트 폭이 960px 미만이면 좌·우 인스펙터 레일을 자동으로 접고 오버레이 드로어로 전환"],
+                        ["단일 Primary CTA", "표면당 최대 `1`개", "`variant=\"primary\"`는 핵심 완료/생성 액션 1개에만 사용하고 나머지는 `secondary`/`ghost`로 정렬"],
+                    ],
+                },
+                callout: {
+                    tone: "tip",
+                    title: "Single-Line Topbar Invariant 체크리스트",
+                    body: "새 에디터 액션을 추가할 때 툴바에 버튼을 바로 나열하지 말고, 사용 빈도가 낮은 항목(내보내기·버전 기록·고급 설정)을 먼저 `DropdownMenu` 오버플로로 이동해 42px 한 줄 규격과 Zero Color Clutter 원칙을 유지하세요.",
                 },
             },
         ],
@@ -1036,7 +1186,7 @@ const office = createOffice(ws).use(financePlugin);`,
     {
         slug: "sdk/packages",
         group: "SDK & 확장",
-        badge: "npm · v1.8.0",
+        badge: "npm · v1.9.0",
         title: "패키지 구성",
         description: "모노레포를 구성하는 7개 `@barocss/office-*` 패키지의 계층형 의존 구조와 개별 설치 기준.",
         sections: [
@@ -1050,17 +1200,17 @@ const office = createOffice(ws).use(financePlugin);`,
             },
             {
                 id: "package-matrix",
-                heading: "배포 패키지 목록 (v1.8.0)",
+                heading: "배포 패키지 목록 (v1.9.0)",
                 table: {
                     headers: ["패키지", "버전", "책임 범위"],
                     rows: [
-                        ["`@barocss/office-sdk`", "1.8.0", "통합 Facade(**8개 앱**: Docs·Sheets·Slides·Boards·Forms·Database·Notebook·**Spec Studio Pro**), 모호성 큐·`Flow→Board`·SDD 번들, `office.automations`, Multi-Agent Collab, 66+도구 5-Tool Compact MCP CLI"],
-                        ["`@barocss/office-core`", "1.8.0", "`Workspace`, `DocUnit`, `SheetUnit`, CRDT `ProjectRecord`(Constitution·Non-Goals), 8유닛 Local/HTTP/SSE 동기화 어댑터"],
-                        ["`@barocss/office-schemas`", "1.8.0", "Docs·Sheets·Slides·Boards + 네이티브 `OFFICE_FORM_SCHEMA`, `OFFICE_DATABASE_SCHEMA`, `OFFICE_NOTEBOOK_SCHEMA`, `OFFICE_SPEC_SCHEMA`(`ux_spec` 포함)"],
-                        ["`@barocss/office-doc`", "1.8.0", "문서 연산, 블록 드래그·집중 모드·`{{` 바인딩·2단 컬럼·A4 머리글/바닥글·이미지 붙여넣기·DOCX I/O"],
-                        ["`@barocss/office-sheet`", "1.8.0", "68개 AST 수식 엔진·자동완성·서식 복사·틀 고정·조건부 서식·멀티 시트 탭·피벗·XLSX I/O"],
-                        ["`@barocss/office-slide`", "1.8.0", "슬라이드(썸네일 DnD·레이어·바닥글)·보드(타이머·투표·클러스터·Mermaid·Flow→Board)·PPTX 양방향 I/O"],
-                        ["`@barocss/office-ai-harness`", "1.8.0", "AI 수정 제안 미리보기, Worktree PR 리뷰 인박스, LLM Tool Loop 실행기"],
+                        ["`@barocss/office-sdk`", "1.9.0", "통합 Facade(**8개 앱**: Docs·Sheets·Slides·Boards·Forms·Database·Notebook·**Spec Studio Pro**), 모호성 큐·`Flow→Board`·SDD 번들, `office.automations`, Multi-Agent Collab, 66+도구 5-Tool Compact MCP CLI"],
+                        ["`@barocss/office-core`", "1.9.0", "`Workspace`, `DocUnit`, `SheetUnit`, CRDT `ProjectRecord`(Constitution·Non-Goals), 8유닛 Local/HTTP/SSE 동기화 어댑터"],
+                        ["`@barocss/office-schemas`", "1.9.0", "Docs·Sheets·Slides·Boards + 네이티브 `OFFICE_FORM_SCHEMA`, `OFFICE_DATABASE_SCHEMA`, `OFFICE_NOTEBOOK_SCHEMA`, `OFFICE_SPEC_SCHEMA`(`ux_spec` 포함)"],
+                        ["`@barocss/office-doc`", "1.9.0", "문서 연산, 블록 드래그·집중 모드·`{{` 바인딩·2단 컬럼·A4 머리글/바닥글·이미지 붙여넣기·DOCX I/O"],
+                        ["`@barocss/office-sheet`", "1.9.0", "68개 AST 수식 엔진·자동완성·서식 복사·틀 고정·조건부 서식·멀티 시트 탭·피벗·XLSX I/O"],
+                        ["`@barocss/office-slide`", "1.9.0", "슬라이드(썸네일 DnD·레이어·바닥글)·보드(타이머·투표·클러스터·Mermaid·Flow→Board)·PPTX 양방향 I/O"],
+                        ["`@barocss/office-ai-harness`", "1.9.0", "AI 수정 제안 미리보기, Worktree PR 리뷰 인박스, LLM Tool Loop 실행기"],
                     ],
                 },
             },

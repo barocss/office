@@ -1,5 +1,27 @@
 import {useState} from "react";
-import type {ReactNode} from "react";
+import type {CSSProperties, ReactNode} from "react";
+import {
+    Check,
+    Copy,
+    Download,
+    Moon,
+    MoreHorizontal,
+    Plus,
+    Share2,
+    SlidersHorizontal,
+    Sparkles,
+    Sun,
+    Trash2,
+} from "lucide-react";
+import {
+    Badge,
+    Button,
+    DropdownMenu,
+    IconButton,
+    SegmentedControl,
+    Toolbar,
+    ToolbarDivider,
+} from "../ui/index.tsx";
 import type {DocsDiagramId, DocsInteractiveId} from "./docs-data.ts";
 
 /**
@@ -778,9 +800,586 @@ function MultiAgentSandboxWidget() {
     );
 }
 
+const DS_PREVIEW_THEME_VARS: Record<"light" | "dark", Record<string, string>> = {
+    light: {
+        colorScheme: "light",
+        "--ds-bg-canvas": "#fafafa",
+        "--ds-bg-surface": "#ffffff",
+        "--ds-bg-subtle": "#f4f4f5",
+        "--ds-bg-hover": "#f4f4f5",
+        "--ds-bg-active": "#e4e4e7",
+        "--ds-bg-elevated": "#ffffff",
+        "--ds-border": "#e4e4e7",
+        "--ds-border-strong": "#d4d4d8",
+        "--ds-border-subtle": "#f4f4f5",
+        "--ds-border-focus": "#18181b",
+        "--ds-text": "#09090b",
+        "--ds-text-secondary": "#3f3f46",
+        "--ds-text-muted": "#71717a",
+        "--ds-text-faint": "#a1a1aa",
+        "--ds-primary": "#18181b",
+        "--ds-primary-hover": "#27272a",
+        "--ds-primary-fg": "#ffffff",
+        "--ds-success": "#15803d",
+        "--ds-success-dot": "#16a34a",
+        "--ds-success-bg": "#f0fdf4",
+        "--ds-success-border": "#bbf7d0",
+        "--ds-warn": "#a16207",
+        "--ds-warn-dot": "#eab308",
+        "--ds-warn-bg": "#fefce8",
+        "--ds-warn-border": "#fef08a",
+        "--ds-danger": "#b91c1c",
+        "--ds-danger-dot": "#dc2626",
+        "--ds-danger-bg": "#fef2f2",
+        "--ds-danger-border": "#fecaca",
+        "--ds-info": "#1d4ed8",
+        "--ds-info-dot": "#2563eb",
+        "--ds-info-bg": "#eff6ff",
+        "--ds-info-border": "#bfdbfe",
+        "--ds-shadow-xs": "0 1px 2px rgba(9, 9, 11, 0.04)",
+        "--ds-shadow-sm": "0 2px 6px rgba(9, 9, 11, 0.06), 0 1px 2px rgba(9, 9, 11, 0.04)",
+        "--ds-shadow-popover": "0 10px 28px rgba(9, 9, 11, 0.10), 0 2px 6px rgba(9, 9, 11, 0.05)",
+        "--ds-shadow-modal": "0 20px 48px rgba(9, 9, 11, 0.16), 0 4px 12px rgba(9, 9, 11, 0.06)",
+    },
+    dark: {
+        colorScheme: "dark",
+        "--ds-bg-canvas": "#09090b",
+        "--ds-bg-surface": "#111113",
+        "--ds-bg-subtle": "#18181b",
+        "--ds-bg-hover": "#27272a",
+        "--ds-bg-active": "#3f3f46",
+        "--ds-bg-elevated": "#18181b",
+        "--ds-border": "#27272a",
+        "--ds-border-strong": "#3f3f46",
+        "--ds-border-subtle": "#18181b",
+        "--ds-border-focus": "#fafafa",
+        "--ds-text": "#fafafa",
+        "--ds-text-secondary": "#d4d4d8",
+        "--ds-text-muted": "#a1a1aa",
+        "--ds-text-faint": "#71717a",
+        "--ds-primary": "#fafafa",
+        "--ds-primary-hover": "#e4e4e7",
+        "--ds-primary-fg": "#09090b",
+        "--ds-success": "#4ade80",
+        "--ds-success-dot": "#22c55e",
+        "--ds-success-bg": "rgba(34, 197, 94, 0.14)",
+        "--ds-success-border": "rgba(34, 197, 94, 0.32)",
+        "--ds-warn": "#facc15",
+        "--ds-warn-dot": "#eab308",
+        "--ds-warn-bg": "rgba(234, 179, 8, 0.14)",
+        "--ds-warn-border": "rgba(234, 179, 8, 0.32)",
+        "--ds-danger": "#f87171",
+        "--ds-danger-dot": "#ef4444",
+        "--ds-danger-bg": "rgba(239, 68, 68, 0.14)",
+        "--ds-danger-border": "rgba(239, 68, 68, 0.32)",
+        "--ds-info": "#60a5fa",
+        "--ds-info-dot": "#3b82f6",
+        "--ds-info-bg": "rgba(59, 130, 246, 0.14)",
+        "--ds-info-border": "rgba(59, 130, 246, 0.32)",
+        "--ds-shadow-xs": "0 1px 2px rgba(0, 0, 0, 0.32)",
+        "--ds-shadow-sm": "0 2px 8px rgba(0, 0, 0, 0.42)",
+        "--ds-shadow-popover": "0 12px 32px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.05)",
+        "--ds-shadow-modal": "0 24px 56px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.06)",
+    },
+};
+
+const DS_COLOR_SWATCHES: Array<{token: string; role: string; light: string; dark: string}> = [
+    {token: "--ds-bg-canvas", role: "App Canvas", light: "#fafafa", dark: "#09090b"},
+    {token: "--ds-bg-surface", role: "Surface / Card", light: "#ffffff", dark: "#111113"},
+    {token: "--ds-bg-subtle", role: "Subtle Fill", light: "#f4f4f5", dark: "#18181b"},
+    {token: "--ds-border", role: "Default Border", light: "#e4e4e7", dark: "#27272a"},
+    {token: "--ds-text", role: "Primary Ink", light: "#09090b", dark: "#fafafa"},
+    {token: "--ds-primary", role: "Primary Action", light: "#18181b", dark: "#fafafa"},
+    {token: "--ds-success", role: "Success Semantic", light: "#15803d", dark: "#4ade80"},
+    {token: "--ds-warn", role: "Warning Semantic", light: "#a16207", dark: "#facc15"},
+    {token: "--ds-danger", role: "Danger Semantic", light: "#b91c1c", dark: "#f87171"},
+];
+
+function DesignSystemLiveWidget() {
+    const [previewTheme, setPreviewTheme] = useState<"light" | "dark">("light");
+    const [viewMode, setViewMode] = useState<"editor" | "split" | "preview">("split");
+    const [filterActive, setFilterActive] = useState(true);
+    const [copiedToken, setCopiedToken] = useState<string | null>(null);
+    const [lastAction, setLastAction] = useState<string>("Ready — click any primitive");
+
+    const themeVars = DS_PREVIEW_THEME_VARS[previewTheme];
+
+    const copyToken = (token: string) => {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(`var(${token})`);
+        }
+        setCopiedToken(token);
+        setLastAction(`Copied var(${token})`);
+        window.setTimeout(() => setCopiedToken(prev => (prev === token ? null : prev)), 1400);
+    };
+
+    const sectionLabelStyle: CSSProperties = {
+        fontSize: 10.5,
+        fontWeight: 600,
+        letterSpacing: "0.04em",
+        textTransform: "uppercase",
+        color: "var(--ds-text-muted)",
+        marginBottom: 8,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 8,
+    };
+
+    const panelStyle: CSSProperties = {
+        background: "var(--ds-bg-surface)",
+        border: "1px solid var(--ds-border)",
+        borderRadius: "var(--ds-radius-md)",
+        padding: 14,
+    };
+
+    return (
+        <div
+            className="docs-widget"
+            data-theme={previewTheme}
+            style={{
+                ...(themeVars as CSSProperties),
+                background: "var(--ds-bg-canvas)",
+                borderColor: "var(--ds-border)",
+                color: "var(--ds-text)",
+                overflow: "visible",
+            }}
+        >
+            {/* Sandbox Header Bar with Light / Dark Theme Switcher */}
+            <div
+                style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    flexWrap: "wrap",
+                    padding: "10px 14px",
+                    background: "var(--ds-bg-surface)",
+                    borderBottom: "1px solid var(--ds-border)",
+                    borderTopLeftRadius: "var(--ds-radius-md)",
+                    borderTopRightRadius: "var(--ds-radius-md)",
+                }}
+            >
+                <div style={{display: "flex", alignItems: "center", gap: 8, minWidth: 0}}>
+                    <Badge tone="dark" mono>
+                        DS v1
+                    </Badge>
+                    <span style={{fontSize: 12.5, fontWeight: 600, color: "var(--ds-text)"}}>
+                        Live Token &amp; Primitives Sandbox
+                    </span>
+                    <Badge mono>{`data-theme="${previewTheme}"`}</Badge>
+                </div>
+
+                <SegmentedControl
+                    ariaLabel="Preview theme"
+                    value={previewTheme}
+                    onChange={next => {
+                        setPreviewTheme(next);
+                        setLastAction(`Switched preview container to data-theme="${next}"`);
+                    }}
+                    options={[
+                        {value: "light", label: "Light", icon: <Sun size={12} />},
+                        {value: "dark", label: "Dark", icon: <Moon size={12} />},
+                    ]}
+                />
+            </div>
+
+            <div style={{padding: 14, display: "flex", flexDirection: "column", gap: 14}}>
+                {/* 1. Live Color Token Swatches */}
+                <div style={panelStyle}>
+                    <div style={sectionLabelStyle}>
+                        <span>Color Tokens (Click to copy CSS var)</span>
+                        <span style={{fontFamily: "var(--ds-font-mono)", fontSize: 10.5}}>
+                            {previewTheme === "light" ? "Zinc 50–950 · Light" : "Zinc 950 · Dark"}
+                        </span>
+                    </div>
+                    <div
+                        style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
+                            gap: 8,
+                        }}
+                    >
+                        {DS_COLOR_SWATCHES.map(sw => {
+                            const hex = previewTheme === "light" ? sw.light : sw.dark;
+                            const isCopied = copiedToken === sw.token;
+                            return (
+                                <button
+                                    key={sw.token}
+                                    type="button"
+                                    onClick={() => copyToken(sw.token)}
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: 9,
+                                        padding: "7px 8px",
+                                        borderRadius: "var(--ds-radius-sm)",
+                                        border: "1px solid var(--ds-border)",
+                                        background: "var(--ds-bg-canvas)",
+                                        color: "var(--ds-text)",
+                                        cursor: "pointer",
+                                        textAlign: "left",
+                                        minWidth: 0,
+                                    }}
+                                    title={`Copy var(${sw.token})`}
+                                >
+                                    <span
+                                        style={{
+                                            width: 24,
+                                            height: 24,
+                                            borderRadius: "var(--ds-radius-xs)",
+                                            background: `var(${sw.token})`,
+                                            border: "1px solid var(--ds-border-strong)",
+                                            flexShrink: 0,
+                                        }}
+                                    />
+                                    <span style={{display: "flex", flexDirection: "column", gap: 1, minWidth: 0, flex: 1}}>
+                                        <span
+                                            style={{
+                                                fontFamily: "var(--ds-font-mono)",
+                                                fontSize: 10.5,
+                                                fontWeight: 600,
+                                                color: "var(--ds-text)",
+                                                overflow: "hidden",
+                                                textOverflow: "ellipsis",
+                                                whiteSpace: "nowrap",
+                                            }}
+                                        >
+                                            {sw.token}
+                                        </span>
+                                        <span
+                                            style={{
+                                                fontSize: 10.5,
+                                                color: "var(--ds-text-muted)",
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "space-between",
+                                                gap: 4,
+                                            }}
+                                        >
+                                            <span>{sw.role}</span>
+                                            <code style={{fontFamily: "var(--ds-font-mono)", fontSize: 10}}>
+                                                {isCopied ? "copied" : hex}
+                                            </code>
+                                        </span>
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
+                {/* 2. Buttons & Visual Hierarchy */}
+                <div style={panelStyle}>
+                    <div style={sectionLabelStyle}>
+                        <span>Buttons &amp; Hierarchy (1 Primary CTA Rule)</span>
+                        <span style={{fontFamily: "var(--ds-font-mono)", fontSize: 10.5}}>24px · 28px · 32px</span>
+                    </div>
+                    <div style={{display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8}}>
+                        <Button
+                            variant="primary"
+                            icon={<Plus size={12} />}
+                            onClick={() => setLastAction("Clicked Button variant='primary'")}
+                        >
+                            Primary
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            onClick={() => setLastAction("Clicked Button variant='secondary'")}
+                        >
+                            Secondary
+                        </Button>
+                        <Button
+                            variant="subtle"
+                            onClick={() => setLastAction("Clicked Button variant='subtle'")}
+                        >
+                            Subtle
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            onClick={() => setLastAction("Clicked Button variant='ghost'")}
+                        >
+                            Ghost
+                        </Button>
+                        <Button
+                            variant="danger"
+                            icon={<Trash2 size={12} />}
+                            onClick={() => setLastAction("Clicked Button variant='danger'")}
+                        >
+                            Danger
+                        </Button>
+
+                        <ToolbarDivider />
+
+                        <Button
+                            variant="secondary"
+                            size="xs"
+                            onClick={() => setLastAction("Clicked Button size='xs' (24px)")}
+                        >
+                            XS 24px
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            size="md"
+                            onClick={() => setLastAction("Clicked Button size='md' (32px)")}
+                        >
+                            MD 32px
+                        </Button>
+
+                        <ToolbarDivider />
+
+                        <IconButton
+                            bordered
+                            active={filterActive}
+                            aria-label="Toggle filter active state"
+                            title="IconButton (active toggle)"
+                            onClick={() => {
+                                setFilterActive(prev => !prev);
+                                setLastAction(`Toggled IconButton active=${!filterActive}`);
+                            }}
+                        >
+                            <SlidersHorizontal size={13} />
+                        </IconButton>
+                        <IconButton
+                            bordered
+                            dot="success"
+                            aria-label="AI synced indicator"
+                            title="IconButton with success status dot"
+                            onClick={() => setLastAction("Clicked IconButton dot='success'")}
+                        >
+                            <Sparkles size={13} />
+                        </IconButton>
+                        <IconButton
+                            bordered
+                            dot="warn"
+                            aria-label="Overflow menu indicator"
+                            title="IconButton with warn status dot"
+                            onClick={() => setLastAction("Clicked IconButton dot='warn'")}
+                        >
+                            <MoreHorizontal size={13} />
+                        </IconButton>
+                    </div>
+                </div>
+
+                {/* 3. Badges, SegmentedControl & DropdownMenu */}
+                <div style={panelStyle}>
+                    <div style={sectionLabelStyle}>
+                        <span>Badges · SegmentedControl · DropdownMenu</span>
+                        <span style={{fontFamily: "var(--ds-font-mono)", fontSize: 10.5}}>{lastAction}</span>
+                    </div>
+                    <div style={{display: "flex", flexDirection: "column", gap: 10}}>
+                        <div style={{display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6}}>
+                            <Badge>Neutral</Badge>
+                            <Badge tone="dark">Dark</Badge>
+                            <Badge tone="success" dot>
+                                Synced
+                            </Badge>
+                            <Badge tone="warn" dot>
+                                2 Stale
+                            </Badge>
+                            <Badge tone="danger" dot>
+                                Conflict
+                            </Badge>
+                            <Badge mono>v1.9.0</Badge>
+                        </div>
+
+                        <div style={{display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10}}>
+                            <SegmentedControl
+                                ariaLabel="Workspace pane mode"
+                                value={viewMode}
+                                onChange={next => {
+                                    setViewMode(next);
+                                    setLastAction(`SegmentedControl → "${next}"`);
+                                }}
+                                options={[
+                                    {value: "editor", label: "Editor"},
+                                    {value: "split", label: "Split", badge: 2},
+                                    {value: "preview", label: "Preview", dot: "success"},
+                                ]}
+                            />
+
+                            <DropdownMenu
+                                align="right"
+                                width={216}
+                                trigger={({open, toggle}) => (
+                                    <Button
+                                        variant="secondary"
+                                        active={open}
+                                        icon={<MoreHorizontal size={13} />}
+                                        onClick={toggle}
+                                    >
+                                        DropdownMenu
+                                    </Button>
+                                )}
+                                items={[
+                                    {type: "label", label: "View Mode"},
+                                    {
+                                        id: "split",
+                                        label: "Split Inspector",
+                                        icon: <SlidersHorizontal size={12} />,
+                                        hint: "⌘\\",
+                                        checked: viewMode === "split",
+                                        onSelect: () => {
+                                            setViewMode("split");
+                                            setLastAction("DropdownMenu → Split Inspector");
+                                        },
+                                    },
+                                    {
+                                        id: "copy-link",
+                                        label: "Copy Spec Link",
+                                        icon: <Copy size={12} />,
+                                        hint: "⇧⌘C",
+                                        onSelect: () => setLastAction("DropdownMenu → Copied Spec Link"),
+                                    },
+                                    {
+                                        id: "export",
+                                        label: "Export Bundle",
+                                        icon: <Download size={12} />,
+                                        hint: "DOCX",
+                                        onSelect: () => setLastAction("DropdownMenu → Export Bundle"),
+                                    },
+                                    {type: "separator"},
+                                    {
+                                        id: "delete",
+                                        label: "Archive Draft",
+                                        icon: <Trash2 size={12} />,
+                                        danger: true,
+                                        onSelect: () => setLastAction("DropdownMenu → Archive Draft (danger)"),
+                                    },
+                                ]}
+                            />
+                        </div>
+                    </div>
+                </div>
+
+                {/* 4. Live 42px Single-Line Toolbar Specimen */}
+                <div
+                    style={{
+                        border: "1px solid var(--ds-border)",
+                        borderRadius: "var(--ds-radius-md)",
+                        overflow: "visible",
+                        background: "var(--ds-bg-surface)",
+                    }}
+                >
+                    <div
+                        style={{
+                            padding: "7px 12px",
+                            borderBottom: "1px solid var(--ds-border-subtle)",
+                            background: "var(--ds-bg-subtle)",
+                            borderTopLeftRadius: "var(--ds-radius-md)",
+                            borderTopRightRadius: "var(--ds-radius-md)",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 8,
+                            flexWrap: "wrap",
+                        }}
+                    >
+                        <span style={{fontSize: 10.5, fontWeight: 600, letterSpacing: "0.04em", textTransform: "uppercase", color: "var(--ds-text-muted)"}}>
+                            42px Toolbar Specimen · Single-Line Invariant
+                        </span>
+                        <span style={{fontFamily: "var(--ds-font-mono)", fontSize: 10.5, color: "var(--ds-text-muted)"}}>
+                            --ds-h-subbar: 42px · nowrap · 1 primary CTA
+                        </span>
+                    </div>
+
+                    <Toolbar
+                        style={{
+                            borderBottom: "none",
+                            borderBottomLeftRadius: "var(--ds-radius-md)",
+                            borderBottomRightRadius: "var(--ds-radius-md)",
+                        }}
+                        left={
+                            <>
+                                <Badge mono>SPEC</Badge>
+                                <span
+                                    style={{
+                                        fontSize: 12.5,
+                                        fontWeight: 600,
+                                        color: "var(--ds-text)",
+                                        whiteSpace: "nowrap",
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                    }}
+                                >
+                                    Q4 Architecture Brief
+                                </span>
+                                <Badge tone="success" dot>
+                                    Synced
+                                </Badge>
+                            </>
+                        }
+                        right={
+                            <>
+                                <IconButton
+                                    active={filterActive}
+                                    aria-label="Toggle inspector"
+                                    title="Inspector"
+                                    onClick={() => {
+                                        setFilterActive(prev => !prev);
+                                        setLastAction("Toolbar → Toggled Inspector");
+                                    }}
+                                >
+                                    <SlidersHorizontal size={13} />
+                                </IconButton>
+                                <ToolbarDivider />
+                                <DropdownMenu
+                                    align="right"
+                                    width={196}
+                                    trigger={({open, toggle}) => (
+                                        <IconButton
+                                            active={open}
+                                            aria-label="More toolbar actions"
+                                            title="More actions"
+                                            onClick={toggle}
+                                        >
+                                            <MoreHorizontal size={14} />
+                                        </IconButton>
+                                    )}
+                                    items={[
+                                        {type: "label", label: "Overflow Actions"},
+                                        {
+                                            id: "tb-export",
+                                            label: "Export Markdown",
+                                            icon: <Download size={12} />,
+                                            onSelect: () => setLastAction("Toolbar Overflow → Export Markdown"),
+                                        },
+                                        {
+                                            id: "tb-check",
+                                            label: "Run Lint Gate",
+                                            icon: <Check size={12} />,
+                                            hint: "0 err",
+                                            onSelect: () => setLastAction("Toolbar Overflow → Lint Gate Passed"),
+                                        },
+                                    ]}
+                                />
+                                <Button
+                                    variant="secondary"
+                                    icon={<Share2 size={12} />}
+                                    onClick={() => setLastAction("Toolbar → Share")}
+                                >
+                                    Share
+                                </Button>
+                                <Button
+                                    variant="primary"
+                                    icon={<Plus size={12} />}
+                                    onClick={() => setLastAction("Toolbar → Publish (Single Primary CTA)")}
+                                >
+                                    Publish
+                                </Button>
+                            </>
+                        }
+                    />
+                </div>
+            </div>
+        </div>
+    );
+}
+
 export function DocsInteractiveWidget({id}: {id: DocsInteractiveId}) {
     if (id === "unit-inspector") return <UnitInspectorWidget />;
     if (id === "binding-sandbox") return <BindingSandboxWidget />;
     if (id === "multi-agent-sandbox") return <MultiAgentSandboxWidget />;
+    if (id === "design-system-live") return <DesignSystemLiveWidget />;
     return null;
 }

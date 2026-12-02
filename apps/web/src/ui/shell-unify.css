@@ -335,6 +335,25 @@ body,
   background-color: var(--ds-bg-canvas) !important;
 }
 
+.board-floating-bar {
+  max-width: calc(100% - 24px) !important;
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+  justify-content: flex-start !important;
+  flex-wrap: nowrap !important;
+  gap: 3px !important;
+  padding: 5px 8px !important;
+}
+
+.board-floating-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.board-floating-bar .ds-btn {
+  padding: 0 7px !important;
+  font-size: 11.5px !important;
+}
+
 /* Responsive safeguard for narrow editor viewports */
 .space-slide-dock {
   max-width: calc(100% - 24px) !important;
@@ -373,4 +392,119 @@ body,
     padding: 4px 6px !important;
     font-size: 11.5px !important;
   }
+}
+
+/* ============================================================================
+ * Dark Mode Surface Overrides ([data-theme="dark"])
+ * Keep WYSIWYG A4 Document paper & 16:9 Slide canvas crisp light paper,
+ * while converting all chrome, rails, docks, bars, grids & modals to Zinc 950.
+ * ============================================================================ */
+:root[data-theme="dark"] .slide-canvas-wrap,
+:root[data-theme="dark"] .office-shell.look-space .slide-canvas-wrap {
+  background-color: #09090b !important;
+  background-image: radial-gradient(#27272a 1px, transparent 1px) !important;
+}
+
+:root[data-theme="dark"] .slide-filmstrip,
+:root[data-theme="dark"] .slide-thumbs-rail,
+:root[data-theme="dark"] .slide-inspector,
+:root[data-theme="dark"] .slide-notes-bar,
+:root[data-theme="dark"] .doc-outline-rail,
+:root[data-theme="dark"] .sheet-formula-bar,
+:root[data-theme="dark"] .sheet-bottom-tabs,
+:root[data-theme="dark"] .board-floating-bar,
+:root[data-theme="dark"] .space-slide-dock {
+  background: var(--ds-bg-surface) !important;
+  border-color: var(--ds-border) !important;
+  color: var(--ds-text) !important;
+}
+
+:root[data-theme="dark"] .slide-notes-bar input,
+:root[data-theme="dark"] .formula-input,
+:root[data-theme="dark"] .ribbon-select {
+  background: var(--ds-bg-subtle) !important;
+  border-color: var(--ds-border) !important;
+  color: var(--ds-text) !important;
+}
+
+:root[data-theme="dark"] .ribbon-btn,
+:root[data-theme="dark"] .space-btn,
+:root[data-theme="dark"] .space-icon-btn,
+:root[data-theme="dark"] .launcher-item-main,
+:root[data-theme="dark"] .launcher-newtab {
+  color: var(--ds-text-secondary) !important;
+}
+
+:root[data-theme="dark"] .ribbon-btn:hover,
+:root[data-theme="dark"] .space-btn:hover,
+:root[data-theme="dark"] .space-icon-btn:hover,
+:root[data-theme="dark"] .launcher-row:hover {
+  background: var(--ds-bg-hover) !important;
+  color: var(--ds-text) !important;
+}
+
+:root[data-theme="dark"] .slide-thumb-frame {
+  border-color: var(--ds-border-strong) !important;
+}
+
+:root[data-theme="dark"] .slide-thumb-item.active .slide-thumb-frame,
+:root[data-theme="dark"] .slide-thumb.active {
+  border-color: #fafafa !important;
+}
+
+:root[data-theme="dark"] .doc-page-sheet,
+:root[data-theme="dark"] .slide-canvas {
+  background: #ffffff !important;
+  color: #09090b !important;
+}
+
+:root[data-theme="dark"] .board-stage,
+:root[data-theme="dark"] .office-shell.look-space .board-stage {
+  background-color: #09090b !important;
+}
+
+:root[data-theme="dark"] .slide-status-bar,
+:root[data-theme="dark"] .doc-status-bar,
+:root[data-theme="dark"] .sheet-status-bar {
+  background: var(--ds-bg-surface) !important;
+  border-top: 1px solid var(--ds-border) !important;
+  color: var(--ds-text-muted) !important;
+}
+
+/* Split-screen / tablet safeguard (768px - 960px) */
+@media (max-width: 960px) {
+  .office-shell .topbar-left {
+    gap: 4px !important;
+  }
+  .office-shell .app-file-title {
+    max-width: 120px !important;
+  }
+  .office-shell .topbar-right {
+    gap: 4px !important;
+  }
+}
+
+/* ── Editorial Inline [[WikiLink]] — Calm Underlined Link (No Loud Pill Box) ─ */
+.doc-wikilink-chip {
+  display: inline !important;
+  padding: 1px 2px !important;
+  margin: 0 !important;
+  border-radius: 3px !important;
+  background: transparent !important;
+  border: none !important;
+  color: #18181b !important;
+  font-weight: 500 !important;
+  font-size: inherit !important;
+  text-decoration: underline !important;
+  text-decoration-color: #a1a1aa !important;
+  text-underline-offset: 3px !important;
+  text-decoration-thickness: 1px !important;
+  cursor: pointer;
+  transition: background 110ms ease, text-decoration-color 110ms ease, color 110ms ease !important;
+}
+
+.doc-wikilink-chip:hover {
+  background: #f4f4f5 !important;
+  color: #09090b !important;
+  text-decoration-color: #09090b !important;
 }

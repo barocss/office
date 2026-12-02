@@ -23,6 +23,7 @@ import {
 import type {OfficeUnitKind} from "@barocss/office-schemas";
 import type {LintIssue, WorktreeConflict, WorktreeDiffReport, WorktreeUnitDiff} from "@barocss/office-sdk";
 import {useLocale} from "../lib/i18n.ts";
+import {Badge, Button, IconButton} from "../ui/index.tsx";
 
 export type WorktreeReviewItem = WorktreeDiffReport & {
     hasConflicts?: boolean;
@@ -285,9 +286,11 @@ export function WorktreeReviewModal({
                     maxWidth: 880,
                     width: "100%",
                     maxHeight: "calc(100vh - 96px)",
-                    background: "#ffffff",
-                    border: "1px solid #e4e4e7",
-                    borderRadius: 10,
+                    background: "var(--ds-bg-surface)",
+                    border: "1px solid var(--ds-border)",
+                    borderRadius: "var(--ds-radius-lg)",
+                    boxShadow: "var(--ds-shadow-modal)",
+                    color: "var(--ds-text)",
                 }}
                 onClick={e => e.stopPropagation()}
                 role="dialog"
@@ -295,57 +298,46 @@ export function WorktreeReviewModal({
                 aria-label={t("AI Worktree PR 리뷰 인박스", "AI Worktree PR Review Inbox")}
             >
                 {/* Modal Top Header */}
-                <div className="files-modal-head" style={{background: "#ffffff", padding: "12px 16px"}}>
+                <div
+                    className="files-modal-head"
+                    style={{
+                        background: "var(--ds-bg-surface)",
+                        borderBottom: "1px solid var(--ds-border)",
+                        padding: "12px 16px",
+                        color: "var(--ds-text)",
+                    }}
+                >
                     <div style={{display: "flex", alignItems: "center", gap: 8, minWidth: 0}}>
-                        <GitPullRequest size={16} color="#09090b" style={{flexShrink: 0}} />
-                        <strong style={{fontSize: 14, fontWeight: 700, color: "#09090b", letterSpacing: "-0.01em"}}>
+                        <GitPullRequest size={16} style={{color: "var(--ds-text)", flexShrink: 0}} />
+                        <strong style={{fontSize: 14, fontWeight: 700, color: "var(--ds-text)", letterSpacing: "-0.01em"}}>
                             {t("AI Worktree 리뷰 인박스", "AI Worktree Review Inbox")}
                         </strong>
-                        <span className="docs-spec-meta">
+                        <Badge mono>
                             {worktrees.length} {t("대기", "pending")}
-                        </span>
+                        </Badge>
                         {totalConflictingWorktrees > 0 && (
-                            <span
-                                style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 4,
-                                    fontSize: 11,
-                                    fontWeight: 600,
-                                    padding: "1px 7px",
-                                    borderRadius: 999,
-                                    background: "#fef2f2",
-                                    color: "#991b1b",
-                                    border: "1px solid #fecaca",
-                                }}
-                            >
+                            <Badge tone="danger">
                                 <AlertTriangle size={11} />
                                 {t(`충돌 ${totalConflictingWorktrees}건`, `${totalConflictingWorktrees} conflicted`)}
-                            </span>
+                            </Badge>
                         )}
                     </div>
 
                     <div style={{display: "flex", alignItems: "center", gap: 6, flexShrink: 0}}>
                         {onRefresh && (
-                            <button
-                                type="button"
-                                className="form-open-sheet-btn"
-                                style={{height: 26, fontSize: 11.5}}
+                            <Button
+                                variant="secondary"
+                                size="xs"
+                                icon={<RefreshCw size={12} />}
                                 onClick={onRefresh}
                                 title={t("Worktree 목록 새로고침", "Refresh Worktree inbox")}
                             >
-                                <RefreshCw size={12} />
-                                <span>{t("새로고침", "Refresh")}</span>
-                            </button>
+                                {t("새로고침", "Refresh")}
+                            </Button>
                         )}
-                        <button
-                            type="button"
-                            className="docs-search-close"
-                            onClick={onClose}
-                            aria-label={t("닫기", "Close")}
-                        >
+                        <IconButton size="xs" onClick={onClose} aria-label={t("닫기", "Close")}>
                             <X size={14} />
-                        </button>
+                        </IconButton>
                     </div>
                 </div>
 
@@ -354,7 +346,7 @@ export function WorktreeReviewModal({
                     <div
                         style={{
                             padding: "44px 28px",
-                            background: "#fafafa",
+                            background: "var(--ds-bg-canvas)",
                             display: "flex",
                             flexDirection: "column",
                             alignItems: "center",
@@ -368,23 +360,23 @@ export function WorktreeReviewModal({
                             style={{
                                 width: 44,
                                 height: 44,
-                                borderRadius: 10,
-                                background: "#ffffff",
-                                border: "1px solid #e4e4e7",
+                                borderRadius: "var(--ds-radius-md)",
+                                background: "var(--ds-bg-surface)",
+                                border: "1px solid var(--ds-border)",
                                 display: "inline-flex",
                                 alignItems: "center",
                                 justifyContent: "center",
-                                color: "#09090b",
+                                color: "var(--ds-text)",
                             }}
                         >
                             <GitBranch size={20} />
                         </div>
 
                         <div style={{maxWidth: 460, display: "flex", flexDirection: "column", gap: 6}}>
-                            <h3 style={{margin: 0, fontSize: 15, fontWeight: 700, color: "#09090b"}}>
+                            <h3 style={{margin: 0, fontSize: 15, fontWeight: 700, color: "var(--ds-text)"}}>
                                 {t("검토 대기 중인 AI Worktree 초안이 없습니다", "No pending AI Worktree drafts")}
                             </h3>
-                            <p style={{margin: 0, fontSize: 12.5, lineHeight: 1.6, color: "#52525b"}}>
+                            <p style={{margin: 0, fontSize: 12.5, lineHeight: 1.6, color: "var(--ds-text-secondary)"}}>
                                 {t(
                                     "AI 에이전트가 MCP의 worktree_create 도구 또는 워크스페이스 데모 시뮬레이션으로 격리된 브랜치를 생성해 수정하면, 이 PR 인박스에서 Diff·Lint·3-Way 충돌을 검증한 뒤 안전하게 병합할 수 있습니다.",
                                     "When an AI agent branches an isolated draft via the worktree_create MCP tool or the workspace demo simulation, its unit diffs, lint checks, and 3-way conflict alerts appear here for review before merging.",
@@ -400,39 +392,31 @@ export function WorktreeReviewModal({
                                 flexWrap: "wrap",
                                 justifyContent: "center",
                                 padding: "8px 14px",
-                                borderRadius: 8,
-                                background: "#ffffff",
-                                border: "1px solid #e4e4e7",
+                                borderRadius: "var(--ds-radius-md)",
+                                background: "var(--ds-bg-surface)",
+                                border: "1px solid var(--ds-border)",
                                 fontFamily: MONO_FONT,
                                 fontSize: 11.5,
-                                color: "#27272a",
+                                color: "var(--ds-text-secondary)",
                             }}
                         >
                             <span>worktree_create</span>
-                            <span style={{color: "#a1a1aa"}}>→</span>
+                            <span style={{color: "var(--ds-text-faint)"}}>→</span>
                             <span>worktree_diff</span>
-                            <span style={{color: "#a1a1aa"}}>→</span>
+                            <span style={{color: "var(--ds-text-faint)"}}>→</span>
                             <span>worktree_merge</span>
                         </div>
 
                         {onRefresh && (
-                            <button
-                                type="button"
-                                className="site-btn-primary"
-                                style={{
-                                    height: 32,
-                                    padding: "0 14px",
-                                    fontSize: 12.5,
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 6,
-                                    marginTop: 4,
-                                }}
+                            <Button
+                                variant="primary"
+                                size="md"
+                                icon={<RefreshCw size={13} />}
                                 onClick={onRefresh}
+                                style={{marginTop: 4}}
                             >
-                                <RefreshCw size={13} />
-                                <span>{t("새로고침", "Refresh")}</span>
-                            </button>
+                                {t("새로고침", "Refresh")}
+                            </Button>
                         )}
                     </div>
                 ) : (
@@ -442,7 +426,7 @@ export function WorktreeReviewModal({
                             flex: 1,
                             minHeight: 460,
                             overflow: "hidden",
-                            background: "#ffffff",
+                            background: "var(--ds-bg-surface)",
                         }}
                     >
                         {/* Left Pane (260px): Pending Worktree List */}
@@ -450,8 +434,8 @@ export function WorktreeReviewModal({
                             style={{
                                 width: 260,
                                 flexShrink: 0,
-                                borderRight: "1px solid #e4e4e7",
-                                background: "#fafafa",
+                                borderRight: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-canvas)",
                                 display: "flex",
                                 flexDirection: "column",
                                 overflow: "hidden",
@@ -461,10 +445,10 @@ export function WorktreeReviewModal({
                             <div
                                 style={{
                                     padding: "9px 12px",
-                                    borderBottom: "1px solid #e4e4e7",
+                                    borderBottom: "1px solid var(--ds-border)",
                                     fontSize: 11,
                                     fontWeight: 600,
-                                    color: "#71717a",
+                                    color: "var(--ds-text-muted)",
                                     textTransform: "uppercase",
                                     letterSpacing: "0.04em",
                                     display: "flex",
@@ -498,10 +482,10 @@ export function WorktreeReviewModal({
                                                 textAlign: "left",
                                                 width: "100%",
                                                 padding: "10px 10px 10px 11px",
-                                                borderRadius: 7,
-                                                border: isSelected ? "1px solid #09090b" : "1px solid #e4e4e7",
-                                                borderLeft: isSelected ? "3px solid #09090b" : "1px solid #e4e4e7",
-                                                background: isSelected ? "#ffffff" : "#fafafa",
+                                                borderRadius: "var(--ds-radius-sm)",
+                                                border: isSelected ? "1px solid var(--ds-primary)" : "1px solid var(--ds-border)",
+                                                borderLeft: isSelected ? "3px solid var(--ds-primary)" : "1px solid var(--ds-border)",
+                                                background: isSelected ? "var(--ds-bg-surface)" : "var(--ds-bg-canvas)",
                                                 cursor: "pointer",
                                                 display: "flex",
                                                 flexDirection: "column",
@@ -514,7 +498,7 @@ export function WorktreeReviewModal({
                                                 style={{
                                                     fontSize: 12.5,
                                                     fontWeight: isSelected ? 700 : 600,
-                                                    color: "#09090b",
+                                                    color: "var(--ds-text)",
                                                     lineHeight: 1.35,
                                                     display: "-webkit-box",
                                                     WebkitLineClamp: 2,
@@ -528,32 +512,15 @@ export function WorktreeReviewModal({
 
                                             {/* Author + Units Count */}
                                             <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6}}>
-                                                <span
-                                                    style={{
-                                                        display: "inline-flex",
-                                                        alignItems: "center",
-                                                        gap: 4,
-                                                        fontSize: 11,
-                                                        fontWeight: 500,
-                                                        color: "#3f3f46",
-                                                        background: "#f4f4f5",
-                                                        border: "1px solid #e4e4e7",
-                                                        borderRadius: 4,
-                                                        padding: "1px 6px",
-                                                        maxWidth: 140,
-                                                        overflow: "hidden",
-                                                        textOverflow: "ellipsis",
-                                                        whiteSpace: "nowrap",
-                                                    }}
-                                                >
-                                                    <span aria-hidden="true">🤖</span>
+                                                <Badge style={{maxWidth: 140, overflow: "hidden"}}>
+                                                    <Bot size={11} style={{flexShrink: 0}} />
                                                     <span style={{overflow: "hidden", textOverflow: "ellipsis"}}>{wt.author}</span>
-                                                </span>
+                                                </Badge>
                                                 <span
                                                     style={{
                                                         fontFamily: MONO_FONT,
                                                         fontSize: 11,
-                                                        color: "#52525b",
+                                                        color: "var(--ds-text-muted)",
                                                         flexShrink: 0,
                                                     }}
                                                 >
@@ -564,79 +531,22 @@ export function WorktreeReviewModal({
                                             {/* Status Badges: Lint + Conflict */}
                                             <div style={{display: "flex", alignItems: "center", flexWrap: "wrap", gap: 5}}>
                                                 {lintOk ? (
-                                                    <span
-                                                        style={{
-                                                            display: "inline-flex",
-                                                            alignItems: "center",
-                                                            gap: 4,
-                                                            fontSize: 10.5,
-                                                            fontWeight: 600,
-                                                            color: "#065f46",
-                                                            background: "#ecfdf5",
-                                                            border: "1px solid #a7f3d0",
-                                                            borderRadius: 999,
-                                                            padding: "1px 7px",
-                                                        }}
-                                                    >
-                                                        <span
-                                                            style={{
-                                                                width: 6,
-                                                                height: 6,
-                                                                borderRadius: "50%",
-                                                                background: "#10b981",
-                                                                display: "inline-block",
-                                                            }}
-                                                        />
+                                                    <Badge tone="success" dot>
                                                         Lint OK
-                                                    </span>
+                                                    </Badge>
                                                 ) : (
-                                                    <span
-                                                        style={{
-                                                            display: "inline-flex",
-                                                            alignItems: "center",
-                                                            gap: 4,
-                                                            fontSize: 10.5,
-                                                            fontWeight: 600,
-                                                            color: lintWarnOnly ? "#92400e" : "#991b1b",
-                                                            background: lintWarnOnly ? "#fffbeb" : "#fef2f2",
-                                                            border: lintWarnOnly ? "1px solid #fde68a" : "1px solid #fecaca",
-                                                            borderRadius: 999,
-                                                            padding: "1px 7px",
-                                                        }}
-                                                    >
-                                                        <span
-                                                            style={{
-                                                                width: 6,
-                                                                height: 6,
-                                                                borderRadius: "50%",
-                                                                background: lintWarnOnly ? "#f59e0b" : "#ef4444",
-                                                                display: "inline-block",
-                                                            }}
-                                                        />
+                                                    <Badge tone={lintWarnOnly ? "warn" : "danger"} dot>
                                                         {totalLintIssues} {totalLintIssues === 1 ? "issue" : "issues"}
-                                                    </span>
+                                                    </Badge>
                                                 )}
 
                                                 {wtConflicts && (
-                                                    <span
-                                                        style={{
-                                                            display: "inline-flex",
-                                                            alignItems: "center",
-                                                            gap: 3,
-                                                            fontSize: 10.5,
-                                                            fontWeight: 700,
-                                                            color: "#991b1b",
-                                                            background: "#fef2f2",
-                                                            border: "1px solid #fca5a5",
-                                                            borderRadius: 999,
-                                                            padding: "1px 7px",
-                                                        }}
-                                                    >
+                                                    <Badge tone="danger">
                                                         <AlertTriangle size={10} />
                                                         {wtConflictCount > 0
                                                             ? t(`충돌 ${wtConflictCount}`, `${wtConflictCount} conflict${wtConflictCount > 1 ? "s" : ""}`)
                                                             : t("충돌", "Conflict")}
-                                                    </span>
+                                                    </Badge>
                                                 )}
                                             </div>
                                         </button>
@@ -653,15 +563,15 @@ export function WorktreeReviewModal({
                                 display: "flex",
                                 flexDirection: "column",
                                 overflow: "hidden",
-                                background: "#ffffff",
+                                background: "var(--ds-bg-surface)",
                             }}
                         >
                             {/* PR Header + Action Bar */}
                             <div
                                 style={{
                                     padding: "14px 18px",
-                                    borderBottom: "1px solid #e4e4e7",
-                                    background: "#ffffff",
+                                    borderBottom: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-surface)",
                                     display: "flex",
                                     flexDirection: "column",
                                     gap: 10,
@@ -675,43 +585,29 @@ export function WorktreeReviewModal({
                                                     margin: 0,
                                                     fontSize: 15,
                                                     fontWeight: 700,
-                                                    color: "#09090b",
+                                                    color: "var(--ds-text)",
                                                     lineHeight: 1.3,
                                                     wordBreak: "break-word",
                                                 }}
                                             >
                                                 {selected.title}
                                             </h3>
-                                            <span
-                                                style={{
-                                                    fontSize: 11,
-                                                    fontWeight: 600,
-                                                    padding: "1px 8px",
-                                                    borderRadius: 999,
-                                                    border: selectedHasConflicts
-                                                        ? "1px solid #fca5a5"
+                                            <Badge
+                                                tone={
+                                                    selectedHasConflicts
+                                                        ? "danger"
                                                         : selected.lint.ok
-                                                          ? "1px solid #a7f3d0"
-                                                          : "1px solid #fde68a",
-                                                    background: selectedHasConflicts
-                                                        ? "#fef2f2"
-                                                        : selected.lint.ok
-                                                          ? "#ecfdf5"
-                                                          : "#fffbeb",
-                                                    color: selectedHasConflicts
-                                                        ? "#991b1b"
-                                                        : selected.lint.ok
-                                                          ? "#065f46"
-                                                          : "#92400e",
-                                                    flexShrink: 0,
-                                                }}
+                                                          ? "success"
+                                                          : "warn"
+                                                }
+                                                dot
                                             >
                                                 {selectedHasConflicts
                                                     ? t("충돌 확인 필요", "Needs Resolution")
                                                     : selected.lint.ok
                                                       ? t("병합 가능", "Ready to Merge")
                                                       : t("Lint 오류 있음", "Lint Errors")}
-                                            </span>
+                                            </Badge>
                                         </div>
 
                                         <div
@@ -721,7 +617,7 @@ export function WorktreeReviewModal({
                                                 flexWrap: "wrap",
                                                 gap: 8,
                                                 fontSize: 11.5,
-                                                color: "#52525b",
+                                                color: "var(--ds-text-muted)",
                                             }}
                                         >
                                             <span
@@ -729,30 +625,20 @@ export function WorktreeReviewModal({
                                                     display: "inline-flex",
                                                     alignItems: "center",
                                                     gap: 4,
-                                                    color: "#09090b",
+                                                    color: "var(--ds-text)",
                                                     fontWeight: 600,
                                                 }}
                                             >
-                                                <Bot size={12} color="#52525b" />
+                                                <Bot size={12} style={{color: "var(--ds-text-muted)"}} />
                                                 {selected.author}
                                             </span>
-                                            <span style={{color: "#d4d4d8"}}>·</span>
-                                            <code
-                                                style={{
-                                                    fontFamily: MONO_FONT,
-                                                    fontSize: 11,
-                                                    color: "#3f3f46",
-                                                    background: "#f4f4f5",
-                                                    border: "1px solid #e4e4e7",
-                                                    borderRadius: 4,
-                                                    padding: "0 5px",
-                                                }}
-                                            >
+                                            <span style={{color: "var(--ds-border-strong)"}}>·</span>
+                                            <Badge mono style={{height: 20, padding: "0 5px"}}>
                                                 {selected.worktreeId}
-                                            </code>
-                                            <span style={{color: "#d4d4d8"}}>·</span>
+                                            </Badge>
+                                            <span style={{color: "var(--ds-border-strong)"}}>·</span>
                                             <span>{formatTimestamp(selected.createdAt, locale)}</span>
-                                            <span style={{color: "#d4d4d8"}}>·</span>
+                                            <span style={{color: "var(--ds-border-strong)"}}>·</span>
                                             <span style={{fontFamily: MONO_FONT, fontSize: 11}}>
                                                 {selected.unitDiffs.length} {t("유닛", "units")} · {selectedTotalChanges}{" "}
                                                 {t("변경", "changes")}
@@ -763,77 +649,39 @@ export function WorktreeReviewModal({
 
                                 {/* Top Action Bar */}
                                 <div style={{display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap"}}>
-                                    <button
-                                        type="button"
-                                        className="site-btn-primary"
-                                        style={{
-                                            height: 30,
-                                            padding: "0 12px",
-                                            fontSize: 12,
-                                            fontWeight: 600,
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            gap: 6,
-                                            background: "#09090b",
-                                            borderColor: "#09090b",
-                                            color: "#ffffff",
-                                        }}
+                                    <Button
+                                        variant="primary"
+                                        size="sm"
+                                        icon={<GitMerge size={13} />}
                                         onClick={() => onMerge(selected.worktreeId)}
                                     >
-                                        <GitMerge size={13} />
-                                        <span>{t("병합 승인 (Merge)", "Approve & Merge")}</span>
-                                    </button>
+                                        {t("병합 승인 (Merge)", "Approve & Merge")}
+                                    </Button>
 
                                     {selectedHasConflicts && (
-                                        <button
-                                            type="button"
-                                            style={{
-                                                height: 30,
-                                                padding: "0 12px",
-                                                fontSize: 12,
-                                                fontWeight: 600,
-                                                borderRadius: 6,
-                                                border: "1px solid #dc2626",
-                                                background: "#fef2f2",
-                                                color: "#991b1b",
-                                                cursor: "pointer",
-                                                display: "inline-flex",
-                                                alignItems: "center",
-                                                gap: 5,
-                                            }}
+                                        <Button
+                                            variant="danger"
+                                            size="sm"
+                                            icon={<ShieldAlert size={13} />}
                                             onClick={() => onMerge(selected.worktreeId, true)}
                                             title={t(
                                                 "충돌을 무시하고 현재 Worktree 변경사항으로 라이브 워크스페이스를 덮어씁니다",
                                                 "Override live conflicts with this Worktree's changes",
                                             )}
                                         >
-                                            <ShieldAlert size={13} />
-                                            <span>{t("강제 병합 (Force)", "Force Merge")}</span>
-                                        </button>
+                                            {t("강제 병합 (Force)", "Force Merge")}
+                                        </Button>
                                     )}
 
-                                    <button
-                                        type="button"
-                                        style={{
-                                            height: 30,
-                                            padding: "0 11px",
-                                            fontSize: 12,
-                                            fontWeight: 600,
-                                            borderRadius: 6,
-                                            border: "1px solid #e4e4e7",
-                                            background: "#ffffff",
-                                            color: "#991b1b",
-                                            cursor: "pointer",
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            gap: 5,
-                                            marginLeft: "auto",
-                                        }}
+                                    <Button
+                                        variant="danger"
+                                        size="sm"
+                                        icon={<Trash2 size={12} />}
+                                        style={{marginLeft: "auto"}}
                                         onClick={() => onDiscard(selected.worktreeId)}
                                     >
-                                        <Trash2 size={12} />
-                                        <span>{t("초안 거절 (Discard)", "Discard Draft")}</span>
-                                    </button>
+                                        {t("초안 거절 (Discard)", "Discard Draft")}
+                                    </Button>
                                 </div>
                             </div>
 
@@ -853,44 +701,34 @@ export function WorktreeReviewModal({
                                     <div
                                         role="alert"
                                         style={{
-                                            border: "1px solid #fecaca",
-                                            background: "#fef2f2",
-                                            borderRadius: 8,
+                                            border: "1px solid var(--ds-danger-border)",
+                                            background: "var(--ds-danger-bg)",
+                                            borderRadius: "var(--ds-radius-md)",
                                             overflow: "hidden",
                                         }}
                                     >
                                         <div
                                             style={{
                                                 padding: "9px 12px",
-                                                borderBottom: selectedConflicts.length > 0 ? "1px solid #fecaca" : undefined,
+                                                borderBottom: selectedConflicts.length > 0 ? "1px solid var(--ds-danger-border)" : undefined,
                                                 display: "flex",
                                                 alignItems: "center",
                                                 justifyContent: "space-between",
                                                 gap: 8,
                                             }}
                                         >
-                                            <div style={{display: "flex", alignItems: "center", gap: 7, color: "#991b1b"}}>
+                                            <div style={{display: "flex", alignItems: "center", gap: 7, color: "var(--ds-danger)"}}>
                                                 <AlertTriangle size={14} style={{flexShrink: 0}} />
                                                 <strong style={{fontSize: 12.5}}>
                                                     {t("3-Way 병합 충돌 감지", "3-Way Merge Conflicts Detected")}
                                                 </strong>
                                                 {selectedConflicts.length > 0 && (
-                                                    <span
-                                                        style={{
-                                                            fontFamily: MONO_FONT,
-                                                            fontSize: 11,
-                                                            background: "#ffffff",
-                                                            border: "1px solid #fecaca",
-                                                            borderRadius: 999,
-                                                            padding: "0 6px",
-                                                            color: "#991b1b",
-                                                        }}
-                                                    >
+                                                    <Badge tone="danger" mono>
                                                         {selectedConflicts.length}
-                                                    </span>
+                                                    </Badge>
                                                 )}
                                             </div>
-                                            <span style={{fontSize: 11, color: "#991b1b"}}>
+                                            <span style={{fontSize: 11, color: "var(--ds-danger)"}}>
                                                 {t("일반 병합 차단됨 · 강제 병합 또는 거절 필요", "Standard merge blocked · Force or discard")}
                                             </span>
                                         </div>
@@ -901,9 +739,9 @@ export function WorktreeReviewModal({
                                                     <div
                                                         key={`${c.unitId}-${idx}`}
                                                         style={{
-                                                            background: "#ffffff",
-                                                            border: "1px solid #fecaca",
-                                                            borderRadius: 6,
+                                                            background: "var(--ds-bg-surface)",
+                                                            border: "1px solid var(--ds-danger-border)",
+                                                            borderRadius: "var(--ds-radius-sm)",
                                                             padding: "8px 10px",
                                                             display: "flex",
                                                             flexDirection: "column",
@@ -911,30 +749,16 @@ export function WorktreeReviewModal({
                                                         }}
                                                     >
                                                         <div style={{display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
-                                                            <span
-                                                                style={{
-                                                                    display: "inline-flex",
-                                                                    alignItems: "center",
-                                                                    gap: 4,
-                                                                    fontFamily: MONO_FONT,
-                                                                    fontSize: 10.5,
-                                                                    fontWeight: 700,
-                                                                    color: "#991b1b",
-                                                                    background: "#fef2f2",
-                                                                    border: "1px solid #fecaca",
-                                                                    borderRadius: 4,
-                                                                    padding: "1px 5px",
-                                                                }}
-                                                            >
+                                                            <Badge tone="danger" mono>
                                                                 <UnitKindIcon kind={c.kind} size={11} />
                                                                 {UNIT_KIND_META[c.kind]?.short ?? c.kind.toUpperCase()}
-                                                            </span>
+                                                            </Badge>
                                                             <code
                                                                 style={{
                                                                     fontFamily: MONO_FONT,
                                                                     fontSize: 11.5,
                                                                     fontWeight: 700,
-                                                                    color: "#09090b",
+                                                                    color: "var(--ds-text)",
                                                                 }}
                                                             >
                                                                 {c.unitId}
@@ -944,20 +768,20 @@ export function WorktreeReviewModal({
                                                                     marginLeft: "auto",
                                                                     fontFamily: MONO_FONT,
                                                                     fontSize: 10.5,
-                                                                    color: "#71717a",
+                                                                    color: "var(--ds-text-muted)",
                                                                 }}
                                                             >
                                                                 base:{c.baseFingerprint.slice(0, 8)} → live:{c.liveFingerprint.slice(0, 8)}
                                                             </span>
                                                         </div>
-                                                        <div style={{fontSize: 12, color: "#7f1d1d", lineHeight: 1.45}}>
+                                                        <div style={{fontSize: 12, color: "var(--ds-danger)", lineHeight: 1.45}}>
                                                             {c.reason}
                                                         </div>
                                                     </div>
                                                 ))}
                                             </div>
                                         ) : (
-                                            <div style={{padding: "8px 12px", fontSize: 12, color: "#7f1d1d"}}>
+                                            <div style={{padding: "8px 12px", fontSize: 12, color: "var(--ds-danger)"}}>
                                                 {t(
                                                     "Worktree 분기 이후 라이브 워크스페이스의 동일 유닛 또는 셀이 수정되었습니다. 강제 병합(Force)을 선택하면 현재 초안으로 덮어씁니다.",
                                                     "Live workspace units or cells changed after this Worktree branched. Use Force Merge to overwrite live state with this draft.",
@@ -974,16 +798,28 @@ export function WorktreeReviewModal({
                                     const isClean = Boolean(selected.lint?.ok) && selectedLintIssues.length === 0;
                                     const hasErr = !selected.lint?.ok || errors > 0;
 
-                                    const stripBorder = isClean ? "#a7f3d0" : hasErr ? "#fecaca" : "#fde68a";
-                                    const stripBg = isClean ? "#ecfdf5" : hasErr ? "#fef2f2" : "#fffbeb";
-                                    const stripText = isClean ? "#065f46" : hasErr ? "#991b1b" : "#92400e";
+                                    const stripBorder = isClean
+                                        ? "var(--ds-success-border)"
+                                        : hasErr
+                                          ? "var(--ds-danger-border)"
+                                          : "var(--ds-warn-border)";
+                                    const stripBg = isClean
+                                        ? "var(--ds-success-bg)"
+                                        : hasErr
+                                          ? "var(--ds-danger-bg)"
+                                          : "var(--ds-warn-bg)";
+                                    const stripText = isClean
+                                        ? "var(--ds-success)"
+                                        : hasErr
+                                          ? "var(--ds-danger)"
+                                          : "var(--ds-warn)";
 
                                     return (
                                         <div
                                             style={{
                                                 border: `1px solid ${stripBorder}`,
                                                 background: stripBg,
-                                                borderRadius: 8,
+                                                borderRadius: "var(--ds-radius-md)",
                                                 overflow: "hidden",
                                             }}
                                         >
@@ -1008,9 +844,9 @@ export function WorktreeReviewModal({
                                             >
                                                 <div style={{display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 600}}>
                                                     {isClean ? (
-                                                        <CheckCircle2 size={14} color="#059669" />
+                                                        <CheckCircle2 size={14} style={{color: "var(--ds-success)"}} />
                                                     ) : (
-                                                        <AlertTriangle size={14} color={hasErr ? "#dc2626" : "#d97706"} />
+                                                        <AlertTriangle size={14} style={{color: hasErr ? "var(--ds-danger)" : "var(--ds-warn)"}} />
                                                     )}
                                                     <span>
                                                         {isClean
@@ -1033,7 +869,7 @@ export function WorktreeReviewModal({
                                                 <div
                                                     style={{
                                                         borderTop: `1px solid ${stripBorder}`,
-                                                        background: "#ffffff",
+                                                        background: "var(--ds-bg-surface)",
                                                         display: "flex",
                                                         flexDirection: "column",
                                                     }}
@@ -1045,29 +881,16 @@ export function WorktreeReviewModal({
                                                                 key={`${issue.unitId}-${issue.code}-${issue.location}-${idx}`}
                                                                 style={{
                                                                     padding: "7px 12px",
-                                                                    borderTop: idx > 0 ? "1px solid #f4f4f5" : undefined,
+                                                                    borderTop: idx > 0 ? "1px solid var(--ds-border-subtle)" : undefined,
                                                                     display: "flex",
                                                                     alignItems: "flex-start",
                                                                     gap: 8,
                                                                     fontSize: 11.5,
                                                                 }}
                                                             >
-                                                                <span
-                                                                    style={{
-                                                                        fontFamily: MONO_FONT,
-                                                                        fontSize: 10,
-                                                                        fontWeight: 700,
-                                                                        padding: "1px 5px",
-                                                                        borderRadius: 4,
-                                                                        flexShrink: 0,
-                                                                        marginTop: 1,
-                                                                        background: isErr ? "#fef2f2" : "#fffbeb",
-                                                                        color: isErr ? "#991b1b" : "#92400e",
-                                                                        border: isErr ? "1px solid #fecaca" : "1px solid #fde68a",
-                                                                    }}
-                                                                >
+                                                                <Badge tone={isErr ? "danger" : "warn"} mono style={{marginTop: 1}}>
                                                                     {isErr ? "ERR" : "WARN"}
-                                                                </span>
+                                                                </Badge>
                                                                 <div style={{minWidth: 0, flex: 1, display: "flex", flexDirection: "column", gap: 2}}>
                                                                     <div style={{display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
                                                                         <code
@@ -1075,26 +898,17 @@ export function WorktreeReviewModal({
                                                                                 fontFamily: MONO_FONT,
                                                                                 fontSize: 11,
                                                                                 fontWeight: 700,
-                                                                                color: "#09090b",
+                                                                                color: "var(--ds-text)",
                                                                             }}
                                                                         >
                                                                             {issue.code}
                                                                         </code>
-                                                                        <code
-                                                                            style={{
-                                                                                fontFamily: MONO_FONT,
-                                                                                fontSize: 10.5,
-                                                                                color: "#52525b",
-                                                                                background: "#f4f4f5",
-                                                                                borderRadius: 3,
-                                                                                padding: "0 5px",
-                                                                            }}
-                                                                        >
+                                                                        <Badge mono style={{height: 18, padding: "0 5px"}}>
                                                                             {issue.unitId}
                                                                             {issue.location ? ` · ${issue.location}` : ""}
-                                                                        </code>
+                                                                        </Badge>
                                                                     </div>
-                                                                    <span style={{color: "#3f3f46", lineHeight: 1.45, wordBreak: "break-word"}}>
+                                                                    <span style={{color: "var(--ds-text-secondary)", lineHeight: 1.45, wordBreak: "break-word"}}>
                                                                         {issue.message}
                                                                     </span>
                                                                 </div>
@@ -1112,12 +926,12 @@ export function WorktreeReviewModal({
                                     <div
                                         style={{
                                             padding: "24px 16px",
-                                            border: "1px solid #e4e4e7",
-                                            borderRadius: 8,
-                                            background: "#fafafa",
+                                            border: "1px solid var(--ds-border)",
+                                            borderRadius: "var(--ds-radius-md)",
+                                            background: "var(--ds-bg-canvas)",
                                             textAlign: "center",
                                             fontSize: 12.5,
-                                            color: "#71717a",
+                                            color: "var(--ds-text-muted)",
                                         }}
                                     >
                                         {t("이 Worktree에는 아직 기록된 유닛 변경사항이 없습니다.", "No unit changes recorded in this Worktree yet.")}
@@ -1135,25 +949,16 @@ export function WorktreeReviewModal({
                                                         gap: 6,
                                                         fontSize: 11,
                                                         fontWeight: 700,
-                                                        color: "#52525b",
+                                                        color: "var(--ds-text-muted)",
                                                         textTransform: "uppercase",
                                                         letterSpacing: "0.04em",
                                                     }}
                                                 >
                                                     <UnitKindIcon kind={kind} size={13} />
                                                     <span>{locale === "en" ? kindInfo.labelEn : kindInfo.labelKo}</span>
-                                                    <span
-                                                        style={{
-                                                            fontFamily: MONO_FONT,
-                                                            fontSize: 10.5,
-                                                            color: "#71717a",
-                                                            background: "#f4f4f5",
-                                                            borderRadius: 999,
-                                                            padding: "0 6px",
-                                                        }}
-                                                    >
+                                                    <Badge mono style={{height: 18, padding: "0 6px"}}>
                                                         {diffs.length}
-                                                    </span>
+                                                    </Badge>
                                                 </div>
 
                                                 {/* Individual Unit Diff Cards */}
@@ -1169,10 +974,12 @@ export function WorktreeReviewModal({
                                                         <div
                                                             key={ud.unitId}
                                                             style={{
-                                                                border: unitConflicted ? "1px solid #fca5a5" : "1px solid #e4e4e7",
-                                                                borderRadius: 8,
+                                                                border: unitConflicted
+                                                                    ? "1px solid var(--ds-danger-border)"
+                                                                    : "1px solid var(--ds-border)",
+                                                                borderRadius: "var(--ds-radius-md)",
                                                                 overflow: "hidden",
-                                                                background: "#ffffff",
+                                                                background: "var(--ds-bg-surface)",
                                                             }}
                                                         >
                                                             {/* Card Header */}
@@ -1182,8 +989,8 @@ export function WorktreeReviewModal({
                                                                 style={{
                                                                     width: "100%",
                                                                     border: "none",
-                                                                    borderBottom: isCollapsed ? "none" : "1px solid #e4e4e7",
-                                                                    background: "#fafafa",
+                                                                    borderBottom: isCollapsed ? "none" : "1px solid var(--ds-border)",
+                                                                    background: "var(--ds-bg-canvas)",
                                                                     padding: "8px 12px",
                                                                     display: "flex",
                                                                     alignItems: "center",
@@ -1195,35 +1002,25 @@ export function WorktreeReviewModal({
                                                             >
                                                                 <div style={{display: "flex", alignItems: "center", gap: 7, minWidth: 0, flexWrap: "wrap"}}>
                                                                     {isCollapsed ? (
-                                                                        <ChevronRight size={13} color="#71717a" />
+                                                                        <ChevronRight size={13} style={{color: "var(--ds-text-muted)"}} />
                                                                     ) : (
-                                                                        <ChevronDown size={13} color="#71717a" />
+                                                                        <ChevronDown size={13} style={{color: "var(--ds-text-muted)"}} />
                                                                     )}
                                                                     <code
                                                                         style={{
                                                                             fontFamily: MONO_FONT,
                                                                             fontSize: 12,
                                                                             fontWeight: 700,
-                                                                            color: "#09090b",
+                                                                            color: "var(--ds-text)",
                                                                         }}
                                                                     >
                                                                         {ud.unitId}
                                                                     </code>
-                                                                    <span style={{fontSize: 11.5, color: "#52525b"}}>{ud.summary}</span>
+                                                                    <span style={{fontSize: 11.5, color: "var(--ds-text-muted)"}}>{ud.summary}</span>
                                                                     {unitConflicted && (
-                                                                        <span
-                                                                            style={{
-                                                                                fontSize: 10,
-                                                                                fontWeight: 700,
-                                                                                color: "#991b1b",
-                                                                                background: "#fef2f2",
-                                                                                border: "1px solid #fecaca",
-                                                                                borderRadius: 999,
-                                                                                padding: "0 6px",
-                                                                            }}
-                                                                        >
+                                                                        <Badge tone="danger">
                                                                             {t("충돌", "Conflict")}
-                                                                        </span>
+                                                                        </Badge>
                                                                     )}
                                                                 </div>
 
@@ -1233,50 +1030,23 @@ export function WorktreeReviewModal({
                                                                         display: "inline-flex",
                                                                         alignItems: "center",
                                                                         gap: 5,
-                                                                        fontFamily: MONO_FONT,
-                                                                        fontSize: 11,
-                                                                        fontWeight: 700,
                                                                         flexShrink: 0,
                                                                     }}
                                                                 >
                                                                     {counters.added > 0 && (
-                                                                        <span
-                                                                            style={{
-                                                                                color: "#065f46",
-                                                                                background: "#ecfdf5",
-                                                                                border: "1px solid #a7f3d0",
-                                                                                borderRadius: 4,
-                                                                                padding: "0 5px",
-                                                                            }}
-                                                                        >
+                                                                        <Badge tone="success" mono style={{height: 19, padding: "0 5px"}}>
                                                                             +{counters.added}
-                                                                        </span>
+                                                                        </Badge>
                                                                     )}
                                                                     {counters.removed > 0 && (
-                                                                        <span
-                                                                            style={{
-                                                                                color: "#991b1b",
-                                                                                background: "#fef2f2",
-                                                                                border: "1px solid #fecaca",
-                                                                                borderRadius: 4,
-                                                                                padding: "0 5px",
-                                                                            }}
-                                                                        >
+                                                                        <Badge tone="danger" mono style={{height: 19, padding: "0 5px"}}>
                                                                             -{counters.removed}
-                                                                        </span>
+                                                                        </Badge>
                                                                     )}
                                                                     {counters.modified > 0 && (
-                                                                        <span
-                                                                            style={{
-                                                                                color: "#27272a",
-                                                                                background: "#f4f4f5",
-                                                                                border: "1px solid #d4d4d8",
-                                                                                borderRadius: 4,
-                                                                                padding: "0 5px",
-                                                                            }}
-                                                                        >
+                                                                        <Badge tone="neutral" mono style={{height: 19, padding: "0 5px"}}>
                                                                             ~{counters.modified}
-                                                                        </span>
+                                                                        </Badge>
                                                                     )}
                                                                 </div>
                                                             </button>
@@ -1293,12 +1063,12 @@ export function WorktreeReviewModal({
                                                                     }}
                                                                 >
                                                                     {parsed.length === 0 ? (
-                                                                        <div style={{padding: "8px 12px", background: "#f4f4f5", color: "#52525b"}}>
+                                                                        <div style={{padding: "8px 12px", background: "var(--ds-bg-subtle)", color: "var(--ds-text-muted)"}}>
                                                                             {ud.summary}
                                                                         </div>
                                                                     ) : (
                                                                         parsed.map((entry, idx) => {
-                                                                            const borderTop = idx > 0 ? "1px solid #f4f4f5" : undefined;
+                                                                            const borderTop = idx > 0 ? "1px solid var(--ds-border-subtle)" : undefined;
 
                                                                             if (entry.kind === "modified" && entry.before !== undefined && entry.after !== undefined) {
                                                                                 return (
@@ -1309,8 +1079,8 @@ export function WorktreeReviewModal({
                                                                                                 alignItems: "flex-start",
                                                                                                 gap: 8,
                                                                                                 padding: "3px 12px",
-                                                                                                background: "#fef2f2",
-                                                                                                color: "#991b1b",
+                                                                                                background: "var(--ds-danger-bg)",
+                                                                                                color: "var(--ds-danger)",
                                                                                             }}
                                                                                         >
                                                                                             <span style={{width: 12, flexShrink: 0, fontWeight: 700, userSelect: "none"}}>-</span>
@@ -1327,8 +1097,8 @@ export function WorktreeReviewModal({
                                                                                                 alignItems: "flex-start",
                                                                                                 gap: 8,
                                                                                                 padding: "3px 12px",
-                                                                                                background: "#ecfdf5",
-                                                                                                color: "#065f46",
+                                                                                                background: "var(--ds-success-bg)",
+                                                                                                color: "var(--ds-success)",
                                                                                             }}
                                                                                         >
                                                                                             <span style={{width: 12, flexShrink: 0, fontWeight: 700, userSelect: "none"}}>+</span>
@@ -1347,15 +1117,15 @@ export function WorktreeReviewModal({
                                                                             const isRem = entry.kind === "removed";
                                                                             const isMod = entry.kind === "modified";
                                                                             const bg = isAdd
-                                                                                ? "#ecfdf5"
+                                                                                ? "var(--ds-success-bg)"
                                                                                 : isRem
-                                                                                  ? "#fef2f2"
-                                                                                  : "#f4f4f5";
+                                                                                  ? "var(--ds-danger-bg)"
+                                                                                  : "var(--ds-bg-subtle)";
                                                                             const fg = isAdd
-                                                                                ? "#065f46"
+                                                                                ? "var(--ds-success)"
                                                                                 : isRem
-                                                                                  ? "#991b1b"
-                                                                                  : "#3f3f46";
+                                                                                  ? "var(--ds-danger)"
+                                                                                  : "var(--ds-text-secondary)";
                                                                             const gutter = isAdd ? "+" : isRem ? "-" : isMod ? "~" : "·";
 
                                                                             return (
@@ -1391,9 +1161,9 @@ export function WorktreeReviewModal({
                                                                         <div
                                                                             style={{
                                                                                 padding: "5px 12px",
-                                                                                borderTop: "1px solid #e4e4e7",
-                                                                                background: "#fafafa",
-                                                                                color: "#71717a",
+                                                                                borderTop: "1px solid var(--ds-border)",
+                                                                                background: "var(--ds-bg-canvas)",
+                                                                                color: "var(--ds-text-muted)",
                                                                                 fontSize: 11,
                                                                             }}
                                                                         >

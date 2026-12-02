@@ -28,6 +28,7 @@ import type {DocUnit, Workspace} from "@barocss/office-core";
 import {FormFacade, createOffice, isFieldVisible} from "@barocss/office-sdk";
 import type {FormConditionOp, FormField, FormFieldType} from "@barocss/office-sdk";
 import {useLocale} from "../lib/i18n.ts";
+import {Badge, Button, SegmentedControl, Toolbar} from "../ui/index.tsx";
 
 interface FormStageProps {
     workspace: Workspace;
@@ -382,264 +383,233 @@ export default function FormStage({workspace, unit, onOpenSheet, onOpenDatabase,
         <div className="form-stage-root">
             {/* Sub-header Mode Bar (hidden in standalone respondent fill mode) */}
             {!standaloneFill ? (
-                <div className="form-stage-bar">
-                    <div className="form-mode-tabs" role="tablist">
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={mode === "builder"}
-                            className={`form-mode-tab ${mode === "builder" ? "active" : ""}`}
-                            onClick={() => setMode("builder")}
-                        >
-                            <SlidersHorizontal size={13} />
-                            <span>{t("폼 빌더", "Builder")}</span>
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={mode === "preview"}
-                            className={`form-mode-tab ${mode === "preview" ? "active" : ""}`}
-                            onClick={() => {
-                                setLastSubmit(null);
-                                setSubmitErr("");
-                                setCurrentPage(0);
-                                setMode("preview");
+                <Toolbar
+                    className="form-stage-bar"
+                    left={
+                        <SegmentedControl<FormMode>
+                            ariaLabel={t("폼 모드 전환", "Form mode")}
+                            value={mode}
+                            onChange={next => {
+                                if (next === "preview") {
+                                    setLastSubmit(null);
+                                    setSubmitErr("");
+                                    setCurrentPage(0);
+                                }
+                                setMode(next);
                             }}
-                        >
-                            <Eye size={13} />
-                            <span>{t("응답 제출 미리보기", "Live Preview")}</span>
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={mode === "responses"}
-                            className={`form-mode-tab ${mode === "responses" ? "active" : ""}`}
-                            onClick={() => setMode("responses")}
-                        >
-                            <BarChart3 size={13} />
-                            <span>{t(`응답 분석 (${responses.length})`, `Analytics (${responses.length})`)}</span>
-                        </button>
-                    </div>
-
-                    <div className="form-bar-right">
-                        {mode === "builder" && (
-                            <div ref={templatesPopoverRef} style={{position: "relative"}}>
-                                <button
-                                    type="button"
-                                    className="form-open-sheet-btn"
-                                    aria-expanded={templatesOpen}
-                                    aria-haspopup="menu"
-                                    onClick={() => setTemplatesOpen(prev => !prev)}
-                                    style={
-                                        templatesOpen
-                                            ? {borderColor: "#09090b", background: "#f4f4f5"}
-                                            : undefined
-                                    }
-                                    title={t("원클릭 폼 템플릿 적용", "Apply a 1-click form template")}
-                                >
-                                    <LayoutTemplate size={12} />
-                                    <span>{t("템플릿", "Templates")}</span>
-                                </button>
-                                {templatesOpen && (
-                                    <div
-                                        role="menu"
-                                        style={{
-                                            position: "absolute",
-                                            top: "calc(100% + 6px)",
-                                            right: 0,
-                                            width: 288,
-                                            background: "#ffffff",
-                                            border: "1px solid #e4e4e7",
-                                            borderRadius: 8,
-                                            boxShadow: "0 8px 24px rgba(9, 9, 11, 0.08)",
-                                            padding: 6,
-                                            zIndex: 50,
-                                            display: "flex",
-                                            flexDirection: "column",
-                                            gap: 3,
-                                        }}
+                            options={[
+                                {
+                                    value: "builder",
+                                    label: t("폼 빌더", "Builder"),
+                                    icon: <SlidersHorizontal size={13} />,
+                                },
+                                {
+                                    value: "preview",
+                                    label: t("응답 제출 미리보기", "Live Preview"),
+                                    icon: <Eye size={13} />,
+                                },
+                                {
+                                    value: "responses",
+                                    label: t("응답 분석", "Analytics"),
+                                    icon: <BarChart3 size={13} />,
+                                    badge: responses.length,
+                                },
+                            ]}
+                        />
+                    }
+                    right={
+                        <>
+                            {mode === "builder" && (
+                                <div ref={templatesPopoverRef} style={{position: "relative"}}>
+                                    <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        active={templatesOpen}
+                                        icon={<LayoutTemplate size={12} />}
+                                        aria-expanded={templatesOpen}
+                                        aria-haspopup="menu"
+                                        onClick={() => setTemplatesOpen(prev => !prev)}
+                                        title={t("원클릭 폼 템플릿 적용", "Apply a 1-click form template")}
                                     >
+                                        {t("템플릿", "Templates")}
+                                    </Button>
+                                    {templatesOpen && (
                                         <div
+                                            role="menu"
+                                            className="ds-popover"
                                             style={{
-                                                padding: "5px 8px 6px",
-                                                fontSize: 10.5,
-                                                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                                                fontWeight: 600,
-                                                color: "#71717a",
-                                                borderBottom: "1px solid #f4f4f5",
-                                                marginBottom: 2,
+                                                right: 0,
+                                                width: 288,
+                                                padding: 6,
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                gap: 3,
                                             }}
                                         >
-                                            {t("1-클릭 폼 템플릿", "1-CLICK FORM TEMPLATES")}
-                                        </div>
-                                        {FormFacade.templates.map(tpl => {
-                                            const tplFields = tpl.spec.fields ?? [];
-                                            const questionCount = tplFields.filter(f => f.type !== "page_break").length;
-                                            const stepCount = tplFields.filter(f => f.type === "page_break").length + 1;
-                                            return (
-                                                <button
-                                                    key={tpl.id}
-                                                    type="button"
-                                                    role="menuitem"
-                                                    onClick={() => handleApplyTemplate(tpl.id)}
-                                                    style={{
-                                                        width: "100%",
-                                                        textAlign: "left",
-                                                        padding: "8px 9px",
-                                                        border: "1px solid transparent",
-                                                        borderRadius: 6,
-                                                        background: "#ffffff",
-                                                        cursor: "pointer",
-                                                        display: "flex",
-                                                        flexDirection: "column",
-                                                        gap: 3,
-                                                    }}
-                                                    onMouseEnter={e => {
-                                                        e.currentTarget.style.background = "#fafafa";
-                                                        e.currentTarget.style.borderColor = "#e4e4e7";
-                                                    }}
-                                                    onMouseLeave={e => {
-                                                        e.currentTarget.style.background = "#ffffff";
-                                                        e.currentTarget.style.borderColor = "transparent";
-                                                    }}
-                                                >
-                                                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6}}>
-                                                        <span style={{fontSize: 12.5, fontWeight: 600, color: "#09090b"}}>
-                                                            {locale === "en" ? tpl.nameEn : tpl.nameKo}
-                                                        </span>
-                                                        {stepCount > 1 && (
-                                                            <span
-                                                                style={{
-                                                                    fontSize: 10,
-                                                                    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                                                                    padding: "1px 5px",
-                                                                    borderRadius: 4,
-                                                                    border: "1px solid #e4e4e7",
-                                                                    background: "#fafafa",
-                                                                    color: "#52525b",
-                                                                    flexShrink: 0,
-                                                                }}
-                                                            >
-                                                                {stepCount} Steps
+                                            <div
+                                                className="ds-menu-label"
+                                                style={{
+                                                    borderBottom: "1px solid var(--ds-border-subtle)",
+                                                    marginBottom: 2,
+                                                    paddingBottom: 6,
+                                                    fontFamily: "var(--ds-font-mono)",
+                                                }}
+                                            >
+                                                {t("1-클릭 폼 템플릿", "1-CLICK FORM TEMPLATES")}
+                                            </div>
+                                            {FormFacade.templates.map(tpl => {
+                                                const tplFields = tpl.spec.fields ?? [];
+                                                const questionCount = tplFields.filter(f => f.type !== "page_break").length;
+                                                const stepCount = tplFields.filter(f => f.type === "page_break").length + 1;
+                                                return (
+                                                    <button
+                                                        key={tpl.id}
+                                                        type="button"
+                                                        role="menuitem"
+                                                        onClick={() => handleApplyTemplate(tpl.id)}
+                                                        style={{
+                                                            width: "100%",
+                                                            textAlign: "left",
+                                                            padding: "8px 9px",
+                                                            border: "1px solid transparent",
+                                                            borderRadius: "var(--ds-radius-sm)",
+                                                            background: "var(--ds-bg-surface)",
+                                                            cursor: "pointer",
+                                                            display: "flex",
+                                                            flexDirection: "column",
+                                                            gap: 3,
+                                                        }}
+                                                        onMouseEnter={e => {
+                                                            e.currentTarget.style.background = "var(--ds-bg-hover)";
+                                                            e.currentTarget.style.borderColor = "var(--ds-border)";
+                                                        }}
+                                                        onMouseLeave={e => {
+                                                            e.currentTarget.style.background = "var(--ds-bg-surface)";
+                                                            e.currentTarget.style.borderColor = "transparent";
+                                                        }}
+                                                    >
+                                                        <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6}}>
+                                                            <span style={{fontSize: 12.5, fontWeight: 600, color: "var(--ds-text)"}}>
+                                                                {locale === "en" ? tpl.nameEn : tpl.nameKo}
                                                             </span>
-                                                        )}
-                                                    </div>
-                                                    <span style={{fontSize: 11, color: "#71717a"}}>
-                                                        {t(`질문 ${questionCount}개`, `${questionCount} questions`)}
-                                                    </span>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </div>
-                        )}
-                        {form.isNativeFormSchema && (
-                            <span
-                                style={{
-                                    fontSize: 10.5,
-                                    fontFamily: "ui-monospace, Menlo, monospace",
-                                    padding: "3px 7px",
-                                    borderRadius: 999,
-                                    border: "1px solid #e4e4e7",
-                                    background: "#fafafa",
-                                    color: "#52525b",
-                                }}
-                                title={t("필드 단위 CRDT 스키마(OFFICE_FORM_SCHEMA)로 저장됨", "Backed by native field-level CRDT OFFICE_FORM_SCHEMA")}
-                            >
-                                CRDT Form v2
-                            </span>
-                        )}
-                        <label className="form-target-sheet-select">
-                            {isTargetDb ? <Database size={13} color="#52525b" /> : <FileSpreadsheet size={13} color="#52525b" />}
-                            <span>{t("적재 대상:", "Target:")}</span>
-                            <select
-                                value={spec.targetSheetId}
-                                onChange={e => {
-                                    const nextId = e.target.value;
-                                    const nextIsDb =
-                                        dbUnits.some(d => d.id === nextId) ||
-                                        workspace.getUnitMeta(nextId)?.kind === "database" ||
-                                        nextId.startsWith("db-");
-                                    form.setSpec(
-                                        nextIsDb
-                                            ? {targetDatabaseId: nextId, targetSheetId: nextId}
-                                            : {targetSheetId: nextId, targetDatabaseId: ""},
-                                    );
-                                    if (nextIsDb) {
-                                        form.ensureTargetDatabase();
-                                    } else {
-                                        form.ensureTargetSheet();
-                                    }
-                                    refresh();
-                                }}
-                            >
-                                {!sheetUnits.some(s => s.id === spec.targetSheetId) &&
-                                    !dbUnits.some(d => d.id === spec.targetSheetId) && (
-                                        <option value={spec.targetSheetId}>{spec.targetSheetId}</option>
+                                                            {stepCount > 1 && (
+                                                                <Badge mono style={{height: 18, padding: "0 5px", fontSize: 10}}>
+                                                                    {stepCount} Steps
+                                                                </Badge>
+                                                            )}
+                                                        </div>
+                                                        <span style={{fontSize: 11, color: "var(--ds-text-muted)"}}>
+                                                            {t(`질문 ${questionCount}개`, `${questionCount} questions`)}
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
                                     )}
-                                {sheetUnits.length > 0 && (
-                                    <optgroup label="Sheets">
-                                        {sheetUnits.map(s => (
-                                            <option key={s.id} value={s.id}>
-                                                {s.title} ({s.id})
-                                            </option>
-                                        ))}
-                                    </optgroup>
-                                )}
-                                {dbUnits.length > 0 && (
-                                    <optgroup label="Databases">
-                                        {dbUnits.map(d => (
-                                            <option key={d.id} value={d.id}>
-                                                {d.title} ({d.id})
-                                            </option>
-                                        ))}
-                                    </optgroup>
-                                )}
-                            </select>
-                        </label>
-                        <button
-                            type="button"
-                            className="form-open-sheet-btn"
-                            onClick={handleCopyFillLink}
-                            title={t("응답자 전용 제출 URL 복사 (?mode=fill)", "Copy respondent-only fill link (?mode=fill)")}
-                        >
-                            {copiedLink ? <Check size={12} /> : <Link2 size={12} />}
-                            <span>{copiedLink ? t("복사됨", "Copied") : t("제출 링크", "Share Fill")}</span>
-                        </button>
-                        <button
-                            type="button"
-                            className="form-open-sheet-btn"
-                            onClick={() => setStandaloneFill(true)}
-                            title={t("응답자 전용 화면으로 보기", "Switch to standalone respondent fill view")}
-                        >
-                            <Eye size={12} />
-                            <span>{t("응답자 뷰", "Fill View")}</span>
-                        </button>
-                        <button
-                            type="button"
-                            className="form-open-sheet-btn"
-                            onClick={() => handleOpenTarget(spec.targetSheetId)}
-                        >
-                            <span>{isTargetDb ? t("DB 열기", "Open DB") : t("시트 열기", "Open Sheet")}</span>
-                            <ArrowUpRight size={13} />
-                        </button>
-                    </div>
-                </div>
+                                </div>
+                            )}
+                            {form.isNativeFormSchema && (
+                                <span title={t("필드 단위 CRDT 스키마(OFFICE_FORM_SCHEMA)로 저장됨", "Backed by native field-level CRDT OFFICE_FORM_SCHEMA")}>
+                                    <Badge mono>CRDT Form v2</Badge>
+                                </span>
+                            )}
+                            <label className="form-target-sheet-select">
+                                {isTargetDb ? <Database size={13} color="var(--ds-text-secondary)" /> : <FileSpreadsheet size={13} color="var(--ds-text-secondary)" />}
+                                <span>{t("적재 대상:", "Target:")}</span>
+                                <select
+                                    value={spec.targetSheetId}
+                                    onChange={e => {
+                                        const nextId = e.target.value;
+                                        const nextIsDb =
+                                            dbUnits.some(d => d.id === nextId) ||
+                                            workspace.getUnitMeta(nextId)?.kind === "database" ||
+                                            nextId.startsWith("db-");
+                                        form.setSpec(
+                                            nextIsDb
+                                                ? {targetDatabaseId: nextId, targetSheetId: nextId}
+                                                : {targetSheetId: nextId, targetDatabaseId: ""},
+                                        );
+                                        if (nextIsDb) {
+                                            form.ensureTargetDatabase();
+                                        } else {
+                                            form.ensureTargetSheet();
+                                        }
+                                        refresh();
+                                    }}
+                                >
+                                    {!sheetUnits.some(s => s.id === spec.targetSheetId) &&
+                                        !dbUnits.some(d => d.id === spec.targetSheetId) && (
+                                            <option value={spec.targetSheetId}>{spec.targetSheetId}</option>
+                                        )}
+                                    {sheetUnits.length > 0 && (
+                                        <optgroup label="Sheets">
+                                            {sheetUnits.map(s => (
+                                                <option key={s.id} value={s.id}>
+                                                    {s.title} ({s.id})
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                    )}
+                                    {dbUnits.length > 0 && (
+                                        <optgroup label="Databases">
+                                            {dbUnits.map(d => (
+                                                <option key={d.id} value={d.id}>
+                                                    {d.title} ({d.id})
+                                                </option>
+                                            ))}
+                                        </optgroup>
+                                    )}
+                                </select>
+                            </label>
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                active={copiedLink}
+                                icon={copiedLink ? <Check size={12} /> : <Link2 size={12} />}
+                                onClick={handleCopyFillLink}
+                                title={t("응답자 전용 제출 URL 복사 (?mode=fill)", "Copy respondent-only fill link (?mode=fill)")}
+                            >
+                                {copiedLink ? t("복사됨", "Copied") : t("링크 복사", "Share Fill")}
+                            </Button>
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                icon={<Eye size={12} />}
+                                onClick={() => setStandaloneFill(true)}
+                                title={t("응답자 전용 화면으로 보기", "Switch to standalone respondent fill view")}
+                            >
+                                {t("응답자 뷰", "Fill View")}
+                            </Button>
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                rightIcon={<ArrowUpRight size={13} />}
+                                onClick={() => handleOpenTarget(spec.targetSheetId)}
+                            >
+                                {isTargetDb ? t("DB 열기", "Open DB") : t("시트 열기", "Open Sheet")}
+                            </Button>
+                        </>
+                    }
+                />
             ) : (
-                <div className="form-stage-bar" style={{justifyContent: "space-between"}}>
-                    <span className="form-meta-label" style={{fontFamily: "ui-monospace, Menlo, monospace"}}>
-                        {t("응답자 전용 제출 모드 (?mode=fill)", "Standalone Respondent Mode (?mode=fill)")}
-                    </span>
-                    <button
-                        type="button"
-                        className="form-open-sheet-btn"
-                        onClick={() => setStandaloneFill(false)}
-                    >
-                        <SlidersHorizontal size={12} />
-                        <span>{t("빌더로 돌아가기", "Back to Builder")}</span>
-                    </button>
-                </div>
+                <Toolbar
+                    className="form-stage-bar"
+                    left={
+                        <Badge mono>
+                            {t("응답자 전용 제출 모드 (?mode=fill)", "Standalone Respondent Mode (?mode=fill)")}
+                        </Badge>
+                    }
+                    right={
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            icon={<SlidersHorizontal size={12} />}
+                            onClick={() => setStandaloneFill(false)}
+                        >
+                            {t("빌더로 돌아가기", "Back to Builder")}
+                        </Button>
+                    }
+                />
             )}
 
             {/* Main Centered Canvas */}
@@ -1166,32 +1136,28 @@ export default function FormStage({workspace, unit, onOpenSheet, onOpenDatabase,
                                 </span>
                                 <div className="form-add-pills">
                                     {FIELD_TYPES.map(ft => (
-                                        <button
+                                        <Button
                                             key={ft.type}
-                                            type="button"
-                                            className="form-add-pill"
+                                            size="xs"
+                                            variant="secondary"
+                                            icon={<Plus size={12} />}
                                             onClick={() => handleAddField(ft.type)}
                                         >
-                                            + {locale === "en" ? ft.labelEn : ft.labelKo}
-                                        </button>
+                                            {locale === "en" ? ft.labelEn : ft.labelKo}
+                                        </Button>
                                     ))}
-                                    <button
-                                        type="button"
-                                        className="form-add-pill"
+                                    <Button
+                                        size="xs"
+                                        variant="secondary"
+                                        icon={<SeparatorHorizontal size={12} />}
                                         onClick={() => handleAddField("page_break")}
                                         style={{
                                             borderStyle: "dashed",
-                                            borderColor: "#a1a1aa",
-                                            background: "#ffffff",
-                                            color: "#09090b",
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            gap: 5,
+                                            borderColor: "var(--ds-border-strong)",
                                         }}
                                     >
-                                        <SeparatorHorizontal size={12} />
-                                        <span>{t("+ 페이지 나누기", "+ Page Break")}</span>
-                                    </button>
+                                        {t("페이지 나누기", "Page Break")}
+                                    </Button>
                                 </div>
                             </section>
                         </>
@@ -1317,14 +1283,14 @@ export default function FormStage({workspace, unit, onOpenSheet, onOpenDatabase,
                                         )}
                                     </div>
                                     {!standaloneFill && (
-                                        <button
-                                            type="button"
-                                            className="form-open-sheet-btn"
+                                        <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            rightIcon={<ArrowUpRight size={12} />}
                                             onClick={() => handleOpenTarget(lastSubmit.targetDatabaseId || lastSubmit.targetSheetId)}
                                         >
-                                            {lastSubmit.targetDatabaseId ? t("DB 확인", "View DB") : t("시트 확인", "View Sheet")}{" "}
-                                            <ArrowUpRight size={12} />
-                                        </button>
+                                            {lastSubmit.targetDatabaseId ? t("DB 확인", "View DB") : t("시트 확인", "View Sheet")}
+                                        </Button>
                                     )}
                                 </div>
                             )}
@@ -1451,35 +1417,33 @@ export default function FormStage({workspace, unit, onOpenSheet, onOpenDatabase,
                                 </span>
                                 <div style={{display: "inline-flex", alignItems: "center", gap: 8}}>
                                     {isMultiPage && safePage > 0 && (
-                                        <button
-                                            type="button"
-                                            className="form-open-sheet-btn"
+                                        <Button
+                                            size="md"
+                                            variant="secondary"
+                                            icon={<ChevronLeft size={14} />}
                                             onClick={handlePrevPage}
-                                            style={{height: 36, padding: "0 14px", fontSize: 13}}
                                         >
-                                            <ChevronLeft size={14} />
-                                            <span>{t("이전", "Previous")}</span>
-                                        </button>
+                                            {t("이전", "Previous")}
+                                        </Button>
                                     )}
                                     {isMultiPage && !isFinalPage ? (
-                                        <button
-                                            type="button"
-                                            className="site-btn-primary"
+                                        <Button
+                                            size="md"
+                                            variant="primary"
+                                            rightIcon={<ChevronRight size={14} />}
                                             onClick={handleNextPage}
-                                            style={{display: "inline-flex", alignItems: "center", gap: 6}}
                                         >
-                                            <span>{t("다음", "Next")}</span>
-                                            <ChevronRight size={14} />
-                                        </button>
+                                            {t("다음", "Next")}
+                                        </Button>
                                     ) : (
-                                        <button
+                                        <Button
                                             type="submit"
-                                            className="site-btn-primary"
-                                            style={{display: "inline-flex", alignItems: "center", gap: 6}}
+                                            size="md"
+                                            variant="primary"
+                                            icon={<Send size={13} />}
                                         >
-                                            <Send size={13} />
-                                            <span>{spec.submitLabel || t("제출", "Submit")}</span>
-                                        </button>
+                                            {spec.submitLabel || t("제출", "Submit")}
+                                        </Button>
                                     )}
                                 </div>
                             </div>
@@ -1559,25 +1523,25 @@ export default function FormStage({workspace, unit, onOpenSheet, onOpenDatabase,
                                 <div className="form-table-head-bar">
                                     <strong>{t("수집된 응답 목록", "Collected Responses")}</strong>
                                     <div style={{display: "flex", alignItems: "center", gap: 8}}>
-                                        <button
-                                            type="button"
-                                            className="form-open-sheet-btn"
+                                        <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            icon={<Download size={12} />}
                                             disabled={responses.length === 0}
                                             onClick={handleExportCsv}
                                         >
-                                            <Download size={12} />
-                                            <span>{t("CSV 내보내기", "Export CSV")}</span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="form-open-sheet-btn"
+                                            {t("CSV 내보내기", "Export CSV")}
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            rightIcon={<ArrowUpRight size={12} />}
                                             onClick={() => handleOpenTarget(spec.targetSheetId)}
                                         >
                                             {isTargetDb
                                                 ? t("Database에서 표·칸반 분석", "Analyze in Database")
-                                                : t("Sheets에서 수식·칸반 분석", "Analyze in Sheets")}{" "}
-                                            <ArrowUpRight size={12} />
-                                        </button>
+                                                : t("Sheets에서 수식·칸반 분석", "Analyze in Sheets")}
+                                        </Button>
                                     </div>
                                 </div>
                                 {responses.length === 0 ? (

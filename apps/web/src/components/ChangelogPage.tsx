@@ -24,6 +24,38 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "1.9.0",
+        date: "2026-12-02",
+        titleKo: "8대 에디터 전면 Design System v1 통일 · 다크 모드 · 분할 화면 반응형 · /docs/design-system 라이브 가이드",
+        titleEn: "All 8 Editors Unified on Design System v1 · Dark Mode · Split-Screen Auto-Collapse · Live /docs/design-system Guide",
+        changes: [
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**8대 에디터 & 공용 모달 3종 디자인 시스템 전면 이식** — `SlideStage` 하단 플로팅 독 19개 버튼 → 8개 핵심 컨트롤(`삽입 ▾`·`디자인 ▾`·`내보내기 ▾` 상향 팝오버 + 단일 `▶ 발표` CTA) 다이어트, `BoardStage`·`DocStage`·`SheetStage` 구형 웜/인디고 컬러 완전 제거, `FormStage`·`DatabaseStage` `<SegmentedControl>` 통일 및 `NotebookStage`·`WorkspaceFilesModal`·`WorktreeReviewModal`·`MultiAgentPopover`·`⌘K` 토큰화 완료.",
+                en: "**Full Design System Adoption Across All 8 Editors & 3 Modals** — slimmed `SlideStage` floating dock from 19 buttons to 8 calm controls with upward popovers (`Insert ▾`, `Design ▾`, `Export ▾`), eliminated legacy warm/indigo colors in `BoardStage`/`DocStage`/`SheetStage`, standardized `<SegmentedControl>` in `FormStage`/`DatabaseStage`, and tokenized `NotebookStage`, all 3 shared modals, and `⌘K`.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**기본 시드 콘텐츠(`slide-exec` · `board-strategy`) 스위스 미니멀 개편** — 처음 진입하는 임원 보고 덱(`slide-exec`)과 전략 마인드맵(`board-strategy`)을 좌측 정렬 타이포·실시간 시트 KPI 카드·절제된 모노크롬/헤어라인 팔레트로 전면 정돈했습니다.",
+                en: "**Swiss-Minimal Default Seeds (`slide-exec` & `board-strategy`)** — upgraded the default Executive Deck and Strategy Mindmap to crisp left-aligned typography, live Sheet KPI cards, and restrained monochrome/hairline accents.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**다크 모드(`Light / Dark`) & 분할 화면(`768~1024px`) 자동 접기** — Zinc 950 다크 토큰(`[data-theme=\"dark\"]`)과 탑바 `⋯` 메뉴·`⌘K` 테마 전환(WYSIWYG A4/슬라이드 캔버스 유지), 좁은 분할 화면에서 `SpecStage`·`DocStage`·`NotebookStage`·`SlideStage` 사이드 레일 자동 접기 지원.",
+                en: "**Dark Mode (`Light / Dark`) & Split-Screen Auto-Collapse** — Zinc 950 dark theme tokens (`[data-theme=\"dark\"]`) toggleable from `⋯` and `⌘K` (keeping A4 & 16:9 canvases true WYSIWYG paper), plus automatic side-rail collapsing on narrow viewports (`< 960px`).",
+            },
+            {
+                tag: "Infra",
+                group: "infra",
+                ko: "**공식 디자인 시스템 문서 (`/docs/design-system`)** — 라이브 라이트/다크 전환 샌드박스, 클릭 복사 토큰 스와치, 9종 프리미티브 및 42px 툴바 표본을 문서 사이트에 내장했습니다.",
+                en: "**Official Design System Documentation (`/docs/design-system`)** — interactive Light/Dark sandbox, click-to-copy `--ds-*` token swatches, 9-primitive catalog, and a live 42px toolbar specimen.",
+            },
+        ],
+    },
+    {
         version: "1.8.1",
         date: "2026-12-02",
         titleKo: "BaroCSS Office Design System v1 — 공용 UI 프리미티브 · 탑바 다이어트 · Spec Studio 크롬 & 슬라이드 타이포 전면 통일",

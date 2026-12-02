@@ -20,6 +20,7 @@ import {
     LayoutGrid,
     LayoutPanelTop,
     Link2,
+    Moon,
     MoreHorizontal,
     Presentation,
     RefreshCw,
@@ -27,6 +28,7 @@ import {
     Search,
     Sheet,
     Sparkles,
+    Sun,
     Wand2,
     Workflow,
     X,
@@ -117,6 +119,7 @@ function parseSitePageMode(pathname: string): {mode: SitePageMode; docsSlug: str
 type AppKind = WorkspaceAppKind;
 type SessionMode = "sync" | "local";
 export type OfficeLook = "space" | "classic";
+export type OfficeTheme = "light" | "dark";
 
 function parseInitialLook(): OfficeLook {
     const param = new URLSearchParams(window.location.search).get("look");
@@ -124,6 +127,16 @@ function parseInitialLook(): OfficeLook {
     const saved = window.localStorage.getItem("doc-office-look");
     if (saved === "space" || saved === "classic") return saved;
     return "space";
+}
+
+function parseInitialTheme(): OfficeTheme {
+    try {
+        const saved = window.localStorage.getItem("doc-office-theme");
+        if (saved === "light" || saved === "dark") return saved;
+    } catch {
+        // Ignore storage errors
+    }
+    return "light";
 }
 
 interface RouteState {
@@ -299,126 +312,289 @@ function seedSheetContent(sheet: SheetUnit): void {
 }
 
 function seedSlideContent(slide: DocUnit): void {
+    const createStyledTextBox = (cfg: {
+        text: string;
+        frame: {x: number; y: number; width: number; height: number; z?: number};
+        fontSize: number;
+        textColor?: string;
+        textAlign?: "left" | "center" | "right";
+        bold?: boolean;
+    }) => {
+        const node = createTextBoxNode({
+            text: cfg.text,
+            frame: cfg.frame,
+            bold: cfg.bold,
+        });
+        node.attrs = {
+            ...(node.attrs ?? {}),
+            fontSize: cfg.fontSize,
+            textAlign: cfg.textAlign ?? "left",
+            textColor: cfg.textColor ?? "#18181b",
+        };
+        return node;
+    };
+
+    // Slide 1: Executive Cover (Swiss-Minimal Design System v1)
     appendSlide(slide, {
-        title: "표지",
+        title: "2026 Q4 사업 실적 및 전략",
         background: "#ffffff",
-        notes: "2026 Q4 DocOffice 아키텍처 발표 표지 슬라이드",
+        notes: "2026 Q4 BaroCSS Office 임원 보고 표지 — 하단 총 매출 KPI는 sheet-q4-rev!B5와 실시간 연동됩니다.",
         objects: [
             createShapeNode({
                 kind: "rectangle",
-                frame: {x: 64, y: 64, width: 1152, height: 18, z: 1},
-                fill: "#2563eb",
-                stroke: "#2563eb",
+                frame: {x: 0, y: 0, width: 1280, height: 6, z: 1},
+                fill: "#18181b",
+                stroke: "#18181b",
+                strokeWidth: 0,
+                radius: 0,
+                label: "",
             }),
-            createTextBoxNode({
-                text: "2026 Q4 DocOffice 아키텍처 보고",
-                frame: {x: 84, y: 140, width: 920, height: 96, z: 10},
+            createStyledTextBox({
+                text: "2026 Q4 · EXECUTIVE BRIEF",
+                frame: {x: 80, y: 96, width: 640, height: 34, z: 10},
+                fontSize: 13,
+                textColor: "#71717a",
                 bold: true,
             }),
-            createTextBoxNode({
-                text: "단일 doc-sync CRDT 코어 위에 도메인별 최적 렌더러를 결합한 AI-First 오피스 스위트",
-                frame: {x: 84, y: 264, width: 880, height: 90, z: 11},
+            createStyledTextBox({
+                text: "BaroCSS Office Q4 사업 실적 및 전략",
+                frame: {x: 80, y: 150, width: 1120, height: 112, z: 11},
+                fontSize: 44,
+                textColor: "#09090b",
+                bold: true,
+            }),
+            createStyledTextBox({
+                text: "단일 doc-sync CRDT 코어 위에 8개 도메인 앱과 AI Harness를 결합한 협업 워크스페이스 분기 실적 요약",
+                frame: {x: 80, y: 280, width: 960, height: 84, z: 12},
+                fontSize: 19,
+                textColor: "#52525b",
             }),
             createShapeNode({
                 kind: "rectangle",
-                frame: {x: 84, y: 410, width: 320, height: 180, z: 2},
-                fill: "#eff6ff",
-                stroke: "#2563eb",
+                frame: {x: 80, y: 492, width: 1120, height: 140, z: 4},
+                fill: "#fafafa",
+                stroke: "#e4e4e7",
+                strokeWidth: 1,
+                radius: 10,
+                label: "",
             }),
-            createTextBoxNode({
-                text: "Docs · Native DOM\nA4 페이지 & 눈금자",
-                frame: {x: 110, y: 455, width: 270, height: 96, z: 12},
+            createStyledTextBox({
+                text: "총 매출 (Live Sheet)",
+                frame: {x: 108, y: 516, width: 340, height: 30, z: 13},
+                fontSize: 13,
+                textColor: "#71717a",
             }),
-            createShapeNode({
-                kind: "rectangle",
-                frame: {x: 472, y: 410, width: 320, height: 180, z: 2},
-                fill: "#ecfdf5",
-                stroke: "#059669",
+            createStyledTextBox({
+                text: "{{sheet-q4-rev!B5:currency}}",
+                frame: {x: 108, y: 550, width: 340, height: 68, z: 14},
+                fontSize: 22,
+                textColor: "#09090b",
+                bold: true,
             }),
-            createTextBoxNode({
-                text: "Sheets · Canvas 2D\n안전 AST 수식 엔진",
-                frame: {x: 498, y: 455, width: 270, height: 96, z: 13},
+            createStyledTextBox({
+                text: "전년 대비 성장",
+                frame: {x: 476, y: 516, width: 340, height: 30, z: 15},
+                fontSize: 13,
+                textColor: "#71717a",
             }),
-            createShapeNode({
-                kind: "rectangle",
-                frame: {x: 860, y: 410, width: 320, height: 180, z: 2},
-                fill: "#fef3c7",
-                stroke: "#d97706",
+            createStyledTextBox({
+                text: "+42%",
+                frame: {x: 476, y: 550, width: 340, height: 68, z: 16},
+                fontSize: 28,
+                textColor: "#16a34a",
+                bold: true,
             }),
-            createTextBoxNode({
-                text: "Slides · Design Canvas\n절대좌표 & 스마트 스냅",
-                frame: {x: 886, y: 455, width: 270, height: 96, z: 14},
+            createStyledTextBox({
+                text: "Spec Readiness",
+                frame: {x: 844, y: 516, width: 340, height: 30, z: 17},
+                fontSize: 13,
+                textColor: "#71717a",
+            }),
+            createStyledTextBox({
+                text: "82%",
+                frame: {x: 844, y: 550, width: 340, height: 68, z: 18},
+                fontSize: 28,
+                textColor: "#18181b",
+                bold: true,
             }),
         ],
     });
-    appendSlide(slide, {
-        title: "협업 데이터 흐름",
-        background: "#f8fafc",
-        notes: "도형과 화살표를 드래그하거나 더블클릭해서 자유롭게 편집할 수 있습니다.",
+
+    // Slide 2: Revenue & Live KPI Dashboard
+    const s2 = appendSlide(slide, {
+        title: "핵심 제품별 매출 현황",
+        background: "#ffffff",
+        notes: "좌측 차트는 sheet-q4-rev!A2:B4 범위와 실시간 연동되며, 우측 인사이트 카드의 수치도 시트 수정 시 즉시 반영됩니다.",
         objects: [
-            createTextBoxNode({
-                text: "실시간 CRDT & MCP AI 협업 흐름",
-                frame: {x: 84, y: 64, width: 880, height: 86, z: 10},
+            createStyledTextBox({
+                text: "핵심 제품별 매출 현황",
+                frame: {x: 80, y: 52, width: 1120, height: 56, z: 10},
+                fontSize: 28,
+                textColor: "#09090b",
                 bold: true,
             }),
             createShapeNode({
-                kind: "ellipse",
-                frame: {x: 110, y: 240, width: 240, height: 240, z: 2},
-                fill: "#eff6ff",
-                stroke: "#2563eb",
-            }),
-            createTextBoxNode({
-                text: "Human Editor\nDOM / Canvas",
-                frame: {x: 145, y: 320, width: 170, height: 80, z: 12},
-            }),
-            createShapeNode({
-                kind: "arrow",
-                frame: {x: 370, y: 338, width: 140, height: 44, z: 4},
-                fill: "#2563eb",
-                stroke: "#2563eb",
+                kind: "line",
+                frame: {x: 80, y: 118, width: 1120, height: 4, z: 2},
+                fill: "#e4e4e7",
+                stroke: "#e4e4e7",
+                strokeWidth: 2,
+                label: "",
             }),
             createShapeNode({
                 kind: "rectangle",
-                frame: {x: 525, y: 250, width: 260, height: 220, z: 2},
-                fill: "#ffffff",
-                stroke: "#0f172a",
-            }),
-            createTextBoxNode({
-                text: "doc-sync CRDT\nProtocol v3",
-                frame: {x: 555, y: 320, width: 200, height: 80, z: 13},
-            }),
-            createShapeNode({
-                kind: "arrow",
-                frame: {x: 805, y: 338, width: 140, height: 44, z: 4},
-                fill: "#4f46e5",
-                stroke: "#4f46e5",
+                frame: {x: 736, y: 152, width: 464, height: 484, z: 2},
+                fill: "#fafafa",
+                stroke: "#e4e4e7",
+                strokeWidth: 1,
+                radius: 10,
+                label: "",
             }),
             createShapeNode({
-                kind: "ellipse",
-                frame: {x: 960, y: 240, width: 240, height: 240, z: 2},
-                fill: "#ede9fe",
-                stroke: "#4f46e5",
+                kind: "line",
+                frame: {x: 736, y: 152, width: 464, height: 6, z: 5},
+                fill: "#18181b",
+                stroke: "#18181b",
+                strokeWidth: 4,
+                label: "",
             }),
-            createTextBoxNode({
-                text: "AI Agent\nMCP JSON-RPC",
-                frame: {x: 995, y: 320, width: 170, height: 80, z: 14},
+            createStyledTextBox({
+                text: "EXECUTIVE INSIGHTS",
+                frame: {x: 764, y: 176, width: 408, height: 28, z: 11},
+                fontSize: 12,
+                textColor: "#71717a",
+                bold: true,
+            }),
+            createStyledTextBox({
+                text: "Q4 매출 핵심 요약",
+                frame: {x: 764, y: 208, width: 408, height: 42, z: 12},
+                fontSize: 20,
+                textColor: "#18181b",
+                bold: true,
+            }),
+            createStyledTextBox({
+                text: "• Q4 누적 총 매출 {{sheet-q4-rev!B5:currency}} 달성\n\n• Enterprise Sync가 ₩62M(43%)으로 성장 견인\n\n• Docs Word Engine ₩48M 목표 초과 달성\n\n• 제품군 평균 매출 {{sheet-q4-rev!B6:currency}} 기록",
+                frame: {x: 764, y: 264, width: 408, height: 344, z: 13},
+                fontSize: 15,
+                textColor: "#3f3f46",
             }),
         ],
+    });
+    addChart(slide, s2, {
+        kind: "bar",
+        title: "Q4 제품군별 매출 (백만원)",
+        data: [
+            {label: "Docs", value: 48},
+            {label: "Sheets", value: 35},
+            {label: "Enterprise", value: 62},
+        ],
+        accentColor: "#18181b",
+        sourceUnitId: "sheet-q4-rev",
+        sourceRange: "A2:B4",
+        frame: {x: 80, y: 152, width: 624, height: 484, z: 4},
+    });
+
+    // Slide 3: Q4 Strategic Roadmap (3 Monochrome Zinc Pillars)
+    const pillars: Array<{eyebrow: string; heading: string; body: string; stripe: string}> = [
+        {
+            eyebrow: "01 · CORE ENGINE",
+            heading: "통합 CRDT & 라이브 바인딩",
+            body: "단일 doc-sync SSOT 위에서 Docs·Sheets·Slides·Specs가 수치를 실시간 공유합니다.\n\n• 지연 없는 오프라인-퍼스트 동기화\n• 크로스 유닛 KPI 자동 갱신\n• 1,000×52 Canvas 가상 스크롤",
+            stripe: "#18181b",
+        },
+        {
+            eyebrow: "02 · AI HARNESS",
+            heading: "멀티 에이전트 & MCP 표준화",
+            body: "Claude·Codex 에이전트가 Worktree 격리 브랜치에서 안전하게 공동 저작합니다.\n\n• 33개 MCP 도구 + 리소스 제공\n• 영역 Lease 잠금 및 선택적 롤백\n• Headless SVG & Lint 자동 검증",
+            stripe: "#2563eb",
+        },
+        {
+            eyebrow: "03 · ENTERPRISE",
+            heading: "Spec-Driven 기획 허브 확산",
+            body: "기획서(PRD)에서 로드맵 DB·실행 보드·임원 덱까지 원클릭으로 추적합니다.\n\n• Readiness Score & 승인 게이트\n• 양방향 백링크 및 프로젝트 헌장\n• 엔터프라이즈 Docker 자가 호스팅",
+            stripe: "#16a34a",
+        },
+    ];
+    const roadmapObjects = [
+        createStyledTextBox({
+            text: "Q4 핵심 전략 이니셔티브",
+            frame: {x: 80, y: 52, width: 1120, height: 56, z: 10},
+            fontSize: 28,
+            textColor: "#09090b",
+            bold: true,
+        }),
+        createShapeNode({
+            kind: "line",
+            frame: {x: 80, y: 118, width: 1120, height: 4, z: 2},
+            fill: "#e4e4e7",
+            stroke: "#e4e4e7",
+            strokeWidth: 2,
+            label: "",
+        }),
+    ];
+    pillars.forEach((p, idx) => {
+        const cardW = 357;
+        const cardX = 80 + idx * (cardW + 24);
+        roadmapObjects.push(
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: cardX, y: 152, width: cardW, height: 484, z: 2 + idx},
+                fill: "#fafafa",
+                stroke: "#e4e4e7",
+                strokeWidth: 1,
+                radius: 10,
+                label: "",
+            }),
+            createShapeNode({
+                kind: "line",
+                frame: {x: cardX, y: 152, width: cardW, height: 6, z: 6 + idx},
+                fill: p.stripe,
+                stroke: p.stripe,
+                strokeWidth: 4,
+                label: "",
+            }),
+            createStyledTextBox({
+                text: p.eyebrow,
+                frame: {x: cardX + 24, y: 180, width: cardW - 48, height: 28, z: 12 + idx * 3},
+                fontSize: 12,
+                textColor: "#71717a",
+                bold: true,
+            }),
+            createStyledTextBox({
+                text: p.heading,
+                frame: {x: cardX + 24, y: 214, width: cardW - 48, height: 70, z: 13 + idx * 3},
+                fontSize: 20,
+                textColor: "#18181b",
+                bold: true,
+            }),
+            createStyledTextBox({
+                text: p.body,
+                frame: {x: cardX + 24, y: 298, width: cardW - 48, height: 314, z: 14 + idx * 3},
+                fontSize: 15,
+                textColor: "#3f3f46",
+            }),
+        );
+    });
+    appendSlide(slide, {
+        title: "Q4 핵심 전략 이니셔티브",
+        background: "#ffffff",
+        notes: "Q4 3대 핵심 전략 이니셔티브 — CRDT 협업, AI Harness, Spec-Driven 기획 허브 확산 로드맵",
+        objects: roadmapObjects,
     });
 }
 
 function seedBoardContent(board: DocUnit): void {
     appendSlide(board, {
         title: "Q4 전략 마인드맵",
-        background: "#f8fafc",
+        background: "#fafafa",
         notes: "CRDT 무한 화이트보드 및 마인드맵",
         objects: [
             createShapeNode({
                 kind: "rectangle",
                 label: "BaroCSS Office 2026\nAI-Native CRDT Suite",
                 frame: {x: 80, y: 230, width: 250, height: 96, z: 10},
-                fill: "#eef2ff",
-                stroke: "#4f46e5",
+                fill: "#ffffff",
+                stroke: "#18181b",
                 strokeWidth: 2,
                 radius: 24,
                 shadow: true,
@@ -427,9 +603,9 @@ function seedBoardContent(board: DocUnit): void {
                 kind: "rectangle",
                 label: "Docs · Native DOM\nA4 & Track Changes",
                 frame: {x: 450, y: 60, width: 230, height: 78, z: 11},
-                fill: "#eff6ff",
-                stroke: "#2563eb",
-                strokeWidth: 2,
+                fill: "#ffffff",
+                stroke: "#93c5fd",
+                strokeWidth: 1,
                 radius: 24,
                 shadow: true,
             }),
@@ -437,9 +613,9 @@ function seedBoardContent(board: DocUnit): void {
                 kind: "rectangle",
                 label: "Sheets · Canvas & Bases\n수식 · 검증 · 칸반 뷰",
                 frame: {x: 450, y: 185, width: 230, height: 78, z: 12},
-                fill: "#ecfdf5",
-                stroke: "#059669",
-                strokeWidth: 2,
+                fill: "#ffffff",
+                stroke: "#86efac",
+                strokeWidth: 1,
                 radius: 24,
                 shadow: true,
             }),
@@ -447,9 +623,9 @@ function seedBoardContent(board: DocUnit): void {
                 kind: "rectangle",
                 label: "Slides · Design Canvas\n표 · SVG 차트 · PPTX",
                 frame: {x: 450, y: 310, width: 230, height: 78, z: 13},
-                fill: "#fffbeb",
-                stroke: "#d97706",
-                strokeWidth: 2,
+                fill: "#ffffff",
+                stroke: "#cbd5e1",
+                strokeWidth: 1,
                 radius: 24,
                 shadow: true,
             }),
@@ -457,9 +633,9 @@ function seedBoardContent(board: DocUnit): void {
                 kind: "rectangle",
                 label: "AI Harness & Plugins\n23 MCP Tools · office.use()",
                 frame: {x: 450, y: 435, width: 230, height: 78, z: 14},
-                fill: "#f5f3ff",
-                stroke: "#7c3aed",
-                strokeWidth: 2,
+                fill: "#fafafa",
+                stroke: "#a1a1aa",
+                strokeWidth: 1,
                 radius: 24,
                 shadow: true,
             }),
@@ -467,9 +643,9 @@ function seedBoardContent(board: DocUnit): void {
                 kind: "rectangle",
                 label: "💡 Q4 목표\nGitHub Pages 공식 라이브\n+ Univer 1.0 패리티 달성",
                 frame: {x: 80, y: 420, width: 250, height: 120, z: 15},
-                fill: "#fef08a",
-                stroke: "#eab308",
-                strokeWidth: 2,
+                fill: "#f4f4f5",
+                stroke: "#d4d4d8",
+                strokeWidth: 1,
                 radius: 10,
                 shadow: true,
             }),
@@ -477,9 +653,9 @@ function seedBoardContent(board: DocUnit): void {
                 kind: "rectangle",
                 label: "🎯 핵심 강점\n단일 doc-sync CRDT SSOT\n+ 크로스 유닛 라이브 바인딩",
                 frame: {x: 80, y: 46, width: 250, height: 120, z: 16},
-                fill: "#dbeafe",
-                stroke: "#3b82f6",
-                strokeWidth: 2,
+                fill: "#fafafa",
+                stroke: "#cbd5e1",
+                strokeWidth: 1,
                 radius: 10,
                 shadow: true,
             }),
@@ -489,7 +665,7 @@ function seedBoardContent(board: DocUnit): void {
     const slide = deck[0];
     if (slide && slide.objects.length >= 5) {
         const rootObj = slide.objects[0];
-        const colors = ["#2563eb", "#059669", "#d97706", "#7c3aed"];
+        const colors = ["#3b82f6", "#16a34a", "#71717a", "#52525b"];
         for (let i = 1; i <= 4; i++) {
             connectSlideObjects(board, slide.rootIndex, rootObj, slide.objects[i], colors[i - 1]);
         }
@@ -799,6 +975,11 @@ function seedOfficeSuite(ws: Workspace): void {
     seedSheetContent(sheet);
     const slide = ws.createUnit({id: "slide-exec", kind: "slide", title: "임원 보고 덱"}) as DocUnit;
     seedSlideContent(slide);
+    try {
+        createOffice(ws).syncBindings("slide-exec");
+    } catch {
+        // Non-fatal during initial seed
+    }
     const board = ws.createUnit({id: "board-strategy", kind: "slide", title: "Q4 전략 마인드맵"}) as DocUnit;
     seedBoardContent(board);
     seedDefaultForm(ws);
@@ -876,6 +1057,11 @@ async function connectLiveServerRuntime(): Promise<OfficeRuntime | null> {
             if (!(slide.readModel().children ?? []).some(c => c.type === "slide")) seedSlideContent(slide);
             if (!(board.readModel().children ?? []).some(c => c.type === "slide")) seedBoardContent(board);
             seedSheetContent(sheet);
+            try {
+                createOffice(ownerWs).syncBindings("slide-exec");
+            } catch {
+                // Non-fatal during initial seed
+            }
             seedDefaultForm(ownerWs);
             seedDefaultDatabaseAndNotebook(ownerWs);
 
@@ -895,6 +1081,7 @@ export function App() {
     const [docsSlug, setDocsSlug] = useState<string>(initialSite.docsSlug);
     const [route, setRoute] = useState<RouteState>(() => parseRoute(window.location.pathname));
     const [look, setLook] = useState<OfficeLook>(() => parseInitialLook());
+    const [theme, setTheme] = useState<OfficeTheme>(() => parseInitialTheme());
     const [mode, setMode] = useState<SessionMode>("sync");
     const [runtime, setRuntime] = useState<OfficeRuntime>(() => createOfficeRuntime("sync"));
     const [launcherOpen, setLauncherOpen] = useState(false);
@@ -971,6 +1158,19 @@ export function App() {
         const url = new URL(window.location.href);
         url.searchParams.set("look", next);
         window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    };
+
+    useEffect(() => {
+        document.documentElement.dataset.theme = theme;
+        try {
+            window.localStorage.setItem("doc-office-theme", theme);
+        } catch {
+            // Ignore storage errors
+        }
+    }, [theme]);
+
+    const toggleTheme = () => {
+        setTheme(prev => (prev === "dark" ? "light" : "dark"));
     };
 
     const bump = () => setTick(t => t + 1);
@@ -1916,6 +2116,16 @@ export function App() {
             {id: "nav-spec", label: "Specs 열기 — Q4 AI 검색 기획서 (PRD · 프로젝트 허브)", hint: "/spec/spec-q4-search-prd", keywords: "spec prd rfc 기획서 프로젝트 요구사항 승인", run: () => navigateTo("spec", "spec-q4-search-prd")},
             {id: "look-space", label: "AI Space 룩으로 전환", hint: "?look=space", keywords: "space 미니멀 ai claude", run: () => switchLook("space")},
             {id: "look-classic", label: "Classic Office 룩으로 전환", hint: "?look=classic", keywords: "classic 전통 리본 office", run: () => switchLook("classic")},
+            {
+                id: "toggle-theme",
+                label:
+                    theme === "dark"
+                        ? t("테마 전환 — 라이트 모드로 전환", "Switch Theme — Light Mode")
+                        : t("테마 전환 — 다크 모드로 전환", "Switch Theme — Dark Mode"),
+                hint: theme === "dark" ? "Dark" : "Light",
+                keywords: "theme dark light mode 테마 다크 라이트 모드 전환",
+                run: toggleTheme,
+            },
             {id: "open-svg", label: "AI Visual Feedback — SVG 프리뷰 열기", hint: "Headless SVG", keywords: "svg preview 미리보기 visual", run: () => setPreviewOpen(true)},
             {id: "open-lint", label: "Office Harness Lint 진단 보기", hint: activeLint?.ok ? "Lint OK" : `${activeLint?.issues.length ?? 0}건`, keywords: "lint 진단 검사 오류", run: () => setLintOpen(true)},
             {id: "toggle-mode", label: mode === "sync" ? "단독 Local 모드로 전환" : "Live Sync 모드로 전환", hint: mode, keywords: "sync local 오프라인 서버", run: toggleMode},
@@ -1936,7 +2146,7 @@ export function App() {
         } catch {
             return matchedCommands;
         }
-    }, [cmdkQuery, bindingStatus.totalBindings, activeLint, route.kind, mode, look, runtime, tick, t]);
+    }, [cmdkQuery, bindingStatus.totalBindings, activeLint, route.kind, mode, look, theme, runtime, tick, t]);
 
     if (siteMode === "landing") {
         return (
@@ -2037,6 +2247,17 @@ export function App() {
             checked: look === "classic",
             active: look === "classic",
             onSelect: () => switchLook("classic"),
+        },
+        {
+            id: "toggle-theme",
+            label:
+                theme === "dark"
+                    ? t("테마 전환 (라이트 모드)", "Switch Theme (Light Mode)")
+                    : t("테마 전환 (다크 모드)", "Switch Theme (Dark Mode)"),
+            icon: theme === "dark" ? <Sun size={13} /> : <Moon size={13} />,
+            hint: theme === "dark" ? "Dark" : "Light",
+            testId: "topbar-theme-toggle",
+            onSelect: toggleTheme,
         },
         {
             id: "toggle-locale",
@@ -2812,12 +3033,31 @@ export function App() {
             {/* Universal ⌘K Command Palette */}
             {cmdkOpen && (
                 <div className="cmdk-backdrop no-print" onClick={() => setCmdkOpen(false)}>
-                    <div className="cmdk-modal" role="dialog" aria-label="빠른 명령 팔레트" onClick={e => e.stopPropagation()}>
-                        <div className="cmdk-input-row">
-                            <Search size={15} color="#64748b" />
+                    <div
+                        className="cmdk-modal"
+                        role="dialog"
+                        aria-label="빠른 명령 팔레트"
+                        onClick={e => e.stopPropagation()}
+                        style={{
+                            background: "var(--ds-bg-surface)",
+                            border: "1px solid var(--ds-border)",
+                            borderRadius: "var(--ds-radius-lg)",
+                            boxShadow: "var(--ds-shadow-modal)",
+                            color: "var(--ds-text)",
+                        }}
+                    >
+                        <div
+                            className="cmdk-input-row"
+                            style={{
+                                borderBottom: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-surface)",
+                            }}
+                        >
+                            <Search size={15} style={{color: "var(--ds-text-muted)", flexShrink: 0}} />
                             <input
                                 ref={cmdkInputRef}
                                 className="cmdk-input"
+                                style={{color: "var(--ds-text)", background: "transparent"}}
                                 value={cmdkQuery}
                                 onChange={e => {
                                     setCmdkQuery(e.target.value);
@@ -2839,30 +3079,55 @@ export function App() {
                                         setCmdkOpen(false);
                                     }
                                 }}
-                                placeholder="파일 전환, 룩 변경, 시트 바인딩 동기화, Lint, SVG 프리뷰..."
+                                placeholder="파일 전환, 테마·룩 변경, 시트 바인딩 동기화, Lint, SVG 프리뷰..."
                             />
-                            <kbd className="cmdk-kbd">ESC</kbd>
+                            <kbd
+                                className="cmdk-kbd"
+                                style={{
+                                    color: "var(--ds-text-muted)",
+                                    background: "var(--ds-bg-subtle)",
+                                    border: "1px solid var(--ds-border)",
+                                    borderRadius: "var(--ds-radius-xs)",
+                                }}
+                            >
+                                ESC
+                            </kbd>
                         </div>
-                        <div className="cmdk-list" role="listbox">
+                        <div className="cmdk-list" role="listbox" style={{background: "var(--ds-bg-surface)"}}>
                             {paletteActions.length === 0 ? (
-                                <div className="cmdk-empty">일치하는 명령이 없습니다.</div>
+                                <div className="cmdk-empty" style={{color: "var(--ds-text-muted)"}}>
+                                    일치하는 명령이 없습니다.
+                                </div>
                             ) : (
-                                paletteActions.map((item, idx) => (
-                                    <button
-                                        key={item.id}
-                                        type="button"
-                                        role="option"
-                                        aria-selected={idx === cmdkIdx % paletteActions.length}
-                                        className={`cmdk-item ${idx === cmdkIdx % paletteActions.length ? "active" : ""}`}
-                                        onClick={() => {
-                                            setCmdkOpen(false);
-                                            item.run();
-                                        }}
-                                    >
-                                        <span className="cmdk-item-label">{item.label}</span>
-                                        <span className="cmdk-item-hint">{item.hint}</span>
-                                    </button>
-                                ))
+                                paletteActions.map((item, idx) => {
+                                    const isActive = idx === cmdkIdx % paletteActions.length;
+                                    return (
+                                        <button
+                                            key={item.id}
+                                            type="button"
+                                            role="option"
+                                            aria-selected={isActive}
+                                            className={`cmdk-item ${isActive ? "active" : ""}`}
+                                            style={{
+                                                background: isActive ? "var(--ds-bg-subtle)" : "transparent",
+                                                color: "var(--ds-text)",
+                                                borderRadius: "var(--ds-radius-sm)",
+                                            }}
+                                            onMouseEnter={() => setCmdkIdx(idx)}
+                                            onClick={() => {
+                                                setCmdkOpen(false);
+                                                item.run();
+                                            }}
+                                        >
+                                            <span className="cmdk-item-label" style={{color: "var(--ds-text)"}}>
+                                                {item.label}
+                                            </span>
+                                            <span className="cmdk-item-hint" style={{color: "var(--ds-text-muted)"}}>
+                                                {item.hint}
+                                            </span>
+                                        </button>
+                                    );
+                                })
                             )}
                         </div>
                     </div>

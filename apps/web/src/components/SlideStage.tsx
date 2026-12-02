@@ -16,6 +16,7 @@ import {
     ArrowUp,
     BarChart3,
     BringToFront,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     Circle,
@@ -38,6 +39,7 @@ import {
     Minus,
     Palette,
     PanelBottom,
+    PanelLeft,
     Pause,
     PieChart,
     Play,
@@ -50,6 +52,7 @@ import {
     SlidersHorizontal,
     Sparkles,
     Square,
+    SquarePlus,
     Table2,
     Timer,
     Trash2,
@@ -120,6 +123,7 @@ import type {
 import type {DocUnit, Workspace} from "@barocss/office-core";
 import {resolveSheetChartData} from "@barocss/office-sdk";
 import {formatBindingDisplay} from "@barocss/office-sdk";
+import {Button, DropdownMenu, IconButton, ToolbarDivider} from "../ui/index.tsx";
 
 interface SlideStageProps {
     unit: DocUnit;
@@ -702,7 +706,7 @@ function renderShapeSvg(obj: SlideObjectView) {
     );
 }
 
-const SLIDE_CHART_PALETTE = ["#2563eb", "#059669", "#4f46e5", "#d97706", "#0891b2", "#db2777"];
+const SLIDE_CHART_PALETTE = ["#18181b", "#2563eb", "#059669", "#d97706", "#0891b2", "#52525b"];
 
 function renderSlideChartBody(obj: SlideObjectView) {
     const data = obj.chartData && obj.chartData.length > 0 ? obj.chartData : [{label: "A", value: 40}, {label: "B", value: 65}];
@@ -1078,7 +1082,13 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
     const [marquee, setMarquee] = useState<{x: number; y: number; w: number; h: number} | null>(null);
     const [guides, setGuides] = useState<{x: number[]; y: number[]; spacings: SpacingGuide[]}>({x: [], y: [], spacings: []});
     const [dragHud, setDragHud] = useState<{x: number; y: number; text: string} | null>(null);
-    const [openPopover, setOpenPopover] = useState<"image" | "template" | "theme" | "layout" | "footer" | null>(null);
+    const [openPopover, setOpenPopover] = useState<
+        "image" | "insert" | "design" | "export" | "template" | "theme" | "layout" | "footer" | null
+    >(null);
+    const [dockPopoverLeft, setDockPopoverLeft] = useState<number | null>(null);
+    const [filmstripOpen, setFilmstripOpen] = useState<boolean>(() =>
+        typeof window !== "undefined" ? window.innerWidth >= 860 : true,
+    );
     const [inspectorTab, setInspectorTab] = useState<"props" | "layers">("props");
     const [spaceInspectorPinned, setSpaceInspectorPinned] = useState(false);
     const [layersPanelOpen, setLayersPanelOpen] = useState(false);
@@ -1102,9 +1112,61 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
 
     const clipboardRef = useRef<NodeJSON[]>([]);
     const dragRef = useRef<DragState | null>(null);
+    const canvasAreaRef = useRef<HTMLDivElement | null>(null);
+    const dockRef = useRef<HTMLDivElement | null>(null);
+    const dockPopoverRef = useRef<HTMLDivElement | null>(null);
     const canvasElRef = useRef<HTMLDivElement | null>(null);
     const imageInputRef = useRef<HTMLInputElement | null>(null);
     const pptxInputRef = useRef<HTMLInputElement | null>(null);
+
+    const toggleDockPopover = (kind: "insert" | "design" | "export", triggerEl: HTMLElement | null) => {
+        const isDesignGroup =
+            kind === "design" &&
+            (openPopover === "design" ||
+                openPopover === "layout" ||
+                openPopover === "template" ||
+                openPopover === "theme" ||
+                openPopover === "footer");
+        if (openPopover === kind || isDesignGroup) {
+            setOpenPopover(null);
+            return;
+        }
+        if (triggerEl && canvasAreaRef.current) {
+            const trigRect = triggerEl.getBoundingClientRect();
+            const areaRect = canvasAreaRef.current.getBoundingClientRect();
+            setDockPopoverLeft(trigRect.left - areaRect.left);
+        } else {
+            setDockPopoverLeft(null);
+        }
+        setOpenPopover(kind);
+    };
+
+    const getDockPopoverHorizontalStyle = (width: number): React.CSSProperties => {
+        const areaWidth = canvasAreaRef.current?.clientWidth ?? 0;
+        if (dockPopoverLeft !== null && areaWidth > 0) {
+            const clampedLeft = Math.max(12, Math.min(dockPopoverLeft, areaWidth - width - 12));
+            return {left: clampedLeft, right: "auto", transform: "none"};
+        }
+        return {left: "50%", right: "auto", transform: "translateX(-50%)"};
+    };
+
+    useEffect(() => {
+        if (look !== "space" || !openPopover) return;
+        const onDown = (e: MouseEvent) => {
+            const target = e.target as Node;
+            if (dockRef.current?.contains(target) || dockPopoverRef.current?.contains(target)) return;
+            setOpenPopover(null);
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setOpenPopover(null);
+        };
+        document.addEventListener("mousedown", onDown);
+        window.addEventListener("keydown", onKey);
+        return () => {
+            document.removeEventListener("mousedown", onDown);
+            window.removeEventListener("keydown", onKey);
+        };
+    }, [look, openPopover]);
 
     const handlePptxImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
@@ -2396,7 +2458,6 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                     <button type="button" className="btn-xs" style={{display: "inline-flex", alignItems: "center", gap: 4}} onClick={() => imageInputRef.current?.click()}><Upload size={11} /> 파일</button>
                                     <button type="button" className="btn-xs" onClick={() => handleInsertImage(SAMPLE_SLIDE_IMG, "DocOffice Banner")}>샘플 배너</button>
                                 </div>
-                                <input ref={imageInputRef} type="file" accept="image/*" style={{display: "none"}} onChange={handleImageFile} />
                             </div>
                         </div>
                     )}
@@ -2479,38 +2540,50 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                     >
                         <Layers size={14} /><span>레이어</span>
                     </button>
-                    <button
-                        type="button"
-                        className="tool-btn"
-                        onClick={() => pptxInputRef.current?.click()}
-                        title="PowerPoint (.pptx) 파일 가져오기"
-                    >
-                        <Upload size={14} /><span>PPTX 열기</span>
-                    </button>
-                    <button
-                        type="button"
-                        className="tool-btn"
-                        onClick={handleExportSlidePng}
-                        title="현재 슬라이드를 고해상도 2× PNG 이미지로 저장"
-                    >
-                        <ImageIcon size={14} /><span>PNG</span>
-                    </button>
-                    <button
-                        type="button"
-                        className="tool-btn"
-                        onClick={() => window.print()}
-                        title="슬라이드 PDF 인쇄"
-                    >
-                        <Printer size={14} />
-                    </button>
-                    <button
-                        type="button"
-                        className="tool-btn"
-                        onClick={() => downloadPptx("doc-office-deck.pptx", slidesToPptxBytes(deck))}
-                        title="PowerPoint (.pptx) 파일 내보내기"
-                    >
-                        <Download size={14} /><span>PPTX</span>
-                    </button>
+                    <DropdownMenu
+                        align="right"
+                        width={200}
+                        trigger={({open, toggle}) => (
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                active={open}
+                                icon={<Download size={13} />}
+                                rightIcon={<ChevronDown size={11} />}
+                                onClick={toggle}
+                                title="가져오기 / 내보내기"
+                            >
+                                내보내기
+                            </Button>
+                        )}
+                        items={[
+                            {
+                                id: "import-pptx",
+                                label: "PPTX 가져오기",
+                                icon: <Upload size={13} />,
+                                onSelect: () => pptxInputRef.current?.click(),
+                            },
+                            {type: "separator"},
+                            {
+                                id: "export-pptx",
+                                label: "PPTX 내보내기",
+                                icon: <Download size={13} />,
+                                onSelect: () => downloadPptx("doc-office-deck.pptx", slidesToPptxBytes(deck)),
+                            },
+                            {
+                                id: "export-png",
+                                label: "2× PNG 저장",
+                                icon: <ImageIcon size={13} />,
+                                onSelect: handleExportSlidePng,
+                            },
+                            {
+                                id: "export-pdf",
+                                label: "PDF 인쇄",
+                                icon: <Printer size={13} />,
+                                onSelect: () => window.print(),
+                            },
+                        ]}
+                    />
                     <button type="button" className="tool-btn" onClick={() => setZoom(z => Math.max(0.35, +(z - 0.1).toFixed(2)))} title="축소"><ZoomOut size={14} /></button>
                     <span style={{fontSize: 12, fontWeight: 600, minWidth: 40, textAlign: "center"}}>{Math.round(zoom * 100)}%</span>
                     <button type="button" className="tool-btn" onClick={() => setZoom(z => Math.min(1.25, +(z + 0.1).toFixed(2)))} title="확대"><ZoomIn size={14} /></button>
@@ -2528,10 +2601,11 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
 
             {/* 3-Zone Presentation Studio */}
             <div className="slide-studio">
-                {/* Left Filmstrip with Drag-and-Drop Reordering */}
+                {/* Left Filmstrip with Drag-and-Drop Reordering (auto-collapses below 860px) */}
+                {filmstripOpen && (
                 <div
                     className="slide-filmstrip"
-                    style={{background: "#fafafa", borderRight: "1px solid #e4e4e7"}}
+                    style={{background: "var(--ds-bg-canvas)", borderRight: "1px solid var(--ds-border)"}}
                     onDragOver={e => {
                         if (dragSlideIdx === null) return;
                         e.preventDefault();
@@ -2704,9 +2778,26 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                         <Plus size={14} /> 새 슬라이드
                     </button>
                 </div>
+                )}
 
                 {/* Center Dot-Grid Design Artboard */}
-                <div className="slide-canvas-area" style={{position: "relative"}}>
+                <div ref={canvasAreaRef} className="slide-canvas-area" style={{position: "relative"}}>
+                    {!filmstripOpen && (
+                        <div
+                            className="no-print"
+                            style={{position: "absolute", top: 12, left: 12, zIndex: 610}}
+                        >
+                            <IconButton
+                                size="sm"
+                                bordered
+                                onClick={() => setFilmstripOpen(true)}
+                                title="슬라이드 목록 열기"
+                                aria-label="슬라이드 목록 열기"
+                            >
+                                <PanelLeft size={14} />
+                            </IconButton>
+                        </div>
+                    )}
                     {/* Contextual Object Align & Distribute Toolbar */}
                     {selectedObjects.length > 0 && !editingObjId && (
                         <div
@@ -3079,76 +3170,262 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                         </aside>
                     )}
 
-                    {/* Floating AI Space Capsule Dock */}
-                    {look === "space" && (
-                        <div className="space-slide-dock no-print">
-                            <button type="button" className="space-icon-btn" onClick={() => { unit.undo(); bump(); }} title="실행 취소 (⌘Z)"><Undo2 size={14} /></button>
-                            <button type="button" className="space-icon-btn" onClick={() => { unit.redo(); bump(); }} title="다시 실행 (⌘⇧Z)"><Redo2 size={14} /></button>
-                            <div className="space-divider" />
-                            <button type="button" className="space-btn" onClick={() => handleAddTemplateSlide("blank")} title="새 슬라이드">
-                                <Plus size={14} /><span>슬라이드</span>
-                            </button>
-                            <button
-                                type="button"
-                                className={`space-btn ${openPopover === "layout" ? "active" : ""}`}
-                                onClick={() => setOpenPopover(p => (p === "layout" ? null : "layout"))}
-                                title="원클릭 슬라이드 레이아웃 프리셋 (표지 · 2단 비교 · KPI 3카드 · 차트+인사이트)"
-                            >
-                                <LayoutGrid size={14} /><span>레이아웃</span>
-                            </button>
-                            {openPopover === "layout" && renderLayoutPresetPopover("dock-popover-up", {left: 48})}
-                            <button
-                                type="button"
-                                className={`space-btn ${openPopover === "template" ? "active" : ""}`}
-                                onClick={() => setOpenPopover(p => (p === "template" ? null : "template"))}
-                                title="레이아웃 템플릿"
-                            >
-                                <LayoutTemplate size={14} /><span>템플릿</span>
-                            </button>
+                    {/* Floating AI Space Dock Upward Popovers (rendered as sibling of dock to avoid overflow clipping) */}
+                    {look === "space" && openPopover && (
+                        <div ref={dockPopoverRef} className="no-print">
+                            {openPopover === "insert" && (
+                                <div
+                                    className="ds-popover"
+                                    role="menu"
+                                    aria-label="슬라이드 오브젝트 삽입"
+                                    style={{
+                                        position: "absolute",
+                                        top: "auto",
+                                        bottom: 94,
+                                        width: 204,
+                                        zIndex: 9500,
+                                        ...getDockPopoverHorizontalStyle(204),
+                                    }}
+                                    onClick={e => e.stopPropagation()}
+                                >
+                                    <div className="ds-menu-label">기본 요소</div>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => {
+                                            handleInsertTextBox();
+                                            setOpenPopover(null);
+                                        }}
+                                    >
+                                        <span className="ds-menu-item-left"><Type size={13} /><span>텍스트 상자</span></span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => {
+                                            handleInsertShape("rectangle");
+                                            setOpenPopover(null);
+                                        }}
+                                    >
+                                        <span className="ds-menu-item-left"><Square size={13} /><span>사각형</span></span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => {
+                                            handleInsertShape("ellipse");
+                                            setOpenPopover(null);
+                                        }}
+                                    >
+                                        <span className="ds-menu-item-left"><Circle size={13} /><span>원 / 타원</span></span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => {
+                                            handleInsertShape("arrow");
+                                            setOpenPopover(null);
+                                        }}
+                                    >
+                                        <span className="ds-menu-item-left"><ArrowRight size={13} /><span>화살표</span></span>
+                                    </button>
+                                    {selectedObjects.length === 2 && (
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            className="ds-menu-item is-active"
+                                            onClick={() => {
+                                                const path = connectSlideObjects(unit, currentSlide.rootIndex, selectedObjects[0], selectedObjects[1]);
+                                                setSelectedIds([path.join(".")]);
+                                                bump();
+                                                setOpenPopover(null);
+                                            }}
+                                        >
+                                            <span className="ds-menu-item-left"><Link2 size={13} /><span>스마트 연결선</span></span>
+                                        </button>
+                                    )}
+                                    <div className="ds-menu-sep" role="separator" />
+                                    <div className="ds-menu-label">데이터 &amp; 미디어</div>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => {
+                                            handleInsertTable();
+                                            setOpenPopover(null);
+                                        }}
+                                    >
+                                        <span className="ds-menu-item-left"><Table2 size={13} /><span>표 (Table)</span></span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => {
+                                            handleInsertChart("bar");
+                                            setOpenPopover(null);
+                                        }}
+                                    >
+                                        <span className="ds-menu-item-left"><BarChart3 size={13} /><span>차트 (Chart)</span></span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => {
+                                            handleInsertLiveKpiCard();
+                                            setOpenPopover(null);
+                                        }}
+                                    >
+                                        <span className="ds-menu-item-left"><Database size={13} /><span>시트 KPI 카드</span></span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => {
+                                            setOpenPopover(null);
+                                            imageInputRef.current?.click();
+                                        }}
+                                    >
+                                        <span className="ds-menu-item-left"><ImagePlus size={13} /><span>이미지 업로드</span></span>
+                                    </button>
+                                </div>
+                            )}
+
+                            {openPopover === "design" && (
+                                <div
+                                    className="ds-popover"
+                                    role="menu"
+                                    aria-label="슬라이드 디자인"
+                                    style={{
+                                        position: "absolute",
+                                        top: "auto",
+                                        bottom: 94,
+                                        width: 212,
+                                        zIndex: 9500,
+                                        ...getDockPopoverHorizontalStyle(212),
+                                    }}
+                                    onClick={e => e.stopPropagation()}
+                                >
+                                    <div className="ds-menu-label">슬라이드 디자인</div>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => setOpenPopover("layout")}
+                                    >
+                                        <span className="ds-menu-item-left"><LayoutGrid size={13} /><span>레이아웃 프리셋</span></span>
+                                        <span className="ds-menu-item-hint"><ChevronRight size={12} /></span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => setOpenPopover("template")}
+                                    >
+                                        <span className="ds-menu-item-left"><LayoutTemplate size={13} /><span>슬라이드 템플릿</span></span>
+                                        <span className="ds-menu-item-hint"><ChevronRight size={12} /></span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => setOpenPopover("theme")}
+                                    >
+                                        <span className="ds-menu-item-left"><Palette size={13} /><span>디자인 테마</span></span>
+                                        <span className="ds-menu-item-hint"><ChevronRight size={12} /></span>
+                                    </button>
+                                    <div className="ds-menu-sep" role="separator" />
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => setOpenPopover("footer")}
+                                    >
+                                        <span className="ds-menu-item-left"><PanelBottom size={13} /><span>마스터 바닥글·번호</span></span>
+                                        <span className="ds-menu-item-hint"><ChevronRight size={12} /></span>
+                                    </button>
+                                </div>
+                            )}
+
+                            {openPopover === "layout" &&
+                                renderLayoutPresetPopover("", {
+                                    position: "absolute",
+                                    top: "auto",
+                                    bottom: 94,
+                                    zIndex: 9500,
+                                    ...getDockPopoverHorizontalStyle(312),
+                                })}
+
                             {openPopover === "template" && (
-                                <div className="ribbon-popover dock-popover-up" style={{left: 60, width: 236}}>
-                                    <div className="popover-label">레이아웃 템플릿 추가</div>
+                                <div
+                                    className="ds-popover"
+                                    style={{
+                                        position: "absolute",
+                                        top: "auto",
+                                        bottom: 94,
+                                        width: 248,
+                                        padding: 8,
+                                        zIndex: 9500,
+                                        ...getDockPopoverHorizontalStyle(248),
+                                    }}
+                                    onClick={e => e.stopPropagation()}
+                                >
+                                    <div className="ds-menu-label">레이아웃 템플릿 추가</div>
                                     {SLIDE_LAYOUT_TEMPLATES.map(tpl => (
                                         <button
                                             key={tpl.id}
                                             type="button"
-                                            className="popover-menu-btn"
-                                            style={{display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2}}
+                                            className="ds-menu-item"
+                                            style={{flexDirection: "column", alignItems: "flex-start", gap: 2, whiteSpace: "normal"}}
                                             onClick={() => handleAddTemplateSlide(tpl.id)}
                                         >
-                                            <span style={{fontWeight: 700, fontSize: 12}}>{tpl.label}</span>
-                                            <span style={{fontSize: 11, color: "#71717a"}}>{tpl.desc}</span>
+                                            <span style={{fontWeight: 600, fontSize: 12, color: "var(--ds-text)"}}>{tpl.label}</span>
+                                            <span style={{fontSize: 11, color: "var(--ds-text-muted)"}}>{tpl.desc}</span>
                                         </button>
                                     ))}
                                     {onGenerateFromDoc && (
                                         <>
-                                            <div style={{borderTop: "1px solid #e4e4e7", margin: "6px 0"}} />
+                                            <div className="ds-menu-sep" role="separator" />
                                             <button
                                                 type="button"
-                                                className="popover-menu-btn"
-                                                style={{display: "flex", alignItems: "center", gap: 6, color: "#18181b", fontWeight: 700}}
+                                                className="ds-menu-item"
+                                                style={{fontWeight: 600}}
                                                 onClick={() => {
                                                     setOpenPopover(null);
                                                     onGenerateFromDoc();
                                                 }}
                                             >
-                                                <Sparkles size={13} /> 문서(Docs)에서 슬라이드 자동 생성
+                                                <span className="ds-menu-item-left">
+                                                    <Sparkles size={13} />
+                                                    <span>문서(Docs)에서 슬라이드 자동 생성</span>
+                                                </span>
                                             </button>
                                         </>
                                     )}
                                 </div>
                             )}
-                            <button
-                                type="button"
-                                className={`space-btn ${openPopover === "theme" ? "active" : ""}`}
-                                onClick={() => setOpenPopover(p => (p === "theme" ? null : "theme"))}
-                                title="1클릭 디자인 테마 적용"
-                            >
-                                <Palette size={13} /><span>테마</span>
-                            </button>
+
                             {openPopover === "theme" && (
-                                <div className="ribbon-popover dock-popover-up" style={{left: 130, width: 264}}>
-                                    <div className="popover-label">슬라이드 디자인 테마</div>
+                                <div
+                                    className="ds-popover"
+                                    style={{
+                                        position: "absolute",
+                                        top: "auto",
+                                        bottom: 94,
+                                        width: 268,
+                                        padding: 8,
+                                        zIndex: 9500,
+                                        ...getDockPopoverHorizontalStyle(268),
+                                    }}
+                                    onClick={e => e.stopPropagation()}
+                                >
+                                    <div className="ds-menu-label">슬라이드 디자인 테마</div>
                                     {SLIDE_THEMES.map(theme => (
                                         <div key={theme.id} className="theme-option-row">
                                             <button
@@ -3163,118 +3440,216 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                                     <span style={{background: theme.cards[0].stroke}} />
                                                 </span>
                                                 <div style={{textAlign: "left"}}>
-                                                    <div style={{fontWeight: 700, fontSize: 12}}>{theme.name}</div>
-                                                    <div style={{fontSize: 10.5, color: "#71717a"}}>{theme.desc}</div>
+                                                    <div style={{fontWeight: 600, fontSize: 12, color: "var(--ds-text)"}}>{theme.name}</div>
+                                                    <div style={{fontSize: 10.5, color: "var(--ds-text-muted)"}}>{theme.desc}</div>
                                                 </div>
                                             </button>
-                                            <button
-                                                type="button"
-                                                className="btn-xs"
+                                            <Button
+                                                variant="subtle"
+                                                size="xs"
                                                 title="모든 슬라이드에 일괄 적용"
                                                 onClick={() => handleApplyTheme(theme, true)}
                                             >
                                                 전체
-                                            </button>
+                                            </Button>
                                         </div>
                                     ))}
                                 </div>
                             )}
-                            <button
-                                type="button"
-                                className={`space-btn ${openPopover === "footer" ? "active" : ""}`}
-                                onClick={() => setOpenPopover(p => (p === "footer" ? null : "footer"))}
-                                title="마스터 바닥글 및 슬라이드 번호 설정"
-                            >
-                                <PanelBottom size={13} /><span>바닥글</span>
-                            </button>
-                            {openPopover === "footer" && renderFooterPopover("dock-popover-up", {left: 176})}
-                            <div className="space-divider" />
-                            <button type="button" className="space-icon-btn" onClick={handleInsertTextBox} title="텍스트 추가"><Type size={14} /></button>
-                            <button type="button" className="space-icon-btn" onClick={() => handleInsertShape("rectangle")} title="사각형 추가"><Square size={14} /></button>
-                            <button type="button" className="space-icon-btn" onClick={() => handleInsertShape("ellipse")} title="원형 추가"><Circle size={14} /></button>
-                            <button type="button" className="space-icon-btn" onClick={() => handleInsertShape("arrow")} title="화살표 추가"><ArrowRight size={14} /></button>
-                            {selectedObjects.length === 2 && (
-                                <button
-                                    type="button"
-                                    className="space-btn active"
-                                    onClick={() => {
-                                        const path = connectSlideObjects(unit, currentSlide.rootIndex, selectedObjects[0], selectedObjects[1]);
-                                        setSelectedIds([path.join(".")]);
-                                        bump();
+
+                            {openPopover === "footer" &&
+                                renderFooterPopover("", {
+                                    position: "absolute",
+                                    top: "auto",
+                                    bottom: 94,
+                                    zIndex: 9500,
+                                    ...getDockPopoverHorizontalStyle(284),
+                                })}
+
+                            {openPopover === "export" && (
+                                <div
+                                    className="ds-popover"
+                                    role="menu"
+                                    aria-label="가져오기 및 내보내기"
+                                    style={{
+                                        position: "absolute",
+                                        top: "auto",
+                                        bottom: 94,
+                                        width: 196,
+                                        zIndex: 9500,
+                                        ...getDockPopoverHorizontalStyle(196),
                                     }}
-                                    title="선택한 2개 도형을 스마트 연결선으로 연결 (드래그 시 자동 추종)"
+                                    onClick={e => e.stopPropagation()}
                                 >
-                                    <Link2 size={13} /><span>연결</span>
-                                </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => {
+                                            setOpenPopover(null);
+                                            pptxInputRef.current?.click();
+                                        }}
+                                    >
+                                        <span className="ds-menu-item-left"><Upload size={13} /><span>PPTX 가져오기</span></span>
+                                    </button>
+                                    <div className="ds-menu-sep" role="separator" />
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => {
+                                            setOpenPopover(null);
+                                            downloadPptx("doc-office-deck.pptx", slidesToPptxBytes(deck));
+                                        }}
+                                    >
+                                        <span className="ds-menu-item-left"><Download size={13} /><span>PPTX 내보내기</span></span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => {
+                                            setOpenPopover(null);
+                                            handleExportSlidePng();
+                                        }}
+                                    >
+                                        <span className="ds-menu-item-left"><ImageIcon size={13} /><span>2× PNG 저장</span></span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="ds-menu-item"
+                                        onClick={() => {
+                                            setOpenPopover(null);
+                                            window.print();
+                                        }}
+                                    >
+                                        <span className="ds-menu-item-left"><Printer size={13} /><span>PDF 인쇄</span></span>
+                                    </button>
+                                </div>
                             )}
-                            <button type="button" className="space-icon-btn" onClick={handleInsertLiveKpiCard} title="실시간 시트 연동 KPI 카드 추가"><Database size={14} /></button>
-                            <button type="button" className="space-icon-btn" onClick={handleInsertTable} title="데이터 표 추가"><Table2 size={14} /></button>
-                            <button type="button" className="space-icon-btn" onClick={() => handleInsertChart("bar")} title="실시간 차트 추가"><BarChart3 size={14} /></button>
-                            <button type="button" className="space-icon-btn" onClick={() => handleInsertImage(SAMPLE_SLIDE_IMG, "DocOffice Banner")} title="배너 이미지 추가"><ImagePlus size={14} /></button>
-                            <div className="space-divider" />
-                            <button
-                                type="button"
-                                className={`space-btn ${layersPanelOpen ? "active" : ""}`}
-                                onClick={() => setLayersPanelOpen(o => !o)}
+                        </div>
+                    )}
+
+                    {/* Floating AI Space Dock (8 calm controls) */}
+                    {look === "space" && (
+                        <div ref={dockRef} className="space-slide-dock no-print" role="toolbar" aria-label="슬라이드 도구">
+                            <IconButton
+                                size="sm"
+                                onClick={() => {
+                                    unit.undo();
+                                    bump();
+                                }}
+                                title="실행 취소 (⌘Z)"
+                                aria-label="실행 취소"
+                            >
+                                <Undo2 size={14} />
+                            </IconButton>
+                            <IconButton
+                                size="sm"
+                                onClick={() => {
+                                    unit.redo();
+                                    bump();
+                                }}
+                                title="다시 실행 (⌘⇧Z)"
+                                aria-label="다시 실행"
+                            >
+                                <Redo2 size={14} />
+                            </IconButton>
+                            <ToolbarDivider />
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                icon={<Plus size={13} />}
+                                onClick={() => handleAddTemplateSlide("blank")}
+                                title="새 슬라이드"
+                            >
+                                슬라이드
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                active={openPopover === "insert"}
+                                icon={<SquarePlus size={13} />}
+                                rightIcon={<ChevronDown size={11} />}
+                                onClick={e => toggleDockPopover("insert", e.currentTarget)}
+                                title="텍스트 · 도형 · 표 · 차트 · KPI · 이미지 삽입"
+                            >
+                                삽입
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                active={
+                                    openPopover === "design" ||
+                                    openPopover === "layout" ||
+                                    openPopover === "template" ||
+                                    openPopover === "theme" ||
+                                    openPopover === "footer"
+                                }
+                                icon={<Palette size={13} />}
+                                rightIcon={<ChevronDown size={11} />}
+                                onClick={e => toggleDockPopover("design", e.currentTarget)}
+                                title="레이아웃 · 템플릿 · 테마 · 바닥글"
+                            >
+                                디자인
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                active={layersPanelOpen}
+                                icon={<Layers size={13} />}
+                                onClick={() => {
+                                    setOpenPopover(null);
+                                    setLayersPanelOpen(o => !o);
+                                }}
                                 title="레이어 패널 토글 (z-index · 잠금 · 숨기기)"
                             >
-                                <Layers size={13} /><span>레이어</span>
-                            </button>
-                            <button
-                                type="button"
-                                className={`space-btn ${showInspector ? "active" : ""}`}
+                                레이어
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                active={showInspector}
+                                icon={<SlidersHorizontal size={13} />}
                                 onClick={() => {
+                                    setOpenPopover(null);
                                     setLayersPanelOpen(false);
                                     setSpaceInspectorPinned(p => !p);
                                 }}
                                 title="속성 패널 토글"
                             >
-                                <SlidersHorizontal size={13} /><span>속성</span>
-                            </button>
-                            <button
-                                type="button"
-                                className="space-icon-btn"
-                                onClick={() => pptxInputRef.current?.click()}
-                                title="PowerPoint (.pptx) 파일 가져오기"
+                                속성
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                active={openPopover === "export"}
+                                icon={<Download size={13} />}
+                                rightIcon={<ChevronDown size={11} />}
+                                onClick={e => toggleDockPopover("export", e.currentTarget)}
+                                title="PPTX · PNG · PDF 가져오기 및 내보내기"
                             >
-                                <Upload size={14} />
-                            </button>
-                            <button
-                                type="button"
-                                className="space-icon-btn"
-                                onClick={handleExportSlidePng}
-                                title="현재 슬라이드 2× PNG 내보내기"
-                            >
-                                <ImageIcon size={14} />
-                            </button>
-                            <button
-                                type="button"
-                                className="space-icon-btn"
-                                onClick={() => window.print()}
-                                title="슬라이드 PDF 인쇄"
-                            >
-                                <Printer size={14} />
-                            </button>
-                            <button
-                                type="button"
-                                className="space-icon-btn"
-                                onClick={() => downloadPptx("doc-office-deck.pptx", slidesToPptxBytes(deck))}
-                                title="PowerPoint (.pptx) 내보내기"
-                            >
-                                <Download size={14} />
-                            </button>
-                            <button
-                                type="button"
-                                className="space-present-pill"
-                                style={{background: "#18181b", color: "#ffffff"}}
-                                onClick={() => { if (editingObjId) commitInlineEdit(); setPresenting(true); }}
+                                내보내기
+                            </Button>
+                            <ToolbarDivider />
+                            <Button
+                                variant="primary"
+                                size="sm"
+                                icon={<Play size={12} fill="currentColor" />}
+                                onClick={() => {
+                                    setOpenPopover(null);
+                                    if (editingObjId) commitInlineEdit();
+                                    setPresenting(true);
+                                }}
                                 title="전체화면 발표 시작"
                             >
-                                <Play size={12} fill="currentColor" /><span>발표</span>
-                            </button>
+                                발표
+                            </Button>
                         </div>
                     )}
 
+                    <input ref={imageInputRef} type="file" accept="image/*" style={{display: "none"}} onChange={handleImageFile} />
                     <input ref={pptxInputRef} type="file" accept=".pptx" style={{display: "none"}} onChange={handlePptxImportFile} />
                     {/* Speaker Notes Strip */}
                     <div className="slide-notes-bar" style={{background: "#ffffff", borderTop: "1px solid #e4e4e7"}}>

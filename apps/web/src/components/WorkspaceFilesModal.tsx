@@ -29,6 +29,7 @@ import type {OfficeUnitMeta, SerializedWorkspaceSnapshot} from "@barocss/office-
 import {exportWorkspaceSnapshot, importWorkspaceSnapshot} from "@barocss/office-sdk";
 import type {WorkspaceCheckpoint} from "@barocss/office-sdk";
 import {useLocale} from "../lib/i18n.ts";
+import {Badge, Button, IconButton, Input, SegmentedControl, Select} from "../ui/index.tsx";
 
 export type WorkspaceAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
 
@@ -246,70 +247,102 @@ export default function WorkspaceFilesModal({
 
     return (
         <div className="files-modal-backdrop" onClick={onClose}>
-            <div className="files-modal" onClick={e => e.stopPropagation()} role="dialog" aria-label={t("워크스페이스 파일 관리", "Workspace Files")}>
-                <div className="files-modal-head">
+            <div
+                className="files-modal"
+                onClick={e => e.stopPropagation()}
+                role="dialog"
+                aria-label={t("워크스페이스 파일 관리", "Workspace Files")}
+                style={{
+                    background: "var(--ds-bg-surface)",
+                    border: "1px solid var(--ds-border)",
+                    borderRadius: "var(--ds-radius-lg)",
+                    boxShadow: "var(--ds-shadow-modal)",
+                    color: "var(--ds-text)",
+                }}
+            >
+                <div
+                    className="files-modal-head"
+                    style={{
+                        background: "var(--ds-bg-surface)",
+                        borderBottom: "1px solid var(--ds-border)",
+                        color: "var(--ds-text)",
+                    }}
+                >
                     <div style={{display: "flex", alignItems: "center", gap: 8}}>
-                        <FolderOpen size={16} color="#09090b" />
-                        <strong>{t("워크스페이스 파일 매니저", "Workspace Files")}</strong>
-                        <span className="docs-spec-meta">{units.length} units</span>
+                        <FolderOpen size={16} style={{color: "var(--ds-text)"}} />
+                        <strong style={{color: "var(--ds-text)"}}>{t("워크스페이스 파일 매니저", "Workspace Files")}</strong>
+                        <Badge mono>{units.length} units</Badge>
                     </div>
                     <div style={{display: "flex", alignItems: "center", gap: 6}}>
-                        <button
-                            type="button"
-                            className="form-open-sheet-btn"
-                            style={{height: 26, fontSize: 11.5}}
+                        <Button
+                            variant="secondary"
+                            size="xs"
+                            icon={copiedViewLink ? <Check size={12} /> : <Link2 size={12} />}
                             onClick={handleCopyReadOnlyLink}
                             title={t("읽기 전용 공유 링크 복사 (?access=view)", "Copy read-only share link (?access=view)")}
                         >
-                            {copiedViewLink ? <Check size={12} /> : <Link2 size={12} />}
-                            <span>{copiedViewLink ? t("복사됨", "Copied") : t("읽기 전용 링크", "View-Only Link")}</span>
-                        </button>
-                        <button type="button" className="docs-search-close" onClick={onClose} aria-label="Close">
+                            {copiedViewLink ? t("복사됨", "Copied") : t("읽기 전용 링크", "View-Only Link")}
+                        </Button>
+                        <IconButton size="xs" onClick={onClose} aria-label="Close">
                             <X size={14} />
-                        </button>
+                        </IconButton>
                     </div>
                 </div>
 
                 {/* Primary Modal Tabs: Files | Snapshots & Backup */}
-                <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 14px", borderBottom: "1px solid #e4e4e7", background: "#fafafa", gap: 8}}>
-                    <div className="files-filter-pills" role="tablist">
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={tab === "files"}
-                            className={`files-filter-pill ${tab === "files" ? "active" : ""}`}
-                            onClick={() => setTab("files")}
-                        >
-                            {t("파일 목록", "Files")} ({units.length})
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={tab === "snapshots"}
-                            className={`files-filter-pill ${tab === "snapshots" ? "active" : ""}`}
-                            onClick={() => setTab("snapshots")}
-                        >
-                            <History size={11} style={{marginRight: 4, verticalAlign: "-1px"}} />
-                            {t("스냅샷 · JSON 백업", "Snapshots & JSON")} ({checkpoints.length})
-                        </button>
-                    </div>
+                <div
+                    style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        padding: "8px 14px",
+                        borderBottom: "1px solid var(--ds-border)",
+                        background: "var(--ds-bg-canvas)",
+                        gap: 8,
+                        flexWrap: "wrap",
+                    }}
+                >
+                    <SegmentedControl
+                        value={tab}
+                        onChange={setTab}
+                        ariaLabel={t("파일 매니저 탭", "File manager tabs")}
+                        options={[
+                            {
+                                value: "files",
+                                label: t("파일 목록", "Files"),
+                                badge: units.length,
+                            },
+                            {
+                                value: "snapshots",
+                                label: t("스냅샷 · JSON 백업", "Snapshots & JSON"),
+                                icon: <History size={11} />,
+                                badge: checkpoints.length,
+                            },
+                        ]}
+                    />
                     {workspace && (
                         <div style={{display: "flex", alignItems: "center", gap: 6}}>
                             <input ref={importRef} type="file" accept=".json,application/json" style={{display: "none"}} onChange={handleImportFile} />
-                            <button type="button" className="form-open-sheet-btn" style={{height: 26, fontSize: 11.5}} onClick={handleExportJson}>
-                                <Download size={12} />
-                                <span>Export .json</span>
-                            </button>
-                            <button type="button" className="form-open-sheet-btn" style={{height: 26, fontSize: 11.5}} onClick={() => importRef.current?.click()}>
-                                <Upload size={12} />
-                                <span>Import .json</span>
-                            </button>
+                            <Button variant="secondary" size="xs" icon={<Download size={12} />} onClick={handleExportJson}>
+                                Export .json
+                            </Button>
+                            <Button variant="secondary" size="xs" icon={<Upload size={12} />} onClick={() => importRef.current?.click()}>
+                                Import .json
+                            </Button>
                         </div>
                     )}
                 </div>
 
                 {statusMsg && (
-                    <div style={{padding: "7px 14px", fontSize: 12, background: "#f4f4f5", borderBottom: "1px solid #e4e4e7", color: "#18181b"}}>
+                    <div
+                        style={{
+                            padding: "7px 14px",
+                            fontSize: 12,
+                            background: "var(--ds-bg-subtle)",
+                            borderBottom: "1px solid var(--ds-border)",
+                            color: "var(--ds-text)",
+                        }}
+                    >
                         {statusMsg}
                     </div>
                 )}
@@ -317,81 +350,107 @@ export default function WorkspaceFilesModal({
                 {tab === "files" ? (
                     <>
                         {/* Quick Create New File Bar */}
-                        <form className="files-create-bar" onSubmit={handleCreate}>
-                            <select
-                                className="files-kind-select"
+                        <form
+                            className="files-create-bar"
+                            onSubmit={handleCreate}
+                            style={{
+                                background: "var(--ds-bg-canvas)",
+                                borderBottom: "1px solid var(--ds-border)",
+                            }}
+                        >
+                            <Select
                                 value={newKind}
-                                onChange={e => setNewKind(e.target.value as WorkspaceAppKind)}
-                                aria-label={t("새 파일 종류", "New file type")}
-                            >
-                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"] as WorkspaceAppKind[]).map(k => (
-                                    <option key={k} value={k}>
-                                        {locale === "en" ? KIND_META[k].labelEn : KIND_META[k].labelKo}
-                                    </option>
-                                ))}
-                            </select>
-                            <input
-                                className="files-create-input"
+                                onChange={setNewKind}
+                                ariaLabel={t("새 파일 종류", "New file type")}
+                                options={(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"] as WorkspaceAppKind[]).map(k => ({
+                                    value: k,
+                                    label: locale === "en" ? KIND_META[k].labelEn : KIND_META[k].labelKo,
+                                }))}
+                            />
+                            <Input
+                                style={{flex: 1, height: 28}}
                                 value={newTitle}
                                 onChange={e => setNewTitle(e.target.value)}
                                 placeholder={t("새 파일 이름 입력 후 Enter...", "Enter new file title...")}
                             />
-                            <button type="submit" className="site-btn-primary" style={{height: 32, padding: "0 12px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 5}}>
-                                <Plus size={13} />
-                                <span>{t("새로 만들기", "Create")}</span>
-                            </button>
+                            <Button type="submit" variant="primary" size="sm" icon={<Plus size={13} />}>
+                                {t("새로 만들기", "Create")}
+                            </Button>
                         </form>
 
                         {/* Filter + Search Bar */}
-                        <div className="files-filter-bar">
+                        <div
+                            className="files-filter-bar"
+                            style={{
+                                background: "var(--ds-bg-surface)",
+                                borderBottom: "1px solid var(--ds-border-subtle)",
+                            }}
+                        >
                             <div className="files-filter-pills" role="tablist">
-                                <button
-                                    type="button"
+                                <Button
                                     role="tab"
                                     aria-selected={filter === "all"}
-                                    className={`files-filter-pill ${filter === "all" ? "active" : ""}`}
+                                    variant={filter === "all" ? "primary" : "ghost"}
+                                    size="xs"
                                     onClick={() => setFilter("all")}
                                 >
                                     {t("전체", "All")} ({units.length})
-                                </button>
+                                </Button>
                                 {(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"] as WorkspaceAppKind[]).map(k => {
                                     const cnt = enriched.filter(i => i.appKind === k).length;
                                     return (
-                                        <button
+                                        <Button
                                             key={k}
-                                            type="button"
                                             role="tab"
                                             aria-selected={filter === k}
-                                            className={`files-filter-pill ${filter === k ? "active" : ""}`}
+                                            variant={filter === k ? "primary" : "ghost"}
+                                            size="xs"
                                             onClick={() => setFilter(k)}
                                         >
                                             {KIND_META[k].labelEn} ({cnt})
-                                        </button>
+                                        </Button>
                                     );
                                 })}
                             </div>
-                            <div className="files-search-wrap">
-                                <Search size={13} color="#71717a" />
+                            <div
+                                className="files-search-wrap"
+                                style={{
+                                    border: "1px solid var(--ds-border)",
+                                    borderRadius: "var(--ds-radius-sm)",
+                                    background: "var(--ds-bg-canvas)",
+                                }}
+                            >
+                                <Search size={13} style={{color: "var(--ds-text-muted)"}} />
                                 <input
                                     type="search"
                                     value={query}
                                     onChange={e => setQuery(e.target.value)}
                                     placeholder={t("파일 검색...", "Search files...")}
+                                    style={{color: "var(--ds-text)"}}
                                 />
                             </div>
                         </div>
 
                         {/* Unit List */}
-                        <div className="files-list">
+                        <div className="files-list" style={{background: "var(--ds-bg-surface)"}}>
                             {visible.length === 0 ? (
-                                <div className="docs-search-empty">{t("조건에 맞는 파일이 없습니다.", "No matching files.")}</div>
+                                <div className="docs-search-empty" style={{color: "var(--ds-text-muted)"}}>
+                                    {t("조건에 맞는 파일이 없습니다.", "No matching files.")}
+                                </div>
                             ) : (
                                 visible.map(({meta, appKind}) => {
                                     const info = KIND_META[appKind];
                                     const isCurrent = meta.id === activeUnitId;
                                     const isRenaming = renamingId === meta.id;
                                     return (
-                                        <div key={meta.id} className={`files-row ${isCurrent ? "current" : ""}`}>
+                                        <div
+                                            key={meta.id}
+                                            className={`files-row ${isCurrent ? "current" : ""}`}
+                                            style={{
+                                                background: isCurrent ? "var(--ds-bg-subtle)" : "transparent",
+                                                borderColor: isCurrent ? "var(--ds-border-strong)" : "transparent",
+                                            }}
+                                        >
                                             <span className="app-badge" style={{background: info.color, flexShrink: 0}}>
                                                 <KindIcon kind={appKind} size={13} />
                                             </span>
@@ -405,19 +464,18 @@ export default function WorkspaceFilesModal({
                                                         setRenamingId(null);
                                                     }}
                                                 >
-                                                    <input
+                                                    <Input
                                                         autoFocus
-                                                        className="files-create-input"
-                                                        style={{height: 26}}
+                                                        style={{flex: 1, height: 26, fontSize: 12.5}}
                                                         value={renameDraft}
                                                         onChange={e => setRenameDraft(e.target.value)}
                                                         onKeyDown={e => {
                                                             if (e.key === "Escape") setRenamingId(null);
                                                         }}
                                                     />
-                                                    <button type="submit" className="form-icon-btn" title={t("저장", "Save")}>
+                                                    <IconButton type="submit" size="xs" bordered title={t("저장", "Save")}>
                                                         <Check size={13} />
-                                                    </button>
+                                                    </IconButton>
                                                 </form>
                                             ) : (
                                                 <button
@@ -428,11 +486,15 @@ export default function WorkspaceFilesModal({
                                                         onClose();
                                                     }}
                                                 >
-                                                    <div className="files-row-title">
-                                                        <strong>{meta.title}</strong>
-                                                        {isCurrent && <span className="files-active-badge">{t("열림", "Open")}</span>}
+                                                    <div className="files-row-title" style={{color: "var(--ds-text)"}}>
+                                                        <strong style={{color: "var(--ds-text)"}}>{meta.title}</strong>
+                                                        {isCurrent && (
+                                                            <Badge tone="dark" style={{height: 18, padding: "0 6px", fontSize: 10}}>
+                                                                {t("열림", "Open")}
+                                                            </Badge>
+                                                        )}
                                                     </div>
-                                                    <div className="files-row-meta">
+                                                    <div className="files-row-meta" style={{color: "var(--ds-text-muted)"}}>
                                                         <code>{meta.id}</code>
                                                         <span>·</span>
                                                         <span>{info.ext}</span>
@@ -441,9 +503,8 @@ export default function WorkspaceFilesModal({
                                             )}
 
                                             <div className="files-row-actions">
-                                                <button
-                                                    type="button"
-                                                    className="form-icon-btn"
+                                                <IconButton
+                                                    size="xs"
                                                     title={t("이름 변경", "Rename")}
                                                     onClick={() => {
                                                         setRenamingId(meta.id);
@@ -451,33 +512,32 @@ export default function WorkspaceFilesModal({
                                                     }}
                                                 >
                                                     <Pencil size={13} />
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="form-icon-btn"
+                                                </IconButton>
+                                                <IconButton
+                                                    size="xs"
                                                     title={t("복제", "Duplicate")}
                                                     onClick={() => onDuplicateUnit(appKind, meta.id)}
                                                 >
                                                     <Copy size={13} />
-                                                </button>
+                                                </IconButton>
                                                 <a
                                                     href={hrefForUnit(appKind, meta.id)}
                                                     target="_blank"
                                                     rel="noreferrer"
-                                                    className="form-icon-btn"
+                                                    className="ds-icon-btn ds-icon-btn-xs"
                                                     title={t("새 탭에서 열기", "Open in new tab")}
                                                 >
                                                     <ExternalLink size={13} />
                                                 </a>
-                                                <button
-                                                    type="button"
-                                                    className="form-icon-btn danger"
+                                                <IconButton
+                                                    size="xs"
                                                     disabled={units.length <= 1}
                                                     title={t("삭제", "Delete")}
+                                                    style={{color: units.length <= 1 ? undefined : "var(--ds-danger)"}}
                                                     onClick={() => onDeleteUnit(meta.id)}
                                                 >
                                                     <Trash2 size={13} />
-                                                </button>
+                                                </IconButton>
                                             </div>
                                         </div>
                                     );
@@ -488,66 +548,79 @@ export default function WorkspaceFilesModal({
                 ) : (
                     <>
                         {/* Save Checkpoint Bar */}
-                        <form className="files-create-bar" onSubmit={handleSaveCheckpoint}>
-                            <input
-                                className="files-create-input"
+                        <form
+                            className="files-create-bar"
+                            onSubmit={handleSaveCheckpoint}
+                            style={{
+                                background: "var(--ds-bg-canvas)",
+                                borderBottom: "1px solid var(--ds-border)",
+                            }}
+                        >
+                            <Input
+                                style={{flex: 1}}
                                 value={checkpointLabel}
                                 onChange={e => setCheckpointLabel(e.target.value)}
                                 placeholder={t("체크포인트 이름 (예: Q4 실적 확정 전)...", "Checkpoint label (e.g. Before Q4 actuals)...")}
                             />
-                            <button type="submit" className="site-btn-primary" style={{height: 32, padding: "0 12px", fontSize: 12.5, display: "inline-flex", alignItems: "center", gap: 5}}>
-                                <Save size={13} />
-                                <span>{t("체크포인트 저장", "Save Snapshot")}</span>
-                            </button>
+                            <Button type="submit" variant="primary" size="md" icon={<Save size={13} />}>
+                                {t("체크포인트 저장", "Save Snapshot")}
+                            </Button>
                         </form>
 
-                        <div style={{padding: "8px 14px", fontSize: 12, color: "#52525b", borderBottom: "1px solid #f4f4f5"}}>
+                        <div
+                            style={{
+                                padding: "8px 14px",
+                                fontSize: 12,
+                                color: "var(--ds-text-secondary)",
+                                background: "var(--ds-bg-surface)",
+                                borderBottom: "1px solid var(--ds-border-subtle)",
+                            }}
+                        >
                             {t(
                                 "Export .json으로 내보낸 파일은 그대로 `npx @barocss/office-sdk mcp --file ./barocss-workspace.json`에서 Claude·Codex와 연동할 수 있습니다.",
                                 "Files exported via Export .json open directly in Claude/Codex with `npx @barocss/office-sdk mcp --file ./barocss-workspace.json`.",
                             )}
                         </div>
 
-                        <div className="files-list">
+                        <div className="files-list" style={{background: "var(--ds-bg-surface)"}}>
                             {checkpoints.length === 0 ? (
-                                <div className="docs-search-empty">
+                                <div className="docs-search-empty" style={{color: "var(--ds-text-muted)"}}>
                                     {t("저장된 체크포인트가 없습니다. 상단에서 현재 워크스페이스 상태를 스냅샷으로 저장해 보세요.", "No saved checkpoints yet. Save one above for instant time-travel restore.")}
                                 </div>
                             ) : (
                                 checkpoints.map(cp => (
                                     <div key={cp.id} className="files-row">
-                                        <span className="app-badge" style={{background: "#09090b", flexShrink: 0}}>
+                                        <span className="app-badge" style={{background: "var(--ds-primary)", color: "var(--ds-primary-fg)", flexShrink: 0}}>
                                             <History size={13} />
                                         </span>
                                         <div className="files-row-main" style={{cursor: "default"}}>
-                                            <div className="files-row-title">
-                                                <strong>{cp.label}</strong>
-                                                <span className="docs-spec-meta">{cp.unitCount} units</span>
+                                            <div className="files-row-title" style={{color: "var(--ds-text)"}}>
+                                                <strong style={{color: "var(--ds-text)"}}>{cp.label}</strong>
+                                                <Badge mono>{cp.unitCount} units</Badge>
                                             </div>
-                                            <div className="files-row-meta">
+                                            <div className="files-row-meta" style={{color: "var(--ds-text-muted)"}}>
                                                 <span>{cp.createdAt}</span>
                                                 <span>·</span>
                                                 <code>v{cp.snapshot.version}</code>
                                             </div>
                                         </div>
                                         <div className="files-row-actions">
-                                            <button
-                                                type="button"
-                                                className="form-open-sheet-btn"
-                                                style={{height: 26, fontSize: 11.5}}
+                                            <Button
+                                                variant="secondary"
+                                                size="xs"
+                                                icon={<RotateCcw size={12} />}
                                                 onClick={() => handleRestoreCheckpoint(cp)}
                                             >
-                                                <RotateCcw size={12} />
-                                                <span>{t("복원", "Restore")}</span>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="form-icon-btn danger"
+                                                {t("복원", "Restore")}
+                                            </Button>
+                                            <IconButton
+                                                size="xs"
                                                 title={t("삭제", "Delete")}
+                                                style={{color: "var(--ds-danger)"}}
                                                 onClick={() => handleDeleteCheckpoint(cp.id)}
                                             >
                                                 <Trash2 size={13} />
-                                            </button>
+                                            </IconButton>
                                         </div>
                                     </div>
                                 ))

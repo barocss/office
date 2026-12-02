@@ -37,6 +37,7 @@ import type {
     DatabaseWhereClause,
 } from "@barocss/office-sdk";
 import {useLocale} from "../lib/i18n.ts";
+import {Badge, Button, IconButton, SegmentedControl, ToolbarDivider} from "../ui/index.tsx";
 
 export interface DatabaseStageProps {
     workspace: Workspace;
@@ -103,23 +104,43 @@ function diffDays(a: Date, b: Date): number {
 function statusPillStyle(value: string): {background: string; color: string; borderColor: string; dot: string} {
     const v = value.trim();
     if (v === "완료" || v.toLowerCase() === "done") {
-        return {background: "#ecfdf5", color: "#065f46", borderColor: "#a7f3d0", dot: "#10b981"};
+        return {
+            background: "var(--ds-success-bg)",
+            color: "var(--ds-success)",
+            borderColor: "var(--ds-success-border)",
+            dot: "var(--ds-success-dot)",
+        };
     }
     if (v === "진행 중" || v.toLowerCase() === "in progress") {
-        return {background: "#eff6ff", color: "#1e40af", borderColor: "#bfdbfe", dot: "#3b82f6"};
+        return {
+            background: "var(--ds-info-bg)",
+            color: "var(--ds-info)",
+            borderColor: "var(--ds-info-border)",
+            dot: "var(--ds-info-dot)",
+        };
     }
     if (v === "검토" || v.toLowerCase() === "review") {
-        return {background: "#fffbeb", color: "#92400e", borderColor: "#fde68a", dot: "#f59e0b"};
+        return {
+            background: "var(--ds-warn-bg)",
+            color: "var(--ds-warn)",
+            borderColor: "var(--ds-warn-border)",
+            dot: "var(--ds-warn-dot)",
+        };
     }
-    return {background: "#f4f4f5", color: "#3f3f46", borderColor: "#e4e4e7", dot: "#71717a"};
+    return {
+        background: "var(--ds-bg-subtle)",
+        color: "var(--ds-text-secondary)",
+        borderColor: "var(--ds-border)",
+        dot: "var(--ds-text-muted)",
+    };
 }
 
 function timelineBarColor(status: string): string {
     const v = status.trim();
-    if (v === "완료" || v.toLowerCase() === "done") return "#059669";
-    if (v === "진행 중" || v.toLowerCase() === "in progress") return "#18181b";
-    if (v === "검토" || v.toLowerCase() === "review") return "#52525b";
-    return "#71717a";
+    if (v === "완료" || v.toLowerCase() === "done") return "var(--ds-success)";
+    if (v === "진행 중" || v.toLowerCase() === "in progress") return "var(--ds-primary)";
+    if (v === "검토" || v.toLowerCase() === "review") return "var(--ds-text-secondary)";
+    return "var(--ds-text-muted)";
 }
 
 function personInitial(name: unknown): string {
@@ -738,7 +759,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
             border: "1px solid transparent",
             borderRadius: 4,
             background: "transparent",
-            color: "#09090b",
+            color: "var(--ds-text)",
             fontSize: 12.5,
             outline: "none",
             boxSizing: "border-box",
@@ -754,7 +775,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         type="checkbox"
                         checked={Boolean(val)}
                         onChange={e => handleUpdateCell(rec.id, col.id, e.target.checked)}
-                        style={{width: 14, height: 14, accentColor: "#09090b", cursor: "pointer"}}
+                        style={{width: 14, height: 14, accentColor: "var(--ds-primary)", cursor: "pointer"}}
                     />
                 </div>
             );
@@ -777,13 +798,13 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 background: "transparent",
                                 padding: 1,
                                 cursor: "pointer",
-                                color: n <= score ? "#09090b" : "#d4d4d8",
+                                color: n <= score ? "var(--ds-text)" : "var(--ds-border-strong)",
                                 display: "inline-flex",
                                 alignItems: "center",
                             }}
                             title={`${n}/5`}
                         >
-                            <Star size={12} fill={n <= score ? "#09090b" : "none"} />
+                            <Star size={12} fill={n <= score ? "var(--ds-text)" : "none"} />
                         </button>
                     ))}
                 </div>
@@ -825,9 +846,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 maxWidth: "100%",
                             }}
                         >
-                            <option value="" style={{background: "#ffffff", color: "#52525b"}}>{t("선택", "None")}</option>
+                            <option value="" style={{background: "var(--ds-bg-surface)", color: "var(--ds-text-secondary)"}}>{t("선택", "None")}</option>
                             {(col.options ?? []).map(opt => (
-                                <option key={opt} value={opt} style={{background: "#ffffff", color: "#09090b"}}>
+                                <option key={opt} value={opt} style={{background: "var(--ds-bg-surface)", color: "var(--ds-text)"}}>
                                     {opt}
                                 </option>
                             ))}
@@ -856,9 +877,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 fontSize: 11,
                                 padding: "1px 6px",
                                 borderRadius: 4,
-                                background: "#f4f4f5",
-                                border: "1px solid #e4e4e7",
-                                color: "#09090b",
+                                background: "var(--ds-bg-subtle)",
+                                border: "1px solid var(--ds-border)",
+                                color: "var(--ds-text)",
                             }}
                         >
                             {tag}
@@ -875,10 +896,10 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         style={{
                             height: 20,
                             fontSize: 11,
-                            border: "1px dashed #d4d4d8",
+                            border: "1px dashed var(--ds-border-strong)",
                             borderRadius: 4,
-                            background: "#ffffff",
-                            color: "#52525b",
+                            background: "var(--ds-bg-surface)",
+                            color: "var(--ds-text-secondary)",
                             cursor: "pointer",
                         }}
                     >
@@ -913,7 +934,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             justifyContent: "flex-end",
                             fontFamily: MONO_FONT,
                             fontVariantNumeric: "tabular-nums",
-                            color: numVal === null || !Number.isFinite(numVal) ? "#a1a1aa" : "#18181b",
+                            color: numVal === null || !Number.isFinite(numVal) ? "var(--ds-text-faint)" : "var(--ds-text)",
                             cursor: "text",
                         }}
                     >
@@ -933,8 +954,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         ...baseInputStyle,
                         textAlign: "right",
                         fontFamily: MONO_FONT,
-                        background: "#ffffff",
-                        borderColor: "#a1a1aa",
+                        background: "var(--ds-bg-surface)",
+                        borderColor: "var(--ds-border-strong)",
                     }}
                     placeholder="0"
                 />
@@ -961,7 +982,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             fontFamily: MONO_FONT,
                             fontSize: 11.5,
                             fontVariantNumeric: "tabular-nums",
-                            color: iso ? "#3f3f46" : "#a1a1aa",
+                            color: iso ? "var(--ds-text-secondary)" : "var(--ds-text-faint)",
                             cursor: "pointer",
                         }}
                     >
@@ -981,8 +1002,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         ...baseInputStyle,
                         fontFamily: MONO_FONT,
                         fontSize: 11.5,
-                        background: "#ffffff",
-                        borderColor: "#a1a1aa",
+                        background: "var(--ds-bg-surface)",
+                        borderColor: "var(--ds-border-strong)",
                     }}
                 />
             );
@@ -997,9 +1018,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             width: 20,
                             height: 20,
                             borderRadius: 999,
-                            background: name ? "#09090b" : "#f4f4f5",
-                            color: name ? "#ffffff" : "#71717a",
-                            border: "1px solid #e4e4e7",
+                            background: name ? "var(--ds-primary)" : "var(--ds-bg-subtle)",
+                            color: name ? "var(--ds-primary-fg)" : "var(--ds-text-muted)",
+                            border: "1px solid var(--ds-border)",
                             fontSize: 10,
                             fontWeight: 600,
                             display: "inline-flex",
@@ -1038,7 +1059,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             href={href}
                             target="_blank"
                             rel="noreferrer"
-                            style={{color: "#52525b", display: "inline-flex", padding: 3}}
+                            style={{color: "var(--ds-text-secondary)", display: "inline-flex", padding: 3}}
                             title={href}
                         >
                             <ExternalLink size={12} />
@@ -1075,13 +1096,13 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 fontWeight: 500,
                                 padding: "1px 6px",
                                 borderRadius: 4,
-                                background: "#f4f4f5",
-                                border: "1px solid #e4e4e7",
-                                color: "#09090b",
+                                background: "var(--ds-bg-subtle)",
+                                border: "1px solid var(--ds-border)",
+                                color: "var(--ds-text)",
                                 maxWidth: "100%",
                             }}
                         >
-                            <Link2 size={10} color="#52525b" />
+                            <Link2 size={10} color="var(--ds-text-secondary)" />
                             <span style={{overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>
                                 {targetLabelById.get(id) ?? id}
                             </span>
@@ -1095,7 +1116,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     border: "none",
                                     background: "transparent",
                                     padding: 0,
-                                    color: "#71717a",
+                                    color: "var(--ds-text-muted)",
                                     cursor: "pointer",
                                     display: "inline-flex",
                                 }}
@@ -1123,10 +1144,10 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 height: 22,
                                 padding: "0 18px 0 7px",
                                 fontSize: 11,
-                                border: "1px dashed #d4d4d8",
+                                border: "1px dashed var(--ds-border-strong)",
                                 borderRadius: 4,
-                                background: "#ffffff",
-                                color: "#52525b",
+                                background: "var(--ds-bg-surface)",
+                                color: "var(--ds-text-secondary)",
                                 cursor: "pointer",
                             }}
                         >
@@ -1139,7 +1160,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         </select>
                         <ChevronDown
                             size={10}
-                            color="#71717a"
+                            color="var(--ds-text-muted)"
                             style={{position: "absolute", right: 5, pointerEvents: "none"}}
                         />
                     </div>
@@ -1169,9 +1190,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             height: 22,
                             padding: "0 8px",
                             borderRadius: 4,
-                            background: "#fafafa",
-                            border: "1px solid #e4e4e7",
-                            color: computed === null ? "#a1a1aa" : "#09090b",
+                            background: "var(--ds-bg-canvas)",
+                            border: "1px solid var(--ds-border)",
+                            color: computed === null ? "var(--ds-text-faint)" : "var(--ds-text)",
                             fontFamily: MONO_FONT,
                             fontSize: 11.5,
                             fontWeight: 600,
@@ -1179,7 +1200,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         }}
                         title={`Rollup (${col.rollupAgg ?? "count"})`}
                     >
-                        <span style={{color: "#71717a", fontWeight: 500, fontSize: 10.5}}>{aggTag}</span>
+                        <span style={{color: "var(--ds-text-muted)", fontWeight: 500, fontSize: 10.5}}>{aggTag}</span>
                         <span>{display}</span>
                     </span>
                 </div>
@@ -1212,8 +1233,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                 minHeight: 0,
                 display: "flex",
                 flexDirection: "column",
-                background: "#fafafa",
-                color: "#09090b",
+                background: "var(--ds-bg-canvas)",
+                color: "var(--ds-text)",
                 position: "relative",
                 overflow: "hidden",
             }}
@@ -1222,59 +1243,34 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
             <div
                 style={{
                     minHeight: 46,
-                    padding: "6px 18px",
-                    background: "#ffffff",
-                    borderBottom: "1px solid #e4e4e7",
+                    padding: "6px 16px",
+                    background: "var(--ds-bg-surface)",
+                    borderBottom: "1px solid var(--ds-border)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: 12,
+                    gap: 10,
                     flexWrap: "wrap",
                     flexShrink: 0,
                 }}
             >
                 {/* Left: 5 View Switch Tabs + Custom Saved Views */}
-                <div style={{display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap"}} role="tablist">
-                    {(
-                        [
-                            {id: "table", labelKo: "표", labelEn: "Table", Icon: Table2},
-                            {id: "kanban", labelKo: "칸반", labelEn: "Kanban", Icon: Kanban},
-                            {id: "timeline", labelKo: "타임라인", labelEn: "Timeline", Icon: Clock},
-                            {id: "calendar", labelKo: "캘린더", labelEn: "Calendar", Icon: Calendar},
-                            {id: "gallery", labelKo: "갤러리", labelEn: "Gallery", Icon: LayoutGrid},
-                        ] as const
-                    ).map(({id, labelKo, labelEn, Icon}) => {
-                        const active = activeView === id && !activeSavedViewId;
-                        return (
-                            <button
-                                key={id}
-                                type="button"
-                                role="tab"
-                                aria-selected={active}
-                                onClick={() => {
-                                    setActiveSavedViewId(null);
-                                    setActiveView(id);
-                                }}
-                                style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 6,
-                                    height: 30,
-                                    padding: "0 11px",
-                                    borderRadius: 6,
-                                    border: active ? "1px solid #e4e4e7" : "1px solid transparent",
-                                    background: active ? "#f4f4f5" : "transparent",
-                                    color: active ? "#09090b" : "#52525b",
-                                    fontSize: 12.5,
-                                    fontWeight: active ? 600 : 500,
-                                    cursor: "pointer",
-                                }}
-                            >
-                                <Icon size={13} />
-                                <span>{locale === "en" ? labelEn : labelKo}</span>
-                            </button>
-                        );
-                    })}
+                <div style={{display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
+                    <SegmentedControl
+                        value={(activeSavedViewId ? "" : activeView) as ActiveView}
+                        onChange={next => {
+                            setActiveSavedViewId(null);
+                            setActiveView(next);
+                        }}
+                        ariaLabel={t("데이터베이스 뷰 전환", "Database views")}
+                        options={[
+                            {value: "table", label: locale === "en" ? "Table" : "표", icon: <Table2 size={13} />},
+                            {value: "kanban", label: locale === "en" ? "Kanban" : "칸반", icon: <Kanban size={13} />},
+                            {value: "timeline", label: locale === "en" ? "Timeline" : "타임라인", icon: <Clock size={13} />},
+                            {value: "calendar", label: locale === "en" ? "Calendar" : "캘린더", icon: <Calendar size={13} />},
+                            {value: "gallery", label: locale === "en" ? "Gallery" : "갤러리", icon: <LayoutGrid size={13} />},
+                        ]}
+                    />
                     {customViews.map(view => {
                         const active = activeSavedViewId === view.id;
                         return (
@@ -1283,11 +1279,11 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 style={{
                                     display: "inline-flex",
                                     alignItems: "center",
-                                    height: 30,
-                                    borderRadius: 6,
-                                    border: active ? "1px solid #09090b" : "1px solid #e4e4e7",
-                                    background: active ? "#09090b" : "#ffffff",
-                                    color: active ? "#ffffff" : "#27272a",
+                                    height: 28,
+                                    borderRadius: "var(--ds-radius-sm)",
+                                    border: active ? "1px solid var(--ds-primary)" : "1px solid var(--ds-border)",
+                                    background: active ? "var(--ds-primary)" : "var(--ds-bg-surface)",
+                                    color: active ? "var(--ds-primary-fg)" : "var(--ds-text-secondary)",
                                     overflow: "hidden",
                                 }}
                             >
@@ -1328,7 +1324,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         padding: "0 6px 0 2px",
                                         border: "none",
                                         background: "transparent",
-                                        color: active ? "#d4d4d8" : "#a1a1aa",
+                                        color: active ? "var(--ds-primary-fg)" : "var(--ds-text-muted)",
+                                        opacity: 0.75,
                                         cursor: "pointer",
                                     }}
                                     title={t("저장된 뷰 삭제", "Delete saved view")}
@@ -1338,24 +1335,13 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             </div>
                         );
                     })}
-                    <span
-                        style={{
-                            marginLeft: 6,
-                            fontSize: 11,
-                            fontFamily: MONO_FONT,
-                            padding: "2px 7px",
-                            borderRadius: 999,
-                            border: "1px solid #e4e4e7",
-                            background: "#fafafa",
-                            color: "#52525b",
-                        }}
-                    >
+                    <Badge mono>
                         {records.length}/{spec.records.length}
-                    </span>
+                    </Badge>
                 </div>
 
-                {/* Right: Search, Sort, CSV, +Column, +Record */}
-                <div style={{display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap"}}>
+                {/* Right: Search, Sort, Filter, CSV, Add Column, New Record */}
+                <div style={{display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
                     {/* Search Input */}
                     <div
                         style={{
@@ -1364,12 +1350,12 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             gap: 6,
                             height: 28,
                             padding: "0 8px",
-                            border: "1px solid #e4e4e7",
-                            borderRadius: 6,
-                            background: "#ffffff",
+                            border: "1px solid var(--ds-border)",
+                            borderRadius: "var(--ds-radius-sm)",
+                            background: "var(--ds-bg-surface)",
                         }}
                     >
-                        <Search size={12} color="#71717a" />
+                        <Search size={12} style={{color: "var(--ds-text-muted)"}} />
                         <input
                             type="text"
                             value={search}
@@ -1381,14 +1367,14 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 background: "transparent",
                                 fontSize: 12,
                                 width: 130,
-                                color: "#09090b",
+                                color: "var(--ds-text)",
                             }}
                         />
                         {search && (
                             <button
                                 type="button"
                                 onClick={() => setSearch("")}
-                                style={{border: "none", background: "transparent", padding: 0, cursor: "pointer", color: "#71717a"}}
+                                style={{border: "none", background: "transparent", padding: 0, cursor: "pointer", color: "var(--ds-text-muted)"}}
                             >
                                 <X size={11} />
                             </button>
@@ -1402,18 +1388,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 value={sortColId}
                                 onChange={e => setSortColId(e.target.value)}
                                 aria-label={t("정렬 기준", "Sort by")}
-                                style={{
-                                    appearance: "none",
-                                    WebkitAppearance: "none",
-                                    height: 28,
-                                    padding: "0 24px 0 9px",
-                                    border: "1px solid #e4e4e7",
-                                    borderRadius: 6,
-                                    background: "#ffffff",
-                                    color: "#27272a",
-                                    fontSize: 12,
-                                    cursor: "pointer",
-                                }}
+                                className="ds-select"
                             >
                                 <option value="">{t("정렬: 기본", "Sort: Default")}</option>
                                 {spec.columns.map(c => (
@@ -1424,33 +1399,20 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             </select>
                             <ChevronDown
                                 size={12}
-                                color="#71717a"
-                                style={{position: "absolute", right: 7, pointerEvents: "none"}}
+                                style={{position: "absolute", right: 7, pointerEvents: "none", color: "var(--ds-text-muted)"}}
                             />
                         </div>
                         {sortColId && (
-                            <button
-                                type="button"
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={<ArrowUpDown size={11} />}
                                 onClick={() => setSortDir(d => (d === "asc" ? "desc" : "asc"))}
                                 title={sortDir === "asc" ? t("오름차순", "Ascending") : t("내림차순", "Descending")}
-                                style={{
-                                    height: 28,
-                                    padding: "0 7px",
-                                    border: "1px solid #e4e4e7",
-                                    borderRadius: 6,
-                                    background: "#ffffff",
-                                    color: "#09090b",
-                                    fontSize: 11,
-                                    fontFamily: MONO_FONT,
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 4,
-                                    cursor: "pointer",
-                                }}
+                                style={{fontFamily: MONO_FONT, fontSize: 11}}
                             >
-                                <ArrowUpDown size={11} />
                                 {sortDir.toUpperCase()}
-                            </button>
+                            </Button>
                         )}
                     </div>
 
@@ -1464,18 +1426,11 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     setCollapsedGroups({});
                                 }}
                                 aria-label={t("그룹 기준", "Group by")}
+                                className="ds-select"
                                 style={{
-                                    appearance: "none",
-                                    WebkitAppearance: "none",
-                                    height: 28,
-                                    padding: "0 24px 0 9px",
-                                    border: activeTableGroupCol ? "1px solid #09090b" : "1px solid #e4e4e7",
-                                    borderRadius: 6,
-                                    background: activeTableGroupCol ? "#f4f4f5" : "#ffffff",
-                                    color: "#09090b",
-                                    fontSize: 12,
-                                    fontWeight: activeTableGroupCol ? 600 : 400,
-                                    cursor: "pointer",
+                                    borderColor: activeTableGroupCol ? "var(--ds-border-focus)" : undefined,
+                                    background: activeTableGroupCol ? "var(--ds-bg-subtle)" : undefined,
+                                    fontWeight: activeTableGroupCol ? 600 : 500,
                                 }}
                             >
                                 <option value="">{t("그룹: 없음", "Group: None")}</option>
@@ -1487,73 +1442,39 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             </select>
                             <ChevronDown
                                 size={12}
-                                color="#71717a"
-                                style={{position: "absolute", right: 7, pointerEvents: "none"}}
+                                style={{position: "absolute", right: 7, pointerEvents: "none", color: "var(--ds-text-muted)"}}
                             />
                         </div>
                     )}
 
                     {/* Filter Toggle Button */}
-                    <button
-                        type="button"
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        active={filterOpen || filters.length > 0}
+                        icon={<Filter size={12} />}
                         onClick={() => setFilterOpen(v => !v)}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            height: 28,
-                            padding: "0 10px",
-                            border: filterOpen || filters.length > 0 ? "1px solid #09090b" : "1px solid #e4e4e7",
-                            borderRadius: 6,
-                            background: filterOpen || filters.length > 0 ? "#f4f4f5" : "#ffffff",
-                            color: "#09090b",
-                            fontSize: 12,
-                            fontWeight: filterOpen || filters.length > 0 ? 600 : 500,
-                            cursor: "pointer",
-                        }}
                     >
-                        <Filter size={12} />
-                        <span>{t("필터", "Filter")}</span>
+                        {t("필터", "Filter")}
                         {filters.length > 0 && (
-                            <span
-                                style={{
-                                    fontSize: 10.5,
-                                    fontFamily: MONO_FONT,
-                                    padding: "0 5px",
-                                    borderRadius: 999,
-                                    background: "#09090b",
-                                    color: "#ffffff",
-                                    lineHeight: "16px",
-                                }}
-                            >
+                            <Badge tone="dark" mono style={{height: 16, padding: "0 5px", fontSize: 10}}>
                                 {filters.length}
-                            </span>
+                            </Badge>
                         )}
-                    </button>
+                    </Button>
+
+                    <ToolbarDivider />
 
                     {/* CSV Download */}
-                    <button
-                        type="button"
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<Download size={12} />}
                         onClick={handleExportCsv}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            height: 28,
-                            padding: "0 10px",
-                            border: "1px solid #e4e4e7",
-                            borderRadius: 6,
-                            background: "#ffffff",
-                            color: "#09090b",
-                            fontSize: 12,
-                            fontWeight: 500,
-                            cursor: "pointer",
-                        }}
                         title={t("UTF-8 BOM CSV 내보내기", "Export CSV (UTF-8 BOM)")}
                     >
-                        <Download size={12} />
-                        <span>CSV</span>
-                    </button>
+                        CSV
+                    </Button>
 
                     {/* CSV Import */}
                     <input
@@ -1563,52 +1484,27 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         onChange={handleImportCsvFile}
                         style={{display: "none"}}
                     />
-                    <button
-                        type="button"
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<Upload size={12} />}
                         onClick={() => csvInputRef.current?.click()}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            height: 28,
-                            padding: "0 10px",
-                            border: "1px solid #e4e4e7",
-                            borderRadius: 6,
-                            background: "#ffffff",
-                            color: "#09090b",
-                            fontSize: 12,
-                            fontWeight: 500,
-                            cursor: "pointer",
-                        }}
                         title={t("CSV 파일에서 컬럼 및 레코드 가져오기", "Import columns and records from CSV")}
                     >
-                        <Upload size={12} />
-                        <span>{t("CSV 가져오기", "Import CSV")}</span>
-                    </button>
+                        {t("CSV 가져오기", "Import CSV")}
+                    </Button>
 
-                    {/* + Add Column Popover Trigger */}
+                    {/* Add Column Popover Trigger */}
                     <div style={{position: "relative"}}>
-                        <button
-                            type="button"
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            active={addColOpen}
+                            icon={<Columns3 size={12} />}
                             onClick={() => setAddColOpen(v => !v)}
-                            style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 5,
-                                height: 28,
-                                padding: "0 10px",
-                                border: addColOpen ? "1px solid #09090b" : "1px solid #e4e4e7",
-                                borderRadius: 6,
-                                background: "#ffffff",
-                                color: "#09090b",
-                                fontSize: 12,
-                                fontWeight: 500,
-                                cursor: "pointer",
-                            }}
                         >
-                            <Columns3 size={12} />
-                            <span>{t("컬럼 추가", "Add Column")}</span>
-                        </button>
+                            {t("컬럼 추가", "Add Column")}
+                        </Button>
 
                         {addColOpen && (
                             <form
@@ -1619,10 +1515,10 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     right: 0,
                                     width: 270,
                                     padding: 14,
-                                    background: "#ffffff",
-                                    border: "1px solid #e4e4e7",
-                                    borderRadius: 8,
-                                    boxShadow: "0 10px 30px rgba(9, 9, 11, 0.08)",
+                                    background: "var(--ds-bg-elevated)",
+                                    border: "1px solid var(--ds-border)",
+                                    borderRadius: "var(--ds-radius-md)",
+                                    boxShadow: "var(--ds-shadow-popover)",
                                     zIndex: 40,
                                     display: "flex",
                                     flexDirection: "column",
@@ -1630,16 +1526,12 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 }}
                             >
                                 <div style={{display: "flex", alignItems: "center", justifyContent: "space-between"}}>
-                                    <span style={{fontSize: 12.5, fontWeight: 600, color: "#09090b"}}>
+                                    <span style={{fontSize: 12.5, fontWeight: 600, color: "var(--ds-text)"}}>
                                         {t("새 컬럼 추가", "Add Column")}
                                     </span>
-                                    <button
-                                        type="button"
-                                        onClick={() => setAddColOpen(false)}
-                                        style={{border: "none", background: "transparent", cursor: "pointer", color: "#71717a"}}
-                                    >
+                                    <IconButton size="xs" onClick={() => setAddColOpen(false)} aria-label={t("닫기", "Close")}>
                                         <X size={13} />
-                                    </button>
+                                    </IconButton>
                                 </div>
                                 <input
                                     type="text"
@@ -1647,27 +1539,14 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     onChange={e => setNewColName(e.target.value)}
                                     placeholder={t("컬럼 이름 (예: 고객사)", "Column name")}
                                     required
-                                    style={{
-                                        height: 30,
-                                        padding: "0 8px",
-                                        border: "1px solid #e4e4e7",
-                                        borderRadius: 6,
-                                        fontSize: 12.5,
-                                        color: "#09090b",
-                                    }}
+                                    className="ds-input"
+                                    style={{height: 30, fontSize: 12.5}}
                                 />
                                 <select
                                     value={newColType}
                                     onChange={e => setNewColType(e.target.value as DatabaseColumnType)}
-                                    style={{
-                                        height: 30,
-                                        padding: "0 8px",
-                                        border: "1px solid #e4e4e7",
-                                        borderRadius: 6,
-                                        fontSize: 12.5,
-                                        background: "#ffffff",
-                                        color: "#09090b",
-                                    }}
+                                    className="ds-select"
+                                    style={{height: 30, fontSize: 12.5}}
                                 >
                                     {COLUMN_TYPES.map(ct => (
                                         <option key={ct.type} value={ct.type}>
@@ -1681,19 +1560,13 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         value={newColOptions}
                                         onChange={e => setNewColOptions(e.target.value)}
                                         placeholder={t("옵션 (쉼표 구분: 높음, 보통, 낮음)", "Options (comma-separated)")}
-                                        style={{
-                                            height: 30,
-                                            padding: "0 8px",
-                                            border: "1px solid #e4e4e7",
-                                            borderRadius: 6,
-                                            fontSize: 12,
-                                            color: "#09090b",
-                                        }}
+                                        className="ds-input"
+                                        style={{height: 30, fontSize: 12}}
                                     />
                                 )}
                                 {newColType === "relation" && (
                                     <div style={{display: "flex", flexDirection: "column", gap: 4}}>
-                                        <span style={{fontSize: 11, color: "#71717a", fontWeight: 500}}>
+                                        <span style={{fontSize: 11, color: "var(--ds-text-muted)", fontWeight: 500}}>
                                             {t("연결할 데이터베이스", "Target Database")}
                                         </span>
                                         <select
@@ -1704,15 +1577,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                 ""
                                             }
                                             onChange={e => setNewColRelationUnitId(e.target.value)}
-                                            style={{
-                                                height: 30,
-                                                padding: "0 8px",
-                                                border: "1px solid #e4e4e7",
-                                                borderRadius: 6,
-                                                fontSize: 12,
-                                                background: "#ffffff",
-                                                color: "#09090b",
-                                            }}
+                                            className="ds-select"
+                                            style={{height: 30, fontSize: 12}}
                                         >
                                             {workspaceDatabases.map(d => (
                                                 <option key={d.id} value={d.id}>
@@ -1725,7 +1591,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 {newColType === "rollup" && (
                                     <div style={{display: "flex", flexDirection: "column", gap: 8}}>
                                         {relationColumns.length === 0 ? (
-                                            <span style={{fontSize: 11.5, color: "#71717a"}}>
+                                            <span style={{fontSize: 11.5, color: "var(--ds-text-muted)"}}>
                                                 {t(
                                                     "먼저 Relation 컬럼을 하나 이상 추가해 주세요.",
                                                     "Add a Relation column first to configure a Rollup.",
@@ -1734,7 +1600,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         ) : (
                                             <>
                                                 <div style={{display: "flex", flexDirection: "column", gap: 3}}>
-                                                    <span style={{fontSize: 11, color: "#71717a", fontWeight: 500}}>
+                                                    <span style={{fontSize: 11, color: "var(--ds-text-muted)", fontWeight: 500}}>
                                                         {t("기준 Relation 컬럼", "Relation Column")}
                                                     </span>
                                                     <select
@@ -1743,15 +1609,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                             setNewColRollupRelColId(e.target.value);
                                                             setNewColRollupTargetColId("");
                                                         }}
-                                                        style={{
-                                                            height: 30,
-                                                            padding: "0 8px",
-                                                            border: "1px solid #e4e4e7",
-                                                            borderRadius: 6,
-                                                            fontSize: 12,
-                                                            background: "#ffffff",
-                                                            color: "#09090b",
-                                                        }}
+                                                        className="ds-select"
+                                                        style={{height: 30, fontSize: 12}}
                                                     >
                                                         {relationColumns.map(rc => (
                                                             <option key={rc.id} value={rc.id}>
@@ -1761,7 +1620,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                     </select>
                                                 </div>
                                                 <div style={{display: "flex", flexDirection: "column", gap: 3}}>
-                                                    <span style={{fontSize: 11, color: "#71717a", fontWeight: 500}}>
+                                                    <span style={{fontSize: 11, color: "var(--ds-text-muted)", fontWeight: 500}}>
                                                         {t("집계 대상 컬럼", "Target Column")}
                                                     </span>
                                                     <select
@@ -1772,15 +1631,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                             ""
                                                         }
                                                         onChange={e => setNewColRollupTargetColId(e.target.value)}
-                                                        style={{
-                                                            height: 30,
-                                                            padding: "0 8px",
-                                                            border: "1px solid #e4e4e7",
-                                                            borderRadius: 6,
-                                                            fontSize: 12,
-                                                            background: "#ffffff",
-                                                            color: "#09090b",
-                                                        }}
+                                                        className="ds-select"
+                                                        style={{height: 30, fontSize: 12}}
                                                     >
                                                         {selectedRollupTargetCols.map(tc => (
                                                             <option key={tc.id} value={tc.id}>
@@ -1790,7 +1642,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                     </select>
                                                 </div>
                                                 <div style={{display: "flex", flexDirection: "column", gap: 3}}>
-                                                    <span style={{fontSize: 11, color: "#71717a", fontWeight: 500}}>
+                                                    <span style={{fontSize: 11, color: "var(--ds-text-muted)", fontWeight: 500}}>
                                                         {t("집계 방식", "Aggregation")}
                                                     </span>
                                                     <select
@@ -1798,15 +1650,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         onChange={e =>
                                                             setNewColRollupAgg(e.target.value as "count" | "sum" | "avg")
                                                         }
-                                                        style={{
-                                                            height: 30,
-                                                            padding: "0 8px",
-                                                            border: "1px solid #e4e4e7",
-                                                            borderRadius: 6,
-                                                            fontSize: 12,
-                                                            background: "#ffffff",
-                                                            color: "#09090b",
-                                                        }}
+                                                        className="ds-select"
+                                                        style={{height: 30, fontSize: 12}}
                                                     >
                                                         <option value="count">{t("건수 (count)", "Count")}</option>
                                                         <option value="sum">{t("합계 (sum)", "Sum")}</option>
@@ -1817,47 +1662,22 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         )}
                                     </div>
                                 )}
-                                <button
-                                    type="submit"
-                                    style={{
-                                        height: 30,
-                                        border: "1px solid #09090b",
-                                        borderRadius: 6,
-                                        background: "#09090b",
-                                        color: "#ffffff",
-                                        fontSize: 12,
-                                        fontWeight: 600,
-                                        cursor: "pointer",
-                                    }}
-                                >
+                                <Button type="submit" variant="primary" size="sm" style={{width: "100%"}}>
                                     {t("컬럼 생성", "Create Column")}
-                                </button>
+                                </Button>
                             </form>
                         )}
                     </div>
 
-                    {/* + Add Record Primary Button */}
-                    <button
-                        type="button"
+                    {/* Add Record Primary Button (zero double + signs) */}
+                    <Button
+                        variant="primary"
+                        size="sm"
+                        icon={<Plus size={13} />}
                         onClick={() => handleAddRecord()}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            height: 28,
-                            padding: "0 11px",
-                            border: "1px solid #09090b",
-                            borderRadius: 6,
-                            background: "#09090b",
-                            color: "#ffffff",
-                            fontSize: 12,
-                            fontWeight: 600,
-                            cursor: "pointer",
-                        }}
                     >
-                        <Plus size={12} />
-                        <span>{t("레코드 추가", "New Record")}</span>
-                    </button>
+                        {t("레코드 추가", "New Record")}
+                    </Button>
                 </div>
             </div>
 
@@ -1865,9 +1685,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
             {(filterOpen || filters.length > 0 || saveViewOpen) && (
                 <div
                     style={{
-                        padding: "8px 18px",
-                        background: "#fafafa",
-                        borderBottom: "1px solid #e4e4e7",
+                        padding: "8px 16px",
+                        background: "var(--ds-bg-canvas)",
+                        borderBottom: "1px solid var(--ds-border)",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
@@ -1889,15 +1709,15 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         gap: 5,
                                         height: 24,
                                         padding: "0 8px",
-                                        borderRadius: 999,
-                                        border: "1px solid #e4e4e7",
-                                        background: "#ffffff",
-                                        color: "#09090b",
+                                        borderRadius: "var(--ds-radius-pill)",
+                                        border: "1px solid var(--ds-border)",
+                                        background: "var(--ds-bg-surface)",
+                                        color: "var(--ds-text)",
                                         fontSize: 11.5,
                                     }}
                                 >
                                     <span style={{fontWeight: 600}}>{col?.name ?? f.colId}</span>
-                                    <span style={{color: "#71717a", fontFamily: MONO_FONT, fontSize: 10.5}}>
+                                    <span style={{color: "var(--ds-text-muted)", fontFamily: MONO_FONT, fontSize: 10.5}}>
                                         {locale === "en" ? opMeta?.labelEn ?? f.op : opMeta?.labelKo ?? f.op}
                                     </span>
                                     <span style={{fontFamily: MONO_FONT}}>{String(f.value)}</span>
@@ -1909,7 +1729,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             background: "transparent",
                                             padding: 0,
                                             cursor: "pointer",
-                                            color: "#71717a",
+                                            color: "var(--ds-text-muted)",
                                             display: "inline-flex",
                                         }}
                                         title={t("필터 제거", "Remove filter")}
@@ -1930,18 +1750,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         value={draftFilterColId || spec.columns[0]?.id || ""}
                                         onChange={e => setDraftFilterColId(e.target.value)}
                                         aria-label={t("필터 컬럼", "Filter column")}
-                                        style={{
-                                            appearance: "none",
-                                            WebkitAppearance: "none",
-                                            height: 26,
-                                            padding: "0 22px 0 8px",
-                                            border: "1px solid #e4e4e7",
-                                            borderRadius: 6,
-                                            background: "#ffffff",
-                                            color: "#09090b",
-                                            fontSize: 11.5,
-                                            cursor: "pointer",
-                                        }}
+                                        className="ds-select"
+                                        style={{height: 26, fontSize: 11.5}}
                                     >
                                         {spec.columns.map(c => (
                                             <option key={c.id} value={c.id}>
@@ -1951,8 +1761,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     </select>
                                     <ChevronDown
                                         size={11}
-                                        color="#71717a"
-                                        style={{position: "absolute", right: 6, pointerEvents: "none"}}
+                                        style={{position: "absolute", right: 6, pointerEvents: "none", color: "var(--ds-text-muted)"}}
                                     />
                                 </div>
                                 <div style={{position: "relative", display: "inline-flex", alignItems: "center"}}>
@@ -1960,18 +1769,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         value={draftFilterOp}
                                         onChange={e => setDraftFilterOp(e.target.value as FilterOp)}
                                         aria-label={t("필터 연산자", "Filter operator")}
-                                        style={{
-                                            appearance: "none",
-                                            WebkitAppearance: "none",
-                                            height: 26,
-                                            padding: "0 22px 0 8px",
-                                            border: "1px solid #e4e4e7",
-                                            borderRadius: 6,
-                                            background: "#ffffff",
-                                            color: "#09090b",
-                                            fontSize: 11.5,
-                                            cursor: "pointer",
-                                        }}
+                                        className="ds-select"
+                                        style={{height: 26, fontSize: 11.5}}
                                     >
                                         {FILTER_OPS.map(o => (
                                             <option key={o.op} value={o.op}>
@@ -1981,8 +1780,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     </select>
                                     <ChevronDown
                                         size={11}
-                                        color="#71717a"
-                                        style={{position: "absolute", right: 6, pointerEvents: "none"}}
+                                        style={{position: "absolute", right: 6, pointerEvents: "none", color: "var(--ds-text-muted)"}}
                                     />
                                 </div>
                                 <input
@@ -1990,54 +1788,16 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     value={draftFilterVal}
                                     onChange={e => setDraftFilterVal(e.target.value)}
                                     placeholder={t("비교 값...", "Value...")}
-                                    style={{
-                                        height: 26,
-                                        width: 120,
-                                        padding: "0 8px",
-                                        border: "1px solid #e4e4e7",
-                                        borderRadius: 6,
-                                        background: "#ffffff",
-                                        color: "#09090b",
-                                        fontSize: 11.5,
-                                        outline: "none",
-                                    }}
+                                    className="ds-input"
+                                    style={{height: 26, width: 120, fontSize: 11.5}}
                                 />
-                                <button
-                                    type="submit"
-                                    style={{
-                                        display: "inline-flex",
-                                        alignItems: "center",
-                                        gap: 4,
-                                        height: 26,
-                                        padding: "0 9px",
-                                        border: "1px solid #e4e4e7",
-                                        borderRadius: 6,
-                                        background: "#ffffff",
-                                        color: "#09090b",
-                                        fontSize: 11.5,
-                                        fontWeight: 600,
-                                        cursor: "pointer",
-                                    }}
-                                >
-                                    <Plus size={11} />
-                                    <span>{t("필터 추가", "Add Filter")}</span>
-                                </button>
+                                <Button type="submit" variant="secondary" size="xs" icon={<Plus size={11} />}>
+                                    {t("필터 추가", "Add Filter")}
+                                </Button>
                                 {filters.length > 0 && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setFilters([])}
-                                        style={{
-                                            height: 26,
-                                            padding: "0 8px",
-                                            border: "none",
-                                            background: "transparent",
-                                            color: "#71717a",
-                                            fontSize: 11.5,
-                                            cursor: "pointer",
-                                        }}
-                                    >
+                                    <Button variant="ghost" size="xs" onClick={() => setFilters([])}>
                                         {t("초기화", "Clear")}
-                                    </button>
+                                    </Button>
                                 )}
                             </form>
                         )}
@@ -2056,71 +1816,25 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     value={newViewName}
                                     onChange={e => setNewViewName(e.target.value)}
                                     placeholder={t("뷰 이름 (예: 진행 중 과제)", "View name...")}
-                                    style={{
-                                        height: 26,
-                                        width: 150,
-                                        padding: "0 8px",
-                                        border: "1px solid #09090b",
-                                        borderRadius: 6,
-                                        background: "#ffffff",
-                                        color: "#09090b",
-                                        fontSize: 11.5,
-                                        outline: "none",
-                                    }}
+                                    className="ds-input"
+                                    style={{height: 26, width: 150, fontSize: 11.5}}
                                 />
-                                <button
-                                    type="submit"
-                                    style={{
-                                        height: 26,
-                                        padding: "0 10px",
-                                        border: "1px solid #09090b",
-                                        borderRadius: 6,
-                                        background: "#09090b",
-                                        color: "#ffffff",
-                                        fontSize: 11.5,
-                                        fontWeight: 600,
-                                        cursor: "pointer",
-                                    }}
-                                >
+                                <Button type="submit" variant="primary" size="xs">
                                     {t("저장", "Save")}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setSaveViewOpen(false)}
-                                    style={{
-                                        border: "none",
-                                        background: "transparent",
-                                        color: "#71717a",
-                                        cursor: "pointer",
-                                        padding: 2,
-                                        display: "inline-flex",
-                                    }}
-                                >
+                                </Button>
+                                <IconButton size="xs" onClick={() => setSaveViewOpen(false)} aria-label={t("닫기", "Close")}>
                                     <X size={13} />
-                                </button>
+                                </IconButton>
                             </form>
                         ) : (
-                            <button
-                                type="button"
+                            <Button
+                                variant="secondary"
+                                size="xs"
+                                icon={<Bookmark size={11} />}
                                 onClick={() => setSaveViewOpen(true)}
-                                style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 5,
-                                    height: 26,
-                                    padding: "0 9px",
-                                    border: "1px solid #e4e4e7",
-                                    borderRadius: 6,
-                                    background: "#ffffff",
-                                    color: "#09090b",
-                                    fontSize: 11.5,
-                                    fontWeight: 600,
-                                    cursor: "pointer",
-                                }}
                             >
-                                <Bookmark size={11} />
-                                <span>{t("현재 뷰 저장", "Save View")}</span>
-                            </button>
+                                {t("현재 뷰 저장", "Save View")}
+                            </Button>
                         )}
                     </div>
                 </div>
@@ -2131,9 +1845,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                 <div
                     role="status"
                     style={{
-                        padding: "7px 18px",
-                        background: "#fafafa",
-                        borderBottom: "1px solid #e4e4e7",
+                        padding: "7px 16px",
+                        background: "var(--ds-bg-canvas)",
+                        borderBottom: "1px solid var(--ds-border)",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
@@ -2141,13 +1855,13 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         flexShrink: 0,
                     }}
                 >
-                    <div style={{display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "#09090b"}}>
+                    <div style={{display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--ds-text)"}}>
                         <span
                             style={{
                                 width: 6,
                                 height: 6,
                                 borderRadius: 999,
-                                background: "#10b981",
+                                background: "var(--ds-success-dot)",
                                 flexShrink: 0,
                             }}
                         />
@@ -2158,26 +1872,14 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             )}
                         </span>
                     </div>
-                    <button
-                        type="button"
-                        onClick={() => setImportNotice(null)}
-                        style={{
-                            border: "none",
-                            background: "transparent",
-                            color: "#71717a",
-                            cursor: "pointer",
-                            padding: 2,
-                            display: "inline-flex",
-                        }}
-                        title={t("닫기", "Dismiss")}
-                    >
+                    <IconButton size="xs" onClick={() => setImportNotice(null)} title={t("닫기", "Dismiss")}>
                         <X size={12} />
-                    </button>
+                    </IconButton>
                 </div>
             )}
 
             {/* Main Viewport + Optional Side Drawer */}
-            <div style={{flex: 1, minHeight: 0, display: "flex", overflow: "hidden", background: "#ffffff"}}>
+            <div style={{flex: 1, minHeight: 0, display: "flex", overflow: "hidden", background: "var(--ds-bg-surface)"}}>
                 <div style={{flex: 1, minWidth: 0, overflow: "auto", padding: "22px 24px 40px"}}>
                     {/* Compact Borderless Editorial Heading */}
                     <div
@@ -2191,7 +1893,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                     >
                         <div style={{minWidth: 0, flex: 1}}>
                             <div style={{display: "flex", alignItems: "center", gap: 8}}>
-                                <Database size={16} color="#52525b" style={{flexShrink: 0}} />
+                                <Database size={16} color="var(--ds-text-secondary)" style={{flexShrink: 0}} />
                                 <input
                                     type="text"
                                     value={spec.title}
@@ -2208,7 +1910,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         fontSize: 20,
                                         fontWeight: 700,
                                         letterSpacing: "-0.02em",
-                                        color: "#09090b",
+                                        color: "var(--ds-text)",
                                         padding: 0,
                                     }}
                                 />
@@ -2227,27 +1929,14 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     outline: "none",
                                     background: "transparent",
                                     fontSize: 12.5,
-                                    color: "#71717a",
+                                    color: "var(--ds-text-muted)",
                                     padding: 0,
                                     marginTop: 4,
                                     display: "block",
                                 }}
                             />
                         </div>
-                        <span
-                            style={{
-                                fontSize: 10.5,
-                                fontFamily: MONO_FONT,
-                                padding: "3px 8px",
-                                borderRadius: 999,
-                                border: "1px solid #e4e4e7",
-                                background: "#fafafa",
-                                color: "#71717a",
-                                flexShrink: 0,
-                            }}
-                        >
-                            CRDT Bases v2
-                        </span>
+                        <Badge mono>CRDT Bases v2</Badge>
                     </div>
                     {/* Empty state helper when 0 records exist */}
                     {spec.records.length === 0 && (
@@ -2255,45 +1944,32 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             style={{
                                 marginBottom: 14,
                                 padding: "14px 16px",
-                                borderRadius: 8,
-                                border: "1px dashed #d4d4d8",
-                                background: "#ffffff",
+                                borderRadius: "var(--ds-radius-md)",
+                                border: "1px dashed var(--ds-border-strong)",
+                                background: "var(--ds-bg-surface)",
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "space-between",
                                 gap: 12,
                             }}
                         >
-                            <span style={{fontSize: 12.5, color: "#52525b"}}>
+                            <span style={{fontSize: 12.5, color: "var(--ds-text-secondary)"}}>
                                 {t(
                                     "아직 레코드가 없습니다. 직접 추가하거나 샘플 로드맵 데이터를 채울 수 있습니다.",
                                     "No records yet. Add one manually or populate sample roadmap records.",
                                 )}
                             </span>
-                            <button
-                                type="button"
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={<Sparkles size={12} />}
                                 onClick={() => {
                                     db.seedSampleRecords();
                                     refresh();
                                 }}
-                                style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 5,
-                                    height: 28,
-                                    padding: "0 10px",
-                                    borderRadius: 6,
-                                    border: "1px solid #e4e4e7",
-                                    background: "#fafafa",
-                                    color: "#09090b",
-                                    fontSize: 12,
-                                    fontWeight: 600,
-                                    cursor: "pointer",
-                                }}
                             >
-                                <Sparkles size={12} />
-                                <span>{t("샘플 6건 채우기", "Seed 6 Samples")}</span>
-                            </button>
+                                {t("샘플 6건 채우기", "Seed 6 Samples")}
+                            </Button>
                         </div>
                     )}
 
@@ -2306,8 +1982,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     key={rec.id}
                                     onClick={() => setSelectedRecordId(rec.id)}
                                     style={{
-                                        borderBottom: "1px solid #e4e4e7",
-                                        background: selected ? "#f4f4f5" : "#ffffff",
+                                        borderBottom: "1px solid var(--ds-border)",
+                                        background: selected ? "var(--ds-bg-subtle)" : "var(--ds-bg-surface)",
                                         cursor: "pointer",
                                     }}
                                 >
@@ -2317,8 +1993,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             textAlign: "center",
                                             fontSize: 11,
                                             fontFamily: MONO_FONT,
-                                            color: selected ? "#09090b" : "#a1a1aa",
-                                            borderRight: "1px solid #e4e4e7",
+                                            color: selected ? "var(--ds-text)" : "var(--ds-text-faint)",
+                                            borderRight: "1px solid var(--ds-border)",
                                             fontWeight: selected ? 700 : 500,
                                         }}
                                         title={t("클릭하여 레코드 상세 열기", "Click to open record drawer")}
@@ -2330,7 +2006,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             key={col.id}
                                             style={{
                                                 padding: "4px 6px",
-                                                borderRight: "1px solid #e4e4e7",
+                                                borderRight: "1px solid var(--ds-border)",
                                                 verticalAlign: "middle",
                                             }}
                                         >
@@ -2348,7 +2024,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             style={{
                                                 border: "none",
                                                 background: "transparent",
-                                                color: "#a1a1aa",
+                                                color: "var(--ds-text-faint)",
                                                 cursor: "pointer",
                                                 padding: 4,
                                                 display: "inline-flex",
@@ -2364,8 +2040,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         return (
                         <div
                             style={{
-                                background: "#ffffff",
-                                border: "1px solid #e4e4e7",
+                                background: "var(--ds-bg-surface)",
+                                border: "1px solid var(--ds-border)",
                                 borderRadius: 8,
                                 overflowX: "auto",
                                 userSelect: colResize ? "none" : undefined,
@@ -2380,7 +2056,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 }}
                             >
                                 <thead>
-                                    <tr style={{background: "#fafafa", borderBottom: "1px solid #e4e4e7"}}>
+                                    <tr style={{background: "var(--ds-bg-canvas)", borderBottom: "1px solid var(--ds-border)"}}>
                                         <th
                                             style={{
                                                 width: 44,
@@ -2388,8 +2064,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                 textAlign: "center",
                                                 fontSize: 11,
                                                 fontFamily: MONO_FONT,
-                                                color: "#71717a",
-                                                borderRight: "1px solid #e4e4e7",
+                                                color: "var(--ds-text-muted)",
+                                                borderRight: "1px solid var(--ds-border)",
                                                 fontWeight: 600,
                                             }}
                                         >
@@ -2407,8 +2083,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         textAlign: col.type === "number" ? "right" : "left",
                                                         fontSize: 12,
                                                         fontWeight: 600,
-                                                        color: "#3f3f46",
-                                                        borderRight: "1px solid #e4e4e7",
+                                                        color: "var(--ds-text-secondary)",
+                                                        borderRight: "1px solid var(--ds-border)",
                                                     }}
                                                 >
                                                     <div
@@ -2427,7 +2103,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                             style={{
                                                                 fontSize: 10,
                                                                 fontFamily: MONO_FONT,
-                                                                color: "#a1a1aa",
+                                                                color: "var(--ds-text-faint)",
                                                                 fontWeight: 500,
                                                                 flexShrink: 0,
                                                             }}
@@ -2460,7 +2136,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                             cursor: "col-resize",
                                                             userSelect: "none",
                                                             touchAction: "none",
-                                                            background: isResizingThis ? "#09090b" : "transparent",
+                                                            background: isResizingThis ? "var(--ds-primary)" : "transparent",
                                                             transition: "background-color 0.12s ease",
                                                         }}
                                                     />
@@ -2473,7 +2149,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                 padding: "8px 6px",
                                                 textAlign: "center",
                                                 fontSize: 11,
-                                                color: "#71717a",
+                                                color: "var(--ds-text-muted)",
                                             }}
                                         />
                                     </tr>
@@ -2496,8 +2172,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                               }))
                                                           }
                                                           style={{
-                                                              background: "#fafafa",
-                                                              borderBottom: "1px solid #e4e4e7",
+                                                              background: "var(--ds-bg-canvas)",
+                                                              borderBottom: "1px solid var(--ds-border)",
                                                               cursor: "pointer",
                                                               userSelect: "none",
                                                           }}
@@ -2505,9 +2181,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                           <td colSpan={spec.columns.length + 2} style={{padding: "7px 12px"}}>
                                                               <div style={{display: "flex", alignItems: "center", gap: 8}}>
                                                                   {isCollapsed ? (
-                                                                      <ChevronRight size={13} color="#52525b" />
+                                                                      <ChevronRight size={13} color="var(--ds-text-secondary)" />
                                                                   ) : (
-                                                                      <ChevronDown size={13} color="#52525b" />
+                                                                      <ChevronDown size={13} color="var(--ds-text-secondary)" />
                                                                   )}
                                                                   {pill ? (
                                                                       <span
@@ -2542,7 +2218,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                               gap: 6,
                                                                               fontSize: 12,
                                                                               fontWeight: 600,
-                                                                              color: "#09090b",
+                                                                              color: "var(--ds-text)",
                                                                           }}
                                                                       >
                                                                           <span
@@ -2550,8 +2226,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                                   width: 18,
                                                                                   height: 18,
                                                                                   borderRadius: 999,
-                                                                                  background: "#09090b",
-                                                                                  color: "#ffffff",
+                                                                                  background: "var(--ds-primary)",
+                                                                                  color: "var(--ds-primary-fg)",
                                                                                   fontSize: 9.5,
                                                                                   fontWeight: 600,
                                                                                   display: "inline-flex",
@@ -2568,7 +2244,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                           style={{
                                                                               fontSize: 12,
                                                                               fontWeight: 600,
-                                                                              color: "#71717a",
+                                                                              color: "var(--ds-text-muted)",
                                                                           }}
                                                                       >
                                                                           {group.label}
@@ -2580,9 +2256,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                           fontFamily: MONO_FONT,
                                                                           padding: "1px 7px",
                                                                           borderRadius: 999,
-                                                                          border: "1px solid #e4e4e7",
-                                                                          background: "#ffffff",
-                                                                          color: "#52525b",
+                                                                          border: "1px solid var(--ds-border)",
+                                                                          background: "var(--ds-bg-surface)",
+                                                                          color: "var(--ds-text-secondary)",
                                                                       }}
                                                                   >
                                                                       {group.items.length}
@@ -2598,13 +2274,13 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         : records.map((rec, rowIdx) => renderTableRow(rec, rowIdx))}
                                 </tbody>
                                 <tfoot>
-                                    <tr style={{background: "#fafafa", borderTop: "1px solid #e4e4e7"}}>
+                                    <tr style={{background: "var(--ds-bg-canvas)", borderTop: "1px solid var(--ds-border)"}}>
                                         <td
                                             style={{
                                                 padding: "6px 6px",
                                                 textAlign: "center",
-                                                color: "#71717a",
-                                                borderRight: "1px solid #e4e4e7",
+                                                color: "var(--ds-text-muted)",
+                                                borderRight: "1px solid var(--ds-border)",
                                             }}
                                             title={t("컬럼 요약", "Column Summary")}
                                         >
@@ -2637,7 +2313,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                     key={col.id}
                                                     style={{
                                                         padding: "6px 8px",
-                                                        borderRight: "1px solid #e4e4e7",
+                                                        borderRight: "1px solid var(--ds-border)",
                                                         verticalAlign: "middle",
                                                     }}
                                                 >
@@ -2667,7 +2343,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                     border: "1px solid transparent",
                                                                     borderRadius: 4,
                                                                     background: "transparent",
-                                                                    color: "#71717a",
+                                                                    color: "var(--ds-text-muted)",
                                                                     fontSize: 10.5,
                                                                     fontWeight: 500,
                                                                     cursor: "pointer",
@@ -2681,7 +2357,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                             </select>
                                                             <ChevronDown
                                                                 size={10}
-                                                                color="#a1a1aa"
+                                                                color="var(--ds-text-faint)"
                                                                 style={{position: "absolute", right: 3, pointerEvents: "none"}}
                                                             />
                                                         </div>
@@ -2691,7 +2367,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                 fontSize: 11.5,
                                                                 fontWeight: mode === "none" ? 400 : 600,
                                                                 fontVariantNumeric: "tabular-nums",
-                                                                color: mode === "none" ? "#a1a1aa" : "#09090b",
+                                                                color: mode === "none" ? "var(--ds-text-faint)" : "var(--ds-text)",
                                                                 whiteSpace: "nowrap",
                                                             }}
                                                         >
@@ -2714,8 +2390,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     height: 36,
                                     padding: "0 14px",
                                     border: "none",
-                                    background: "#fafafa",
-                                    color: "#52525b",
+                                    background: "var(--ds-bg-canvas)",
+                                    color: "var(--ds-text-secondary)",
                                     fontSize: 12,
                                     fontWeight: 500,
                                     display: "flex",
@@ -2768,8 +2444,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             handleUpdateCell(recId, selectCol.id, lane.isUnassigned ? "" : lane.stage);
                                         }}
                                         style={{
-                                            background: isDropTarget ? "#f4f4f5" : "#fafafa",
-                                            border: isDropTarget ? "1.5px dashed #09090b" : "1px solid #e4e4e7",
+                                            background: isDropTarget ? "var(--ds-bg-subtle)" : "var(--ds-bg-canvas)",
+                                            border: isDropTarget ? "1.5px dashed var(--ds-border-focus)" : "1px solid var(--ds-border)",
                                             borderRadius: 10,
                                             padding: 10,
                                             display: "flex",
@@ -2811,7 +2487,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                     />
                                                     {lane.stage}
                                                 </span>
-                                                <span style={{fontSize: 11, fontFamily: MONO_FONT, color: "#71717a"}}>
+                                                <span style={{fontSize: 11, fontFamily: MONO_FONT, color: "var(--ds-text-muted)"}}>
                                                     {lane.items.length}
                                                 </span>
                                             </div>
@@ -2821,10 +2497,10 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                     onClick={() => handleAddRecord({[selectCol.id]: lane.stage})}
                                                     title={t("이 단계에 카드 추가", "Add card to stage")}
                                                     style={{
-                                                        border: "1px solid #e4e4e7",
+                                                        border: "1px solid var(--ds-border)",
                                                         borderRadius: 4,
-                                                        background: "#fafafa",
-                                                        color: "#09090b",
+                                                        background: "var(--ds-bg-canvas)",
+                                                        color: "var(--ds-text)",
                                                         width: 22,
                                                         height: 22,
                                                         display: "inline-flex",
@@ -2864,8 +2540,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                     style={{
                                                         padding: 10,
                                                         borderRadius: 6,
-                                                        border: selected ? "1px solid #09090b" : "1px solid #e4e4e7",
-                                                        background: selected ? "#fafafa" : "#ffffff",
+                                                        border: selected ? "1px solid var(--ds-border-focus)" : "1px solid var(--ds-border)",
+                                                        background: selected ? "var(--ds-bg-canvas)" : "var(--ds-bg-surface)",
                                                         opacity: isDragging ? 0.45 : 1,
                                                         cursor: selectCol ? "grab" : "pointer",
                                                         display: "flex",
@@ -2873,11 +2549,11 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         gap: 8,
                                                     }}
                                                 >
-                                                    <div style={{fontSize: 13, fontWeight: 600, color: "#09090b", lineHeight: 1.4}}>
+                                                    <div style={{fontSize: 13, fontWeight: 600, color: "var(--ds-text)", lineHeight: 1.4}}>
                                                         {title || t("(제목 없음)", "(Untitled)")}
                                                     </div>
 
-                                                    <div style={{display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 11.5, color: "#52525b"}}>
+                                                    <div style={{display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", fontSize: 11.5, color: "var(--ds-text-secondary)"}}>
                                                         {owner && (
                                                             <span style={{display: "inline-flex", alignItems: "center", gap: 4}}>
                                                                 <span
@@ -2885,8 +2561,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                         width: 18,
                                                                         height: 18,
                                                                         borderRadius: 999,
-                                                                        background: "#09090b",
-                                                                        color: "#ffffff",
+                                                                        background: "var(--ds-primary)",
+                                                                        color: "var(--ds-primary-fg)",
                                                                         fontSize: 9.5,
                                                                         fontWeight: 600,
                                                                         display: "inline-flex",
@@ -2900,7 +2576,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                             </span>
                                                         )}
                                                         {(sDate || eDate) && (
-                                                            <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "#71717a"}}>
+                                                            <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "var(--ds-text-muted)"}}>
                                                                 {sDate && eDate && sDate !== eDate ? `${sDate.slice(5)} → ${eDate.slice(5)}` : (eDate || sDate)}
                                                             </span>
                                                         )}
@@ -2909,19 +2585,19 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                     <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6}}>
                                                         <div style={{display: "flex", alignItems: "center", gap: 6}}>
                                                             {ratingCol && (
-                                                                <span style={{display: "inline-flex", gap: 1, color: "#09090b"}}>
+                                                                <span style={{display: "inline-flex", gap: 1, color: "var(--ds-text)"}}>
                                                                     {[1, 2, 3, 4, 5].map(n => (
                                                                         <Star
                                                                             key={n}
                                                                             size={10}
-                                                                            color={n <= score ? "#09090b" : "#d4d4d8"}
-                                                                            fill={n <= score ? "#09090b" : "none"}
+                                                                            color={n <= score ? "var(--ds-text)" : "var(--ds-border-strong)"}
+                                                                            fill={n <= score ? "var(--ds-text)" : "none"}
                                                                         />
                                                                     ))}
                                                                 </span>
                                                             )}
                                                             {budget !== undefined && budget !== null && budget !== "" && (
-                                                                <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "#52525b"}}>
+                                                                <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "var(--ds-text-secondary)"}}>
                                                                     {Number(budget).toLocaleString()}
                                                                 </span>
                                                             )}
@@ -2941,10 +2617,10 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                         WebkitAppearance: "none",
                                                                         height: 22,
                                                                         padding: "0 20px 0 8px",
-                                                                        border: "1px solid #e4e4e7",
+                                                                        border: "1px solid var(--ds-border)",
                                                                         borderRadius: 5,
-                                                                        background: "#fafafa",
-                                                                        color: "#3f3f46",
+                                                                        background: "var(--ds-bg-canvas)",
+                                                                        color: "var(--ds-text-secondary)",
                                                                         fontSize: 11,
                                                                         fontWeight: 500,
                                                                         cursor: "pointer",
@@ -2958,7 +2634,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                 </select>
                                                                 <ChevronDown
                                                                     size={10}
-                                                                    color="#71717a"
+                                                                    color="var(--ds-text-muted)"
                                                                     style={{position: "absolute", right: 6, pointerEvents: "none"}}
                                                                 />
                                                             </div>
@@ -2974,10 +2650,10 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                 onClick={() => handleAddRecord({[selectCol.id]: lane.stage})}
                                                 style={{
                                                     height: 30,
-                                                    border: "1px dashed #d4d4d8",
+                                                    border: "1px dashed var(--ds-border-strong)",
                                                     borderRadius: 6,
-                                                    background: "#ffffff",
-                                                    color: "#52525b",
+                                                    background: "var(--ds-bg-surface)",
+                                                    color: "var(--ds-text-secondary)",
                                                     fontSize: 12,
                                                     fontWeight: 500,
                                                     display: "flex",
@@ -3001,8 +2677,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                     {activeView === "timeline" && (
                         <div
                             style={{
-                                background: "#ffffff",
-                                border: "1px solid #e4e4e7",
+                                background: "var(--ds-bg-surface)",
+                                border: "1px solid var(--ds-border)",
                                 borderRadius: 8,
                                 overflow: "hidden",
                             }}
@@ -3012,14 +2688,14 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 style={{
                                     display: "grid",
                                     gridTemplateColumns: "260px 1fr 96px",
-                                    borderBottom: "1px solid #e4e4e7",
-                                    background: "#fafafa",
+                                    borderBottom: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-canvas)",
                                     fontSize: 11.5,
                                     fontWeight: 600,
-                                    color: "#52525b",
+                                    color: "var(--ds-text-secondary)",
                                 }}
                             >
-                                <div style={{padding: "9px 12px", borderRight: "1px solid #e4e4e7"}}>
+                                <div style={{padding: "9px 12px", borderRight: "1px solid var(--ds-border)"}}>
                                     {t("항목", "Item")} ({startDateCol?.name ?? t("시작일", "Start")} → {endDateCol?.name ?? t("마감일", "End")})
                                 </div>
                                 <div style={{display: "flex", alignItems: "center", overflow: "hidden", padding: "0 8px"}}>
@@ -3032,7 +2708,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                     flex: 1,
                                                     fontFamily: MONO_FONT,
                                                     fontSize: 10.5,
-                                                    color: "#71717a",
+                                                    color: "var(--ds-text-muted)",
                                                     whiteSpace: "nowrap",
                                                 }}
                                             >
@@ -3040,7 +2716,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             </div>
                                         ))}
                                 </div>
-                                <div style={{padding: "9px 8px", borderLeft: "1px solid #e4e4e7", textAlign: "center"}}>
+                                <div style={{padding: "9px 8px", borderLeft: "1px solid var(--ds-border)", textAlign: "center"}}>
                                     {t("일정 이동", "Shift")}
                                 </div>
                             </div>
@@ -3102,8 +2778,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         style={{
                                             display: "grid",
                                             gridTemplateColumns: "260px 1fr 96px",
-                                            borderBottom: "1px solid #e4e4e7",
-                                            background: selected ? "#f4f4f5" : "#ffffff",
+                                            borderBottom: "1px solid var(--ds-border)",
+                                            background: selected ? "var(--ds-bg-subtle)" : "var(--ds-bg-surface)",
                                             cursor: "pointer",
                                             alignItems: "center",
                                             minHeight: 44,
@@ -3112,7 +2788,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         <div
                                             style={{
                                                 padding: "8px 12px",
-                                                borderRight: "1px solid #e4e4e7",
+                                                borderRight: "1px solid var(--ds-border)",
                                                 overflow: "hidden",
                                             }}
                                         >
@@ -3120,7 +2796,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                 style={{
                                                     fontSize: 12.5,
                                                     fontWeight: 600,
-                                                    color: "#09090b",
+                                                    color: "var(--ds-text)",
                                                     whiteSpace: "nowrap",
                                                     overflow: "hidden",
                                                     textOverflow: "ellipsis",
@@ -3128,7 +2804,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             >
                                                 {title || t("(제목 없음)", "(Untitled)")}
                                             </div>
-                                            <div style={{fontSize: 10.5, fontFamily: MONO_FONT, color: "#71717a", marginTop: 2}}>
+                                            <div style={{fontSize: 10.5, fontFamily: MONO_FONT, color: "var(--ds-text-muted)", marginTop: 2}}>
                                                 {effectiveStart ? formatIsoDate(effectiveStart) : "—"} →{" "}
                                                 {effectiveEnd ? formatIsoDate(effectiveEnd) : "—"}
                                                 {status ? ` · ${status}` : ""}
@@ -3146,7 +2822,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         bottom: 0,
                                                         left: `${pct}%`,
                                                         width: 1,
-                                                        background: "#f4f4f5",
+                                                        background: "var(--ds-bg-subtle)",
                                                         pointerEvents: "none",
                                                     }}
                                                 />
@@ -3163,7 +2839,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         height: 24,
                                                         borderRadius: 6,
                                                         background: timelineBarColor(status),
-                                                        color: "#ffffff",
+                                                        color: "var(--ds-primary-fg)",
                                                         fontSize: 11,
                                                         fontWeight: 550,
                                                         padding: "0 12px",
@@ -3174,7 +2850,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         textOverflow: "ellipsis",
                                                         boxSizing: "border-box",
                                                         cursor: isDraggingThis ? "grabbing" : "grab",
-                                                        boxShadow: isDraggingThis ? "0 0 0 2px #09090b" : "none",
+                                                        boxShadow: isDraggingThis ? "0 0 0 2px var(--ds-border-focus)" : "none",
                                                         touchAction: "none",
                                                     }}
                                                     title={`${title} (${formatIsoDate(effectiveStart)} ~ ${formatIsoDate(effectiveEnd)}) — ${t("드래그하여 일정 이동 또는 양 끝 크기 조절", "Drag bar to shift dates or drag handles to resize")}`}
@@ -3234,7 +2910,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                     </div>
                                                 </div>
                                             ) : (
-                                                <span style={{fontSize: 11, color: "#a1a1aa", lineHeight: "34px"}}>
+                                                <span style={{fontSize: 11, color: "var(--ds-text-faint)", lineHeight: "34px"}}>
                                                     {t("날짜 미지정", "No dates set")}
                                                 </span>
                                             )}
@@ -3243,7 +2919,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         <div
                                             style={{
                                                 padding: "0 8px",
-                                                borderLeft: "1px solid #e4e4e7",
+                                                borderLeft: "1px solid var(--ds-border)",
                                                 display: "flex",
                                                 alignItems: "center",
                                                 justifyContent: "center",
@@ -3257,10 +2933,10 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                 style={{
                                                     height: 24,
                                                     padding: "0 6px",
-                                                    border: "1px solid #e4e4e7",
+                                                    border: "1px solid var(--ds-border)",
                                                     borderRadius: 4,
-                                                    background: "#ffffff",
-                                                    color: "#09090b",
+                                                    background: "var(--ds-bg-surface)",
+                                                    color: "var(--ds-text)",
                                                     fontSize: 11,
                                                     fontFamily: MONO_FONT,
                                                     cursor: "pointer",
@@ -3275,10 +2951,10 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                 style={{
                                                     height: 24,
                                                     padding: "0 6px",
-                                                    border: "1px solid #e4e4e7",
+                                                    border: "1px solid var(--ds-border)",
                                                     borderRadius: 4,
-                                                    background: "#ffffff",
-                                                    color: "#09090b",
+                                                    background: "var(--ds-bg-surface)",
+                                                    color: "var(--ds-text)",
                                                     fontSize: 11,
                                                     fontFamily: MONO_FONT,
                                                     cursor: "pointer",
@@ -3298,8 +2974,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                     {activeView === "calendar" && (
                         <div
                             style={{
-                                background: "#ffffff",
-                                border: "1px solid #e4e4e7",
+                                background: "var(--ds-bg-surface)",
+                                border: "1px solid var(--ds-border)",
                                 borderRadius: 8,
                                 overflow: "hidden",
                             }}
@@ -3308,86 +2984,53 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             <div
                                 style={{
                                     padding: "10px 14px",
-                                    borderBottom: "1px solid #e4e4e7",
-                                    background: "#fafafa",
+                                    borderBottom: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-canvas)",
                                     display: "flex",
                                     alignItems: "center",
                                     justifyContent: "space-between",
                                 }}
                             >
-                                <div style={{fontSize: 14, fontWeight: 700, fontFamily: MONO_FONT, color: "#09090b"}}>
+                                <div style={{fontSize: 14, fontWeight: 700, fontFamily: MONO_FONT, color: "var(--ds-text)"}}>
                                     {calMonth.year}-{String(calMonth.month + 1).padStart(2, "0")}
                                 </div>
                                 <div style={{display: "flex", alignItems: "center", gap: 6}}>
-                                    <button
-                                        type="button"
+                                    <Button
+                                        variant="secondary"
+                                        size="xs"
+                                        icon={<ChevronLeft size={13} />}
                                         onClick={() =>
                                             setCalMonth(prev => {
                                                 const d = new Date(prev.year, prev.month - 1, 1);
                                                 return {year: d.getFullYear(), month: d.getMonth()};
                                             })
                                         }
-                                        style={{
-                                            height: 26,
-                                            padding: "0 8px",
-                                            border: "1px solid #e4e4e7",
-                                            borderRadius: 6,
-                                            background: "#ffffff",
-                                            color: "#09090b",
-                                            fontSize: 12,
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            gap: 4,
-                                            cursor: "pointer",
-                                        }}
                                     >
-                                        <ChevronLeft size={13} />
-                                        <span>{t("이전 달", "Prev Month")}</span>
-                                    </button>
-                                    <button
-                                        type="button"
+                                        {t("이전 달", "Prev Month")}
+                                    </Button>
+                                    <Button
+                                        variant="secondary"
+                                        size="xs"
                                         onClick={() => {
                                             const now = new Date();
                                             setCalMonth({year: now.getFullYear(), month: now.getMonth()});
                                         }}
-                                        style={{
-                                            height: 26,
-                                            padding: "0 9px",
-                                            border: "1px solid #e4e4e7",
-                                            borderRadius: 6,
-                                            background: "#ffffff",
-                                            color: "#09090b",
-                                            fontSize: 12,
-                                            cursor: "pointer",
-                                        }}
                                     >
                                         {t("오늘", "Today")}
-                                    </button>
-                                    <button
-                                        type="button"
+                                    </Button>
+                                    <Button
+                                        variant="secondary"
+                                        size="xs"
+                                        rightIcon={<ChevronRight size={13} />}
                                         onClick={() =>
                                             setCalMonth(prev => {
                                                 const d = new Date(prev.year, prev.month + 1, 1);
                                                 return {year: d.getFullYear(), month: d.getMonth()};
                                             })
                                         }
-                                        style={{
-                                            height: 26,
-                                            padding: "0 8px",
-                                            border: "1px solid #e4e4e7",
-                                            borderRadius: 6,
-                                            background: "#ffffff",
-                                            color: "#09090b",
-                                            fontSize: 12,
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            gap: 4,
-                                            cursor: "pointer",
-                                        }}
                                     >
-                                        <span>{t("다음 달", "Next Month")}</span>
-                                        <ChevronRight size={13} />
-                                    </button>
+                                        {t("다음 달", "Next Month")}
+                                    </Button>
                                 </div>
                             </div>
 
@@ -3396,8 +3039,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 style={{
                                     display: "grid",
                                     gridTemplateColumns: "repeat(7, 1fr)",
-                                    borderBottom: "1px solid #e4e4e7",
-                                    background: "#fafafa",
+                                    borderBottom: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-canvas)",
                                 }}
                             >
                                 {weekdays.map(w => (
@@ -3407,9 +3050,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             padding: "6px 8px",
                                             fontSize: 11,
                                             fontWeight: 600,
-                                            color: "#71717a",
+                                            color: "var(--ds-text-muted)",
                                             textAlign: "center",
-                                            borderRight: "1px solid #e4e4e7",
+                                            borderRight: "1px solid var(--ds-border)",
                                         }}
                                     >
                                         {w}
@@ -3428,9 +3071,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             style={{
                                                 minHeight: 96,
                                                 padding: 6,
-                                                borderRight: "1px solid #e4e4e7",
-                                                borderBottom: "1px solid #e4e4e7",
-                                                background: cell.inMonth ? "#ffffff" : "#fafafa",
+                                                borderRight: "1px solid var(--ds-border)",
+                                                borderBottom: "1px solid var(--ds-border)",
+                                                background: cell.inMonth ? "var(--ds-bg-surface)" : "var(--ds-bg-canvas)",
                                                 display: "flex",
                                                 flexDirection: "column",
                                                 gap: 4,
@@ -3444,8 +3087,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         fontWeight: isToday ? 700 : 500,
                                                         padding: isToday ? "1px 6px" : "1px 2px",
                                                         borderRadius: 999,
-                                                        background: isToday ? "#09090b" : "transparent",
-                                                        color: isToday ? "#ffffff" : cell.inMonth ? "#09090b" : "#a1a1aa",
+                                                        background: isToday ? "var(--ds-primary)" : "transparent",
+                                                        color: isToday ? "var(--ds-primary-fg)" : cell.inMonth ? "var(--ds-text)" : "var(--ds-text-faint)",
                                                     }}
                                                 >
                                                     {cell.date.getDate()}
@@ -3462,7 +3105,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                     style={{
                                                         border: "none",
                                                         background: "transparent",
-                                                        color: "#a1a1aa",
+                                                        color: "var(--ds-text-faint)",
                                                         cursor: "pointer",
                                                         padding: 2,
                                                         display: "inline-flex",
@@ -3484,9 +3127,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                             textAlign: "left",
                                                             padding: "3px 6px",
                                                             borderRadius: 4,
-                                                            border: selected ? "1px solid #09090b" : "1px solid #e4e4e7",
-                                                            background: selected ? "#09090b" : "#fafafa",
-                                                            color: selected ? "#ffffff" : "#09090b",
+                                                            border: selected ? "1px solid var(--ds-border-focus)" : "1px solid var(--ds-border)",
+                                                            background: selected ? "var(--ds-primary)" : "var(--ds-bg-canvas)",
+                                                            color: selected ? "var(--ds-primary-fg)" : "var(--ds-text)",
                                                             fontSize: 11,
                                                             fontWeight: 500,
                                                             whiteSpace: "nowrap",
@@ -3587,14 +3230,14 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                 }
                                             }}
                                             style={{
-                                                background: "#ffffff",
-                                                border: selected ? "1px solid #09090b" : "1px solid #e4e4e7",
+                                                background: "var(--ds-bg-surface)",
+                                                border: selected ? "1px solid var(--ds-border-focus)" : "1px solid var(--ds-border)",
                                                 borderRadius: 10,
                                                 overflow: "hidden",
                                                 display: "flex",
                                                 flexDirection: "column",
                                                 cursor: "pointer",
-                                                boxShadow: selected ? "0 0 0 1px #09090b" : "none",
+                                                boxShadow: selected ? "0 0 0 1px var(--ds-border-focus)" : "none",
                                                 transition: "border-color 0.12s ease",
                                             }}
                                         >
@@ -3602,7 +3245,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             <div
                                                 style={{
                                                     height: 3,
-                                                    background: status ? pill.dot : "#e4e4e7",
+                                                    background: status ? pill.dot : "var(--ds-border)",
                                                     flexShrink: 0,
                                                 }}
                                             />
@@ -3611,8 +3254,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                             <div
                                                 style={{
                                                     padding: "10px 14px",
-                                                    background: "#fafafa",
-                                                    borderBottom: "1px solid #e4e4e7",
+                                                    background: "var(--ds-bg-canvas)",
+                                                    borderBottom: "1px solid var(--ds-border)",
                                                     display: "flex",
                                                     alignItems: "center",
                                                     justifyContent: "space-between",
@@ -3651,7 +3294,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         style={{
                                                             fontSize: 11,
                                                             fontFamily: MONO_FONT,
-                                                            color: "#a1a1aa",
+                                                            color: "var(--ds-text-faint)",
                                                         }}
                                                     >
                                                         {t("상태 없음", "No status")}
@@ -3667,8 +3310,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                             <Star
                                                                 key={n}
                                                                 size={11}
-                                                                color={n <= score ? "#09090b" : "#d4d4d8"}
-                                                                fill={n <= score ? "#09090b" : "none"}
+                                                                color={n <= score ? "var(--ds-text)" : "var(--ds-border-strong)"}
+                                                                fill={n <= score ? "var(--ds-text)" : "none"}
                                                             />
                                                         ))}
                                                     </span>
@@ -3690,7 +3333,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                     style={{
                                                         fontSize: 14,
                                                         fontWeight: 700,
-                                                        color: "#09090b",
+                                                        color: "var(--ds-text)",
                                                         lineHeight: 1.4,
                                                         letterSpacing: "-0.01em",
                                                         wordBreak: "break-word",
@@ -3709,11 +3352,11 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                 gap: 6,
                                                                 padding: "2px 9px 2px 3px",
                                                                 borderRadius: 999,
-                                                                border: "1px solid #e4e4e7",
-                                                                background: "#fafafa",
+                                                                border: "1px solid var(--ds-border)",
+                                                                background: "var(--ds-bg-canvas)",
                                                                 fontSize: 11.5,
                                                                 fontWeight: 500,
-                                                                color: "#27272a",
+                                                                color: "var(--ds-text-secondary)",
                                                             }}
                                                         >
                                                             <span
@@ -3721,8 +3364,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                     width: 18,
                                                                     height: 18,
                                                                     borderRadius: 999,
-                                                                    background: "#09090b",
-                                                                    color: "#ffffff",
+                                                                    background: "var(--ds-primary)",
+                                                                    color: "var(--ds-primary-fg)",
                                                                     fontSize: 9.5,
                                                                     fontWeight: 600,
                                                                     display: "inline-flex",
@@ -3743,7 +3386,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                         style={{
                                                             marginTop: "auto",
                                                             paddingTop: 8,
-                                                            borderTop: "1px solid #f4f4f5",
+                                                            borderTop: "1px solid var(--ds-border-subtle)",
                                                             display: "flex",
                                                             flexDirection: "column",
                                                             gap: 5,
@@ -3759,14 +3402,14 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                     fontSize: 11.5,
                                                                 }}
                                                             >
-                                                                <span style={{color: "#71717a"}}>
+                                                                <span style={{color: "var(--ds-text-muted)"}}>
                                                                     {t("일정", "Schedule")}
                                                                 </span>
                                                                 <span
                                                                     style={{
                                                                         fontFamily: MONO_FONT,
                                                                         fontVariantNumeric: "tabular-nums",
-                                                                        color: "#27272a",
+                                                                        color: "var(--ds-text-secondary)",
                                                                     }}
                                                                 >
                                                                     {dateRangeLabel}
@@ -3783,13 +3426,13 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                     fontSize: 11.5,
                                                                 }}
                                                             >
-                                                                <span style={{color: "#71717a"}}>{numberCol.name}</span>
+                                                                <span style={{color: "var(--ds-text-muted)"}}>{numberCol.name}</span>
                                                                 <span
                                                                     style={{
                                                                         fontFamily: MONO_FONT,
                                                                         fontWeight: 600,
                                                                         fontVariantNumeric: "tabular-nums",
-                                                                        color: "#09090b",
+                                                                        color: "var(--ds-text)",
                                                                     }}
                                                                 >
                                                                     {numBudget.toLocaleString("ko-KR")}
@@ -3809,9 +3452,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                     fontSize: 11,
                                                                     padding: "1px 7px",
                                                                     borderRadius: 4,
-                                                                    background: "#f4f4f5",
-                                                                    border: "1px solid #e4e4e7",
-                                                                    color: "#27272a",
+                                                                    background: "var(--ds-bg-subtle)",
+                                                                    border: "1px solid var(--ds-border)",
+                                                                    color: "var(--ds-text-secondary)",
                                                                 }}
                                                             >
                                                                 {tag}
@@ -3827,13 +3470,13 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                                                     fontSize: 11,
                                                                     padding: "1px 7px",
                                                                     borderRadius: 4,
-                                                                    background: "#fafafa",
-                                                                    border: "1px solid #e4e4e7",
-                                                                    color: "#09090b",
+                                                                    background: "var(--ds-bg-canvas)",
+                                                                    border: "1px solid var(--ds-border)",
+                                                                    color: "var(--ds-text)",
                                                                     fontWeight: 500,
                                                                 }}
                                                             >
-                                                                <Link2 size={10} color="#52525b" />
+                                                                <Link2 size={10} color="var(--ds-text-secondary)" />
                                                                 <span>{chip.label}</span>
                                                             </span>
                                                         ))}
@@ -3851,9 +3494,9 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     style={{
                                         minHeight: 168,
                                         borderRadius: 10,
-                                        border: "1px dashed #d4d4d8",
-                                        background: "#fafafa",
-                                        color: "#52525b",
+                                        border: "1px dashed var(--ds-border-strong)",
+                                        background: "var(--ds-bg-canvas)",
+                                        color: "var(--ds-text-secondary)",
                                         display: "flex",
                                         flexDirection: "column",
                                         alignItems: "center",
@@ -3878,8 +3521,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         style={{
                             width: 360,
                             flexShrink: 0,
-                            background: "#ffffff",
-                            borderLeft: "1px solid #e4e4e7",
+                            background: "var(--ds-bg-surface)",
+                            borderLeft: "1px solid var(--ds-border)",
                             display: "flex",
                             flexDirection: "column",
                             overflow: "hidden",
@@ -3888,40 +3531,30 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         <div
                             style={{
                                 padding: "12px 16px",
-                                borderBottom: "1px solid #e4e4e7",
+                                borderBottom: "1px solid var(--ds-border)",
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "space-between",
-                                background: "#fafafa",
+                                background: "var(--ds-bg-canvas)",
                             }}
                         >
                             <div>
-                                <div style={{fontSize: 13, fontWeight: 700, color: "#09090b"}}>
+                                <div style={{fontSize: 13, fontWeight: 700, color: "var(--ds-text)"}}>
                                     {t("레코드 상세", "Record Details")}
                                 </div>
-                                <div style={{fontSize: 10.5, fontFamily: MONO_FONT, color: "#71717a", marginTop: 2}}>
+                                <div style={{fontSize: 10.5, fontFamily: MONO_FONT, color: "var(--ds-text-muted)", marginTop: 2}}>
                                     {selectedRecord.id}
                                 </div>
                             </div>
-                            <button
-                                type="button"
+                            <IconButton
+                                size="xs"
+                                bordered
                                 onClick={() => setSelectedRecordId(null)}
-                                style={{
-                                    border: "1px solid #e4e4e7",
-                                    borderRadius: 6,
-                                    background: "#ffffff",
-                                    width: 26,
-                                    height: 26,
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    cursor: "pointer",
-                                    color: "#09090b",
-                                }}
                                 title={t("닫기", "Close")}
+                                aria-label={t("닫기", "Close")}
                             >
                                 <X size={13} />
-                            </button>
+                            </IconButton>
                         </div>
 
                         <div
@@ -3937,19 +3570,19 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             {spec.columns.map(col => (
                                 <div key={col.id} style={{display: "flex", flexDirection: "column", gap: 5}}>
                                     <div style={{display: "flex", alignItems: "center", justifyContent: "space-between"}}>
-                                        <label style={{fontSize: 11.5, fontWeight: 600, color: "#52525b"}}>
+                                        <label style={{fontSize: 11.5, fontWeight: 600, color: "var(--ds-text-secondary)"}}>
                                             {col.name}
                                         </label>
-                                        <span style={{fontSize: 10, fontFamily: MONO_FONT, color: "#a1a1aa"}}>
+                                        <span style={{fontSize: 10, fontFamily: MONO_FONT, color: "var(--ds-text-faint)"}}>
                                             {col.type}
                                         </span>
                                     </div>
                                     <div
                                         style={{
-                                            border: "1px solid #e4e4e7",
+                                            border: "1px solid var(--ds-border)",
                                             borderRadius: 6,
                                             padding: "3px 6px",
-                                            background: "#fafafa",
+                                            background: "var(--ds-bg-canvas)",
                                         }}
                                     >
                                         {renderInlineCell(selectedRecord, col)}
@@ -3961,10 +3594,10 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 style={{
                                     marginTop: 8,
                                     paddingTop: 12,
-                                    borderTop: "1px solid #e4e4e7",
+                                    borderTop: "1px solid var(--ds-border)",
                                     fontSize: 11,
                                     fontFamily: MONO_FONT,
-                                    color: "#71717a",
+                                    color: "var(--ds-text-muted)",
                                     display: "flex",
                                     flexDirection: "column",
                                     gap: 4,
@@ -3982,33 +3615,20 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         <div
                             style={{
                                 padding: "10px 16px",
-                                borderTop: "1px solid #e4e4e7",
-                                background: "#fafafa",
+                                borderTop: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-canvas)",
                                 display: "flex",
                                 justifyContent: "flex-end",
                             }}
                         >
-                            <button
-                                type="button"
+                            <Button
+                                variant="danger"
+                                size="sm"
+                                icon={<Trash2 size={12} />}
                                 onClick={() => handleDeleteRecord(selectedRecord.id)}
-                                style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 6,
-                                    height: 30,
-                                    padding: "0 12px",
-                                    border: "1px solid #e4e4e7",
-                                    borderRadius: 6,
-                                    background: "#ffffff",
-                                    color: "#09090b",
-                                    fontSize: 12,
-                                    fontWeight: 600,
-                                    cursor: "pointer",
-                                }}
                             >
-                                <Trash2 size={12} />
-                                <span>{t("레코드 삭제", "Delete Record")}</span>
-                            </button>
+                                {t("레코드 삭제", "Delete Record")}
+                            </Button>
                         </div>
                     </aside>
                 )}

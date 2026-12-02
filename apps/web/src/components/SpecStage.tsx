@@ -128,24 +128,24 @@ const SPEC_STATUS_META: Record<
     SpecStatus,
     {ko: string; en: string; dot: string; bg: string; fg: string; border: string}
 > = {
-    draft: {ko: "초안", en: "Draft", dot: "#71717a", bg: "#f4f4f5", fg: "#3f3f46", border: "#e4e4e7"},
-    in_review: {ko: "검토 중", en: "In Review", dot: "#f59e0b", bg: "#fffbeb", fg: "#92400e", border: "#fde68a"},
-    approved: {ko: "승인됨", en: "Approved", dot: "#10b981", bg: "#ecfdf5", fg: "#065f46", border: "#a7f3d0"},
-    in_progress: {ko: "진행 중", en: "In Progress", dot: "#2563eb", bg: "#eff6ff", fg: "#1e40af", border: "#bfdbfe"},
-    shipped: {ko: "출시됨", en: "Shipped", dot: "#059669", bg: "#ecfdf5", fg: "#065f46", border: "#a7f3d0"},
-    archived: {ko: "보관됨", en: "Archived", dot: "#a1a1aa", bg: "#f4f4f5", fg: "#71717a", border: "#e4e4e7"},
+    draft: {ko: "초안", en: "Draft", dot: "var(--ds-text-muted)", bg: "var(--ds-bg-subtle)", fg: "var(--ds-text-secondary)", border: "var(--ds-border)"},
+    in_review: {ko: "검토 중", en: "In Review", dot: "var(--ds-warn-dot)", bg: "var(--ds-warn-bg)", fg: "var(--ds-warn)", border: "var(--ds-warn-border)"},
+    approved: {ko: "승인됨", en: "Approved", dot: "var(--ds-success-dot)", bg: "var(--ds-success-bg)", fg: "var(--ds-success)", border: "var(--ds-success-border)"},
+    in_progress: {ko: "진행 중", en: "In Progress", dot: "var(--ds-info-dot)", bg: "var(--ds-info-bg)", fg: "var(--ds-info)", border: "var(--ds-info-border)"},
+    shipped: {ko: "출시됨", en: "Shipped", dot: "var(--ds-success-dot)", bg: "var(--ds-success-bg)", fg: "var(--ds-success)", border: "var(--ds-success-border)"},
+    archived: {ko: "보관됨", en: "Archived", dot: "var(--ds-text-faint)", bg: "var(--ds-bg-subtle)", fg: "var(--ds-text-muted)", border: "var(--ds-border)"},
 };
 
 const REQ_STATUS_META: Record<
     SpecReqStatus,
     {ko: string; en: string; dot: string; bg: string; fg: string; border: string}
 > = {
-    draft: {ko: "초안", en: "Draft", dot: "#a1a1aa", bg: "#f4f4f5", fg: "#52525b", border: "#e4e4e7"},
-    ready: {ko: "준비됨", en: "Ready", dot: "#71717a", bg: "#f4f4f5", fg: "#27272a", border: "#d4d4d8"},
-    in_progress: {ko: "개발 중", en: "In Progress", dot: "#2563eb", bg: "#eff6ff", fg: "#1e40af", border: "#bfdbfe"},
-    implemented: {ko: "구현 완료", en: "Implemented", dot: "#f59e0b", bg: "#fffbeb", fg: "#92400e", border: "#fde68a"},
-    verified: {ko: "검증 완료", en: "Verified", dot: "#10b981", bg: "#ecfdf5", fg: "#065f46", border: "#a7f3d0"},
-    cut: {ko: "범위 제외", en: "Cut", dot: "#ef4444", bg: "#fef2f2", fg: "#991b1b", border: "#fecaca"},
+    draft: {ko: "초안", en: "Draft", dot: "var(--ds-text-faint)", bg: "var(--ds-bg-subtle)", fg: "var(--ds-text-secondary)", border: "var(--ds-border)"},
+    ready: {ko: "준비됨", en: "Ready", dot: "var(--ds-text-muted)", bg: "var(--ds-bg-subtle)", fg: "var(--ds-text)", border: "var(--ds-border-strong)"},
+    in_progress: {ko: "개발 중", en: "In Progress", dot: "var(--ds-info-dot)", bg: "var(--ds-info-bg)", fg: "var(--ds-info)", border: "var(--ds-info-border)"},
+    implemented: {ko: "구현 완료", en: "Implemented", dot: "var(--ds-warn-dot)", bg: "var(--ds-warn-bg)", fg: "var(--ds-warn)", border: "var(--ds-warn-border)"},
+    verified: {ko: "검증 완료", en: "Verified", dot: "var(--ds-success-dot)", bg: "var(--ds-success-bg)", fg: "var(--ds-success)", border: "var(--ds-success-border)"},
+    cut: {ko: "범위 제외", en: "Cut", dot: "var(--ds-danger-dot)", bg: "var(--ds-danger-bg)", fg: "var(--ds-danger)", border: "var(--ds-danger-border)"},
 };
 
 const DECISION_STATUS_META: Record<
@@ -155,38 +155,38 @@ const DECISION_STATUS_META: Record<
     proposed: {
         ko: "검토 중",
         en: "Proposed",
-        dot: "#f59e0b",
-        accent: "#f59e0b",
-        bg: "#fffbeb",
-        fg: "#92400e",
-        border: "#fde68a",
+        dot: "var(--ds-warn-dot)",
+        accent: "var(--ds-warn-dot)",
+        bg: "var(--ds-warn-bg)",
+        fg: "var(--ds-warn)",
+        border: "var(--ds-warn-border)",
     },
     accepted: {
         ko: "채택됨",
         en: "Accepted",
-        dot: "#10b981",
-        accent: "#10b981",
-        bg: "#ecfdf5",
-        fg: "#065f46",
-        border: "#a7f3d0",
+        dot: "var(--ds-success-dot)",
+        accent: "var(--ds-success-dot)",
+        bg: "var(--ds-success-bg)",
+        fg: "var(--ds-success)",
+        border: "var(--ds-success-border)",
     },
     superseded: {
         ko: "대체됨",
         en: "Superseded",
-        dot: "#a1a1aa",
-        accent: "#a1a1aa",
-        bg: "#f4f4f5",
-        fg: "#52525b",
-        border: "#e4e4e7",
+        dot: "var(--ds-text-faint)",
+        accent: "var(--ds-text-faint)",
+        bg: "var(--ds-bg-subtle)",
+        fg: "var(--ds-text-secondary)",
+        border: "var(--ds-border)",
     },
     rejected: {
         ko: "기각됨",
         en: "Rejected",
-        dot: "#ef4444",
-        accent: "#ef4444",
-        bg: "#fef2f2",
-        fg: "#991b1b",
-        border: "#fecaca",
+        dot: "var(--ds-danger-dot)",
+        accent: "var(--ds-danger-dot)",
+        bg: "var(--ds-danger-bg)",
+        fg: "var(--ds-danger)",
+        border: "var(--ds-danger-border)",
     },
 };
 
@@ -194,10 +194,10 @@ const SIGNOFF_STATUS_META: Record<
     SpecSignoffStatus,
     {ko: string; en: string; dot: string; bg: string; fg: string; border: string}
 > = {
-    approved: {ko: "승인", en: "Approved", dot: "#10b981", bg: "#ecfdf5", fg: "#065f46", border: "#a7f3d0"},
-    changes_requested: {ko: "수정 요청", en: "Changes", dot: "#ef4444", bg: "#fef2f2", fg: "#991b1b", border: "#fecaca"},
-    pending: {ko: "대기", en: "Pending", dot: "#a1a1aa", bg: "#f4f4f5", fg: "#52525b", border: "#e4e4e7"},
-    waived: {ko: "면제", en: "Waived", dot: "#71717a", bg: "#fafafa", fg: "#71717a", border: "#e4e4e7"},
+    approved: {ko: "승인", en: "Approved", dot: "var(--ds-success-dot)", bg: "var(--ds-success-bg)", fg: "var(--ds-success)", border: "var(--ds-success-border)"},
+    changes_requested: {ko: "수정 요청", en: "Changes", dot: "var(--ds-danger-dot)", bg: "var(--ds-danger-bg)", fg: "var(--ds-danger)", border: "var(--ds-danger-border)"},
+    pending: {ko: "대기", en: "Pending", dot: "var(--ds-text-faint)", bg: "var(--ds-bg-subtle)", fg: "var(--ds-text-secondary)", border: "var(--ds-border)"},
+    waived: {ko: "면제", en: "Waived", dot: "var(--ds-text-muted)", bg: "var(--ds-bg-canvas)", fg: "var(--ds-text-muted)", border: "var(--ds-border)"},
 };
 
 const ALL_SIGNOFF_ROLES: SpecSignoffRole[] = [
@@ -230,28 +230,28 @@ function kindMeta(kind: OfficeUnitKind | "unknown"): {
 } {
     switch (kind) {
         case "sheet":
-            return {short: "SHEET", ko: "시트", en: "Sheet", openKo: "시트 열기", openEn: "Open Sheet", dot: "#3f3f46"};
+            return {short: "SHEET", ko: "시트", en: "Sheet", openKo: "시트 열기", openEn: "Open Sheet", dot: "var(--ds-text-secondary)"};
         case "database":
-            return {short: "DB", ko: "데이터베이스", en: "Database", openKo: "DB 열기", openEn: "Open DB", dot: "#27272a"};
+            return {short: "DB", ko: "데이터베이스", en: "Database", openKo: "DB 열기", openEn: "Open DB", dot: "var(--ds-text)"};
         case "notebook":
-            return {short: "NB", ko: "노트북", en: "Notebook", openKo: "노트북 열기", openEn: "Open Notebook", dot: "#52525b"};
+            return {short: "NB", ko: "노트북", en: "Notebook", openKo: "노트북 열기", openEn: "Open Notebook", dot: "var(--ds-text-secondary)"};
         case "slide":
-            return {short: "SLIDE", ko: "슬라이드", en: "Slides", openKo: "덱 열기", openEn: "Open Deck", dot: "#3f3f46"};
+            return {short: "SLIDE", ko: "슬라이드", en: "Slides", openKo: "덱 열기", openEn: "Open Deck", dot: "var(--ds-text-secondary)"};
         case "board":
-            return {short: "BOARD", ko: "보드", en: "Board", openKo: "보드 열기", openEn: "Open Board", dot: "#18181b"};
+            return {short: "BOARD", ko: "보드", en: "Board", openKo: "보드 열기", openEn: "Open Board", dot: "var(--ds-text)"};
         case "form":
-            return {short: "FORM", ko: "폼", en: "Form", openKo: "폼 열기", openEn: "Open Form", dot: "#52525b"};
+            return {short: "FORM", ko: "폼", en: "Form", openKo: "폼 열기", openEn: "Open Form", dot: "var(--ds-text-secondary)"};
         case "doc":
-            return {short: "DOC", ko: "문서", en: "Doc", openKo: "문서 열기", openEn: "Open Doc", dot: "#52525b"};
+            return {short: "DOC", ko: "문서", en: "Doc", openKo: "문서 열기", openEn: "Open Doc", dot: "var(--ds-text-secondary)"};
         case "spec":
-            return {short: "SPEC", ko: "기획서", en: "Spec", openKo: "기획서 열기", openEn: "Open Spec", dot: "#09090b"};
+            return {short: "SPEC", ko: "기획서", en: "Spec", openKo: "기획서 열기", openEn: "Open Spec", dot: "var(--ds-text)"};
         default:
-            return {short: "UNIT", ko: "유닛", en: "Unit", openKo: "열기", openEn: "Open", dot: "#71717a"};
+            return {short: "UNIT", ko: "유닛", en: "Unit", openKo: "열기", openEn: "Open", dot: "var(--ds-text-muted)"};
     }
 }
 
 function KindIcon({kind, size = 13, color}: {kind: OfficeUnitKind | "unknown"; size?: number; color?: string}) {
-    const stroke = color ?? "#52525b";
+    const stroke = color ?? "var(--ds-text-secondary)";
     switch (kind) {
         case "sheet":
             return <FileSpreadsheet size={size} color={stroke} />;
@@ -338,29 +338,29 @@ function formatNum(val: unknown): string {
 }
 
 function readinessTone(score: number): {dot: string; bg: string; fg: string; border: string} {
-    if (score >= 80) return {dot: "#10b981", bg: "#ecfdf5", fg: "#065f46", border: "#a7f3d0"};
-    if (score >= 50) return {dot: "#f59e0b", bg: "#fffbeb", fg: "#92400e", border: "#fde68a"};
-    return {dot: "#71717a", bg: "#f4f4f5", fg: "#3f3f46", border: "#e4e4e7"};
+    if (score >= 80) return {dot: "var(--ds-success-dot)", bg: "var(--ds-success-bg)", fg: "var(--ds-success)", border: "var(--ds-success-border)"};
+    if (score >= 50) return {dot: "var(--ds-warn-dot)", bg: "var(--ds-warn-bg)", fg: "var(--ds-warn)", border: "var(--ds-warn-border)"};
+    return {dot: "var(--ds-text-muted)", bg: "var(--ds-bg-subtle)", fg: "var(--ds-text-secondary)", border: "var(--ds-border)"};
 }
 
 function priorityStyle(p: SpecPriority | SpecReqPriority): {bg: string; fg: string; border: string} {
-    if (p === "P0") return {bg: "#18181b", fg: "#ffffff", border: "#18181b"};
-    if (p === "P1") return {bg: "#f4f4f5", fg: "#09090b", border: "#d4d4d8"};
-    return {bg: "#fafafa", fg: "#71717a", border: "#e4e4e7"};
+    if (p === "P0") return {bg: "var(--ds-primary)", fg: "var(--ds-primary-fg)", border: "var(--ds-primary)"};
+    if (p === "P1") return {bg: "var(--ds-bg-subtle)", fg: "var(--ds-text)", border: "var(--ds-border-strong)"};
+    return {bg: "var(--ds-bg-canvas)", fg: "var(--ds-text-muted)", border: "var(--ds-border)"};
 }
 
 function dbRecordStatusStyle(raw: string): {bg: string; fg: string; border: string; dot: string} {
     const v = raw.trim().toLowerCase();
     if (v === "완료" || v === "done" || v === "completed" || v === "verified") {
-        return {bg: "#ecfdf5", fg: "#065f46", border: "#a7f3d0", dot: "#10b981"};
+        return {bg: "var(--ds-success-bg)", fg: "var(--ds-success)", border: "var(--ds-success-border)", dot: "var(--ds-success-dot)"};
     }
     if (v === "진행 중" || v === "in progress" || v === "in_progress" || v === "doing") {
-        return {bg: "#eff6ff", fg: "#1e40af", border: "#bfdbfe", dot: "#2563eb"};
+        return {bg: "var(--ds-info-bg)", fg: "var(--ds-info)", border: "var(--ds-info-border)", dot: "var(--ds-info-dot)"};
     }
     if (v === "검토" || v === "review" || v === "in_review") {
-        return {bg: "#fffbeb", fg: "#92400e", border: "#fde68a", dot: "#f59e0b"};
+        return {bg: "var(--ds-warn-bg)", fg: "var(--ds-warn)", border: "var(--ds-warn-border)", dot: "var(--ds-warn-dot)"};
     }
-    return {bg: "#f4f4f5", fg: "#52525b", border: "#e4e4e7", dot: "#a1a1aa"};
+    return {bg: "var(--ds-bg-subtle)", fg: "var(--ds-text-secondary)", border: "var(--ds-border)", dot: "var(--ds-text-faint)"};
 }
 
 function isDbStatusDone(raw: unknown): boolean {
@@ -513,9 +513,9 @@ function SelectPill<T extends string>({
     options,
     onChange,
     dotColor,
-    bg = "#ffffff",
-    fg = "#18181b",
-    border = "#e4e4e7",
+    bg = "var(--ds-bg-surface)",
+    fg = "var(--ds-text)",
+    border = "var(--ds-border)",
     mono = false,
     height = 24,
     fontSize = 11.5,
@@ -660,7 +660,7 @@ function MiniSvgChart({chart}: {chart: NotebookChartOutput}) {
     return (
         <div style={{display: "flex", flexDirection: "column", gap: 8}}>
             {chart.title && (
-                <div style={{fontSize: 11.5, fontWeight: 600, color: "#18181b"}}>{chart.title}</div>
+                <div style={{fontSize: 11.5, fontWeight: 600, color: "var(--ds-text)"}}>{chart.title}</div>
             )}
             <svg
                 viewBox={`0 0 460 ${Math.max(96, data.length * 24 + 14)}`}
@@ -677,7 +677,7 @@ function MiniSvgChart({chart}: {chart: NotebookChartOutput}) {
                                 x={0}
                                 y={y + 13}
                                 fontSize={10.5}
-                                fill="#52525b"
+                                fill="var(--ds-text-secondary)"
                                 fontFamily="inherit"
                             >
                                 {d.label.length > 14 ? `${d.label.slice(0, 14)}…` : d.label}
@@ -688,7 +688,7 @@ function MiniSvgChart({chart}: {chart: NotebookChartOutput}) {
                                 width={240}
                                 height={12}
                                 rx={3}
-                                fill="#f4f4f5"
+                                fill="var(--ds-bg-subtle)"
                             />
                             <rect
                                 x={116}
@@ -696,13 +696,13 @@ function MiniSvgChart({chart}: {chart: NotebookChartOutput}) {
                                 width={barW}
                                 height={12}
                                 rx={3}
-                                fill={i === 0 ? "#09090b" : "#3f3f46"}
+                                fill={i === 0 ? "var(--ds-primary)" : "var(--ds-text-secondary)"}
                             />
                             <text
                                 x={364}
                                 y={y + 13}
                                 fontSize={10.5}
-                                fill="#18181b"
+                                fill="var(--ds-text)"
                                 fontFamily={MONO_FONT}
                                 fontWeight={600}
                             >
@@ -747,11 +747,11 @@ function LiveEmbedCard({
                     gap: 8,
                     padding: "12px 14px",
                     fontSize: 12,
-                    color: "#92400e",
-                    background: "#fffbeb",
+                    color: "var(--ds-warn)",
+                    background: "var(--ds-warn-bg)",
                 }}
             >
-                <AlertTriangle size={14} color="#d97706" />
+                <AlertTriangle size={14} color="var(--ds-warn)" />
                 <span>
                     {t(
                         `임베드 대상 유닛을 찾을 수 없습니다: ${embed.targetUnitId || "(미지정)"}`,
@@ -817,8 +817,8 @@ function LiveEmbedCard({
                                     style={{
                                         padding: "9px 11px",
                                         borderRadius: 7,
-                                        background: "#fafafa",
-                                        border: "1px solid #e4e4e7",
+                                        background: "var(--ds-bg-canvas)",
+                                        border: "1px solid var(--ds-border)",
                                     }}
                                 >
                                     <div
@@ -833,7 +833,7 @@ function LiveEmbedCard({
                                         <span
                                             style={{
                                                 fontSize: 10.5,
-                                                color: "#71717a",
+                                                color: "var(--ds-text-muted)",
                                                 overflow: "hidden",
                                                 textOverflow: "ellipsis",
                                                 whiteSpace: "nowrap",
@@ -845,7 +845,7 @@ function LiveEmbedCard({
                                             style={{
                                                 fontFamily: MONO_FONT,
                                                 fontSize: 9.5,
-                                                color: "#a1a1aa",
+                                                color: "var(--ds-text-faint)",
                                                 flexShrink: 0,
                                             }}
                                         >
@@ -856,7 +856,7 @@ function LiveEmbedCard({
                                         style={{
                                             fontSize: 16,
                                             fontWeight: 700,
-                                            color: "#09090b",
+                                            color: "var(--ds-text)",
                                             fontVariantNumeric: "tabular-nums",
                                             letterSpacing: "-0.02em",
                                             overflow: "hidden",
@@ -872,7 +872,7 @@ function LiveEmbedCard({
                     )}
 
                     {nonEmptyRows.length > 0 ? (
-                        <div style={{overflowX: "auto", border: "1px solid #e4e4e7", borderRadius: 6}}>
+                        <div style={{overflowX: "auto", border: "1px solid var(--ds-border)", borderRadius: 6}}>
                             <table
                                 style={{
                                     width: "100%",
@@ -882,7 +882,7 @@ function LiveEmbedCard({
                                 }}
                             >
                                 <thead>
-                                    <tr style={{background: "#fafafa", borderBottom: "1px solid #e4e4e7"}}>
+                                    <tr style={{background: "var(--ds-bg-canvas)", borderBottom: "1px solid var(--ds-border)"}}>
                                         {headerRow.map(c => (
                                             <th
                                                 key={c.ref}
@@ -890,7 +890,7 @@ function LiveEmbedCard({
                                                     padding: "6px 9px",
                                                     textAlign: typeof c.value === "number" ? "right" : "left",
                                                     fontWeight: 600,
-                                                    color: "#3f3f46",
+                                                    color: "var(--ds-text-secondary)",
                                                     whiteSpace: "nowrap",
                                                 }}
                                             >
@@ -904,7 +904,7 @@ function LiveEmbedCard({
                                         <tr
                                             key={ri}
                                             style={{
-                                                borderTop: ri > 0 ? "1px solid #f4f4f5" : undefined,
+                                                borderTop: ri > 0 ? "1px solid var(--ds-bg-subtle)" : undefined,
                                             }}
                                         >
                                             {row.map(c => (
@@ -913,7 +913,7 @@ function LiveEmbedCard({
                                                     style={{
                                                         padding: "5px 9px",
                                                         textAlign: typeof c.value === "number" ? "right" : "left",
-                                                        color: c.formula ? "#09090b" : "#3f3f46",
+                                                        color: c.formula ? "var(--ds-text)" : "var(--ds-text-secondary)",
                                                         fontWeight: c.formula ? 600 : 400,
                                                         fontFamily: typeof c.value === "number" ? MONO_FONT : "inherit",
                                                         whiteSpace: "nowrap",
@@ -928,7 +928,7 @@ function LiveEmbedCard({
                             </table>
                         </div>
                     ) : (
-                        <div style={{fontSize: 12, color: "#71717a"}}>
+                        <div style={{fontSize: 12, color: "var(--ds-text-muted)"}}>
                             {t(`범위 ${rangeStr}에 데이터가 없습니다.`, `No data in range ${rangeStr}.`)}
                         </div>
                     )}
@@ -958,7 +958,7 @@ function LiveEmbedCard({
             body = (
                 <div style={{padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10}}>
                     <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10}}>
-                        <span style={{fontSize: 11.5, fontWeight: 550, color: "#27272a"}}>
+                        <span style={{fontSize: 11.5, fontWeight: 550, color: "var(--ds-text)"}}>
                             {t(
                                 `완료 ${doneCount} / 전체 ${records.length}건`,
                                 `${doneCount} of ${records.length} completed`,
@@ -969,19 +969,19 @@ function LiveEmbedCard({
                                 fontFamily: MONO_FONT,
                                 fontSize: 11,
                                 fontWeight: 600,
-                                color: "#09090b",
+                                color: "var(--ds-text)",
                                 fontVariantNumeric: "tabular-nums",
                             }}
                         >
                             {pct}%
                         </span>
                     </div>
-                    <div style={{height: 5, borderRadius: 999, background: "#f4f4f5", overflow: "hidden"}}>
+                    <div style={{height: 5, borderRadius: 999, background: "var(--ds-bg-subtle)", overflow: "hidden"}}>
                         <div
                             style={{
                                 width: `${pct}%`,
                                 height: "100%",
-                                background: "#09090b",
+                                background: "var(--ds-primary)",
                                 transition: "width 180ms ease",
                             }}
                         />
@@ -1002,14 +1002,14 @@ function LiveEmbedCard({
                                         gap: 8,
                                         padding: "6px 9px",
                                         borderRadius: 6,
-                                        background: "#fafafa",
-                                        border: "1px solid #f4f4f5",
+                                        background: "var(--ds-bg-canvas)",
+                                        border: "1px solid var(--ds-bg-subtle)",
                                         fontSize: 12,
                                     }}
                                 >
                                     <span
                                         style={{
-                                            color: "#18181b",
+                                            color: "var(--ds-text)",
                                             fontWeight: 500,
                                             overflow: "hidden",
                                             textOverflow: "ellipsis",
@@ -1022,7 +1022,7 @@ function LiveEmbedCard({
                                     </span>
                                     <div style={{display: "flex", alignItems: "center", gap: 6, flexShrink: 0}}>
                                         {recOwner && (
-                                            <span style={{fontSize: 11, color: "#71717a"}}>{recOwner}</span>
+                                            <span style={{fontSize: 11, color: "var(--ds-text-muted)"}}>{recOwner}</span>
                                         )}
                                         {recStatus && (
                                             <span
@@ -1055,7 +1055,7 @@ function LiveEmbedCard({
                             );
                         })}
                         {records.length === 0 && (
-                            <div style={{fontSize: 12, color: "#71717a"}}>
+                            <div style={{fontSize: 12, color: "var(--ds-text-muted)"}}>
                                 {t("등록된 레코드가 없습니다.", "No records yet.")}
                             </div>
                         )}
@@ -1083,10 +1083,10 @@ function LiveEmbedCard({
                             alignItems: "center",
                             justifyContent: "space-between",
                             gap: 10,
-                            background: "#fafafa",
+                            background: "var(--ds-bg-canvas)",
                         }}
                     >
-                        <div style={{fontSize: 12, color: "#52525b"}}>
+                        <div style={{fontSize: 12, color: "var(--ds-text-secondary)"}}>
                             {t(
                                 `실행 가능한 분석 셀 ${execCount}개 · 아직 실행 결과가 없습니다.`,
                                 `${execCount} executable cell(s) · Not run yet.`,
@@ -1103,9 +1103,9 @@ function LiveEmbedCard({
                                 height: 26,
                                 padding: "0 10px",
                                 borderRadius: 6,
-                                border: "1px solid #09090b",
-                                background: "#09090b",
-                                color: "#ffffff",
+                                border: "1px solid var(--ds-primary)",
+                                background: "var(--ds-primary)",
+                                color: "var(--ds-primary-fg)",
                                 fontSize: 11.5,
                                 fontWeight: 550,
                                 cursor: "pointer",
@@ -1123,7 +1123,7 @@ function LiveEmbedCard({
                         {parsed ? (
                             <MiniSvgChart chart={parsed} />
                         ) : (
-                            <div style={{fontSize: 12, color: "#71717a"}}>{t("차트 데이터 없음", "No chart data")}</div>
+                            <div style={{fontSize: 12, color: "var(--ds-text-muted)"}}>{t("차트 데이터 없음", "No chart data")}</div>
                         )}
                     </div>
                 );
@@ -1132,7 +1132,7 @@ function LiveEmbedCard({
                 body = (
                     <div style={{padding: "12px 14px"}}>
                         {parsed && parsed.columns.length > 0 ? (
-                            <div style={{overflowX: "auto", border: "1px solid #e4e4e7", borderRadius: 6}}>
+                            <div style={{overflowX: "auto", border: "1px solid var(--ds-border)", borderRadius: 6}}>
                                 <table
                                     style={{
                                         width: "100%",
@@ -1142,7 +1142,7 @@ function LiveEmbedCard({
                                     }}
                                 >
                                     <thead>
-                                        <tr style={{background: "#fafafa", borderBottom: "1px solid #e4e4e7"}}>
+                                        <tr style={{background: "var(--ds-bg-canvas)", borderBottom: "1px solid var(--ds-border)"}}>
                                             {parsed.columns.slice(0, 5).map(col => (
                                                 <th
                                                     key={col}
@@ -1150,7 +1150,7 @@ function LiveEmbedCard({
                                                         padding: "6px 9px",
                                                         textAlign: "left",
                                                         fontWeight: 600,
-                                                        color: "#3f3f46",
+                                                        color: "var(--ds-text-secondary)",
                                                         whiteSpace: "nowrap",
                                                     }}
                                                 >
@@ -1161,13 +1161,13 @@ function LiveEmbedCard({
                                     </thead>
                                     <tbody>
                                         {parsed.rows.slice(0, 5).map((row, ri) => (
-                                            <tr key={ri} style={{borderTop: ri > 0 ? "1px solid #f4f4f5" : undefined}}>
+                                            <tr key={ri} style={{borderTop: ri > 0 ? "1px solid var(--ds-bg-subtle)" : undefined}}>
                                                 {parsed.columns.slice(0, 5).map(col => (
                                                     <td
                                                         key={col}
                                                         style={{
                                                             padding: "5px 9px",
-                                                            color: "#27272a",
+                                                            color: "var(--ds-text)",
                                                             fontFamily:
                                                                 typeof row[col] === "number" ? MONO_FONT : "inherit",
                                                         }}
@@ -1181,7 +1181,7 @@ function LiveEmbedCard({
                                 </table>
                             </div>
                         ) : (
-                            <div style={{fontSize: 12, color: "#71717a"}}>{t("빈 테이블 출력", "Empty table output")}</div>
+                            <div style={{fontSize: 12, color: "var(--ds-text-muted)"}}>{t("빈 테이블 출력", "Empty table output")}</div>
                         )}
                     </div>
                 );
@@ -1189,13 +1189,13 @@ function LiveEmbedCard({
                 const parsedScalar = safeParseJson<unknown>(chosenCell.outputJson);
                 body = (
                     <div style={{padding: "14px", display: "flex", alignItems: "baseline", gap: 10}}>
-                        <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "#71717a"}}>{chosenCell.name}</span>
+                        <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "var(--ds-text-muted)"}}>{chosenCell.name}</span>
                         <span
                             style={{
                                 fontFamily: MONO_FONT,
                                 fontSize: 20,
                                 fontWeight: 700,
-                                color: "#09090b",
+                                color: "var(--ds-text)",
                                 fontVariantNumeric: "tabular-nums",
                             }}
                         >
@@ -1212,10 +1212,10 @@ function LiveEmbedCard({
             body = (
                 <div style={{padding: "12px 14px", display: "flex", flexDirection: "column", gap: 9}}>
                     <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 11.5}}>
-                        <span style={{color: "#52525b"}}>
+                        <span style={{color: "var(--ds-text-secondary)"}}>
                             {t(`총 ${deck.length}장 슬라이드`, `${deck.length} slides in deck`)}
                         </span>
-                        <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "#a1a1aa"}}>16:9</span>
+                        <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "var(--ds-text-faint)"}}>16:9</span>
                     </div>
                     {deck.length > 0 ? (
                         <div
@@ -1237,8 +1237,8 @@ function LiveEmbedCard({
                                         key={`slide-${slide.slideNumber}-${idx}`}
                                         style={{
                                             borderRadius: 6,
-                                            border: "1px solid #e4e4e7",
-                                            background: "#fafafa",
+                                            border: "1px solid var(--ds-border)",
+                                            background: "var(--ds-bg-canvas)",
                                             overflow: "hidden",
                                         }}
                                     >
@@ -1251,8 +1251,8 @@ function LiveEmbedCard({
                                                     aspectRatio: "16 / 9",
                                                     objectFit: "cover",
                                                     display: "block",
-                                                    background: "#ffffff",
-                                                    borderBottom: "1px solid #e4e4e7",
+                                                    background: "var(--ds-bg-surface)",
+                                                    borderBottom: "1px solid var(--ds-border)",
                                                 }}
                                             />
                                         )}
@@ -1261,7 +1261,7 @@ function LiveEmbedCard({
                                                 style={{
                                                     fontFamily: MONO_FONT,
                                                     fontSize: 9.5,
-                                                    color: "#71717a",
+                                                    color: "var(--ds-text-muted)",
                                                     flexShrink: 0,
                                                 }}
                                             >
@@ -1270,7 +1270,7 @@ function LiveEmbedCard({
                                             <span
                                                 style={{
                                                     fontSize: 11,
-                                                    color: "#18181b",
+                                                    color: "var(--ds-text)",
                                                     fontWeight: 500,
                                                     overflow: "hidden",
                                                     textOverflow: "ellipsis",
@@ -1285,7 +1285,7 @@ function LiveEmbedCard({
                             })}
                         </div>
                     ) : (
-                        <div style={{fontSize: 12, color: "#71717a"}}>
+                        <div style={{fontSize: 12, color: "var(--ds-text-muted)"}}>
                             {t("아직 생성된 슬라이드가 없습니다.", "No slides yet.")}
                         </div>
                     )}
@@ -1324,9 +1324,9 @@ function LiveEmbedCard({
                     <div
                         style={{
                             borderRadius: 7,
-                            border: "1px solid #e4e4e7",
+                            border: "1px solid var(--ds-border)",
                             overflow: "hidden",
-                            background: "#fafafa",
+                            background: "var(--ds-bg-canvas)",
                         }}
                     >
                         <img
@@ -1337,17 +1337,17 @@ function LiveEmbedCard({
                                 maxHeight: 240,
                                 objectFit: "contain",
                                 display: "block",
-                                background: "#ffffff",
+                                background: "var(--ds-bg-surface)",
                             }}
                         />
                     </div>
                 ) : (
-                    <div style={{fontSize: 12, color: "#71717a"}}>
+                    <div style={{fontSize: 12, color: "var(--ds-text-muted)"}}>
                         {t("보드 미리보기를 생성할 수 없습니다.", "Could not render board preview.")}
                     </div>
                 )}
                 {objCount > 0 && (
-                    <div style={{fontSize: 11, fontFamily: MONO_FONT, color: "#71717a"}}>
+                    <div style={{fontSize: 11, fontFamily: MONO_FONT, color: "var(--ds-text-muted)"}}>
                         {t(`캔버스 요소 ${objCount}개`, `${objCount} canvas elements`)}
                     </div>
                 )}
@@ -1376,19 +1376,19 @@ function LiveEmbedCard({
                             style={{
                                 padding: "8px 12px",
                                 borderRadius: 7,
-                                background: "#fafafa",
-                                border: "1px solid #e4e4e7",
+                                background: "var(--ds-bg-canvas)",
+                                border: "1px solid var(--ds-border)",
                                 minWidth: 110,
                             }}
                         >
-                            <div style={{fontSize: 10.5, color: "#71717a", marginBottom: 2}}>
+                            <div style={{fontSize: 10.5, color: "var(--ds-text-muted)", marginBottom: 2}}>
                                 {t("총 응답 수", "Responses")}
                             </div>
                             <div
                                 style={{
                                     fontSize: 17,
                                     fontWeight: 700,
-                                    color: "#09090b",
+                                    color: "var(--ds-text)",
                                     fontVariantNumeric: "tabular-nums",
                                 }}
                             >
@@ -1400,12 +1400,12 @@ function LiveEmbedCard({
                                 style={{
                                     padding: "8px 12px",
                                     borderRadius: 7,
-                                    background: "#fafafa",
-                                    border: "1px solid #e4e4e7",
+                                    background: "var(--ds-bg-canvas)",
+                                    border: "1px solid var(--ds-border)",
                                     minWidth: 130,
                                 }}
                             >
-                                <div style={{fontSize: 10.5, color: "#71717a", marginBottom: 2}}>
+                                <div style={{fontSize: 10.5, color: "var(--ds-text-muted)", marginBottom: 2}}>
                                     {ratingStat.label}
                                 </div>
                                 <div
@@ -1415,13 +1415,13 @@ function LiveEmbedCard({
                                         gap: 4,
                                         fontSize: 17,
                                         fontWeight: 700,
-                                        color: "#09090b",
+                                        color: "var(--ds-text)",
                                         fontVariantNumeric: "tabular-nums",
                                     }}
                                 >
-                                    <Star size={14} color="#f59e0b" fill="#f59e0b" />
+                                    <Star size={14} color="var(--ds-warn-dot)" fill="var(--ds-warn-dot)" />
                                     <span>{ratingStat.average.toFixed(1)}</span>
-                                    <span style={{fontSize: 11.5, fontWeight: 500, color: "#71717a"}}>/ 5</span>
+                                    <span style={{fontSize: 11.5, fontWeight: 500, color: "var(--ds-text-muted)"}}>/ 5</span>
                                 </div>
                             </div>
                         )}
@@ -1429,14 +1429,14 @@ function LiveEmbedCard({
 
                     {choiceStat && topChoices.length > 0 && (
                         <div style={{display: "flex", flexDirection: "column", gap: 5}}>
-                            <div style={{fontSize: 11, fontWeight: 550, color: "#52525b"}}>{choiceStat.label}</div>
+                            <div style={{fontSize: 11, fontWeight: 550, color: "var(--ds-text-secondary)"}}>{choiceStat.label}</div>
                             {topChoices.map(([opt, count]) => (
                                 <div key={opt} style={{display: "flex", alignItems: "center", gap: 8, fontSize: 11.5}}>
                                     <span
                                         style={{
                                             width: 110,
                                             flexShrink: 0,
-                                            color: "#27272a",
+                                            color: "var(--ds-text)",
                                             overflow: "hidden",
                                             textOverflow: "ellipsis",
                                             whiteSpace: "nowrap",
@@ -1449,7 +1449,7 @@ function LiveEmbedCard({
                                             flex: 1,
                                             height: 6,
                                             borderRadius: 999,
-                                            background: "#f4f4f5",
+                                            background: "var(--ds-bg-subtle)",
                                             overflow: "hidden",
                                         }}
                                     >
@@ -1457,7 +1457,7 @@ function LiveEmbedCard({
                                             style={{
                                                 width: `${Math.round((count / maxChoice) * 100)}%`,
                                                 height: "100%",
-                                                background: "#18181b",
+                                                background: "var(--ds-primary)",
                                             }}
                                         />
                                     </div>
@@ -1467,7 +1467,7 @@ function LiveEmbedCard({
                                             textAlign: "right",
                                             fontFamily: MONO_FONT,
                                             fontSize: 11,
-                                            color: "#52525b",
+                                            color: "var(--ds-text-secondary)",
                                         }}
                                     >
                                         {count}
@@ -1497,12 +1497,12 @@ function LiveEmbedCard({
                             maxHeight: 200,
                             objectFit: "contain",
                             display: "block",
-                            border: "1px solid #e4e4e7",
+                            border: "1px solid var(--ds-border)",
                             borderRadius: 6,
                         }}
                     />
                 ) : (
-                    <div style={{fontSize: 12, color: "#71717a"}}>{targetMeta.title}</div>
+                    <div style={{fontSize: 12, color: "var(--ds-text-muted)"}}>{targetMeta.title}</div>
                 )}
             </div>
         );
@@ -1512,9 +1512,9 @@ function LiveEmbedCard({
         <div
             className="spec-card"
             style={{
-                border: "1px solid #e4e4e7",
+                border: "1px solid var(--ds-border)",
                 borderRadius: 9,
-                background: "#ffffff",
+                background: "var(--ds-bg-surface)",
                 overflow: "hidden",
             }}
         >
@@ -1525,8 +1525,8 @@ function LiveEmbedCard({
                     justifyContent: "space-between",
                     gap: 8,
                     padding: "7px 12px",
-                    background: "#fafafa",
-                    borderBottom: "1px solid #e4e4e7",
+                    background: "var(--ds-bg-canvas)",
+                    borderBottom: "1px solid var(--ds-border)",
                 }}
             >
                 <div style={{display: "flex", alignItems: "center", gap: 7, minWidth: 0}}>
@@ -1538,9 +1538,9 @@ function LiveEmbedCard({
                             fontWeight: 600,
                             padding: "1px 5px",
                             borderRadius: 4,
-                            background: "#f4f4f5",
-                            border: "1px solid #e4e4e7",
-                            color: "#3f3f46",
+                            background: "var(--ds-bg-subtle)",
+                            border: "1px solid var(--ds-border)",
+                            color: "var(--ds-text-secondary)",
                             flexShrink: 0,
                         }}
                     >
@@ -1550,7 +1550,7 @@ function LiveEmbedCard({
                         style={{
                             fontSize: 12.5,
                             fontWeight: 600,
-                            color: "#09090b",
+                            color: "var(--ds-text)",
                             overflow: "hidden",
                             textOverflow: "ellipsis",
                             whiteSpace: "nowrap",
@@ -1562,7 +1562,7 @@ function LiveEmbedCard({
                         <span
                             style={{
                                 fontSize: 11,
-                                color: "#71717a",
+                                color: "var(--ds-text-muted)",
                                 overflow: "hidden",
                                 textOverflow: "ellipsis",
                                 whiteSpace: "nowrap",
@@ -1586,9 +1586,9 @@ function LiveEmbedCard({
                                 height: 24,
                                 padding: "0 8px",
                                 borderRadius: 5,
-                                border: "1px solid #e4e4e7",
-                                background: "#ffffff",
-                                color: "#27272a",
+                                border: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-surface)",
+                                color: "var(--ds-text)",
                                 fontSize: 11,
                                 fontWeight: 500,
                                 cursor: "pointer",
@@ -1610,9 +1610,9 @@ function LiveEmbedCard({
                                 height: 24,
                                 padding: "0 8px",
                                 borderRadius: 5,
-                                border: "1px solid #e4e4e7",
-                                background: "#ffffff",
-                                color: "#18181b",
+                                border: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-surface)",
+                                color: "var(--ds-text)",
                                 fontSize: 11,
                                 fontWeight: 500,
                                 cursor: "pointer",
@@ -1638,7 +1638,7 @@ function LiveEmbedCard({
                                 borderRadius: 5,
                                 border: "1px solid transparent",
                                 background: "transparent",
-                                color: "#71717a",
+                                color: "var(--ds-text-muted)",
                                 cursor: "pointer",
                             }}
                         >
@@ -1725,9 +1725,9 @@ function RequirementCard({
         <div
             className="spec-card"
             style={{
-                border: "1px solid #e4e4e7",
+                border: "1px solid var(--ds-border)",
                 borderRadius: 9,
-                background: "#ffffff",
+                background: "var(--ds-bg-surface)",
                 overflow: "hidden",
             }}
         >
@@ -1739,8 +1739,8 @@ function RequirementCard({
                     justifyContent: "space-between",
                     gap: 8,
                     padding: "7px 12px",
-                    background: "#fafafa",
-                    borderBottom: "1px solid #f4f4f5",
+                    background: "var(--ds-bg-canvas)",
+                    borderBottom: "1px solid var(--ds-bg-subtle)",
                     flexWrap: "wrap",
                 }}
             >
@@ -1750,9 +1750,9 @@ function RequirementCard({
                             fontFamily: MONO_FONT,
                             fontSize: 11,
                             fontWeight: 650,
-                            color: "#09090b",
-                            background: "#f4f4f5",
-                            border: "1px solid #e4e4e7",
+                            color: "var(--ds-text)",
+                            background: "var(--ds-bg-subtle)",
+                            border: "1px solid var(--ds-border)",
                             borderRadius: 5,
                             padding: "2px 7px",
                         }}
@@ -1803,11 +1803,11 @@ function RequirementCard({
                             height: 22,
                             padding: "0 7px",
                             borderRadius: 5,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
+                            border: "1px solid var(--ds-border)",
+                            background: "var(--ds-bg-surface)",
                         }}
                     >
-                        <User size={10} color="#71717a" />
+                        <User size={10} color="var(--ds-text-muted)" />
                         <input
                             type="text"
                             value={req.owner}
@@ -1819,7 +1819,7 @@ function RequirementCard({
                                 outline: "none",
                                 background: "transparent",
                                 fontSize: 11,
-                                color: "#27272a",
+                                color: "var(--ds-text)",
                             }}
                         />
                     </div>
@@ -1838,7 +1838,7 @@ function RequirementCard({
                             borderRadius: 5,
                             border: "none",
                             background: "transparent",
-                            color: "#a1a1aa",
+                            color: "var(--ds-text-faint)",
                             cursor: "pointer",
                         }}
                     >
@@ -1860,7 +1860,7 @@ function RequirementCard({
                         outline: "none",
                         fontSize: 13.5,
                         fontWeight: 600,
-                        color: "#09090b",
+                        color: "var(--ds-text)",
                         background: "transparent",
                         padding: 0,
                     }}
@@ -1879,7 +1879,7 @@ function RequirementCard({
                         background: "transparent",
                         fontSize: 12.5,
                         lineHeight: 1.55,
-                        color: "#52525b",
+                        color: "var(--ds-text-secondary)",
                         padding: 0,
                     }}
                 />
@@ -1888,7 +1888,7 @@ function RequirementCard({
                 <div
                     style={{
                         paddingTop: 8,
-                        borderTop: "1px solid #f4f4f5",
+                        borderTop: "1px solid var(--ds-bg-subtle)",
                         display: "flex",
                         flexDirection: "column",
                         gap: 5,
@@ -1901,7 +1901,7 @@ function RequirementCard({
                             justifyContent: "space-between",
                             fontSize: 10.5,
                             fontWeight: 600,
-                            color: "#71717a",
+                            color: "var(--ds-text-muted)",
                             textTransform: "uppercase",
                             letterSpacing: "0.04em",
                         }}
@@ -1922,9 +1922,9 @@ function RequirementCard({
                                     width: 15,
                                     height: 15,
                                     borderRadius: 4,
-                                    border: `1px solid ${ac.done ? "#09090b" : "#d4d4d8"}`,
-                                    background: ac.done ? "#09090b" : "#ffffff",
-                                    color: "#ffffff",
+                                    border: `1px solid ${ac.done ? "var(--ds-primary)" : "var(--ds-border-strong)"}`,
+                                    background: ac.done ? "var(--ds-primary)" : "var(--ds-bg-surface)",
+                                    color: "var(--ds-primary-fg)",
                                     display: "inline-flex",
                                     alignItems: "center",
                                     justifyContent: "center",
@@ -1946,7 +1946,7 @@ function RequirementCard({
                                     outline: "none",
                                     background: "transparent",
                                     fontSize: 12,
-                                    color: ac.done ? "#a1a1aa" : "#27272a",
+                                    color: ac.done ? "var(--ds-text-faint)" : "var(--ds-text)",
                                     textDecoration: ac.done ? "line-through" : "none",
                                     padding: "2px 0",
                                 }}
@@ -1962,7 +1962,7 @@ function RequirementCard({
                                     borderRadius: 4,
                                     border: "none",
                                     background: "transparent",
-                                    color: "#a1a1aa",
+                                    color: "var(--ds-text-faint)",
                                     display: "inline-flex",
                                     alignItems: "center",
                                     justifyContent: "center",
@@ -1986,9 +1986,9 @@ function RequirementCard({
                                 height: 22,
                                 padding: "0 7px",
                                 borderRadius: 5,
-                                border: "1px dashed #d4d4d8",
-                                background: "#ffffff",
-                                color: "#52525b",
+                                border: "1px dashed var(--ds-border-strong)",
+                                background: "var(--ds-bg-surface)",
+                                color: "var(--ds-text-secondary)",
                                 fontSize: 11,
                                 fontWeight: 500,
                                 cursor: "pointer",
@@ -2009,9 +2009,9 @@ function RequirementCard({
                                 height: 22,
                                 padding: "0 8px",
                                 borderRadius: 5,
-                                border: `1px solid ${gwtOpen ? "#09090b" : "#e4e4e7"}`,
-                                background: gwtOpen ? "#09090b" : "#fafafa",
-                                color: gwtOpen ? "#ffffff" : "#27272a",
+                                border: `1px solid ${gwtOpen ? "var(--ds-primary)" : "var(--ds-border)"}`,
+                                background: gwtOpen ? "var(--ds-primary)" : "var(--ds-bg-canvas)",
+                                color: gwtOpen ? "var(--ds-primary-fg)" : "var(--ds-text)",
                                 fontFamily: MONO_FONT,
                                 fontSize: 10.5,
                                 fontWeight: 600,
@@ -2030,8 +2030,8 @@ function RequirementCard({
                                 marginTop: 4,
                                 padding: "8px 9px",
                                 borderRadius: 7,
-                                border: "1px solid #e4e4e7",
-                                background: "#fafafa",
+                                border: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-canvas)",
                                 display: "flex",
                                 flexDirection: "column",
                                 gap: 6,
@@ -2067,9 +2067,9 @@ function RequirementCard({
                                             fontFamily: MONO_FONT,
                                             fontSize: 10.5,
                                             fontWeight: 650,
-                                            color: "#09090b",
-                                            background: "#f4f4f5",
-                                            border: "1px solid #e4e4e7",
+                                            color: "var(--ds-text)",
+                                            background: "var(--ds-bg-subtle)",
+                                            border: "1px solid var(--ds-border)",
                                             borderRadius: 4,
                                             padding: "2px 0",
                                             textAlign: "center",
@@ -2093,10 +2093,10 @@ function RequirementCard({
                                             height: 24,
                                             padding: "0 8px",
                                             borderRadius: 5,
-                                            border: "1px solid #e4e4e7",
-                                            background: "#ffffff",
+                                            border: "1px solid var(--ds-border)",
+                                            background: "var(--ds-bg-surface)",
                                             fontSize: 11.5,
-                                            color: "#09090b",
+                                            color: "var(--ds-text)",
                                             outline: "none",
                                         }}
                                     />
@@ -2111,9 +2111,9 @@ function RequirementCard({
                                         height: 22,
                                         padding: "0 8px",
                                         borderRadius: 5,
-                                        border: "1px solid #e4e4e7",
-                                        background: "#ffffff",
-                                        color: "#52525b",
+                                        border: "1px solid var(--ds-border)",
+                                        background: "var(--ds-bg-surface)",
+                                        color: "var(--ds-text-secondary)",
                                         fontSize: 11,
                                         cursor: "pointer",
                                     }}
@@ -2129,10 +2129,10 @@ function RequirementCard({
                                         height: 22,
                                         padding: "0 9px",
                                         borderRadius: 5,
-                                        border: "1px solid #09090b",
+                                        border: "1px solid var(--ds-primary)",
                                         background:
-                                            gwtGiven.trim() || gwtWhen.trim() || gwtThen.trim() ? "#09090b" : "#a1a1aa",
-                                        color: "#ffffff",
+                                            gwtGiven.trim() || gwtWhen.trim() || gwtThen.trim() ? "var(--ds-primary)" : "var(--ds-text-faint)",
+                                        color: "var(--ds-primary-fg)",
                                         fontSize: 11,
                                         fontWeight: 550,
                                         cursor:
@@ -2152,7 +2152,7 @@ function RequirementCard({
                 <div
                     style={{
                         paddingTop: 8,
-                        borderTop: "1px solid #f4f4f5",
+                        borderTop: "1px solid var(--ds-bg-subtle)",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
@@ -2173,19 +2173,19 @@ function RequirementCard({
                                     height: 22,
                                     padding: "0 8px",
                                     borderRadius: 5,
-                                    border: "1px solid #e4e4e7",
-                                    background: "#fafafa",
-                                    color: "#18181b",
+                                    border: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-canvas)",
+                                    color: "var(--ds-text)",
                                     fontFamily: MONO_FONT,
                                     fontSize: 10.5,
                                     cursor: onOpenUnit ? "pointer" : "default",
                                 }}
                             >
-                                <Link2 size={10} color="#2563eb" />
+                                <Link2 size={10} color="var(--ds-info)" />
                                 <span>
                                     {req.linkedDbUnitId}#{req.linkedDbRecordId.slice(0, 10)}
                                 </span>
-                                {onOpenUnit && <ArrowUpRight size={10} color="#71717a" />}
+                                {onOpenUnit && <ArrowUpRight size={10} color="var(--ds-text-muted)" />}
                             </button>
                         ) : (
                             <button
@@ -2199,9 +2199,9 @@ function RequirementCard({
                                     height: 22,
                                     padding: "0 8px",
                                     borderRadius: 5,
-                                    border: "1px dashed #d4d4d8",
-                                    background: "#ffffff",
-                                    color: "#71717a",
+                                    border: "1px dashed var(--ds-border-strong)",
+                                    background: "var(--ds-bg-surface)",
+                                    color: "var(--ds-text-muted)",
                                     fontSize: 10.5,
                                     cursor: "pointer",
                                 }}
@@ -2219,11 +2219,11 @@ function RequirementCard({
                                 height: 22,
                                 padding: "0 7px",
                                 borderRadius: 5,
-                                border: "1px solid #e4e4e7",
-                                background: "#ffffff",
+                                border: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-surface)",
                             }}
                         >
-                            <span style={{fontFamily: MONO_FONT, fontSize: 10, color: "#a1a1aa"}}>KPI</span>
+                            <span style={{fontFamily: MONO_FONT, fontSize: 10, color: "var(--ds-text-faint)"}}>KPI</span>
                             <input
                                 type="text"
                                 value={req.linkedKpiRef}
@@ -2236,7 +2236,7 @@ function RequirementCard({
                                     background: "transparent",
                                     fontFamily: MONO_FONT,
                                     fontSize: 10.5,
-                                    color: "#27272a",
+                                    color: "var(--ds-text)",
                                 }}
                             />
                             {kpiLive && !kpiLive.error && (
@@ -2245,8 +2245,8 @@ function RequirementCard({
                                         fontFamily: MONO_FONT,
                                         fontSize: 10.5,
                                         fontWeight: 600,
-                                        color: "#065f46",
-                                        background: "#ecfdf5",
+                                        color: "var(--ds-success)",
+                                        background: "var(--ds-success-bg)",
                                         padding: "0 5px",
                                         borderRadius: 4,
                                     }}
@@ -2281,10 +2281,10 @@ function DecisionCard({
         <div
             className="spec-card"
             style={{
-                border: "1px solid #e4e4e7",
+                border: "1px solid var(--ds-border)",
                 borderLeft: `3px solid ${st.accent}`,
                 borderRadius: 8,
-                background: "#ffffff",
+                background: "var(--ds-bg-surface)",
                 padding: "10px 12px",
                 display: "flex",
                 flexDirection: "column",
@@ -2293,15 +2293,15 @@ function DecisionCard({
         >
             <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap"}}>
                 <div style={{display: "flex", alignItems: "center", gap: 6}}>
-                    <Scale size={12} color="#52525b" />
+                    <Scale size={12} color="var(--ds-text-secondary)" />
                     <span
                         style={{
                             fontFamily: MONO_FONT,
                             fontSize: 11,
                             fontWeight: 650,
-                            color: "#09090b",
-                            background: "#f4f4f5",
-                            border: "1px solid #e4e4e7",
+                            color: "var(--ds-text)",
+                            background: "var(--ds-bg-subtle)",
+                            border: "1px solid var(--ds-border)",
                             borderRadius: 5,
                             padding: "1px 6px",
                         }}
@@ -2333,11 +2333,11 @@ function DecisionCard({
                             height: 22,
                             padding: "0 7px",
                             borderRadius: 5,
-                            border: "1px solid #e4e4e7",
-                            background: "#fafafa",
+                            border: "1px solid var(--ds-border)",
+                            background: "var(--ds-bg-canvas)",
                         }}
                     >
-                        <User size={10} color="#71717a" />
+                        <User size={10} color="var(--ds-text-muted)" />
                         <input
                             type="text"
                             value={decision.owner}
@@ -2349,7 +2349,7 @@ function DecisionCard({
                                 outline: "none",
                                 background: "transparent",
                                 fontSize: 11,
-                                color: "#27272a",
+                                color: "var(--ds-text)",
                             }}
                         />
                     </div>
@@ -2368,7 +2368,7 @@ function DecisionCard({
                             borderRadius: 5,
                             border: "none",
                             background: "transparent",
-                            color: "#a1a1aa",
+                            color: "var(--ds-text-faint)",
                             cursor: "pointer",
                         }}
                     >
@@ -2388,15 +2388,15 @@ function DecisionCard({
                     outline: "none",
                     fontSize: 13,
                     fontWeight: 600,
-                    color: "#09090b",
+                    color: "var(--ds-text)",
                     background: "transparent",
                     padding: 0,
                 }}
             />
 
             <div style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8}}>
-                <div style={{background: "#fafafa", border: "1px solid #f4f4f5", borderRadius: 6, padding: "7px 9px"}}>
-                    <div style={{fontSize: 10, fontWeight: 600, color: "#71717a", marginBottom: 3}}>
+                <div style={{background: "var(--ds-bg-canvas)", border: "1px solid var(--ds-bg-subtle)", borderRadius: 6, padding: "7px 9px"}}>
+                    <div style={{fontSize: 10, fontWeight: 600, color: "var(--ds-text-muted)", marginBottom: 3}}>
                         {t("배경 (Context)", "Context")}
                     </div>
                     <AutoTextarea
@@ -2410,13 +2410,13 @@ function DecisionCard({
                             background: "transparent",
                             fontSize: 12,
                             lineHeight: 1.5,
-                            color: "#27272a",
+                            color: "var(--ds-text)",
                             padding: 0,
                         }}
                     />
                 </div>
-                <div style={{background: "#fafafa", border: "1px solid #f4f4f5", borderRadius: 6, padding: "7px 9px"}}>
-                    <div style={{fontSize: 10, fontWeight: 600, color: "#71717a", marginBottom: 3}}>
+                <div style={{background: "var(--ds-bg-canvas)", border: "1px solid var(--ds-bg-subtle)", borderRadius: 6, padding: "7px 9px"}}>
+                    <div style={{fontSize: 10, fontWeight: 600, color: "var(--ds-text-muted)", marginBottom: 3}}>
                         {t("결정 사항 (Decision)", "Decision")}
                     </div>
                     <AutoTextarea
@@ -2430,15 +2430,15 @@ function DecisionCard({
                             background: "transparent",
                             fontSize: 12,
                             lineHeight: 1.5,
-                            color: "#27272a",
+                            color: "var(--ds-text)",
                             padding: 0,
                         }}
                     />
                 </div>
             </div>
 
-            <div style={{background: "#fafafa", border: "1px solid #f4f4f5", borderRadius: 6, padding: "6px 9px"}}>
-                <div style={{fontSize: 10, fontWeight: 600, color: "#71717a", marginBottom: 2}}>
+            <div style={{background: "var(--ds-bg-canvas)", border: "1px solid var(--ds-bg-subtle)", borderRadius: 6, padding: "6px 9px"}}>
+                <div style={{fontSize: 10, fontWeight: 600, color: "var(--ds-text-muted)", marginBottom: 2}}>
                     {t("영향 및 결과 (Consequences)", "Consequences")}
                 </div>
                 <AutoTextarea
@@ -2452,7 +2452,7 @@ function DecisionCard({
                         background: "transparent",
                         fontSize: 12,
                         lineHeight: 1.5,
-                        color: "#52525b",
+                        color: "var(--ds-text-secondary)",
                         padding: 0,
                     }}
                 />
@@ -2509,18 +2509,18 @@ function ProjectOverviewPanel({
                     style={{
                         padding: "28px 24px",
                         borderRadius: 10,
-                        border: "1px solid #e4e4e7",
-                        background: "#fafafa",
+                        border: "1px solid var(--ds-border)",
+                        background: "var(--ds-bg-canvas)",
                         display: "flex",
                         flexDirection: "column",
                         alignItems: "flex-start",
                         gap: 12,
                     }}
                 >
-                    <div style={{fontSize: 16, fontWeight: 650, color: "#09090b"}}>
+                    <div style={{fontSize: 16, fontWeight: 650, color: "var(--ds-text)"}}>
                         {t("연결된 프로젝트가 없습니다", "No Active Project Linked")}
                     </div>
-                    <div style={{fontSize: 13, color: "#71717a", lineHeight: 1.55}}>
+                    <div style={{fontSize: 13, color: "var(--ds-text-muted)", lineHeight: 1.55}}>
                         {t(
                             "좌측 패널에서 새 프로젝트를 생성하거나 기존 프로젝트에 이 기획서를 연결하면 프로젝트 헌장(Constitution), 전체 기획서 매트릭스, 6앱 자산을 한눈에 관리할 수 있습니다.",
                             "Create or link a project in the left rail to manage Project Constitution guardrails, Non-Goals, all specs, and linked 6-app assets here.",
@@ -2537,9 +2537,9 @@ function ProjectOverviewPanel({
                             height: 30,
                             padding: "0 12px",
                             borderRadius: 6,
-                            border: "1px solid #09090b",
-                            background: "#09090b",
-                            color: "#ffffff",
+                            border: "1px solid var(--ds-primary)",
+                            background: "var(--ds-primary)",
+                            color: "var(--ds-primary-fg)",
                             fontSize: 12,
                             fontWeight: 550,
                             cursor: "pointer",
@@ -2638,8 +2638,8 @@ function ProjectOverviewPanel({
                                 height: 24,
                                 padding: "0 8px",
                                 borderRadius: 6,
-                                background: "#09090b",
-                                color: "#ffffff",
+                                background: "var(--ds-primary)",
+                                color: "var(--ds-primary-fg)",
                                 fontFamily: MONO_FONT,
                                 fontSize: 11,
                                 fontWeight: 700,
@@ -2655,9 +2655,9 @@ function ProjectOverviewPanel({
                                 height: 24,
                                 padding: "0 8px",
                                 borderRadius: 6,
-                                border: "1px solid #e4e4e7",
-                                background: "#f4f4f5",
-                                color: "#27272a",
+                                border: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-subtle)",
+                                color: "var(--ds-text)",
                                 fontFamily: MONO_FONT,
                                 fontSize: 11,
                                 fontWeight: 600,
@@ -2674,13 +2674,13 @@ function ProjectOverviewPanel({
                                     height: 24,
                                     padding: "0 8px",
                                     borderRadius: 6,
-                                    border: "1px solid #e4e4e7",
-                                    background: "#ffffff",
-                                    color: "#27272a",
+                                    border: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-surface)",
+                                    color: "var(--ds-text)",
                                     fontSize: 11.5,
                                 }}
                             >
-                                <User size={11} color="#71717a" />
+                                <User size={11} color="var(--ds-text-muted)" />
                                 {project.owner}
                             </span>
                         )}
@@ -2693,14 +2693,14 @@ function ProjectOverviewPanel({
                                     height: 24,
                                     padding: "0 8px",
                                     borderRadius: 6,
-                                    border: "1px solid #e4e4e7",
-                                    background: "#ffffff",
-                                    color: "#27272a",
+                                    border: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-surface)",
+                                    color: "var(--ds-text)",
                                     fontFamily: MONO_FONT,
                                     fontSize: 11,
                                 }}
                             >
-                                <Calendar size={11} color="#71717a" />
+                                <Calendar size={11} color="var(--ds-text-muted)" />
                                 {project.targetRelease}
                             </span>
                         )}
@@ -2718,9 +2718,9 @@ function ProjectOverviewPanel({
                                 height: 28,
                                 padding: "0 9px",
                                 borderRadius: 6,
-                                border: "1px solid #e4e4e7",
-                                background: "#ffffff",
-                                color: "#27272a",
+                                border: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-surface)",
+                                color: "var(--ds-text)",
                                 fontSize: 11.5,
                                 fontWeight: 550,
                                 cursor: "pointer",
@@ -2740,9 +2740,9 @@ function ProjectOverviewPanel({
                                 height: 28,
                                 padding: "0 9px",
                                 borderRadius: 6,
-                                border: "1px solid #e4e4e7",
-                                background: "#fafafa",
-                                color: "#09090b",
+                                border: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-canvas)",
+                                color: "var(--ds-text)",
                                 fontSize: 11.5,
                                 fontWeight: 550,
                                 cursor: "pointer",
@@ -2761,14 +2761,14 @@ function ProjectOverviewPanel({
                             fontSize: 24,
                             fontWeight: 700,
                             letterSpacing: "-0.025em",
-                            color: "#09090b",
+                            color: "var(--ds-text)",
                             lineHeight: 1.25,
                         }}
                     >
                         {project.name}
                     </h1>
                     {project.description && (
-                        <p style={{margin: "6px 0 0", fontSize: 13.5, lineHeight: 1.55, color: "#71717a"}}>
+                        <p style={{margin: "6px 0 0", fontSize: 13.5, lineHeight: 1.55, color: "var(--ds-text-muted)"}}>
                             {project.description}
                         </p>
                     )}
@@ -2787,22 +2787,22 @@ function ProjectOverviewPanel({
                         style={{
                             padding: "12px 14px",
                             borderRadius: 8,
-                            border: "1px solid #e4e4e7",
-                            background: "#fafafa",
+                            border: "1px solid var(--ds-border)",
+                            background: "var(--ds-bg-canvas)",
                             display: "flex",
                             flexDirection: "column",
                             gap: 6,
                         }}
                     >
                         <div style={{display: "flex", alignItems: "center", justifyContent: "space-between"}}>
-                            <span style={{fontSize: 11, fontWeight: 600, color: "#71717a"}}>
+                            <span style={{fontSize: 11, fontWeight: 600, color: "var(--ds-text-muted)"}}>
                                 {t("REQ 검증 진행률", "REQ Completion")}
                             </span>
                             <span
                                 style={{
                                     fontFamily: MONO_FONT,
                                     fontSize: 10.5,
-                                    color: "#71717a",
+                                    color: "var(--ds-text-muted)",
                                     fontVariantNumeric: "tabular-nums",
                                 }}
                             >
@@ -2813,19 +2813,19 @@ function ProjectOverviewPanel({
                             style={{
                                 fontSize: 22,
                                 fontWeight: 750,
-                                color: "#09090b",
+                                color: "var(--ds-text)",
                                 fontVariantNumeric: "tabular-nums",
                                 lineHeight: 1,
                             }}
                         >
                             {bundle.aggregateReqCompletion}%
                         </div>
-                        <div style={{height: 5, borderRadius: 999, background: "#e4e4e7", overflow: "hidden"}}>
+                        <div style={{height: 5, borderRadius: 999, background: "var(--ds-border)", overflow: "hidden"}}>
                             <div
                                 style={{
                                     width: `${bundle.aggregateReqCompletion}%`,
                                     height: "100%",
-                                    background: "#09090b",
+                                    background: "var(--ds-primary)",
                                     transition: "width 180ms ease",
                                 }}
                             />
@@ -2836,14 +2836,14 @@ function ProjectOverviewPanel({
                         style={{
                             padding: "12px 14px",
                             borderRadius: 8,
-                            border: "1px solid #e4e4e7",
-                            background: "#fafafa",
+                            border: "1px solid var(--ds-border)",
+                            background: "var(--ds-bg-canvas)",
                             display: "flex",
                             flexDirection: "column",
                             gap: 6,
                         }}
                     >
-                        <span style={{fontSize: 11, fontWeight: 600, color: "#71717a"}}>
+                        <span style={{fontSize: 11, fontWeight: 600, color: "var(--ds-text-muted)"}}>
                             {t("프로젝트 기획서", "Project Specs")}
                         </span>
                         <div
@@ -2857,14 +2857,14 @@ function ProjectOverviewPanel({
                                 style={{
                                     fontSize: 22,
                                     fontWeight: 750,
-                                    color: "#09090b",
+                                    color: "var(--ds-text)",
                                     fontVariantNumeric: "tabular-nums",
                                     lineHeight: 1,
                                 }}
                             >
                                 {bundle.specs.length}
                             </span>
-                            <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "#71717a"}}>
+                            <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "var(--ds-text-muted)"}}>
                                 {t(`평균 Readiness ${avgReadiness}%`, `Avg ${avgReadiness}% Ready`)}
                             </span>
                         </div>
@@ -2874,14 +2874,14 @@ function ProjectOverviewPanel({
                         style={{
                             padding: "12px 14px",
                             borderRadius: 8,
-                            border: "1px solid #e4e4e7",
-                            background: "#fafafa",
+                            border: "1px solid var(--ds-border)",
+                            background: "var(--ds-bg-canvas)",
                             display: "flex",
                             flexDirection: "column",
                             gap: 6,
                         }}
                     >
-                        <span style={{fontSize: 11, fontWeight: 600, color: "#71717a"}}>
+                        <span style={{fontSize: 11, fontWeight: 600, color: "var(--ds-text-muted)"}}>
                             {t("연결된 6앱 자산", "Linked 6-App Assets")}
                         </span>
                         <div style={{display: "flex", alignItems: "baseline", gap: 8}}>
@@ -2889,14 +2889,14 @@ function ProjectOverviewPanel({
                                 style={{
                                     fontSize: 22,
                                     fontWeight: 750,
-                                    color: "#09090b",
+                                    color: "var(--ds-text)",
                                     fontVariantNumeric: "tabular-nums",
                                     lineHeight: 1,
                                 }}
                             >
                                 {bundle.linkedAssets.length}
                             </span>
-                            <span style={{fontSize: 11, color: "#71717a"}}>
+                            <span style={{fontSize: 11, color: "var(--ds-text-muted)"}}>
                                 {t("시트·DB·노트북·보드·슬라이드·폼", "Sheets·DB·NB·Board·Slides·Forms")}
                             </span>
                         </div>
@@ -2918,8 +2918,8 @@ function ProjectOverviewPanel({
                     style={{
                         padding: 16,
                         borderRadius: 9,
-                        border: "1px solid #e4e4e7",
-                        background: "#ffffff",
+                        border: "1px solid var(--ds-border)",
+                        background: "var(--ds-bg-surface)",
                         display: "flex",
                         flexDirection: "column",
                         gap: 10,
@@ -2927,12 +2927,12 @@ function ProjectOverviewPanel({
                 >
                     <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8}}>
                         <div style={{display: "flex", alignItems: "center", gap: 6}}>
-                            <ShieldCheck size={14} color="#09090b" />
-                            <span style={{fontSize: 13, fontWeight: 650, color: "#09090b"}}>
+                            <ShieldCheck size={14} color="var(--ds-text)" />
+                            <span style={{fontSize: 13, fontWeight: 650, color: "var(--ds-text)"}}>
                                 {t("프로젝트 원칙 (Constitution)", "Project Constitution")}
                             </span>
                         </div>
-                        <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "#71717a"}}>
+                        <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "var(--ds-text-muted)"}}>
                             {constitution.length}
                         </span>
                     </div>
@@ -2948,8 +2948,8 @@ function ProjectOverviewPanel({
                                     gap: 8,
                                     padding: "7px 9px",
                                     borderRadius: 6,
-                                    border: "1px solid #e4e4e7",
-                                    background: "#fafafa",
+                                    border: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-canvas)",
                                 }}
                             >
                                 <div style={{display: "flex", alignItems: "flex-start", gap: 7, minWidth: 0}}>
@@ -2958,9 +2958,9 @@ function ProjectOverviewPanel({
                                             fontFamily: MONO_FONT,
                                             fontSize: 9.5,
                                             fontWeight: 700,
-                                            color: "#09090b",
-                                            background: "#f4f4f5",
-                                            border: "1px solid #e4e4e7",
+                                            color: "var(--ds-text)",
+                                            background: "var(--ds-bg-subtle)",
+                                            border: "1px solid var(--ds-border)",
                                             borderRadius: 4,
                                             padding: "1px 5px",
                                             flexShrink: 0,
@@ -2969,7 +2969,7 @@ function ProjectOverviewPanel({
                                     >
                                         MUST
                                     </span>
-                                    <span style={{fontSize: 12, lineHeight: 1.48, color: "#18181b", wordBreak: "break-word"}}>
+                                    <span style={{fontSize: 12, lineHeight: 1.48, color: "var(--ds-text)", wordBreak: "break-word"}}>
                                         {rule}
                                     </span>
                                 </div>
@@ -2984,7 +2984,7 @@ function ProjectOverviewPanel({
                                         borderRadius: 4,
                                         border: "none",
                                         background: "transparent",
-                                        color: "#71717a",
+                                        color: "var(--ds-text-muted)",
                                         display: "inline-flex",
                                         alignItems: "center",
                                         justifyContent: "center",
@@ -2997,7 +2997,7 @@ function ProjectOverviewPanel({
                             </div>
                         ))}
                         {constitution.length === 0 && (
-                            <div style={{fontSize: 12, color: "#71717a", padding: "4px 2px"}}>
+                            <div style={{fontSize: 12, color: "var(--ds-text-muted)", padding: "4px 2px"}}>
                                 {t(
                                     "아직 등록된 프로젝트 불변 원칙(Guardrails)이 없습니다.",
                                     "No project guardrails defined yet.",
@@ -3024,10 +3024,10 @@ function ProjectOverviewPanel({
                                 height: 28,
                                 padding: "0 9px",
                                 borderRadius: 6,
-                                border: "1px solid #e4e4e7",
-                                background: "#ffffff",
+                                border: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-surface)",
                                 fontSize: 12,
-                                color: "#09090b",
+                                color: "var(--ds-text)",
                                 outline: "none",
                             }}
                         />
@@ -3044,9 +3044,9 @@ function ProjectOverviewPanel({
                                 height: 28,
                                 padding: "0 10px",
                                 borderRadius: 6,
-                                border: "1px solid #09090b",
-                                background: newRule.trim() ? "#09090b" : "#a1a1aa",
-                                color: "#ffffff",
+                                border: "1px solid var(--ds-primary)",
+                                background: newRule.trim() ? "var(--ds-primary)" : "var(--ds-text-faint)",
+                                color: "var(--ds-primary-fg)",
                                 fontSize: 11.5,
                                 fontWeight: 550,
                                 cursor: newRule.trim() ? "pointer" : "not-allowed",
@@ -3065,8 +3065,8 @@ function ProjectOverviewPanel({
                     style={{
                         padding: 16,
                         borderRadius: 9,
-                        border: "1px solid #e4e4e7",
-                        background: "#ffffff",
+                        border: "1px solid var(--ds-border)",
+                        background: "var(--ds-bg-surface)",
                         display: "flex",
                         flexDirection: "column",
                         gap: 10,
@@ -3074,12 +3074,12 @@ function ProjectOverviewPanel({
                 >
                     <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8}}>
                         <div style={{display: "flex", alignItems: "center", gap: 6}}>
-                            <AlertCircle size={14} color="#52525b" />
-                            <span style={{fontSize: 13, fontWeight: 650, color: "#09090b"}}>
+                            <AlertCircle size={14} color="var(--ds-text-secondary)" />
+                            <span style={{fontSize: 13, fontWeight: 650, color: "var(--ds-text)"}}>
                                 {t("비목표 (Non-Goals)", "Non-Goals (Out of Scope)")}
                             </span>
                         </div>
-                        <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "#71717a"}}>
+                        <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "var(--ds-text-muted)"}}>
                             {nonGoals.length}
                         </span>
                     </div>
@@ -3095,8 +3095,8 @@ function ProjectOverviewPanel({
                                     gap: 8,
                                     padding: "7px 9px",
                                     borderRadius: 6,
-                                    border: "1px solid #e4e4e7",
-                                    background: "#fafafa",
+                                    border: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-canvas)",
                                 }}
                             >
                                 <div style={{display: "flex", alignItems: "flex-start", gap: 7, minWidth: 0}}>
@@ -3105,9 +3105,9 @@ function ProjectOverviewPanel({
                                             fontFamily: MONO_FONT,
                                             fontSize: 9.5,
                                             fontWeight: 700,
-                                            color: "#71717a",
-                                            background: "#f4f4f5",
-                                            border: "1px solid #e4e4e7",
+                                            color: "var(--ds-text-muted)",
+                                            background: "var(--ds-bg-subtle)",
+                                            border: "1px solid var(--ds-border)",
                                             borderRadius: 4,
                                             padding: "1px 5px",
                                             flexShrink: 0,
@@ -3116,7 +3116,7 @@ function ProjectOverviewPanel({
                                     >
                                         OUT
                                     </span>
-                                    <span style={{fontSize: 12, lineHeight: 1.48, color: "#3f3f46", wordBreak: "break-word"}}>
+                                    <span style={{fontSize: 12, lineHeight: 1.48, color: "var(--ds-text-secondary)", wordBreak: "break-word"}}>
                                         {ng}
                                     </span>
                                 </div>
@@ -3131,7 +3131,7 @@ function ProjectOverviewPanel({
                                         borderRadius: 4,
                                         border: "none",
                                         background: "transparent",
-                                        color: "#71717a",
+                                        color: "var(--ds-text-muted)",
                                         display: "inline-flex",
                                         alignItems: "center",
                                         justifyContent: "center",
@@ -3144,7 +3144,7 @@ function ProjectOverviewPanel({
                             </div>
                         ))}
                         {nonGoals.length === 0 && (
-                            <div style={{fontSize: 12, color: "#71717a", padding: "4px 2px"}}>
+                            <div style={{fontSize: 12, color: "var(--ds-text-muted)", padding: "4px 2px"}}>
                                 {t(
                                     "이번 릴리즈 범위에서 의도적으로 제외할 항목을 기록하세요.",
                                     "Record explicit out-of-scope items for this release.",
@@ -3171,10 +3171,10 @@ function ProjectOverviewPanel({
                                 height: 28,
                                 padding: "0 9px",
                                 borderRadius: 6,
-                                border: "1px solid #e4e4e7",
-                                background: "#ffffff",
+                                border: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-surface)",
                                 fontSize: 12,
-                                color: "#09090b",
+                                color: "var(--ds-text)",
                                 outline: "none",
                             }}
                         />
@@ -3191,9 +3191,9 @@ function ProjectOverviewPanel({
                                 height: 28,
                                 padding: "0 10px",
                                 borderRadius: 6,
-                                border: "1px solid #e4e4e7",
-                                background: newNonGoal.trim() ? "#ffffff" : "#fafafa",
-                                color: newNonGoal.trim() ? "#09090b" : "#a1a1aa",
+                                border: "1px solid var(--ds-border)",
+                                background: newNonGoal.trim() ? "var(--ds-bg-surface)" : "var(--ds-bg-canvas)",
+                                color: newNonGoal.trim() ? "var(--ds-text)" : "var(--ds-text-faint)",
                                 fontSize: 11.5,
                                 fontWeight: 550,
                                 cursor: newNonGoal.trim() ? "pointer" : "not-allowed",
@@ -3219,17 +3219,17 @@ function ProjectOverviewPanel({
                     }}
                 >
                     <div style={{display: "flex", alignItems: "center", gap: 7}}>
-                        <BookOpen size={14} color="#09090b" />
-                        <span style={{fontSize: 14, fontWeight: 650, color: "#09090b"}}>
+                        <BookOpen size={14} color="var(--ds-text)" />
+                        <span style={{fontSize: 14, fontWeight: 650, color: "var(--ds-text)"}}>
                             {t("프로젝트 기획서 매트릭스", "Project Specs Matrix")}
                         </span>
-                        <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "#71717a"}}>
+                        <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "var(--ds-text-muted)"}}>
                             {bundle.specs.length}
                         </span>
                     </div>
 
                     <div style={{display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap"}}>
-                        <span style={{fontSize: 11, color: "#71717a", marginRight: 2}}>
+                        <span style={{fontSize: 11, color: "var(--ds-text-muted)", marginRight: 2}}>
                             {t("새 기획서:", "Quick Create:")}
                         </span>
                         {quickCreateTemplates.map(item => (
@@ -3245,9 +3245,9 @@ function ProjectOverviewPanel({
                                     height: 24,
                                     padding: "0 8px",
                                     borderRadius: 5,
-                                    border: "1px solid #e4e4e7",
-                                    background: "#ffffff",
-                                    color: "#09090b",
+                                    border: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-surface)",
+                                    color: "var(--ds-text)",
                                     fontFamily: MONO_FONT,
                                     fontSize: 10.5,
                                     fontWeight: 600,
@@ -3263,22 +3263,22 @@ function ProjectOverviewPanel({
 
                 <div
                     style={{
-                        border: "1px solid #e4e4e7",
+                        border: "1px solid var(--ds-border)",
                         borderRadius: 9,
                         overflow: "hidden",
-                        background: "#ffffff",
+                        background: "var(--ds-bg-surface)",
                     }}
                 >
                     <table style={{width: "100%", borderCollapse: "collapse", fontSize: 12}}>
                         <thead>
-                            <tr style={{background: "#fafafa", borderBottom: "1px solid #e4e4e7"}}>
+                            <tr style={{background: "var(--ds-bg-canvas)", borderBottom: "1px solid var(--ds-border)"}}>
                                 <th
                                     style={{
                                         padding: "8px 12px",
                                         textAlign: "left",
                                         fontSize: 10.5,
                                         fontWeight: 650,
-                                        color: "#71717a",
+                                        color: "var(--ds-text-muted)",
                                         textTransform: "uppercase",
                                     }}
                                 >
@@ -3290,7 +3290,7 @@ function ProjectOverviewPanel({
                                         textAlign: "left",
                                         fontSize: 10.5,
                                         fontWeight: 650,
-                                        color: "#71717a",
+                                        color: "var(--ds-text-muted)",
                                         textTransform: "uppercase",
                                     }}
                                 >
@@ -3302,7 +3302,7 @@ function ProjectOverviewPanel({
                                         textAlign: "left",
                                         fontSize: 10.5,
                                         fontWeight: 650,
-                                        color: "#71717a",
+                                        color: "var(--ds-text-muted)",
                                         textTransform: "uppercase",
                                     }}
                                 >
@@ -3314,7 +3314,7 @@ function ProjectOverviewPanel({
                                         textAlign: "left",
                                         fontSize: 10.5,
                                         fontWeight: 650,
-                                        color: "#71717a",
+                                        color: "var(--ds-text-muted)",
                                         textTransform: "uppercase",
                                     }}
                                 >
@@ -3326,7 +3326,7 @@ function ProjectOverviewPanel({
                                         textAlign: "left",
                                         fontSize: 10.5,
                                         fontWeight: 650,
-                                        color: "#71717a",
+                                        color: "var(--ds-text-muted)",
                                         textTransform: "uppercase",
                                         width: 128,
                                     }}
@@ -3339,7 +3339,7 @@ function ProjectOverviewPanel({
                                         textAlign: "right",
                                         fontSize: 10.5,
                                         fontWeight: 650,
-                                        color: "#71717a",
+                                        color: "var(--ds-text-muted)",
                                         textTransform: "uppercase",
                                     }}
                                 >
@@ -3360,8 +3360,8 @@ function ProjectOverviewPanel({
                                         className="spec-rail-item"
                                         onClick={() => onSelectSpec(s.unitId)}
                                         style={{
-                                            borderBottom: "1px solid #f4f4f5",
-                                            background: isCurrent ? "#fafafa" : "#ffffff",
+                                            borderBottom: "1px solid var(--ds-bg-subtle)",
+                                            background: isCurrent ? "var(--ds-bg-canvas)" : "var(--ds-bg-surface)",
                                             cursor: "pointer",
                                         }}
                                     >
@@ -3371,13 +3371,13 @@ function ProjectOverviewPanel({
                                                 fontFamily: MONO_FONT,
                                                 fontSize: 11,
                                                 fontWeight: 650,
-                                                color: "#09090b",
+                                                color: "var(--ds-text)",
                                                 whiteSpace: "nowrap",
                                             }}
                                         >
                                             {s.specKey}
                                         </td>
-                                        <td style={{padding: "9px 12px", fontWeight: 550, color: "#09090b"}}>
+                                        <td style={{padding: "9px 12px", fontWeight: 550, color: "var(--ds-text)"}}>
                                             {s.title}
                                         </td>
                                         <td style={{padding: "9px 10px", whiteSpace: "nowrap"}}>
@@ -3388,9 +3388,9 @@ function ProjectOverviewPanel({
                                                     fontWeight: 650,
                                                     padding: "2px 6px",
                                                     borderRadius: 4,
-                                                    border: "1px solid #e4e4e7",
-                                                    background: "#f4f4f5",
-                                                    color: "#27272a",
+                                                    border: "1px solid var(--ds-border)",
+                                                    background: "var(--ds-bg-subtle)",
+                                                    color: "var(--ds-text)",
                                                 }}
                                             >
                                                 {formatTemplateBadge(s.templateKind)}
@@ -3403,7 +3403,7 @@ function ProjectOverviewPanel({
                                                     alignItems: "center",
                                                     gap: 5,
                                                     fontSize: 11,
-                                                    color: "#3f3f46",
+                                                    color: "var(--ds-text-secondary)",
                                                 }}
                                             >
                                                 <span
@@ -3424,7 +3424,7 @@ function ProjectOverviewPanel({
                                                         flex: 1,
                                                         height: 5,
                                                         borderRadius: 999,
-                                                        background: "#f4f4f5",
+                                                        background: "var(--ds-bg-subtle)",
                                                         overflow: "hidden",
                                                     }}
                                                 >
@@ -3432,7 +3432,7 @@ function ProjectOverviewPanel({
                                                         style={{
                                                             width: `${s.readinessScore}%`,
                                                             height: "100%",
-                                                            background: "#09090b",
+                                                            background: "var(--ds-primary)",
                                                         }}
                                                     />
                                                 </div>
@@ -3441,7 +3441,7 @@ function ProjectOverviewPanel({
                                                         fontFamily: MONO_FONT,
                                                         fontSize: 11,
                                                         fontWeight: 600,
-                                                        color: "#09090b",
+                                                        color: "var(--ds-text)",
                                                         fontVariantNumeric: "tabular-nums",
                                                         width: 32,
                                                         textAlign: "right",
@@ -3457,7 +3457,7 @@ function ProjectOverviewPanel({
                                                 textAlign: "right",
                                                 fontFamily: MONO_FONT,
                                                 fontSize: 11,
-                                                color: "#52525b",
+                                                color: "var(--ds-text-secondary)",
                                                 fontVariantNumeric: "tabular-nums",
                                                 whiteSpace: "nowrap",
                                             }}
@@ -3471,7 +3471,7 @@ function ProjectOverviewPanel({
                                 <tr>
                                     <td
                                         colSpan={6}
-                                        style={{padding: 18, textAlign: "center", fontSize: 12, color: "#71717a"}}
+                                        style={{padding: 18, textAlign: "center", fontSize: 12, color: "var(--ds-text-muted)"}}
                                     >
                                         {t("이 프로젝트에 연결된 기획서가 아직 없습니다.", "No specs in this project yet.")}
                                     </td>
@@ -3485,11 +3485,11 @@ function ProjectOverviewPanel({
             {/* Linked 6-App Assets */}
             <section style={{display: "flex", flexDirection: "column", gap: 10}}>
                 <div style={{display: "flex", alignItems: "center", gap: 7}}>
-                    <Table2 size={14} color="#09090b" />
-                    <span style={{fontSize: 14, fontWeight: 650, color: "#09090b"}}>
+                    <Table2 size={14} color="var(--ds-text)" />
+                    <span style={{fontSize: 14, fontWeight: 650, color: "var(--ds-text)"}}>
                         {t("연결된 6앱 워크스페이스 자산", "Linked 6-App Workspace Assets")}
                     </span>
-                    <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "#71717a"}}>
+                    <span style={{fontFamily: MONO_FONT, fontSize: 11, color: "var(--ds-text-muted)"}}>
                         {bundle.linkedAssets.length}
                     </span>
                 </div>
@@ -3512,15 +3512,15 @@ function ProjectOverviewPanel({
                                         height: 32,
                                         padding: "0 11px",
                                         borderRadius: 7,
-                                        border: "1px solid #e4e4e7",
-                                        background: "#ffffff",
-                                        color: "#09090b",
+                                        border: "1px solid var(--ds-border)",
+                                        background: "var(--ds-bg-surface)",
+                                        color: "var(--ds-text)",
                                         fontSize: 12,
                                         fontWeight: 500,
                                         cursor: onOpenUnit ? "pointer" : "default",
                                     }}
                                 >
-                                    <KindIcon kind={kind} size={13} color="#3f3f46" />
+                                    <KindIcon kind={kind} size={13} color="var(--ds-text-secondary)" />
                                     <span
                                         style={{
                                             fontFamily: MONO_FONT,
@@ -3528,15 +3528,15 @@ function ProjectOverviewPanel({
                                             fontWeight: 650,
                                             padding: "1px 5px",
                                             borderRadius: 4,
-                                            background: "#f4f4f5",
-                                            border: "1px solid #e4e4e7",
-                                            color: "#3f3f46",
+                                            background: "var(--ds-bg-subtle)",
+                                            border: "1px solid var(--ds-border)",
+                                            color: "var(--ds-text-secondary)",
                                         }}
                                     >
                                         {km.short}
                                     </span>
                                     <span>{asset.title}</span>
-                                    {onOpenUnit && <ArrowUpRight size={12} color="#71717a" />}
+                                    {onOpenUnit && <ArrowUpRight size={12} color="var(--ds-text-muted)" />}
                                 </button>
                             );
                         })}
@@ -3546,10 +3546,10 @@ function ProjectOverviewPanel({
                         style={{
                             padding: "14px 16px",
                             borderRadius: 8,
-                            border: "1px dashed #d4d4d8",
-                            background: "#fafafa",
+                            border: "1px dashed var(--ds-border-strong)",
+                            background: "var(--ds-bg-canvas)",
                             fontSize: 12,
-                            color: "#71717a",
+                            color: "var(--ds-text-muted)",
                         }}
                     >
                         {t(
@@ -3624,8 +3624,8 @@ function SpecReviewView({
                 minHeight: 0,
                 display: "flex",
                 flexDirection: "column",
-                background: "#fafafa",
-                color: "#09090b",
+                background: "var(--ds-bg-canvas)",
+                color: "var(--ds-text)",
                 overflow: "hidden",
                 position: "relative",
             }}
@@ -3635,8 +3635,8 @@ function SpecReviewView({
                 style={{
                     height: 44,
                     padding: "0 16px",
-                    background: "#ffffff",
-                    borderBottom: "1px solid #e4e4e7",
+                    background: "var(--ds-bg-surface)",
+                    borderBottom: "1px solid var(--ds-border)",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
@@ -3653,8 +3653,8 @@ function SpecReviewView({
                             height: 24,
                             padding: "0 9px",
                             borderRadius: 999,
-                            background: "#09090b",
-                            color: "#ffffff",
+                            background: "var(--ds-primary)",
+                            color: "var(--ds-primary-fg)",
                             fontSize: 11,
                             fontWeight: 600,
                             flexShrink: 0,
@@ -3670,9 +3670,9 @@ function SpecReviewView({
                             fontWeight: 650,
                             padding: "2px 7px",
                             borderRadius: 5,
-                            border: "1px solid #e4e4e7",
-                            background: "#f4f4f5",
-                            color: "#09090b",
+                            border: "1px solid var(--ds-border)",
+                            background: "var(--ds-bg-subtle)",
+                            color: "var(--ds-text)",
                             flexShrink: 0,
                         }}
                     >
@@ -3713,9 +3713,9 @@ function SpecReviewView({
                             height: 28,
                             padding: "0 9px",
                             borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: "#27272a",
+                            border: "1px solid var(--ds-border)",
+                            background: "var(--ds-bg-surface)",
+                            color: "var(--ds-text)",
                             fontSize: 11.5,
                             fontWeight: 550,
                             cursor: "pointer",
@@ -3736,9 +3736,9 @@ function SpecReviewView({
                             height: 28,
                             padding: "0 11px",
                             borderRadius: 6,
-                            border: "1px solid #09090b",
-                            background: "#09090b",
-                            color: "#ffffff",
+                            border: "1px solid var(--ds-primary)",
+                            background: "var(--ds-primary)",
+                            color: "var(--ds-primary-fg)",
                             fontSize: 11.5,
                             fontWeight: 550,
                             cursor: "pointer",
@@ -3764,12 +3764,12 @@ function SpecReviewView({
                         height: 28,
                         padding: "0 11px",
                         borderRadius: 7,
-                        border: "1px solid #e4e4e7",
-                        background: "#09090b",
-                        color: "#ffffff",
+                        border: "1px solid var(--ds-border)",
+                        background: "var(--ds-primary)",
+                        color: "var(--ds-primary-fg)",
                         fontSize: 11.5,
                         fontWeight: 550,
-                        boxShadow: "0 6px 20px rgba(0,0,0,0.12)",
+                        boxShadow: "var(--ds-shadow-popover)",
                     }}
                 >
                     <span>{toast.text}</span>
@@ -3782,8 +3782,8 @@ function SpecReviewView({
                     style={{
                         maxWidth: 820,
                         margin: "0 auto",
-                        background: "#ffffff",
-                        border: "1px solid #e4e4e7",
+                        background: "var(--ds-bg-surface)",
+                        border: "1px solid var(--ds-border)",
                         borderRadius: 12,
                         padding: "34px 38px 42px",
                         display: "flex",
@@ -3798,21 +3798,21 @@ function SpecReviewView({
                             style={{
                                 padding: "12px 15px",
                                 borderRadius: 8,
-                                border: "1px solid #e4e4e7",
-                                borderLeft: "3px solid #09090b",
-                                background: "#fafafa",
+                                border: "1px solid var(--ds-border)",
+                                borderLeft: "3px solid var(--ds-primary)",
+                                background: "var(--ds-bg-canvas)",
                                 display: "flex",
                                 flexDirection: "column",
                                 gap: 8,
                             }}
                         >
                             <div style={{display: "flex", alignItems: "center", gap: 6}}>
-                                <ShieldCheck size={13} color="#09090b" />
-                                <span style={{fontSize: 11.5, fontWeight: 650, color: "#09090b"}}>
+                                <ShieldCheck size={13} color="var(--ds-text)" />
+                                <span style={{fontSize: 11.5, fontWeight: 650, color: "var(--ds-text)"}}>
                                     {t("프로젝트 가드레일 (Constitution & Non-Goals)", "Project Guardrails (Constitution & Non-Goals)")}
                                 </span>
                                 {activeProject && (
-                                    <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "#71717a"}}>
+                                    <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "var(--ds-text-muted)"}}>
                                         · {activeProject.key}
                                     </span>
                                 )}
@@ -3822,16 +3822,16 @@ function SpecReviewView({
                                     {constitution.map((rule, i) => (
                                         <div
                                             key={`c-${i}`}
-                                            style={{display: "flex", alignItems: "baseline", gap: 7, fontSize: 12, color: "#18181b"}}
+                                            style={{display: "flex", alignItems: "baseline", gap: 7, fontSize: 12, color: "var(--ds-text)"}}
                                         >
                                             <span
                                                 style={{
                                                     fontFamily: MONO_FONT,
                                                     fontSize: 9.5,
                                                     fontWeight: 700,
-                                                    color: "#09090b",
-                                                    background: "#f4f4f5",
-                                                    border: "1px solid #e4e4e7",
+                                                    color: "var(--ds-text)",
+                                                    background: "var(--ds-bg-subtle)",
+                                                    border: "1px solid var(--ds-border)",
                                                     borderRadius: 4,
                                                     padding: "0 4px",
                                                     flexShrink: 0,
@@ -3846,11 +3846,11 @@ function SpecReviewView({
                             )}
                             {nonGoals.length > 0 && (
                                 <div style={{display: "flex", flexDirection: "column", gap: 3, paddingTop: 2}}>
-                                    <span style={{fontSize: 10.5, fontWeight: 650, color: "#71717a"}}>
+                                    <span style={{fontSize: 10.5, fontWeight: 650, color: "var(--ds-text-muted)"}}>
                                         {t("비목표 (Non-Goals)", "Non-Goals")}
                                     </span>
                                     {nonGoals.map((ng, i) => (
-                                        <div key={`ng-${i}`} style={{fontSize: 12, color: "#52525b", paddingLeft: 6}}>
+                                        <div key={`ng-${i}`} style={{fontSize: 12, color: "var(--ds-text-secondary)", paddingLeft: 6}}>
                                             — {ng}
                                         </div>
                                     ))}
@@ -3869,9 +3869,9 @@ function SpecReviewView({
                                     fontWeight: 700,
                                     padding: "2px 8px",
                                     borderRadius: 5,
-                                    background: "#f4f4f5",
-                                    border: "1px solid #e4e4e7",
-                                    color: "#09090b",
+                                    background: "var(--ds-bg-subtle)",
+                                    border: "1px solid var(--ds-border)",
+                                    color: "var(--ds-text)",
                                 }}
                             >
                                 {spec.header.specKey}
@@ -3883,9 +3883,9 @@ function SpecReviewView({
                                     fontWeight: 650,
                                     padding: "2px 7px",
                                     borderRadius: 5,
-                                    background: "#fafafa",
-                                    border: "1px solid #e4e4e7",
-                                    color: "#27272a",
+                                    background: "var(--ds-bg-canvas)",
+                                    border: "1px solid var(--ds-border)",
+                                    color: "var(--ds-text)",
                                 }}
                             >
                                 {formatTemplateBadge(spec.header.templateKind)}
@@ -3914,20 +3914,20 @@ function SpecReviewView({
                                     fontWeight: 650,
                                     padding: "2px 7px",
                                     borderRadius: 5,
-                                    border: "1px solid #e4e4e7",
-                                    background: spec.header.priority === "P0" ? "#09090b" : "#f4f4f5",
-                                    color: spec.header.priority === "P0" ? "#ffffff" : "#09090b",
+                                    border: "1px solid var(--ds-border)",
+                                    background: spec.header.priority === "P0" ? "var(--ds-primary)" : "var(--ds-bg-subtle)",
+                                    color: spec.header.priority === "P0" ? "var(--ds-primary-fg)" : "var(--ds-text)",
                                 }}
                             >
                                 {spec.header.priority}
                             </span>
                             {spec.header.owner && (
-                                <span style={{fontSize: 12, color: "#52525b"}}>
+                                <span style={{fontSize: 12, color: "var(--ds-text-secondary)"}}>
                                     · {spec.header.owner}
                                 </span>
                             )}
                             {spec.header.targetRelease && (
-                                <span style={{fontFamily: MONO_FONT, fontSize: 11.5, color: "#71717a"}}>
+                                <span style={{fontFamily: MONO_FONT, fontSize: 11.5, color: "var(--ds-text-muted)"}}>
                                     · {spec.header.targetRelease}
                                 </span>
                             )}
@@ -3939,7 +3939,7 @@ function SpecReviewView({
                                 fontSize: 26,
                                 fontWeight: 750,
                                 letterSpacing: "-0.025em",
-                                color: "#09090b",
+                                color: "var(--ds-text)",
                                 lineHeight: 1.25,
                             }}
                         >
@@ -3947,13 +3947,13 @@ function SpecReviewView({
                         </h1>
 
                         {spec.header.summary.trim() && (
-                            <p style={{margin: 0, fontSize: 14, lineHeight: 1.65, color: "#52525b"}}>
+                            <p style={{margin: 0, fontSize: 14, lineHeight: 1.65, color: "var(--ds-text-secondary)"}}>
                                 {formatBindingDisplay(spec.header.summary)}
                             </p>
                         )}
                     </header>
 
-                    <div style={{height: 1, background: "#e4e4e7"}} />
+                    <div style={{height: 1, background: "var(--ds-border)"}} />
 
                     {/* Read-Only Sections */}
                     <div style={{display: "flex", flexDirection: "column", gap: 24}}>
@@ -3971,7 +3971,7 @@ function SpecReviewView({
                                         flexDirection: "column",
                                         gap: 12,
                                         paddingBottom: 20,
-                                        borderBottom: "1px solid #f4f4f5",
+                                        borderBottom: "1px solid var(--ds-bg-subtle)",
                                     }}
                                 >
                                     <div style={{display: "flex", alignItems: "center", gap: 8}}>
@@ -3980,8 +3980,8 @@ function SpecReviewView({
                                                 fontFamily: MONO_FONT,
                                                 fontSize: 11,
                                                 fontWeight: 650,
-                                                color: "#71717a",
-                                                background: "#f4f4f5",
+                                                color: "var(--ds-text-muted)",
+                                                background: "var(--ds-bg-subtle)",
                                                 borderRadius: 4,
                                                 padding: "2px 6px",
                                             }}
@@ -3994,7 +3994,7 @@ function SpecReviewView({
                                                 fontSize: 16,
                                                 fontWeight: 680,
                                                 letterSpacing: "-0.015em",
-                                                color: "#09090b",
+                                                color: "var(--ds-text)",
                                             }}
                                         >
                                             {sec.title}
@@ -4006,7 +4006,7 @@ function SpecReviewView({
                                         style={{
                                             fontSize: 13.5,
                                             lineHeight: 1.7,
-                                            color: sec.body.trim() ? "#27272a" : "#a1a1aa",
+                                            color: sec.body.trim() ? "var(--ds-text)" : "var(--ds-text-faint)",
                                             whiteSpace: "pre-wrap",
                                             paddingLeft: 4,
                                         }}
@@ -4030,18 +4030,18 @@ function SpecReviewView({
                                                             height: 22,
                                                             padding: "0 8px",
                                                             borderRadius: 5,
-                                                            border: "1px solid #e4e4e7",
-                                                            background: "#fafafa",
+                                                            border: "1px solid var(--ds-border)",
+                                                            background: "var(--ds-bg-canvas)",
                                                             fontFamily: MONO_FONT,
                                                             fontSize: 11,
-                                                            color: "#27272a",
+                                                            color: "var(--ds-text)",
                                                         }}
                                                     >
-                                                        <span style={{color: "#71717a"}}>
+                                                        <span style={{color: "var(--ds-text-muted)"}}>
                                                             {b.unitId}!{b.ref}
                                                         </span>
                                                         <span>→</span>
-                                                        <strong style={{color: "#09090b"}}>{resolved.value}</strong>
+                                                        <strong style={{color: "var(--ds-text)"}}>{resolved.value}</strong>
                                                     </span>
                                                 );
                                             })}
@@ -4075,9 +4075,9 @@ function SpecReviewView({
                                                     <div
                                                         key={req.reqId}
                                                         style={{
-                                                            border: "1px solid #e4e4e7",
+                                                            border: "1px solid var(--ds-border)",
                                                             borderRadius: 8,
-                                                            background: "#ffffff",
+                                                            background: "var(--ds-bg-surface)",
                                                             padding: "11px 13px",
                                                             display: "flex",
                                                             flexDirection: "column",
@@ -4093,9 +4093,9 @@ function SpecReviewView({
                                                                         fontWeight: 700,
                                                                         padding: "1px 6px",
                                                                         borderRadius: 4,
-                                                                        background: "#f4f4f5",
-                                                                        border: "1px solid #e4e4e7",
-                                                                        color: "#09090b",
+                                                                        background: "var(--ds-bg-subtle)",
+                                                                        border: "1px solid var(--ds-border)",
+                                                                        color: "var(--ds-text)",
                                                                     }}
                                                                 >
                                                                     {req.reqId}
@@ -4132,16 +4132,16 @@ function SpecReviewView({
                                                                 </span>
                                                             </div>
                                                             {req.owner && (
-                                                                <span style={{fontSize: 11.5, color: "#71717a"}}>
+                                                                <span style={{fontSize: 11.5, color: "var(--ds-text-muted)"}}>
                                                                     {req.owner}
                                                                 </span>
                                                             )}
                                                         </div>
-                                                        <div style={{fontSize: 13.5, fontWeight: 600, color: "#09090b"}}>
+                                                        <div style={{fontSize: 13.5, fontWeight: 600, color: "var(--ds-text)"}}>
                                                             {req.title}
                                                         </div>
                                                         {req.userStory.trim() && (
-                                                            <div style={{fontSize: 12.5, lineHeight: 1.55, color: "#52525b"}}>
+                                                            <div style={{fontSize: 12.5, lineHeight: 1.55, color: "var(--ds-text-secondary)"}}>
                                                                 {req.userStory}
                                                             </div>
                                                         )}
@@ -4149,7 +4149,7 @@ function SpecReviewView({
                                                             <div
                                                                 style={{
                                                                     paddingTop: 6,
-                                                                    borderTop: "1px solid #f4f4f5",
+                                                                    borderTop: "1px solid var(--ds-bg-subtle)",
                                                                     display: "flex",
                                                                     flexDirection: "column",
                                                                     gap: 4,
@@ -4163,7 +4163,7 @@ function SpecReviewView({
                                                                             alignItems: "flex-start",
                                                                             gap: 7,
                                                                             fontSize: 12,
-                                                                            color: ac.done ? "#71717a" : "#27272a",
+                                                                            color: ac.done ? "var(--ds-text-muted)" : "var(--ds-text)",
                                                                             textDecoration: ac.done ? "line-through" : "none",
                                                                         }}
                                                                     >
@@ -4172,9 +4172,9 @@ function SpecReviewView({
                                                                                 width: 14,
                                                                                 height: 14,
                                                                                 borderRadius: 3,
-                                                                                border: `1px solid ${ac.done ? "#09090b" : "#d4d4d8"}`,
-                                                                                background: ac.done ? "#09090b" : "#ffffff",
-                                                                                color: "#ffffff",
+                                                                                border: `1px solid ${ac.done ? "var(--ds-primary)" : "var(--ds-border-strong)"}`,
+                                                                                background: ac.done ? "var(--ds-primary)" : "var(--ds-bg-surface)",
+                                                                                color: "var(--ds-primary-fg)",
                                                                                 display: "inline-flex",
                                                                                 alignItems: "center",
                                                                                 justifyContent: "center",
@@ -4204,11 +4204,11 @@ function SpecReviewView({
                                                     <div
                                                         key={dec.decisionId}
                                                         style={{
-                                                            border: "1px solid #e4e4e7",
+                                                            border: "1px solid var(--ds-border)",
                                                             borderLeft: `3px solid ${st.accent}`,
                                                             borderRadius: 8,
                                                             padding: "10px 12px",
-                                                            background: "#fafafa",
+                                                            background: "var(--ds-bg-canvas)",
                                                             display: "flex",
                                                             flexDirection: "column",
                                                             gap: 6,
@@ -4222,9 +4222,9 @@ function SpecReviewView({
                                                                     fontWeight: 700,
                                                                     padding: "1px 6px",
                                                                     borderRadius: 4,
-                                                                    background: "#ffffff",
-                                                                    border: "1px solid #e4e4e7",
-                                                                    color: "#09090b",
+                                                                    background: "var(--ds-bg-surface)",
+                                                                    border: "1px solid var(--ds-border)",
+                                                                    color: "var(--ds-text)",
                                                                 }}
                                                             >
                                                                 {dec.decisionId}
@@ -4242,25 +4242,25 @@ function SpecReviewView({
                                                             >
                                                                 {t(st.ko, st.en)}
                                                             </span>
-                                                            <strong style={{fontSize: 13, color: "#09090b"}}>
+                                                            <strong style={{fontSize: 13, color: "var(--ds-text)"}}>
                                                                 {dec.title}
                                                             </strong>
                                                         </div>
                                                         {dec.context && (
-                                                            <div style={{fontSize: 12, color: "#52525b"}}>
-                                                                <strong style={{color: "#27272a"}}>{t("배경: ", "Context: ")}</strong>
+                                                            <div style={{fontSize: 12, color: "var(--ds-text-secondary)"}}>
+                                                                <strong style={{color: "var(--ds-text)"}}>{t("배경: ", "Context: ")}</strong>
                                                                 {dec.context}
                                                             </div>
                                                         )}
                                                         {dec.decision && (
-                                                            <div style={{fontSize: 12, color: "#18181b"}}>
-                                                                <strong style={{color: "#09090b"}}>{t("결정: ", "Decision: ")}</strong>
+                                                            <div style={{fontSize: 12, color: "var(--ds-text)"}}>
+                                                                <strong style={{color: "var(--ds-text)"}}>{t("결정: ", "Decision: ")}</strong>
                                                                 {dec.decision}
                                                             </div>
                                                         )}
                                                         {dec.consequences && (
-                                                            <div style={{fontSize: 12, color: "#52525b"}}>
-                                                                <strong style={{color: "#27272a"}}>{t("영향: ", "Consequences: ")}</strong>
+                                                            <div style={{fontSize: 12, color: "var(--ds-text-secondary)"}}>
+                                                                <strong style={{color: "var(--ds-text)"}}>{t("영향: ", "Consequences: ")}</strong>
                                                                 {dec.consequences}
                                                             </div>
                                                         )}
@@ -4280,8 +4280,8 @@ function SpecReviewView({
                         style={{
                             padding: 18,
                             borderRadius: 10,
-                            border: "1px solid #e4e4e7",
-                            background: "#fafafa",
+                            border: "1px solid var(--ds-border)",
+                            background: "var(--ds-bg-canvas)",
                             display: "flex",
                             flexDirection: "column",
                             gap: 12,
@@ -4289,8 +4289,8 @@ function SpecReviewView({
                     >
                         <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8}}>
                             <div style={{display: "flex", alignItems: "center", gap: 7}}>
-                                <ShieldCheck size={15} color="#09090b" />
-                                <span style={{fontSize: 14, fontWeight: 680, color: "#09090b"}}>
+                                <ShieldCheck size={15} color="var(--ds-text)" />
+                                <span style={{fontSize: 14, fontWeight: 680, color: "var(--ds-text)"}}>
                                     {t("이해관계자 승인 (Sign-off)", "Stakeholder Sign-off")}
                                 </span>
                             </div>
@@ -4301,9 +4301,9 @@ function SpecReviewView({
                                     fontWeight: 650,
                                     padding: "2px 8px",
                                     borderRadius: 999,
-                                    background: "#ffffff",
-                                    border: "1px solid #e4e4e7",
-                                    color: "#09090b",
+                                    background: "var(--ds-bg-surface)",
+                                    border: "1px solid var(--ds-border)",
+                                    color: "var(--ds-text)",
                                     fontVariantNumeric: "tabular-nums",
                                 }}
                             >
@@ -4324,8 +4324,8 @@ function SpecReviewView({
                                         style={{
                                             padding: "11px 13px",
                                             borderRadius: 8,
-                                            border: `1px solid ${isStale ? "#fde68a" : "#e4e4e7"}`,
-                                            background: "#ffffff",
+                                            border: `1px solid ${isStale ? "var(--ds-warn-border)" : "var(--ds-border)"}`,
+                                            background: "var(--ds-bg-surface)",
                                             display: "flex",
                                             flexDirection: "column",
                                             gap: 8,
@@ -4340,9 +4340,9 @@ function SpecReviewView({
                                                         fontWeight: 700,
                                                         padding: "2px 7px",
                                                         borderRadius: 5,
-                                                        background: "#f4f4f5",
-                                                        border: "1px solid #e4e4e7",
-                                                        color: "#09090b",
+                                                        background: "var(--ds-bg-subtle)",
+                                                        border: "1px solid var(--ds-border)",
+                                                        color: "var(--ds-text)",
                                                     }}
                                                 >
                                                     {s.role}
@@ -4353,8 +4353,8 @@ function SpecReviewView({
                                                         fontWeight: 600,
                                                         padding: "1px 6px",
                                                         borderRadius: 999,
-                                                        background: s.required ? "#09090b" : "#f4f4f5",
-                                                        color: s.required ? "#ffffff" : "#71717a",
+                                                        background: s.required ? "var(--ds-primary)" : "var(--ds-bg-subtle)",
+                                                        color: s.required ? "var(--ds-primary-fg)" : "var(--ds-text-muted)",
                                                     }}
                                                 >
                                                     {s.required ? t("필수", "Required") : t("선택", "Optional")}
@@ -4377,13 +4377,13 @@ function SpecReviewView({
                                                     {t(st.ko, st.en)}
                                                 </span>
                                                 {isStale && (
-                                                    <span style={{fontSize: 10.5, fontWeight: 600, color: "#92400e"}}>
+                                                    <span style={{fontSize: 10.5, fontWeight: 600, color: "var(--ds-warn)"}}>
                                                         {t("· 변경 후 재승인 필요", "· Re-approval needed")}
                                                     </span>
                                                 )}
                                             </div>
                                             {s.signedRevision > 0 && (
-                                                <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "#a1a1aa"}}>
+                                                <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "var(--ds-text-faint)"}}>
                                                     r{s.signedRevision}
                                                 </span>
                                             )}
@@ -4402,10 +4402,10 @@ function SpecReviewView({
                                                     height: 28,
                                                     padding: "0 8px",
                                                     borderRadius: 6,
-                                                    border: "1px solid #e4e4e7",
-                                                    background: "#fafafa",
+                                                    border: "1px solid var(--ds-border)",
+                                                    background: "var(--ds-bg-canvas)",
                                                     fontSize: 11.5,
-                                                    color: "#09090b",
+                                                    color: "var(--ds-text)",
                                                     outline: "none",
                                                 }}
                                             />
@@ -4422,10 +4422,10 @@ function SpecReviewView({
                                                     height: 28,
                                                     padding: "0 9px",
                                                     borderRadius: 6,
-                                                    border: "1px solid #e4e4e7",
-                                                    background: "#ffffff",
+                                                    border: "1px solid var(--ds-border)",
+                                                    background: "var(--ds-bg-surface)",
                                                     fontSize: 11.5,
-                                                    color: "#27272a",
+                                                    color: "var(--ds-text)",
                                                     outline: "none",
                                                 }}
                                             />
@@ -4440,9 +4440,9 @@ function SpecReviewView({
                                                     height: 28,
                                                     padding: "0 11px",
                                                     borderRadius: 6,
-                                                    border: "1px solid #09090b",
-                                                    background: "#09090b",
-                                                    color: "#ffffff",
+                                                    border: "1px solid var(--ds-primary)",
+                                                    background: "var(--ds-primary)",
+                                                    color: "var(--ds-primary-fg)",
                                                     fontSize: 11.5,
                                                     fontWeight: 600,
                                                     cursor: "pointer",
@@ -4464,9 +4464,9 @@ function SpecReviewView({
                                                     height: 28,
                                                     padding: "0 10px",
                                                     borderRadius: 6,
-                                                    border: "1px solid #e4e4e7",
-                                                    background: "#ffffff",
-                                                    color: "#27272a",
+                                                    border: "1px solid var(--ds-border)",
+                                                    background: "var(--ds-bg-surface)",
+                                                    color: "var(--ds-text)",
                                                     fontSize: 11.5,
                                                     fontWeight: 550,
                                                     cursor: "pointer",
@@ -4517,9 +4517,9 @@ function ClarificationQueuePanel({
                 style={{
                     padding: "14px 12px",
                     borderRadius: 8,
-                    border: "1px solid #e4e4e7",
-                    background: "#ffffff",
-                    color: "#09090b",
+                    border: "1px solid var(--ds-border)",
+                    background: "var(--ds-bg-surface)",
+                    color: "var(--ds-text)",
                     display: "flex",
                     alignItems: "flex-start",
                     gap: 8,
@@ -4528,7 +4528,7 @@ function ClarificationQueuePanel({
                     lineHeight: 1.45,
                 }}
             >
-                <CheckCircle2 size={15} color="#09090b" style={{flexShrink: 0, marginTop: 1}} />
+                <CheckCircle2 size={15} color="var(--ds-text)" style={{flexShrink: 0, marginTop: 1}} />
                 <span>
                     {t(
                         "✓ 모호한 표현 없음 · 모든 필수 항목 명확화 완료",
@@ -4551,24 +4551,24 @@ function ClarificationQueuePanel({
                     fontSize: 10.5,
                     fontWeight: 650,
                     letterSpacing: "0.04em",
-                    color: "#71717a",
+                    color: "var(--ds-text-muted)",
                     textTransform: "uppercase",
                 }}
             >
                 <span>
                     {t(`모호성 해소 큐 (${questions.length})`, `Clarification Queue (${questions.length})`)}
                 </span>
-                <span style={{fontFamily: MONO_FONT, color: "#09090b"}}>+{totalImpact}pt</span>
+                <span style={{fontFamily: MONO_FONT, color: "var(--ds-text)"}}>+{totalImpact}pt</span>
             </div>
 
             {questions.map(q => {
                 const draft = drafts[q.id] ?? "";
                 const sevStyle =
                     q.severity === "error"
-                        ? {bg: "#09090b", fg: "#ffffff", border: "#09090b", label: "ERROR"}
+                        ? {bg: "var(--ds-primary)", fg: "var(--ds-primary-fg)", border: "var(--ds-primary)", label: "ERROR"}
                         : q.severity === "warning"
-                          ? {bg: "#f4f4f5", fg: "#18181b", border: "#d4d4d8", label: "WARN"}
-                          : {bg: "#fafafa", fg: "#71717a", border: "#e4e4e7", label: "INFO"};
+                          ? {bg: "var(--ds-bg-subtle)", fg: "var(--ds-text)", border: "var(--ds-border-strong)", label: "WARN"}
+                          : {bg: "var(--ds-bg-canvas)", fg: "var(--ds-text-muted)", border: "var(--ds-border)", label: "INFO"};
 
                 return (
                     <div
@@ -4577,8 +4577,8 @@ function ClarificationQueuePanel({
                         style={{
                             padding: "10px 10px",
                             borderRadius: 8,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
+                            border: "1px solid var(--ds-border)",
+                            background: "var(--ds-bg-surface)",
                             display: "flex",
                             flexDirection: "column",
                             gap: 7,
@@ -4607,9 +4607,9 @@ function ClarificationQueuePanel({
                                         fontWeight: 650,
                                         padding: "1px 5px",
                                         borderRadius: 4,
-                                        background: "#fafafa",
-                                        color: "#09090b",
-                                        border: "1px solid #e4e4e7",
+                                        background: "var(--ds-bg-canvas)",
+                                        color: "var(--ds-text)",
+                                        border: "1px solid var(--ds-border)",
                                     }}
                                 >
                                     +{q.impactPoints}pt
@@ -4622,9 +4622,9 @@ function ClarificationQueuePanel({
                                             fontWeight: 600,
                                             padding: "1px 5px",
                                             borderRadius: 4,
-                                            background: "#f4f4f5",
-                                            color: "#27272a",
-                                            border: "1px solid #e4e4e7",
+                                            background: "var(--ds-bg-subtle)",
+                                            color: "var(--ds-text)",
+                                            border: "1px solid var(--ds-border)",
                                         }}
                                     >
                                         &ldquo;{q.term}&rdquo;
@@ -4638,7 +4638,7 @@ function ClarificationQueuePanel({
                                 style={{
                                     fontSize: 10.5,
                                     fontWeight: 600,
-                                    color: "#71717a",
+                                    color: "var(--ds-text-muted)",
                                     overflow: "hidden",
                                     textOverflow: "ellipsis",
                                     whiteSpace: "nowrap",
@@ -4648,7 +4648,7 @@ function ClarificationQueuePanel({
                             </div>
                         )}
 
-                        <div style={{fontSize: 11.5, lineHeight: 1.48, color: "#18181b"}}>
+                        <div style={{fontSize: 11.5, lineHeight: 1.48, color: "var(--ds-text)"}}>
                             {q.question}
                         </div>
 
@@ -4670,10 +4670,10 @@ function ClarificationQueuePanel({
                                     height: 26,
                                     padding: "0 8px",
                                     borderRadius: 5,
-                                    border: "1px solid #e4e4e7",
-                                    background: "#fafafa",
+                                    border: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-canvas)",
                                     fontSize: 11,
-                                    color: "#09090b",
+                                    color: "var(--ds-text)",
                                     outline: "none",
                                 }}
                             />
@@ -4686,9 +4686,9 @@ function ClarificationQueuePanel({
                                     height: 26,
                                     padding: "0 9px",
                                     borderRadius: 5,
-                                    border: "1px solid #09090b",
-                                    background: draft.trim() ? "#09090b" : "#a1a1aa",
-                                    color: "#ffffff",
+                                    border: "1px solid var(--ds-primary)",
+                                    background: draft.trim() ? "var(--ds-primary)" : "var(--ds-text-faint)",
+                                    color: "var(--ds-primary-fg)",
                                     fontSize: 11,
                                     fontWeight: 600,
                                     cursor: draft.trim() ? "pointer" : "not-allowed",
@@ -4710,8 +4710,12 @@ function ClarificationQueuePanel({
 export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: SpecStageProps) {
     const {locale, t} = useLocale();
     const [rev, setRev] = useState(0);
-    const [leftOpen, setLeftOpen] = useState(true);
-    const [rightOpen, setRightOpen] = useState(true);
+    const [leftOpen, setLeftOpen] = useState<boolean>(() =>
+        typeof window === "undefined" ? true : window.innerWidth >= 900,
+    );
+    const [rightOpen, setRightOpen] = useState<boolean>(() =>
+        typeof window === "undefined" ? true : window.innerWidth >= 1120,
+    );
     const [inspectorTab, setInspectorTab] = useState<InspectorTab>("readiness");
     const [showProjectOverview, setShowProjectOverview] = useState(false);
     const [reviewMode, setReviewMode] = useState<boolean>(() => readReviewModeFromUrl());
@@ -5270,16 +5274,16 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
     const sharedStyles = (
         <style>{`
             .spec-btn { transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
-            .spec-btn:hover { background: #f4f4f5 !important; border-color: #d4d4d8 !important; }
+            .spec-btn:hover { background: var(--ds-bg-hover) !important; border-color: var(--ds-border-strong) !important; }
             .spec-btn-primary { transition: background-color 120ms ease; }
-            .spec-btn-primary:hover { background: #27272a !important; }
+            .spec-btn-primary:hover { background: var(--ds-primary-hover) !important; }
             .spec-icon-btn { transition: background-color 120ms ease, color 120ms ease; }
-            .spec-icon-btn:hover { background: #f4f4f5 !important; color: #09090b !important; }
+            .spec-icon-btn:hover { background: var(--ds-bg-hover) !important; color: var(--ds-text) !important; }
             .spec-rail-item { transition: background-color 120ms ease, border-color 120ms ease; }
-            .spec-rail-item:hover { background: #f4f4f5 !important; }
+            .spec-rail-item:hover { background: var(--ds-bg-hover) !important; }
             .spec-card { transition: border-color 140ms ease; }
-            .spec-card:hover { border-color: #d4d4d8 !important; }
-            .spec-textarea:focus { border-color: #a1a1aa !important; background: #ffffff !important; }
+            .spec-card:hover { border-color: var(--ds-border-strong) !important; }
+            .spec-textarea:focus { border-color: var(--ds-border-strong) !important; background: var(--ds-bg-surface) !important; }
             .spec-prop-input {
                 border: none;
                 outline: none;
@@ -5292,8 +5296,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                 color: var(--ds-text);
                 transition: background-color 110ms ease, box-shadow 110ms ease;
             }
-            .spec-prop-input:hover { background: #f4f4f5; }
-            .spec-prop-input:focus { background: #f4f4f5; box-shadow: inset 0 0 0 1px var(--ds-border-strong); }
+            .spec-prop-input:hover { background: var(--ds-bg-hover); color: var(--ds-text); }
+            .spec-prop-input:focus { background: var(--ds-bg-hover); color: var(--ds-text); box-shadow: inset 0 0 0 1px var(--ds-border-strong); }
             .spec-prop-input::placeholder { color: var(--ds-text-faint); font-weight: 400; }
         `}</style>
     );
@@ -5307,8 +5311,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                     minHeight: 0,
                     display: "flex",
                     flexDirection: "column",
-                    background: "#fafafa",
-                    color: "#09090b",
+                    background: "var(--ds-bg-canvas)",
+                    color: "var(--ds-text)",
                     overflow: "hidden",
                 }}
             >
@@ -5340,8 +5344,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                 minHeight: 0,
                 display: "flex",
                 flexDirection: "column",
-                background: "#ffffff",
-                color: "#09090b",
+                background: "var(--ds-bg-surface)",
+                color: "var(--ds-text)",
                 overflow: "hidden",
                 position: "relative",
             }}
@@ -5532,13 +5536,13 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                         height: 30,
                         padding: "0 12px",
                         borderRadius: 8,
-                        border: `1px solid ${toast.ok ? "#e4e4e7" : "#fecaca"}`,
-                        background: toast.ok ? "#09090b" : "#fef2f2",
-                        color: toast.ok ? "#ffffff" : "#991b1b",
+                        border: `1px solid ${toast.ok ? "var(--ds-border)" : "var(--ds-danger-border)"}`,
+                        background: toast.ok ? "var(--ds-primary)" : "var(--ds-danger-bg)",
+                        color: toast.ok ? "var(--ds-primary-fg)" : "var(--ds-danger)",
                         fontSize: 11.5,
                         fontWeight: 550,
                         maxWidth: 520,
-                        boxShadow: "0 6px 20px rgba(0,0,0,0.12)",
+                        boxShadow: "var(--ds-shadow-popover)",
                     }}
                 >
                     <span style={{overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>
@@ -5554,7 +5558,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                 gap: 3,
                                 border: "none",
                                 background: "transparent",
-                                color: toast.ok ? "#ffffff" : "#991b1b",
+                                color: toast.ok ? "var(--ds-primary-fg)" : "var(--ds-danger)",
                                 fontWeight: 650,
                                 fontSize: 11,
                                 cursor: "pointer",
@@ -5578,8 +5582,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                         style={{
                             width: 256,
                             flexShrink: 0,
-                            background: "#fafafa",
-                            borderRight: "1px solid #e4e4e7",
+                            background: "var(--ds-bg-canvas)",
+                            borderRight: "1px solid var(--ds-border)",
                             display: "flex",
                             flexDirection: "column",
                             overflowY: "auto",
@@ -5598,7 +5602,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                         fontSize: 10.5,
                                         fontWeight: 650,
                                         letterSpacing: "0.06em",
-                                        color: "#71717a",
+                                        color: "var(--ds-text-muted)",
                                         textTransform: "uppercase",
                                     }}
                                 >
@@ -5616,9 +5620,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                         height: 22,
                                         padding: "0 7px",
                                         borderRadius: 5,
-                                        border: "1px solid #e4e4e7",
-                                        background: newProjOpen ? "#f4f4f5" : "#ffffff",
-                                        color: "#27272a",
+                                        border: "1px solid var(--ds-border)",
+                                        background: newProjOpen ? "var(--ds-bg-subtle)" : "var(--ds-bg-surface)",
+                                        color: "var(--ds-text)",
                                         fontSize: 10.5,
                                         fontWeight: 550,
                                         cursor: "pointer",
@@ -5637,9 +5641,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     {value: "__all__", label: t("전체 기획서 (All Specs)", "All Specs")},
                                     ...projects.map(p => ({value: p.id, label: `${p.key} · ${p.name}`})),
                                 ]}
-                                bg="#ffffff"
-                                fg="#09090b"
-                                border="#e4e4e7"
+                                bg="var(--ds-bg-surface)"
+                                fg="var(--ds-text)"
+                                border="var(--ds-border)"
                                 height={30}
                                 fontSize={12}
                                 fullWidth
@@ -5659,9 +5663,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     height: 30,
                                     padding: "0 9px",
                                     borderRadius: 6,
-                                    border: `1px solid ${showProjectOverview ? "#09090b" : "#e4e4e7"}`,
-                                    background: showProjectOverview ? "#09090b" : "#ffffff",
-                                    color: showProjectOverview ? "#ffffff" : "#09090b",
+                                    border: `1px solid ${showProjectOverview ? "var(--ds-primary)" : "var(--ds-border)"}`,
+                                    background: showProjectOverview ? "var(--ds-primary)" : "var(--ds-bg-surface)",
+                                    color: showProjectOverview ? "var(--ds-primary-fg)" : "var(--ds-text)",
                                     fontSize: 12,
                                     fontWeight: 600,
                                     cursor: "pointer",
@@ -5679,8 +5683,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                             fontWeight: 650,
                                             padding: "1px 5px",
                                             borderRadius: 4,
-                                            background: showProjectOverview ? "#27272a" : "#f4f4f5",
-                                            color: showProjectOverview ? "#fafafa" : "#52525b",
+                                            background: showProjectOverview ? "var(--ds-primary-hover)" : "var(--ds-bg-subtle)",
+                                            color: showProjectOverview ? "var(--ds-primary-fg)" : "var(--ds-text-secondary)",
                                         }}
                                     >
                                         {overviewProject.key}
@@ -5703,9 +5707,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     style={{
                                         height: 24,
                                         borderRadius: 5,
-                                        border: "1px dashed #d4d4d8",
-                                        background: "#ffffff",
-                                        color: "#52525b",
+                                        border: "1px dashed var(--ds-border-strong)",
+                                        background: "var(--ds-bg-surface)",
+                                        color: "var(--ds-text-secondary)",
                                         fontSize: 11,
                                         cursor: "pointer",
                                     }}
@@ -5720,8 +5724,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     style={{
                                         padding: 10,
                                         borderRadius: 8,
-                                        background: "#ffffff",
-                                        border: "1px solid #e4e4e7",
+                                        background: "var(--ds-bg-surface)",
+                                        border: "1px solid var(--ds-border)",
                                         display: "flex",
                                         flexDirection: "column",
                                         gap: 7,
@@ -5736,7 +5740,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                             height: 28,
                                             padding: "0 8px",
                                             borderRadius: 5,
-                                            border: "1px solid #e4e4e7",
+                                            border: "1px solid var(--ds-border)",
                                             fontSize: 12,
                                             outline: "none",
                                         }}
@@ -5751,7 +5755,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 height: 26,
                                                 padding: "0 7px",
                                                 borderRadius: 5,
-                                                border: "1px solid #e4e4e7",
+                                                border: "1px solid var(--ds-border)",
                                                 fontFamily: MONO_FONT,
                                                 fontSize: 11,
                                                 outline: "none",
@@ -5766,7 +5770,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 height: 26,
                                                 padding: "0 7px",
                                                 borderRadius: 5,
-                                                border: "1px solid #e4e4e7",
+                                                border: "1px solid var(--ds-border)",
                                                 fontSize: 11,
                                                 outline: "none",
                                             }}
@@ -5781,7 +5785,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                             height: 26,
                                             padding: "0 8px",
                                             borderRadius: 5,
-                                            border: "1px solid #e4e4e7",
+                                            border: "1px solid var(--ds-border)",
                                             fontSize: 11.5,
                                             outline: "none",
                                         }}
@@ -5795,9 +5799,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 height: 25,
                                                 padding: "0 8px",
                                                 borderRadius: 5,
-                                                border: "1px solid #e4e4e7",
-                                                background: "#ffffff",
-                                                color: "#52525b",
+                                                border: "1px solid var(--ds-border)",
+                                                background: "var(--ds-bg-surface)",
+                                                color: "var(--ds-text-secondary)",
                                                 fontSize: 11,
                                                 cursor: "pointer",
                                             }}
@@ -5813,9 +5817,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 height: 25,
                                                 padding: "0 9px",
                                                 borderRadius: 5,
-                                                border: "1px solid #09090b",
-                                                background: newProjName.trim() ? "#09090b" : "#a1a1aa",
-                                                color: "#ffffff",
+                                                border: "1px solid var(--ds-primary)",
+                                                background: newProjName.trim() ? "var(--ds-primary)" : "var(--ds-text-faint)",
+                                                color: "var(--ds-primary-fg)",
                                                 fontSize: 11,
                                                 fontWeight: 550,
                                                 cursor: newProjName.trim() ? "pointer" : "not-allowed",
@@ -5839,12 +5843,12 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                         fontSize: 10.5,
                                         fontWeight: 650,
                                         letterSpacing: "0.06em",
-                                        color: "#71717a",
+                                        color: "var(--ds-text-muted)",
                                         textTransform: "uppercase",
                                     }}
                                 >
                                     {t("기획서 목록", "Specs")}
-                                    <span style={{fontFamily: MONO_FONT, color: "#a1a1aa"}}>{specUnits.length}</span>
+                                    <span style={{fontFamily: MONO_FONT, color: "var(--ds-text-faint)"}}>{specUnits.length}</span>
                                 </span>
                                 <button
                                     type="button"
@@ -5857,9 +5861,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                         height: 22,
                                         padding: "0 7px",
                                         borderRadius: 5,
-                                        border: "1px solid #e4e4e7",
-                                        background: newSpecOpen ? "#f4f4f5" : "#ffffff",
-                                        color: "#27272a",
+                                        border: "1px solid var(--ds-border)",
+                                        background: newSpecOpen ? "var(--ds-bg-subtle)" : "var(--ds-bg-surface)",
+                                        color: "var(--ds-text)",
                                         fontSize: 10.5,
                                         fontWeight: 550,
                                         cursor: "pointer",
@@ -5876,8 +5880,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     style={{
                                         padding: 10,
                                         borderRadius: 8,
-                                        background: "#ffffff",
-                                        border: "1px solid #e4e4e7",
+                                        background: "var(--ds-bg-surface)",
+                                        border: "1px solid var(--ds-border)",
                                         display: "flex",
                                         flexDirection: "column",
                                         gap: 7,
@@ -5894,9 +5898,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     style={{
                                                         padding: "6px 7px",
                                                         borderRadius: 6,
-                                                        border: `1px solid ${selected ? "#09090b" : "#e4e4e7"}`,
-                                                        background: selected ? "#09090b" : "#fafafa",
-                                                        color: selected ? "#ffffff" : "#27272a",
+                                                        border: `1px solid ${selected ? "var(--ds-primary)" : "var(--ds-border)"}`,
+                                                        background: selected ? "var(--ds-primary)" : "var(--ds-bg-canvas)",
+                                                        color: selected ? "var(--ds-primary-fg)" : "var(--ds-text)",
                                                         fontFamily: MONO_FONT,
                                                         fontSize: 10.5,
                                                         fontWeight: 650,
@@ -5909,7 +5913,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                             );
                                         })}
                                     </div>
-                                    <div style={{fontSize: 11, color: "#71717a", lineHeight: 1.45}}>
+                                    <div style={{fontSize: 11, color: "var(--ds-text-muted)", lineHeight: 1.45}}>
                                         {locale === "en"
                                             ? SPEC_TEMPLATES[newSpecTemplate].nameEn
                                             : SPEC_TEMPLATES[newSpecTemplate].nameKo}
@@ -5926,7 +5930,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                             height: 28,
                                             padding: "0 8px",
                                             borderRadius: 5,
-                                            border: "1px solid #e4e4e7",
+                                            border: "1px solid var(--ds-border)",
                                             fontSize: 12,
                                             outline: "none",
                                         }}
@@ -5940,9 +5944,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 height: 25,
                                                 padding: "0 8px",
                                                 borderRadius: 5,
-                                                border: "1px solid #e4e4e7",
-                                                background: "#ffffff",
-                                                color: "#52525b",
+                                                border: "1px solid var(--ds-border)",
+                                                background: "var(--ds-bg-surface)",
+                                                color: "var(--ds-text-secondary)",
                                                 fontSize: 11,
                                                 cursor: "pointer",
                                             }}
@@ -5957,9 +5961,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 height: 25,
                                                 padding: "0 9px",
                                                 borderRadius: 5,
-                                                border: "1px solid #09090b",
-                                                background: "#09090b",
-                                                color: "#ffffff",
+                                                border: "1px solid var(--ds-primary)",
+                                                background: "var(--ds-primary)",
+                                                color: "var(--ds-primary-fg)",
                                                 fontSize: 11,
                                                 fontWeight: 550,
                                                 cursor: "pointer",
@@ -5990,8 +5994,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 gap: 3,
                                                 padding: "7px 9px",
                                                 borderRadius: 7,
-                                                border: `1px solid ${active ? "#e4e4e7" : "transparent"}`,
-                                                background: active ? "#ffffff" : "transparent",
+                                                border: `1px solid ${active ? "var(--ds-border)" : "transparent"}`,
+                                                background: active ? "var(--ds-bg-surface)" : "transparent",
                                                 textAlign: "left",
                                                 cursor: "pointer",
                                             }}
@@ -6002,7 +6006,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         fontFamily: MONO_FONT,
                                                         fontSize: 10,
                                                         fontWeight: 600,
-                                                        color: active ? "#09090b" : "#71717a",
+                                                        color: active ? "var(--ds-text)" : "var(--ds-text-muted)",
                                                     }}
                                                 >
                                                     {info.specKey}
@@ -6022,7 +6026,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 style={{
                                                     fontSize: 12,
                                                     fontWeight: active ? 600 : 500,
-                                                    color: active ? "#09090b" : "#3f3f46",
+                                                    color: active ? "var(--ds-text)" : "var(--ds-text-secondary)",
                                                     overflow: "hidden",
                                                     textOverflow: "ellipsis",
                                                     whiteSpace: "nowrap",
@@ -6034,7 +6038,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     );
                                 })}
                                 {specUnits.length === 0 && (
-                                    <div style={{fontSize: 11.5, color: "#a1a1aa", padding: "6px 4px"}}>
+                                    <div style={{fontSize: 11.5, color: "var(--ds-text-faint)", padding: "6px 4px"}}>
                                         {t("이 프로젝트에 속한 기획서가 없습니다.", "No specs in this project.")}
                                     </div>
                                 )}
@@ -6049,13 +6053,13 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                         fontSize: 10.5,
                                         fontWeight: 650,
                                         letterSpacing: "0.06em",
-                                        color: "#71717a",
+                                        color: "var(--ds-text-muted)",
                                         textTransform: "uppercase",
                                     }}
                                 >
                                     {t("워크스페이스 자산 (6앱)", "Workspace Artifacts")}
                                 </span>
-                                <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "#a1a1aa"}}>
+                                <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "var(--ds-text-faint)"}}>
                                     {companionArtifacts.length}
                                 </span>
                             </div>
@@ -6100,7 +6104,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         style={{
                                                             fontSize: 11.5,
                                                             fontWeight: 500,
-                                                            color: "#18181b",
+                                                            color: "var(--ds-text)",
                                                             overflow: "hidden",
                                                             textOverflow: "ellipsis",
                                                             whiteSpace: "nowrap",
@@ -6112,7 +6116,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         style={{
                                                             fontFamily: MONO_FONT,
                                                             fontSize: 9.5,
-                                                            color: "#a1a1aa",
+                                                            color: "var(--ds-text-faint)",
                                                             overflow: "hidden",
                                                             textOverflow: "ellipsis",
                                                             whiteSpace: "nowrap",
@@ -6135,9 +6139,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     height: 21,
                                                     padding: "0 6px",
                                                     borderRadius: 5,
-                                                    border: `1px solid ${alreadyEmbedded ? "#d4d4d8" : "#e4e4e7"}`,
-                                                    background: "#ffffff",
-                                                    color: alreadyEmbedded ? "#71717a" : "#27272a",
+                                                    border: `1px solid ${alreadyEmbedded ? "var(--ds-border-strong)" : "var(--ds-border)"}`,
+                                                    background: "var(--ds-bg-surface)",
+                                                    color: alreadyEmbedded ? "var(--ds-text-muted)" : "var(--ds-text)",
                                                     fontSize: 10,
                                                     fontWeight: 550,
                                                     cursor: "pointer",
@@ -6151,7 +6155,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     );
                                 })}
                                 {companionArtifacts.length === 0 && (
-                                    <div style={{fontSize: 11.5, color: "#a1a1aa", padding: "4px"}}>
+                                    <div style={{fontSize: 11.5, color: "var(--ds-text-faint)", padding: "4px"}}>
                                         {t("연결 가능한 시트/DB/노트북/슬라이드/보드/폼이 없습니다.", "No companion units in workspace.")}
                                     </div>
                                 )}
@@ -6166,7 +6170,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                         flex: 1,
                         minWidth: 0,
                         overflowY: "auto",
-                        background: "#ffffff",
+                        background: "var(--ds-bg-surface)",
                     }}
                 >
                     {showProjectOverview ? (
@@ -6245,7 +6249,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     fontWeight: 700,
                                     letterSpacing: "-0.025em",
                                     lineHeight: 1.25,
-                                    color: "#09090b",
+                                    color: "var(--ds-text)",
                                     padding: "4px 0 2px",
                                 }}
                             />
@@ -6268,7 +6272,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     background: "transparent",
                                     fontSize: 14,
                                     lineHeight: 1.6,
-                                    color: "#52525b",
+                                    color: "var(--ds-text-secondary)",
                                     padding: 0,
                                 }}
                             />
@@ -6401,7 +6405,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                             flexDirection: "column",
                                             gap: 11,
                                             paddingBottom: 20,
-                                            borderBottom: "1px solid #f4f4f5",
+                                            borderBottom: "1px solid var(--ds-bg-subtle)",
                                         }}
                                     >
                                         {/* Section Header Row */}
@@ -6433,7 +6437,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         borderRadius: 5,
                                                         border: "none",
                                                         background: "transparent",
-                                                        color: "#71717a",
+                                                        color: "var(--ds-text-muted)",
                                                         display: "inline-flex",
                                                         alignItems: "center",
                                                         justifyContent: "center",
@@ -6449,8 +6453,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         fontFamily: MONO_FONT,
                                                         fontSize: 11,
                                                         fontWeight: 650,
-                                                        color: isSelected ? "#09090b" : "#71717a",
-                                                        background: "#f4f4f5",
+                                                        color: isSelected ? "var(--ds-text)" : "var(--ds-text-muted)",
+                                                        background: "var(--ds-bg-subtle)",
                                                         borderRadius: 4,
                                                         padding: "2px 6px",
                                                         flexShrink: 0,
@@ -6478,7 +6482,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         fontSize: 15.5,
                                                         fontWeight: 650,
                                                         letterSpacing: "-0.015em",
-                                                        color: "#09090b",
+                                                        color: "var(--ds-text)",
                                                         padding: "2px 0",
                                                     }}
                                                 />
@@ -6578,11 +6582,11 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     style={{
                                                         border: "1px solid transparent",
                                                         borderRadius: 7,
-                                                        background: isFilled ? "transparent" : "#fafafa",
+                                                        background: isFilled ? "transparent" : "var(--ds-bg-canvas)",
                                                         padding: isFilled ? "4px 6px" : "10px 12px",
                                                         fontSize: 13.5,
                                                         lineHeight: 1.68,
-                                                        color: "#27272a",
+                                                        color: "var(--ds-text)",
                                                         outline: "none",
                                                     }}
                                                 />
@@ -6623,17 +6627,17 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                         borderRadius: 6,
                                                                         border: `1px solid ${
                                                                             resolved.error
-                                                                                ? "#fecaca"
+                                                                                ? "var(--ds-danger-border)"
                                                                                 : isStale
-                                                                                  ? "#fde68a"
-                                                                                  : "#a7f3d0"
+                                                                                  ? "var(--ds-warn-border)"
+                                                                                  : "var(--ds-success-border)"
                                                                         }`,
                                                                         background: resolved.error
-                                                                            ? "#fef2f2"
+                                                                            ? "var(--ds-danger-bg)"
                                                                             : isStale
-                                                                              ? "#fffbeb"
-                                                                              : "#ecfdf5",
-                                                                        color: "#18181b",
+                                                                              ? "var(--ds-warn-bg)"
+                                                                              : "var(--ds-success-bg)",
+                                                                        color: "var(--ds-text)",
                                                                         fontFamily: MONO_FONT,
                                                                         fontSize: 11,
                                                                         cursor: srcMeta && onOpenUnit ? "pointer" : "default",
@@ -6643,20 +6647,20 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                         size={10}
                                                                         color={
                                                                             resolved.error
-                                                                                ? "#dc2626"
+                                                                                ? "var(--ds-danger)"
                                                                                 : isStale
-                                                                                  ? "#d97706"
-                                                                                  : "#059669"
+                                                                                  ? "var(--ds-warn)"
+                                                                                  : "var(--ds-success)"
                                                                         }
                                                                     />
-                                                                    <span style={{color: "#52525b"}}>
+                                                                    <span style={{color: "var(--ds-text-secondary)"}}>
                                                                         {b.unitId}!{b.ref}
                                                                     </span>
-                                                                    <span style={{color: "#a1a1aa"}}>→</span>
+                                                                    <span style={{color: "var(--ds-text-faint)"}}>→</span>
                                                                     <strong
                                                                         style={{
                                                                             fontWeight: 650,
-                                                                            color: resolved.error ? "#991b1b" : "#065f46",
+                                                                            color: resolved.error ? "var(--ds-danger)" : "var(--ds-success)",
                                                                         }}
                                                                     >
                                                                         {resolved.value}
@@ -6765,9 +6769,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     height: 34,
                                     padding: "0 14px",
                                     borderRadius: 999,
-                                    border: "1px dashed #d4d4d8",
-                                    background: "#ffffff",
-                                    color: "#52525b",
+                                    border: "1px dashed var(--ds-border-strong)",
+                                    background: "var(--ds-bg-surface)",
+                                    color: "var(--ds-text-secondary)",
                                     fontSize: 12,
                                     fontWeight: 550,
                                     cursor: "pointer",
@@ -6787,8 +6791,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                         style={{
                             width: 332,
                             flexShrink: 0,
-                            background: "#fafafa",
-                            borderLeft: "1px solid #e4e4e7",
+                            background: "var(--ds-bg-canvas)",
+                            borderLeft: "1px solid var(--ds-border)",
                             display: "flex",
                             flexDirection: "column",
                             minHeight: 0,
@@ -6843,8 +6847,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                         style={{
                                             padding: 14,
                                             borderRadius: 10,
-                                            background: "#ffffff",
-                                            border: "1px solid #e4e4e7",
+                                            background: "var(--ds-bg-surface)",
+                                            border: "1px solid var(--ds-border)",
                                             display: "flex",
                                             flexDirection: "column",
                                             gap: 12,
@@ -6858,40 +6862,40 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         fontWeight: 750,
                                                         letterSpacing: "-0.03em",
                                                         fontVariantNumeric: "tabular-nums",
-                                                        color: "#09090b",
+                                                        color: "var(--ds-text)",
                                                         lineHeight: 1,
                                                     }}
                                                 >
                                                     {lint.readinessScore}%
                                                 </span>
-                                                <span style={{fontSize: 11.5, fontWeight: 550, color: "#71717a"}}>
+                                                <span style={{fontSize: 11.5, fontWeight: 550, color: "var(--ds-text-muted)"}}>
                                                     {t("Readiness", "Readiness")}
                                                 </span>
                                             </div>
                                             <div style={{display: "flex", alignItems: "center", gap: 6, fontFamily: MONO_FONT, fontSize: 10.5}}>
                                                 {lint.errorCount > 0 && (
-                                                    <span style={{color: "#dc2626", fontWeight: 600}}>
+                                                    <span style={{color: "var(--ds-danger)", fontWeight: 600}}>
                                                         {lint.errorCount} ERR
                                                     </span>
                                                 )}
                                                 {lint.warningCount > 0 && (
-                                                    <span style={{color: "#d97706", fontWeight: 600}}>
+                                                    <span style={{color: "var(--ds-warn)", fontWeight: 600}}>
                                                         {lint.warningCount} WARN
                                                     </span>
                                                 )}
                                                 {lint.errorCount === 0 && lint.warningCount === 0 && (
-                                                    <span style={{color: "#059669", fontWeight: 600}}>OK</span>
+                                                    <span style={{color: "var(--ds-success)", fontWeight: 600}}>OK</span>
                                                 )}
                                             </div>
                                         </div>
 
-                                        {/* Main #09090b Progress Bar */}
-                                        <div style={{height: 6, borderRadius: 999, background: "#f4f4f5", overflow: "hidden"}}>
+                                        {/* Main Primary Progress Bar */}
+                                        <div style={{height: 6, borderRadius: 999, background: "var(--ds-bg-subtle)", overflow: "hidden"}}>
                                             <div
                                                 style={{
                                                     width: `${lint.readinessScore}%`,
                                                     height: "100%",
-                                                    background: "#09090b",
+                                                    background: "var(--ds-primary)",
                                                     transition: "width 200ms ease",
                                                 }}
                                             />
@@ -6912,14 +6916,14 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                 fontSize: 11,
                                                             }}
                                                         >
-                                                            <span style={{color: "#3f3f46", fontWeight: 500}}>
+                                                            <span style={{color: "var(--ds-text-secondary)", fontWeight: 500}}>
                                                                 {t(d.ko, d.en)}
                                                             </span>
                                                             <span
                                                                 style={{
                                                                     fontFamily: MONO_FONT,
                                                                     fontSize: 10.5,
-                                                                    color: "#71717a",
+                                                                    color: "var(--ds-text-muted)",
                                                                     fontVariantNumeric: "tabular-nums",
                                                                 }}
                                                             >
@@ -6930,7 +6934,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                             style={{
                                                                 height: 4,
                                                                 borderRadius: 999,
-                                                                background: "#f4f4f5",
+                                                                background: "var(--ds-bg-subtle)",
                                                                 overflow: "hidden",
                                                             }}
                                                         >
@@ -6938,7 +6942,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                 style={{
                                                                     width: `${pct}%`,
                                                                     height: "100%",
-                                                                    background: pct === 100 ? "#10b981" : "#27272a",
+                                                                    background: pct === 100 ? "var(--ds-success-dot)" : "var(--ds-primary)",
                                                                 }}
                                                             />
                                                         </div>
@@ -6960,9 +6964,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                             gap: 8,
                                             padding: "9px 11px",
                                             borderRadius: 8,
-                                            border: "1px solid #e4e4e7",
-                                            background: "#ffffff",
-                                            color: "#09090b",
+                                            border: "1px solid var(--ds-border)",
+                                            background: "var(--ds-bg-surface)",
+                                            color: "var(--ds-text)",
                                             fontSize: 11.5,
                                             fontWeight: 550,
                                             cursor: "pointer",
@@ -6970,7 +6974,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                         }}
                                     >
                                         <span style={{display: "inline-flex", alignItems: "center", gap: 6}}>
-                                            <HelpCircle size={13} color="#09090b" />
+                                            <HelpCircle size={13} color="var(--ds-text)" />
                                             <span>
                                                 {clarifications.length > 0
                                                     ? t(
@@ -6980,7 +6984,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     : t("모호성 해소 완료", "All clarified")}
                                             </span>
                                         </span>
-                                        <ChevronRight size={13} color="#71717a" />
+                                        <ChevronRight size={13} color="var(--ds-text-muted)" />
                                     </button>
 
                                     {/* Quick 1-Click Auto-Fix Bar */}
@@ -6990,7 +6994,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 fontSize: 10.5,
                                                 fontWeight: 650,
                                                 letterSpacing: "0.06em",
-                                                color: "#71717a",
+                                                color: "var(--ds-text-muted)",
                                                 textTransform: "uppercase",
                                             }}
                                         >
@@ -7008,9 +7012,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     height: 26,
                                                     padding: "0 8px",
                                                     borderRadius: 6,
-                                                    border: "1px solid #e4e4e7",
-                                                    background: "#ffffff",
-                                                    color: "#18181b",
+                                                    border: "1px solid var(--ds-border)",
+                                                    background: "var(--ds-bg-surface)",
+                                                    color: "var(--ds-text)",
                                                     fontSize: 11,
                                                     fontWeight: 500,
                                                     cursor: "pointer",
@@ -7030,9 +7034,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     height: 26,
                                                     padding: "0 8px",
                                                     borderRadius: 6,
-                                                    border: "1px solid #e4e4e7",
-                                                    background: "#ffffff",
-                                                    color: "#18181b",
+                                                    border: "1px solid var(--ds-border)",
+                                                    background: "var(--ds-bg-surface)",
+                                                    color: "var(--ds-text)",
                                                     fontSize: 11,
                                                     fontWeight: 500,
                                                     cursor: "pointer",
@@ -7052,9 +7056,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     height: 26,
                                                     padding: "0 8px",
                                                     borderRadius: 6,
-                                                    border: "1px solid #e4e4e7",
-                                                    background: "#ffffff",
-                                                    color: "#18181b",
+                                                    border: "1px solid var(--ds-border)",
+                                                    background: "var(--ds-bg-surface)",
+                                                    color: "var(--ds-text)",
                                                     fontSize: 11,
                                                     fontWeight: 500,
                                                     cursor: "pointer",
@@ -7076,7 +7080,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 fontSize: 10.5,
                                                 fontWeight: 650,
                                                 letterSpacing: "0.06em",
-                                                color: "#71717a",
+                                                color: "var(--ds-text-muted)",
                                                 textTransform: "uppercase",
                                             }}
                                         >
@@ -7089,9 +7093,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 style={{
                                                     padding: "12px",
                                                     borderRadius: 8,
-                                                    border: "1px solid #a7f3d0",
-                                                    background: "#ecfdf5",
-                                                    color: "#065f46",
+                                                    border: "1px solid var(--ds-success-border)",
+                                                    background: "var(--ds-success-bg)",
+                                                    color: "var(--ds-success)",
                                                     display: "flex",
                                                     alignItems: "center",
                                                     gap: 8,
@@ -7099,7 +7103,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     fontWeight: 550,
                                                 }}
                                             >
-                                                <CheckCircle2 size={15} color="#10b981" />
+                                                <CheckCircle2 size={15} color="var(--ds-success-dot)" />
                                                 <span>{t("모든 준비도 검사를 통과했습니다.", "All readiness checks passed.")}</span>
                                             </div>
                                         ) : (
@@ -7111,8 +7115,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         style={{
                                                             padding: "9px 10px",
                                                             borderRadius: 8,
-                                                            background: "#ffffff",
-                                                            border: "1px solid #e4e4e7",
+                                                            background: "var(--ds-bg-surface)",
+                                                            border: "1px solid var(--ds-border)",
                                                             display: "flex",
                                                             flexDirection: "column",
                                                             gap: 6,
@@ -7133,9 +7137,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                     fontWeight: 700,
                                                                     padding: "1px 5px",
                                                                     borderRadius: 4,
-                                                                    background: isErr ? "#fef2f2" : "#fffbeb",
-                                                                    color: isErr ? "#dc2626" : "#b45309",
-                                                                    border: `1px solid ${isErr ? "#fecaca" : "#fde68a"}`,
+                                                                    background: isErr ? "var(--ds-danger-bg)" : "var(--ds-warn-bg)",
+                                                                    color: isErr ? "var(--ds-danger)" : "var(--ds-warn)",
+                                                                    border: `1px solid ${isErr ? "var(--ds-danger-border)" : "var(--ds-warn-border)"}`,
                                                                 }}
                                                             >
                                                                 {isErr ? "ERR" : "WARN"}
@@ -7144,7 +7148,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                 style={{
                                                                     fontFamily: MONO_FONT,
                                                                     fontSize: 9.5,
-                                                                    color: "#a1a1aa",
+                                                                    color: "var(--ds-text-faint)",
                                                                     overflow: "hidden",
                                                                     textOverflow: "ellipsis",
                                                                     whiteSpace: "nowrap",
@@ -7153,7 +7157,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                 {issue.code}
                                                             </span>
                                                         </div>
-                                                        <div style={{fontSize: 11.5, lineHeight: 1.48, color: "#27272a"}}>
+                                                        <div style={{fontSize: 11.5, lineHeight: 1.48, color: "var(--ds-text)"}}>
                                                             {issue.message}
                                                         </div>
                                                         {issue.autoFixable && (
@@ -7169,9 +7173,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                         height: 22,
                                                                         padding: "0 7px",
                                                                         borderRadius: 5,
-                                                                        border: "1px solid #e4e4e7",
-                                                                        background: "#fafafa",
-                                                                        color: "#09090b",
+                                                                        border: "1px solid var(--ds-border)",
+                                                                        background: "var(--ds-bg-canvas)",
+                                                                        color: "var(--ds-text)",
                                                                         fontSize: 10.5,
                                                                         fontWeight: 550,
                                                                         cursor: "pointer",
@@ -7211,7 +7215,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 fontSize: 10.5,
                                                 fontWeight: 650,
                                                 letterSpacing: "0.06em",
-                                                color: "#71717a",
+                                                color: "var(--ds-text-muted)",
                                                 textTransform: "uppercase",
                                             }}
                                         >
@@ -7224,10 +7228,10 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 style={{
                                                     padding: 12,
                                                     borderRadius: 8,
-                                                    background: "#ffffff",
-                                                    border: "1px solid #e4e4e7",
+                                                    background: "var(--ds-bg-surface)",
+                                                    border: "1px solid var(--ds-border)",
                                                     fontSize: 12,
-                                                    color: "#71717a",
+                                                    color: "var(--ds-text-muted)",
                                                 }}
                                             >
                                                 {t(
@@ -7248,8 +7252,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                             gap: 8,
                                                             padding: "8px 10px",
                                                             borderRadius: 8,
-                                                            background: "#ffffff",
-                                                            border: "1px solid #e4e4e7",
+                                                            background: "var(--ds-bg-surface)",
+                                                            border: "1px solid var(--ds-border)",
                                                         }}
                                                     >
                                                         <div style={{display: "flex", alignItems: "center", gap: 8, minWidth: 0}}>
@@ -7259,7 +7263,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                     style={{
                                                                         fontSize: 12,
                                                                         fontWeight: 600,
-                                                                        color: "#09090b",
+                                                                        color: "var(--ds-text)",
                                                                         overflow: "hidden",
                                                                         textOverflow: "ellipsis",
                                                                         whiteSpace: "nowrap",
@@ -7271,7 +7275,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                     style={{
                                                                         fontFamily: MONO_FONT,
                                                                         fontSize: 10,
-                                                                        color: "#71717a",
+                                                                        color: "var(--ds-text-muted)",
                                                                     }}
                                                                 >
                                                                     {km.short} · {Array.from(cu.relations).join(", ")}
@@ -7290,9 +7294,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                     width: 26,
                                                                     height: 26,
                                                                     borderRadius: 6,
-                                                                    border: "1px solid #e4e4e7",
-                                                                    background: "#ffffff",
-                                                                    color: "#27272a",
+                                                                    border: "1px solid var(--ds-border)",
+                                                                    background: "var(--ds-bg-surface)",
+                                                                    color: "var(--ds-text)",
                                                                     cursor: "pointer",
                                                                     flexShrink: 0,
                                                                 }}
@@ -7317,7 +7321,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 fontSize: 10.5,
                                                 fontWeight: 650,
                                                 letterSpacing: "0.06em",
-                                                color: "#71717a",
+                                                color: "var(--ds-text-muted)",
                                                 textTransform: "uppercase",
                                             }}
                                         >
@@ -7337,8 +7341,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     style={{
                                                         padding: "7px 9px",
                                                         borderRadius: 7,
-                                                        background: "#ffffff",
-                                                        border: "1px solid #e4e4e7",
+                                                        background: "var(--ds-bg-surface)",
+                                                        border: "1px solid var(--ds-border)",
                                                         display: "flex",
                                                         flexDirection: "column",
                                                         gap: 3,
@@ -7352,8 +7356,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                 fontWeight: 600,
                                                                 padding: "1px 5px",
                                                                 borderRadius: 4,
-                                                                background: "#f4f4f5",
-                                                                color: "#3f3f46",
+                                                                background: "var(--ds-bg-subtle)",
+                                                                color: "var(--ds-text-secondary)",
                                                             }}
                                                         >
                                                             {edge.relation}
@@ -7367,7 +7371,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                     background: "transparent",
                                                                     fontFamily: MONO_FONT,
                                                                     fontSize: 10,
-                                                                    color: "#2563eb",
+                                                                    color: "var(--ds-info)",
                                                                     cursor: "pointer",
                                                                     display: "inline-flex",
                                                                     alignItems: "center",
@@ -7380,7 +7384,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                             </button>
                                                         )}
                                                     </div>
-                                                    <div style={{fontSize: 11.5, color: "#3f3f46"}}>{edge.label}</div>
+                                                    <div style={{fontSize: 11.5, color: "var(--ds-text-secondary)"}}>{edge.label}</div>
                                                 </div>
                                             );
                                         })}
@@ -7395,8 +7399,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                         style={{
                                             padding: "10px 12px",
                                             borderRadius: 8,
-                                            background: "#ffffff",
-                                            border: "1px solid #e4e4e7",
+                                            background: "var(--ds-bg-surface)",
+                                            border: "1px solid var(--ds-border)",
                                             display: "flex",
                                             alignItems: "center",
                                             justifyContent: "space-between",
@@ -7404,10 +7408,10 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                         }}
                                     >
                                         <span style={{display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 600}}>
-                                            <ShieldCheck size={14} color="#09090b" />
+                                            <ShieldCheck size={14} color="var(--ds-text)" />
                                             {t("필수 승인 현황", "Required Sign-offs")}
                                         </span>
-                                        <span style={{fontFamily: MONO_FONT, fontWeight: 650, color: "#09090b"}}>
+                                        <span style={{fontFamily: MONO_FONT, fontWeight: 650, color: "var(--ds-text)"}}>
                                             {approvedRequiredCount} / {totalRequiredSignoffs}
                                         </span>
                                     </div>
@@ -7420,8 +7424,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 style={{
                                                     padding: "10px 11px",
                                                     borderRadius: 8,
-                                                    background: "#ffffff",
-                                                    border: `1px solid ${isStale ? "#fcd34d" : "#e4e4e7"}`,
+                                                    background: "var(--ds-bg-surface)",
+                                                    border: `1px solid ${isStale ? "var(--ds-warn-border)" : "var(--ds-border)"}`,
                                                     display: "flex",
                                                     flexDirection: "column",
                                                     gap: 8,
@@ -7434,9 +7438,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                 fontFamily: MONO_FONT,
                                                                 fontSize: 11,
                                                                 fontWeight: 700,
-                                                                color: "#09090b",
-                                                                background: "#f4f4f5",
-                                                                border: "1px solid #e4e4e7",
+                                                                color: "var(--ds-text)",
+                                                                background: "var(--ds-bg-subtle)",
+                                                                border: "1px solid var(--ds-border)",
                                                                 borderRadius: 5,
                                                                 padding: "1px 7px",
                                                             }}
@@ -7460,9 +7464,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                 height: 19,
                                                                 padding: "0 6px",
                                                                 borderRadius: 999,
-                                                                border: "1px solid #e4e4e7",
-                                                                background: s.required ? "#09090b" : "#fafafa",
-                                                                color: s.required ? "#ffffff" : "#71717a",
+                                                                border: "1px solid var(--ds-border)",
+                                                                background: s.required ? "var(--ds-primary)" : "var(--ds-bg-canvas)",
+                                                                color: s.required ? "var(--ds-primary-fg)" : "var(--ds-text-muted)",
                                                                 fontSize: 9.5,
                                                                 fontWeight: 600,
                                                                 cursor: "pointer",
@@ -7472,7 +7476,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         </button>
                                                     </div>
                                                     {s.signedRevision > 0 && (
-                                                        <span style={{fontFamily: MONO_FONT, fontSize: 10, color: "#a1a1aa"}}>
+                                                        <span style={{fontFamily: MONO_FONT, fontSize: 10, color: "var(--ds-text-faint)"}}>
                                                             r{s.signedRevision}
                                                         </span>
                                                     )}
@@ -7488,15 +7492,15 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                             gap: 6,
                                                             padding: "6px 8px",
                                                             borderRadius: 6,
-                                                            background: "#fffbeb",
-                                                            border: "1px solid #fde68a",
-                                                            color: "#92400e",
+                                                            background: "var(--ds-warn-bg)",
+                                                            border: "1px solid var(--ds-warn-border)",
+                                                            color: "var(--ds-warn)",
                                                             fontSize: 11,
                                                             fontWeight: 550,
                                                         }}
                                                     >
                                                         <span style={{display: "inline-flex", alignItems: "center", gap: 5}}>
-                                                            <AlertTriangle size={12} color="#d97706" />
+                                                            <AlertTriangle size={12} color="var(--ds-warn)" />
                                                             {t("승인 이후 변경됨 (재검토 필요)", "Changed since approval")}
                                                         </span>
                                                         <button
@@ -7516,9 +7520,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                 height: 20,
                                                                 padding: "0 6px",
                                                                 borderRadius: 4,
-                                                                border: "1px solid #d97706",
-                                                                background: "#ffffff",
-                                                                color: "#92400e",
+                                                                border: "1px solid var(--ds-warn-border)",
+                                                                background: "var(--ds-bg-surface)",
+                                                                color: "var(--ds-warn)",
                                                                 fontSize: 10,
                                                                 fontWeight: 600,
                                                                 cursor: "pointer",
@@ -7550,10 +7554,10 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         height: 27,
                                                         padding: "0 8px",
                                                         borderRadius: 5,
-                                                        border: "1px solid #e4e4e7",
-                                                        background: "#fafafa",
+                                                        border: "1px solid var(--ds-border)",
+                                                        background: "var(--ds-bg-canvas)",
                                                         fontSize: 11.5,
-                                                        color: "#18181b",
+                                                        color: "var(--ds-text)",
                                                         outline: "none",
                                                     }}
                                                 />
@@ -7587,9 +7591,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                     gap: 4,
                                                                     height: 24,
                                                                     borderRadius: 5,
-                                                                    border: `1px solid ${active ? meta.border : "#e4e4e7"}`,
-                                                                    background: active ? meta.bg : "#ffffff",
-                                                                    color: active ? meta.fg : "#71717a",
+                                                                    border: `1px solid ${active ? meta.border : "var(--ds-border)"}`,
+                                                                    background: active ? meta.bg : "var(--ds-bg-surface)",
+                                                                    color: active ? meta.fg : "var(--ds-text-muted)",
                                                                     fontSize: 10.5,
                                                                     fontWeight: active ? 650 : 500,
                                                                     cursor: "pointer",
@@ -7600,7 +7604,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                                         width: 5,
                                                                         height: 5,
                                                                         borderRadius: 999,
-                                                                        background: active ? meta.dot : "#d4d4d8",
+                                                                        background: active ? meta.dot : "var(--ds-border-strong)",
                                                                     }}
                                                                 />
                                                                 {t(meta.ko, meta.en)}
@@ -7629,10 +7633,10 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         height: 26,
                                                         padding: "0 8px",
                                                         borderRadius: 5,
-                                                        border: "1px solid #f4f4f5",
-                                                        background: "#ffffff",
+                                                        border: "1px solid var(--ds-bg-subtle)",
+                                                        background: "var(--ds-bg-surface)",
                                                         fontSize: 11,
-                                                        color: "#52525b",
+                                                        color: "var(--ds-text-secondary)",
                                                         outline: "none",
                                                     }}
                                                 />
@@ -7658,9 +7662,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         gap: 5,
                                                         height: 30,
                                                         borderRadius: 7,
-                                                        border: "1px dashed #d4d4d8",
-                                                        background: "#ffffff",
-                                                        color: "#52525b",
+                                                        border: "1px dashed var(--ds-border-strong)",
+                                                        background: "var(--ds-bg-surface)",
+                                                        color: "var(--ds-text-secondary)",
                                                         fontSize: 11.5,
                                                         fontWeight: 550,
                                                         cursor: "pointer",
@@ -7674,8 +7678,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     style={{
                                                         padding: 9,
                                                         borderRadius: 8,
-                                                        background: "#ffffff",
-                                                        border: "1px solid #e4e4e7",
+                                                        background: "var(--ds-bg-surface)",
+                                                        border: "1px solid var(--ds-border)",
                                                         display: "flex",
                                                         alignItems: "center",
                                                         gap: 6,
@@ -7708,9 +7712,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                             height: 26,
                                                             padding: "0 9px",
                                                             borderRadius: 5,
-                                                            border: "1px solid #09090b",
-                                                            background: "#09090b",
-                                                            color: "#ffffff",
+                                                            border: "1px solid var(--ds-primary)",
+                                                            background: "var(--ds-primary)",
+                                                            color: "var(--ds-primary-fg)",
                                                             fontSize: 11,
                                                             fontWeight: 550,
                                                             cursor: "pointer",
@@ -7728,7 +7732,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                             borderRadius: 5,
                                                             border: "none",
                                                             background: "transparent",
-                                                            color: "#71717a",
+                                                            color: "var(--ds-text-muted)",
                                                             display: "inline-flex",
                                                             alignItems: "center",
                                                             justifyContent: "center",
@@ -7772,9 +7776,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                             width: "100%",
                             maxWidth: 500,
                             borderRadius: 12,
-                            background: "#ffffff",
-                            border: "1px solid #e4e4e7",
-                            boxShadow: "0 20px 50px rgba(0, 0, 0, 0.14)",
+                            background: "var(--ds-bg-surface)",
+                            border: "1px solid var(--ds-border)",
+                            boxShadow: "var(--ds-shadow-modal)",
                             overflow: "hidden",
                             display: "flex",
                             flexDirection: "column",
@@ -7783,15 +7787,15 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                         <div
                             style={{
                                 padding: "12px 16px",
-                                borderBottom: "1px solid #e4e4e7",
+                                borderBottom: "1px solid var(--ds-border)",
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "space-between",
                             }}
                         >
                             <div style={{display: "flex", alignItems: "center", gap: 7}}>
-                                <Table2 size={14} color="#09090b" />
-                                <span style={{fontSize: 13.5, fontWeight: 650, color: "#09090b"}}>
+                                <Table2 size={14} color="var(--ds-text)" />
+                                <span style={{fontSize: 13.5, fontWeight: 650, color: "var(--ds-text)"}}>
                                     {t("라이브 워크스페이스 요소 임베드", "Embed Live Workspace Artifact")}
                                 </span>
                             </div>
@@ -7805,7 +7809,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     borderRadius: 6,
                                     border: "none",
                                     background: "transparent",
-                                    color: "#71717a",
+                                    color: "var(--ds-text-muted)",
                                     display: "inline-flex",
                                     alignItems: "center",
                                     justifyContent: "center",
@@ -7847,9 +7851,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 height: 24,
                                                 padding: "0 9px",
                                                 borderRadius: 999,
-                                                border: `1px solid ${active ? "#09090b" : "#e4e4e7"}`,
-                                                background: active ? "#09090b" : "#fafafa",
-                                                color: active ? "#ffffff" : "#52525b",
+                                                border: `1px solid ${active ? "var(--ds-primary)" : "var(--ds-border)"}`,
+                                                background: active ? "var(--ds-primary)" : "var(--ds-bg-canvas)",
+                                                color: active ? "var(--ds-primary-fg)" : "var(--ds-text-secondary)",
                                                 fontSize: 11,
                                                 fontWeight: 550,
                                                 cursor: "pointer",
@@ -7866,7 +7870,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                 style={{
                                     maxHeight: 210,
                                     overflowY: "auto",
-                                    border: "1px solid #e4e4e7",
+                                    border: "1px solid var(--ds-border)",
                                     borderRadius: 8,
                                     padding: 5,
                                     display: "flex",
@@ -7892,8 +7896,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 gap: 8,
                                                 padding: "7px 9px",
                                                 borderRadius: 6,
-                                                border: `1px solid ${selected ? "#09090b" : "transparent"}`,
-                                                background: selected ? "#f4f4f5" : "transparent",
+                                                border: `1px solid ${selected ? "var(--ds-primary)" : "transparent"}`,
+                                                background: selected ? "var(--ds-bg-subtle)" : "transparent",
                                                 textAlign: "left",
                                                 cursor: "pointer",
                                             }}
@@ -7904,7 +7908,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     style={{
                                                         fontSize: 12,
                                                         fontWeight: selected ? 600 : 500,
-                                                        color: "#09090b",
+                                                        color: "var(--ds-text)",
                                                         overflow: "hidden",
                                                         textOverflow: "ellipsis",
                                                         whiteSpace: "nowrap",
@@ -7913,14 +7917,14 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                     {u.title}
                                                 </span>
                                             </div>
-                                            <span style={{fontFamily: MONO_FONT, fontSize: 10, color: "#71717a", flexShrink: 0}}>
+                                            <span style={{fontFamily: MONO_FONT, fontSize: 10, color: "var(--ds-text-muted)", flexShrink: 0}}>
                                                 {u.id}
                                             </span>
                                         </button>
                                     );
                                 })}
                                 {embeddableUnits.length === 0 && (
-                                    <div style={{padding: 14, textAlign: "center", fontSize: 12, color: "#a1a1aa"}}>
+                                    <div style={{padding: 14, textAlign: "center", fontSize: 12, color: "var(--ds-text-faint)"}}>
                                         <AlertCircle size={14} style={{marginBottom: 4}} />
                                         <div>{t("선택 가능한 유닛이 없습니다.", "No matching units found.")}</div>
                                     </div>
@@ -7935,7 +7939,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                 return (
                                     <div style={{display: "grid", gridTemplateColumns: selMeta.kind === "sheet" ? "1fr 1fr" : "1fr", gap: 8}}>
                                         <div style={{display: "flex", flexDirection: "column", gap: 4}}>
-                                            <span style={{fontSize: 11, fontWeight: 550, color: "#52525b"}}>
+                                            <span style={{fontSize: 11, fontWeight: 550, color: "var(--ds-text-secondary)"}}>
                                                 {t("표시 모드", "View Mode")}
                                             </span>
                                             <SelectPill<SpecEmbedViewMode>
@@ -7949,7 +7953,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                         </div>
                                         {selMeta.kind === "sheet" && (
                                             <div style={{display: "flex", flexDirection: "column", gap: 4}}>
-                                                <span style={{fontSize: 11, fontWeight: 550, color: "#52525b"}}>
+                                                <span style={{fontSize: 11, fontWeight: 550, color: "var(--ds-text-secondary)"}}>
                                                     {t("시트 범위", "Sheet Range")}
                                                 </span>
                                                 <input
@@ -7961,7 +7965,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         height: 30,
                                                         padding: "0 9px",
                                                         borderRadius: 6,
-                                                        border: "1px solid #e4e4e7",
+                                                        border: "1px solid var(--ds-border)",
                                                         fontFamily: MONO_FONT,
                                                         fontSize: 12,
                                                         outline: "none",
@@ -7977,8 +7981,8 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                         <div
                             style={{
                                 padding: "10px 16px",
-                                borderTop: "1px solid #e4e4e7",
-                                background: "#fafafa",
+                                borderTop: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-canvas)",
                                 display: "flex",
                                 justifyContent: "flex-end",
                                 gap: 8,
@@ -7992,9 +7996,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     height: 30,
                                     padding: "0 12px",
                                     borderRadius: 6,
-                                    border: "1px solid #e4e4e7",
-                                    background: "#ffffff",
-                                    color: "#27272a",
+                                    border: "1px solid var(--ds-border)",
+                                    background: "var(--ds-bg-surface)",
+                                    color: "var(--ds-text)",
                                     fontSize: 12,
                                     fontWeight: 500,
                                     cursor: "pointer",
@@ -8011,9 +8015,9 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     height: 30,
                                     padding: "0 14px",
                                     borderRadius: 6,
-                                    border: "1px solid #09090b",
-                                    background: embedSelectedUnitId ? "#09090b" : "#a1a1aa",
-                                    color: "#ffffff",
+                                    border: "1px solid var(--ds-primary)",
+                                    background: embedSelectedUnitId ? "var(--ds-primary)" : "var(--ds-text-faint)",
+                                    color: "var(--ds-primary-fg)",
                                     fontSize: 12,
                                     fontWeight: 600,
                                     cursor: embedSelectedUnitId ? "pointer" : "not-allowed",

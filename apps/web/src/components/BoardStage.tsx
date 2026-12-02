@@ -56,6 +56,7 @@ import {
 import type {SlideConnectorStyle, SlideObjectView, SlideShapeKind} from "@barocss/office-slide";
 import type {OfficeLook} from "../App.tsx";
 import {useUnitPresence} from "../lib/presence.ts";
+import {Button, IconButton, ToolbarDivider} from "../ui/index.tsx";
 
 interface BoardStageProps {
     unit: DocUnit;
@@ -82,7 +83,7 @@ const STICKY_PALETTE: Array<{name: string; fill: string; stroke: string}> = [
 ];
 
 const MINDMAP_PALETTE: Array<{name: string; fill: string; stroke: string}> = [
-    {name: "인디고", fill: "#eef2ff", stroke: "#4f46e5"},
+    {name: "징크", fill: "#fafafa", stroke: "#18181b"},
     {name: "블루", fill: "#eff6ff", stroke: "#2563eb"},
     {name: "에메랄드", fill: "#ecfdf5", stroke: "#059669"},
     {name: "앰버", fill: "#fffbeb", stroke: "#d97706"},
@@ -1231,7 +1232,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
             canvas.height = Math.max(480, img.height * scale);
             const ctx = canvas.getContext("2d");
             if (ctx) {
-                ctx.fillStyle = "#f8fafc";
+                ctx.fillStyle = "#fafafa";
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
                 ctx.scale(scale, scale);
                 ctx.drawImage(img, 0, 0);
@@ -1686,7 +1687,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
             if (connectSourceId !== obj.id) {
                 const srcObj = cardById.get(connectSourceId);
                 if (srcObj) {
-                    connectSlideObjects(unit, boardSlide.rootIndex, srcObj, obj, "#4f46e5");
+                    connectSlideObjects(unit, boardSlide.rootIndex, srcObj, obj, "#18181b");
                 }
                 setTool("select");
                 setConnectSourceId(null);
@@ -1760,7 +1761,11 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
     }, [selectedConnector, cardById, getEffectiveFrame]);
 
     return (
-        <main className="board-stage" onClick={() => setContextMenu(null)}>
+        <main
+            className="board-stage"
+            style={{background: "var(--ds-bg-canvas)"}}
+            onClick={() => setContextMenu(null)}
+        >
             <style>{`
                 @keyframes boardTimerPulse {
                     0%, 100% { box-shadow: 0 0 0 0 rgba(9, 9, 11, 0.24), 0 8px 24px rgba(9, 9, 11, 0.08); border-color: #09090b; }
@@ -1769,33 +1774,46 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
             `}</style>
             {/* Floating FigJam / Miro Pro Top Toolbar (hidden during Frame Presentation Tour) */}
             {!tourOpen && (
-            <div className="board-floating-bar no-print" role="toolbar" aria-label="화이트보드 도구">
-                <button
-                    type="button"
-                    className={`board-icon-btn ${effectiveTool === "select" ? "active" : ""}`}
+            <div
+                className="board-floating-bar no-print"
+                role="toolbar"
+                aria-label="화이트보드 도구"
+                style={{
+                    background: "var(--ds-bg-surface)",
+                    border: "1px solid var(--ds-border)",
+                    borderRadius: "var(--ds-radius-lg)",
+                    boxShadow: "var(--ds-shadow-popover)",
+                }}
+            >
+                <IconButton
+                    size="sm"
+                    active={effectiveTool === "select"}
                     onClick={() => {
                         setTool("select");
                         setConnectSourceId(null);
                     }}
                     title="선택 / 마키 다중 선택 (V)"
+                    aria-label="선택"
                 >
                     <MousePointer2 size={14} />
-                </button>
-                <button
-                    type="button"
-                    className={`board-icon-btn ${effectiveTool === "pan" ? "active" : ""}`}
+                </IconButton>
+                <IconButton
+                    size="sm"
+                    active={effectiveTool === "pan"}
                     onClick={() => {
                         setTool("pan");
                         setConnectSourceId(null);
                     }}
                     title="캔버스 이동 (H 또는 Space+드래그)"
+                    aria-label="캔버스 이동"
                 >
                     <Hand size={14} />
-                </button>
-                <span className="board-bar-sep" />
-                <button
-                    type="button"
-                    className="board-tool-btn primary"
+                </IconButton>
+                <ToolbarDivider />
+                <Button
+                    variant="primary"
+                    size="sm"
+                    icon={<StickyNote size={13} />}
                     onClick={() => {
                         const center = getViewportCenter();
                         addStickyNoteAt(
@@ -1807,91 +1825,99 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                     }}
                     title="스티커 메모 추가 (빈 캔버스 더블클릭)"
                 >
-                    <StickyNote size={14} />
-                    <span>스티커</span>
-                </button>
-                <button
-                    type="button"
-                    className="board-tool-btn"
+                    스티커
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<Workflow size={13} />}
                     onClick={() => addMindmapNode(null)}
                     title="독립 마인드맵 노드 추가"
                 >
-                    <Workflow size={14} />
-                    <span>마인드맵</span>
-                </button>
-                <button
-                    type="button"
-                    className="board-tool-btn"
+                    마인드맵
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<GitFork size={13} />}
                     disabled={!primaryObj || isFrameObject(primaryObj) || isFreehandObject(primaryObj)}
                     onClick={() => primaryObj && addMindmapNode(primaryObj)}
                     title="선택한 노드에서 하위 분기 (Tab)"
                 >
-                    <GitFork size={14} />
-                    <span>하위 분기</span>
-                </button>
+                    하위 분기
+                </Button>
 
                 {/* Shapes Popover Trigger */}
-                <div style={{position: "relative"}}>
-                    <button
-                        type="button"
-                        className={`board-tool-btn ${shapeMenuOpen ? "active" : ""}`}
+                <div className="ds-menu-wrap">
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        active={shapeMenuOpen}
+                        icon={<Square size={13} />}
                         onClick={e => {
                             e.stopPropagation();
                             setShapeMenuOpen(o => !o);
                         }}
                         title="기본 도형 추가 (사각형 · 원형 · 마름모)"
                     >
-                        <Square size={13} />
-                        <span>도형</span>
-                    </button>
+                        도형
+                    </Button>
                     {shapeMenuOpen && (
-                        <div className="board-popover-menu" onClick={e => e.stopPropagation()}>
-                            <button type="button" onClick={() => addBasicShapeAt("rectangle")}>
-                                <Square size={13} /> 사각형
+                        <div
+                            className="ds-popover"
+                            role="menu"
+                            style={{left: 0, minWidth: 148}}
+                            onClick={e => e.stopPropagation()}
+                        >
+                            <button type="button" role="menuitem" className="ds-menu-item" onClick={() => addBasicShapeAt("rectangle")}>
+                                <span className="ds-menu-item-left"><Square size={13} /><span>사각형</span></span>
                             </button>
-                            <button type="button" onClick={() => addBasicShapeAt("ellipse")}>
-                                <Circle size={13} /> 원형
+                            <button type="button" role="menuitem" className="ds-menu-item" onClick={() => addBasicShapeAt("ellipse")}>
+                                <span className="ds-menu-item-left"><Circle size={13} /><span>원형</span></span>
                             </button>
-                            <button type="button" onClick={() => addBasicShapeAt("diamond")}>
-                                <Diamond size={13} /> 마름모
+                            <button type="button" role="menuitem" className="ds-menu-item" onClick={() => addBasicShapeAt("diamond")}>
+                                <span className="ds-menu-item-left"><Diamond size={13} /><span>마름모</span></span>
                             </button>
                         </div>
                     )}
                 </div>
 
-                <button
-                    type="button"
-                    className="board-tool-btn"
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<Type size={13} />}
                     onClick={() => addBasicShapeAt("text")}
                     title="텍스트 라벨 추가 (T)"
                 >
-                    <Type size={14} />
-                    <span>텍스트</span>
-                </button>
-                <button
-                    type="button"
-                    className="board-tool-btn"
+                    텍스트
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<Frame size={13} />}
                     onClick={() => addSectionFrameAt()}
                     title="섹션 프레임 추가 — 내부 카드를 함께 그룹 이동 (F)"
                 >
-                    <Frame size={14} />
-                    <span>프레임</span>
-                </button>
-                <button
-                    type="button"
-                    className={`board-tool-btn ${effectiveTool === "pen" ? "active" : ""}`}
+                    프레임
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    active={effectiveTool === "pen"}
+                    icon={<PenTool size={13} />}
                     onClick={() => {
                         setTool(t => (t === "pen" ? "select" : "pen"));
                         setConnectSourceId(null);
                     }}
                     title="자유 펜 드로잉 (P)"
                 >
-                    <PenTool size={14} />
-                    <span>펜</span>
-                </button>
-                <button
-                    type="button"
-                    className={`board-tool-btn ${effectiveTool === "connect" ? "active" : ""}`}
+                    펜
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    active={effectiveTool === "connect"}
+                    icon={<Link2 size={13} />}
                     onClick={() => {
                         setTool(t => {
                             const next = t === "connect" ? "select" : "connect";
@@ -1901,41 +1927,35 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                     }}
                     title="두 카드를 자석 연결선으로 연결 (C)"
                 >
-                    <Link2 size={14} />
-                    <span>{effectiveTool === "connect" ? (connectSourceId ? "대상 클릭" : "시작 클릭") : "연결선"}</span>
-                </button>
-                <span className="board-bar-sep" />
-                <button
-                    type="button"
-                    className="board-tool-btn"
+                    {effectiveTool === "connect" ? (connectSourceId ? "대상 클릭" : "시작 클릭") : "연결선"}
+                </Button>
+                <ToolbarDivider />
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<LayoutList size={13} />}
                     onClick={handleAutoLayout}
                     title="마인드맵 트리를 좌→우 깔끔하게 자동 정렬"
                 >
-                    <LayoutList size={14} />
-                    <span>자동 정렬</span>
-                </button>
-                <button
-                    type="button"
-                    className="board-tool-btn"
+                    자동 정렬
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<LayoutGrid size={13} />}
                     disabled={cards.length === 0}
                     onClick={handleAutoCluster}
                     title="스티커·카드 노드를 색상별 섹션 프레임으로 자동 클러스터링"
                 >
-                    <LayoutGrid size={13} />
-                    <span>자동 클러스터</span>
-                </button>
-                <button
-                    type="button"
-                    className="board-tool-btn"
-                    style={
-                        votingMode
-                            ? {background: "#09090b", color: "#ffffff", borderColor: "#09090b"}
-                            : undefined
-                    }
+                    자동 클러스터
+                </Button>
+                <Button
+                    variant={votingMode ? "primary" : "ghost"}
+                    size="sm"
+                    icon={<ThumbsUp size={13} />}
                     onClick={() => setVotingMode(v => !v)}
                     title="스티커 메모 도트 투표 모드 켜기/끄기"
                 >
-                    <ThumbsUp size={13} />
                     <span>투표 모드</span>
                     {totalVotes > 0 && (
                         <span
@@ -1946,63 +1966,52 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                 padding: "0 5px",
                                 borderRadius: 999,
                                 background: votingMode ? "#ffffff" : "#f4f4f5",
-                                color: "#09090b",
-                                border: votingMode ? "none" : "1px solid #e4e4e7",
+                                color: "#18181b",
+                                border: votingMode ? "none" : "1px solid var(--ds-border)",
                             }}
                         >
                             {totalVotes}
                         </span>
                     )}
-                </button>
+                </Button>
                 {totalVotes > 0 && (
-                    <button
-                        type="button"
-                        className="board-tool-btn"
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={<RotateCcw size={12} />}
                         onClick={resetVotes}
                         title="현재 보드의 모든 투표 수 초기화"
                     >
-                        <RotateCcw size={12} />
-                        <span>투표 초기화</span>
-                    </button>
+                        투표 초기화
+                    </Button>
                 )}
-                <button
-                    type="button"
-                    className="board-tool-btn"
-                    style={
-                        timerOpen || timerRunning || timerFinished
-                            ? {
-                                  background: timerFinished || timerOpen ? "#09090b" : "#fafafa",
-                                  color: timerFinished || timerOpen ? "#ffffff" : "#09090b",
-                                  borderColor: "#09090b",
-                              }
-                            : undefined
-                    }
+                <Button
+                    variant={timerFinished || timerOpen ? "primary" : "ghost"}
+                    size="sm"
+                    active={timerRunning && !timerOpen && !timerFinished}
+                    icon={<Timer size={13} />}
                     onClick={() => setTimerOpen(o => !o)}
                     title="워크숍 카운트다운 타이머 열기/닫기"
                 >
-                    <Timer size={13} />
                     <span style={{fontVariantNumeric: "tabular-nums"}}>
                         {timerRunning || timerFinished ? formatTimerClock(timerRemainingSec) : "타이머"}
                     </span>
-                </button>
-                <button
-                    type="button"
-                    className="board-tool-btn"
-                    style={
-                        searchOpen
-                            ? {background: "#09090b", color: "#ffffff", borderColor: "#09090b"}
-                            : undefined
-                    }
+                </Button>
+                <Button
+                    variant={searchOpen ? "primary" : "ghost"}
+                    size="sm"
+                    icon={<Search size={13} />}
                     onClick={() => (searchOpen ? closeCanvasSearch() : openCanvasSearch())}
                     title="캔버스 노드·프레임 검색 (⌘F)"
                 >
-                    <Search size={13} />
-                    <span>검색</span>
-                </button>
-                <span className="board-bar-sep" />
-                <button
-                    type="button"
-                    className={`board-tool-btn ${diagramModalOpen ? "active" : ""}`}
+                    검색
+                </Button>
+                <ToolbarDivider />
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    active={diagramModalOpen}
+                    icon={<GitBranch size={13} />}
                     onClick={() => {
                         setShapeMenuOpen(false);
                         setContextMenu(null);
@@ -2010,92 +2019,92 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                     }}
                     title="Mermaid 플로우차트 또는 들여쓰기 텍스트로 다이어그램 자동 생성"
                 >
-                    <GitBranch size={13} />
-                    <span>Mermaid / 텍스트</span>
-                </button>
-                <button
-                    type="button"
-                    className="board-tool-btn"
+                    Mermaid / 텍스트
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<Play size={13} />}
                     onClick={startPresentationTour}
                     title="섹션 프레임 순서대로 발표 투어 모드 시작"
                 >
-                    <Play size={13} />
-                    <span>발표 투어</span>
-                </button>
-                <button
-                    type="button"
-                    className="board-tool-btn"
+                    발표 투어
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<Download size={13} />}
                     onClick={handleExportBoardSvg}
                     title="화이트보드를 SVG 벡터 이미지로 저장"
                 >
-                    <Download size={13} />
-                    <span>SVG</span>
-                </button>
-                <button
-                    type="button"
-                    className="board-tool-btn"
+                    SVG
+                </Button>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={<ImageIcon size={13} />}
                     onClick={handleExportBoardPng}
                     title="화이트보드를 고해상도 2x PNG 이미지로 저장"
                 >
-                    <ImageIcon size={13} />
-                    <span>PNG</span>
-                </button>
-                <span className="board-bar-sep" />
-                <button
-                    type="button"
-                    className="board-icon-btn"
+                    PNG
+                </Button>
+                <ToolbarDivider />
+                <IconButton
+                    size="sm"
                     onClick={() => {
                         unit.undo();
                         refresh();
                     }}
                     title="실행 취소 (⌘Z)"
+                    aria-label="실행 취소"
                 >
                     <Undo2 size={14} />
-                </button>
-                <button
-                    type="button"
-                    className="board-icon-btn"
+                </IconButton>
+                <IconButton
+                    size="sm"
                     onClick={() => {
                         unit.redo();
                         refresh();
                     }}
                     title="다시 실행 (⌘⇧Z)"
+                    aria-label="다시 실행"
                 >
                     <Redo2 size={14} />
-                </button>
-                <span className="board-bar-sep" />
-                <button
-                    type="button"
-                    className="board-icon-btn"
+                </IconButton>
+                <ToolbarDivider />
+                <IconButton
+                    size="sm"
                     onClick={() => setZoom(z => Math.max(0.35, Math.round((z - 0.1) * 100) / 100))}
                     title="축소"
+                    aria-label="축소"
                 >
                     <Minus size={13} />
-                </button>
-                <button
-                    type="button"
-                    className="board-zoom-label"
+                </IconButton>
+                <Button
+                    variant="ghost"
+                    size="xs"
                     onClick={fitToContent}
                     title="전체 보드 화면에 맞추기"
+                    style={{minWidth: 44, fontVariantNumeric: "tabular-nums"}}
                 >
                     {Math.round(zoom * 100)}%
-                </button>
-                <button
-                    type="button"
-                    className="board-icon-btn"
+                </Button>
+                <IconButton
+                    size="sm"
                     onClick={() => setZoom(z => Math.min(2.2, Math.round((z + 0.1) * 100) / 100))}
                     title="확대"
+                    aria-label="확대"
                 >
                     <Plus size={13} />
-                </button>
-                <button
-                    type="button"
-                    className="board-icon-btn"
+                </IconButton>
+                <IconButton
+                    size="sm"
                     onClick={fitToContent}
                     title="전체 맞춤"
+                    aria-label="전체 맞춤"
                 >
                     <Maximize2 size={13} />
-                </button>
+                </IconButton>
             </div>
             )}
 
@@ -2293,7 +2302,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                             : isSearchMatch
                                               ? "#52525b"
                                               : isSelected
-                                                ? "#4f46e5"
+                                                ? "var(--ds-primary)"
                                                 : fr.stroke || "#a1a1aa",
                                     borderStyle: isTourFocus || isActiveSearch ? "solid" : undefined,
                                     borderWidth: isTourFocus || isActiveSearch ? 2 : undefined,
@@ -2411,7 +2420,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                     <svg className="board-world-svg" width={6000} height={4500} style={{left: -1500, top: -1500}}>
                         <defs>
                             <marker id="board-arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
-                                <path d="M 1 1 L 9 5 L 1 9 z" fill="#6366f1" />
+                                <path d="M 1 1 L 9 5 L 1 9 z" fill="#52525b" />
                             </marker>
                             <marker id="board-arrow-sel" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
                                 <path d="M 1 1 L 9 5 L 1 9 z" fill="#09090b" />
@@ -2447,7 +2456,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                         <path
                                             d={geom.pathD}
                                             fill="none"
-                                            stroke={isSel ? "#09090b" : conn.stroke || "#6366f1"}
+                                            stroke={isSel ? "#09090b" : conn.stroke || "#52525b"}
                                             strokeWidth={isSel ? 3 : 2.2}
                                             strokeDasharray={conn.dashed ? "7 5" : undefined}
                                             strokeLinecap="round"
@@ -2471,7 +2480,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                                     height={24}
                                                     rx={12}
                                                     fill="#ffffff"
-                                                    stroke={isSel ? "#09090b" : conn.stroke || "#6366f1"}
+                                                    stroke={isSel ? "#09090b" : conn.stroke || "#52525b"}
                                                     strokeWidth={1.2}
                                                 />
                                                 <text
@@ -2536,7 +2545,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                                 height={f.height + 12}
                                                 rx={6}
                                                 fill="none"
-                                                stroke="#4f46e5"
+                                                stroke="#18181b"
                                                 strokeWidth={1.2}
                                                 strokeDasharray="4 3"
                                                 style={{pointerEvents: "none"}}
@@ -2566,8 +2575,8 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                     y={marquee.y}
                                     width={marquee.width}
                                     height={marquee.height}
-                                    fill="rgba(79, 70, 229, 0.08)"
-                                    stroke="#4f46e5"
+                                    fill="rgba(24, 24, 27, 0.06)"
+                                    stroke="#18181b"
                                     strokeWidth={1.2}
                                     strokeDasharray="4 3"
                                     style={{pointerEvents: "none"}}
@@ -2693,15 +2702,15 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                         ? isActiveSearch
                                             ? "#09090b"
                                             : isSelected
-                                              ? "#4f46e5"
+                                              ? "var(--ds-primary)"
                                               : "transparent"
                                         : isDiamond
                                           ? "transparent"
                                           : isActiveSearch
                                             ? "#09090b"
                                             : isSelected
-                                              ? "#4f46e5"
-                                              : card.stroke || "#cbd5e1",
+                                              ? "var(--ds-primary)"
+                                              : card.stroke || "#e4e4e7",
                                     borderRadius: isEllipse ? "9999px" : mindmap ? 24 : 12,
                                     boxShadow: isActiveSearch
                                         ? "0 0 0 3px #09090b, 0 12px 28px rgba(9, 9, 11, 0.16)"
@@ -2751,7 +2760,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                         <polygon
                                             points={`${f.width / 2},2 ${f.width - 2},${f.height / 2} ${f.width / 2},${f.height - 2} 2,${f.height / 2}`}
                                             fill={card.fill || "#fffbeb"}
-                                            stroke={isSelected ? "#4f46e5" : card.stroke || "#d97706"}
+                                            stroke={isSelected ? "#18181b" : card.stroke || "#d97706"}
                                             strokeWidth={2}
                                         />
                                     </svg>
@@ -2832,7 +2841,13 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                 ) : (
                                     <div
                                         className="board-card-text"
-                                        style={isTextOnly ? {fontSize: 15, fontWeight: 700, color: card.stroke || "#09090b"} : undefined}
+                                        style={
+                                            isTextOnly
+                                                ? {fontSize: 15, fontWeight: 700, color: card.stroke || "#09090b"}
+                                                : /^#(09090b|111113|18181b|0f172a|1e293b|27272a)$/i.test(card.fill ?? "")
+                                                  ? {color: "#ffffff"}
+                                                  : undefined
+                                        }
                                     >
                                         {card.label || "더블클릭해 입력"}
                                     </div>

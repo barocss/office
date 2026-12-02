@@ -111,6 +111,7 @@ import {SafeFormulaEvaluator, colIndexToLabel, formatCellValue} from "@barocss/o
 import type {NumberFormatPreset} from "@barocss/office-sheet";
 import {createOffice} from "@barocss/office-sdk";
 import type {WikiGraphReport} from "@barocss/office-sdk";
+import {SegmentedControl, ToolbarDivider} from "../ui/index.tsx";
 
 interface BindableTarget {
     id: string;
@@ -304,9 +305,9 @@ const SAMPLE_DIAGRAM_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
       <rect x="36" y="108" width="160" height="104" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="2.5"/>
       <text x="116" y="156" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#1e3a8a">Native DOM</text>
       <text x="116" y="178" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#3b82f6">A4 Word Engine</text>
-      <rect x="240" y="108" width="160" height="104" rx="12" fill="#eef2ff" stroke="#4f46e5" stroke-width="2.5"/>
-      <text x="320" y="156" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#312e81">doc-sync</text>
-      <text x="320" y="178" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#4f46e5">RGA CRDT Core</text>
+      <rect x="240" y="108" width="160" height="104" rx="12" fill="#f4f4f5" stroke="#18181b" stroke-width="2.5"/>
+      <text x="320" y="156" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#09090b">doc-sync</text>
+      <text x="320" y="178" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#3f3f46">RGA CRDT Core</text>
       <rect x="444" y="108" width="160" height="104" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="2.5"/>
       <text x="524" y="156" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="#065f46">MCP / AI</text>
       <text x="524" y="178" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#059669">Proposal Sync</text>
@@ -354,7 +355,10 @@ export function DocStage({
     const [layoutMode, setLayoutMode] = useState<DocLayoutMode>(() => (look === "space" ? "continuous" : "paged"));
     const [zoom, setZoom] = useState(1);
     const [stats, setStats] = useState<DocEditorStats | null>(null);
-    const [outlineOpen, setOutlineOpen] = useState(() => look === "classic" || initialLeftTab === "wiki");
+    const [outlineOpen, setOutlineOpen] = useState(() => {
+        if (typeof window !== "undefined" && window.innerWidth < 960) return false;
+        return look === "classic" || initialLeftTab === "wiki";
+    });
     const [leftTab, setLeftTab] = useState<"outline" | "wiki">(initialLeftTab);
     const [newWikiTitle, setNewWikiTitle] = useState("");
     const [selectionBubble, setSelectionBubble] = useState<{x: number; y: number} | null>(null);
@@ -539,7 +543,7 @@ export function DocStage({
             let matched: HTMLElement | null = null;
             for (const blk of blocks) {
                 const r = blk.getBoundingClientRect();
-                if (ev.clientY >= r.top - 4 && ev.clientY <= r.bottom + 4 && ev.clientX >= r.left - 56 && ev.clientX <= r.right + 24) {
+                if (ev.clientY >= r.top - 4 && ev.clientY <= r.bottom + 4 && ev.clientX >= r.left - 68 && ev.clientX <= r.right + 24) {
                     matched = blk;
                     break;
                 }
@@ -552,14 +556,16 @@ export function DocStage({
             if (!Number.isInteger(idx) || idx < 0) return;
             const rect = matched.getBoundingClientRect();
             const blkType = editorRef.current?.getBlockType(idx) ?? "paragraph";
+            const targetTop = Math.max(54, rect.top + 1);
+            const targetLeft = Math.max(6, rect.left - 54);
             setHoveredBlock(prev => {
-                if (prev && prev.index === idx && Math.abs(prev.top - rect.top) < 2 && Math.abs(prev.left - rect.left) < 2) {
+                if (prev && prev.index === idx && Math.abs(prev.top - targetTop) < 2 && Math.abs(prev.left - targetLeft) < 2) {
                     return prev;
                 }
                 return {
                     index: idx,
-                    top: Math.max(54, rect.top + 2),
-                    left: Math.max(8, rect.left - 44),
+                    top: targetTop,
+                    left: targetLeft,
                     type: blkType,
                 };
             });
@@ -700,7 +706,9 @@ export function DocStage({
 
     useEffect(() => {
         setLayoutMode(look === "space" ? "continuous" : "paged");
-        setOutlineOpen(look === "classic");
+        setOutlineOpen(
+            look === "classic" && !(typeof window !== "undefined" && window.innerWidth < 960),
+        );
     }, [look]);
 
     // Track CRDT (.doc-selected) and DOM text selections inside the Doc editor for the Floating Selection Bubble Toolbar
@@ -1365,10 +1373,10 @@ export function DocStage({
             className="ribbon-popover doc-hf-popover"
             style={{
                 width: 296,
-                background: "#ffffff",
-                border: "1px solid #e4e4e7",
+                background: "var(--ds-bg-surface)",
+                border: "1px solid var(--ds-border)",
                 borderRadius: 10,
-                boxShadow: "0 12px 32px rgba(9, 9, 11, 0.12)",
+                boxShadow: "var(--ds-shadow-popover)",
                 padding: 12,
                 ...positionStyle,
             }}
@@ -1382,10 +1390,10 @@ export function DocStage({
                     justifyContent: "space-between",
                     paddingBottom: 8,
                     marginBottom: 10,
-                    borderBottom: "1px solid #e4e4e7",
+                    borderBottom: "1px solid var(--ds-border)",
                 }}
             >
-                <span style={{fontSize: 12, fontWeight: 700, color: "#09090b", letterSpacing: "-0.01em"}}>
+                <span style={{fontSize: 12, fontWeight: 700, color: "var(--ds-text)", letterSpacing: "-0.01em"}}>
                     머리글 / 바닥글 설정
                 </span>
                 <div style={{display: "inline-flex", alignItems: "center", gap: 4}}>
@@ -1398,9 +1406,9 @@ export function DocStage({
                             fontSize: 10.5,
                             fontWeight: 600,
                             borderRadius: 5,
-                            border: "1px solid #e4e4e7",
-                            background: layoutMode === "paged" ? "#09090b" : "#fafafa",
-                            color: layoutMode === "paged" ? "#ffffff" : "#09090b",
+                            border: "1px solid var(--ds-border)",
+                            background: layoutMode === "paged" ? "var(--ds-primary)" : "var(--ds-bg-canvas)",
+                            color: layoutMode === "paged" ? "var(--ds-primary-fg)" : "var(--ds-text)",
                             cursor: "pointer",
                         }}
                         title="A4 페이지 레이아웃과 연속 스크롤 전환"
@@ -1410,7 +1418,7 @@ export function DocStage({
                     <button
                         type="button"
                         className="tool-btn"
-                        style={{padding: 2, color: "#71717a"}}
+                        style={{padding: 2, color: "var(--ds-text-muted)"}}
                         onClick={() => setOpenPopover(null)}
                         title="닫기"
                     >
@@ -1421,7 +1429,7 @@ export function DocStage({
 
             <div style={{display: "flex", flexDirection: "column", gap: 10}}>
                 <label style={{display: "flex", flexDirection: "column", gap: 4}}>
-                    <span style={{fontSize: 11, fontWeight: 600, color: "#52525b"}}>머리글 (Header)</span>
+                    <span style={{fontSize: 11, fontWeight: 600, color: "var(--ds-text-secondary)"}}>머리글 (Header)</span>
                     <input
                         className="popover-input"
                         value={headerText}
@@ -1430,10 +1438,10 @@ export function DocStage({
                         style={{
                             width: "100%",
                             boxSizing: "border-box",
-                            background: "#fafafa",
-                            border: "1px solid #e4e4e7",
+                            background: "var(--ds-bg-canvas)",
+                            border: "1px solid var(--ds-border)",
                             borderRadius: 6,
-                            color: "#09090b",
+                            color: "var(--ds-text)",
                             fontSize: 12,
                             padding: "6px 8px",
                         }}
@@ -1441,7 +1449,7 @@ export function DocStage({
                 </label>
 
                 <label style={{display: "flex", flexDirection: "column", gap: 4}}>
-                    <span style={{fontSize: 11, fontWeight: 600, color: "#52525b"}}>바닥글 (Footer)</span>
+                    <span style={{fontSize: 11, fontWeight: 600, color: "var(--ds-text-secondary)"}}>바닥글 (Footer)</span>
                     <input
                         className="popover-input"
                         value={footerText}
@@ -1450,10 +1458,10 @@ export function DocStage({
                         style={{
                             width: "100%",
                             boxSizing: "border-box",
-                            background: "#fafafa",
-                            border: "1px solid #e4e4e7",
+                            background: "var(--ds-bg-canvas)",
+                            border: "1px solid var(--ds-border)",
                             borderRadius: 6,
-                            color: "#09090b",
+                            color: "var(--ds-text)",
                             fontSize: 12,
                             padding: "6px 8px",
                         }}
@@ -1467,26 +1475,26 @@ export function DocStage({
                         justifyContent: "space-between",
                         padding: "7px 9px",
                         borderRadius: 7,
-                        background: "#fafafa",
-                        border: "1px solid #e4e4e7",
+                        background: "var(--ds-bg-canvas)",
+                        border: "1px solid var(--ds-border)",
                         cursor: "pointer",
                         userSelect: "none",
                     }}
                 >
-                    <span style={{fontSize: 11.5, fontWeight: 600, color: "#09090b"}}>페이지 번호 표시 (1 / N)</span>
+                    <span style={{fontSize: 11.5, fontWeight: 600, color: "var(--ds-text)"}}>페이지 번호 표시 (1 / N)</span>
                     <input
                         type="checkbox"
                         checked={showPageNumbers}
                         onChange={e => setShowPageNumbers(e.target.checked)}
-                        style={{accentColor: "#09090b", width: 14, height: 14, cursor: "pointer"}}
+                        style={{accentColor: "var(--ds-primary)", width: 14, height: 14, cursor: "pointer"}}
                     />
                 </label>
 
                 {/* Swiss-minimal live A4 header/footer preview */}
                 <div
                     style={{
-                        background: "#ffffff",
-                        border: "1px solid #e4e4e7",
+                        background: "var(--ds-bg-surface)",
+                        border: "1px solid var(--ds-border)",
                         borderRadius: 6,
                         padding: "8px 10px",
                         display: "flex",
@@ -1497,8 +1505,8 @@ export function DocStage({
                     <div
                         style={{
                             fontSize: 10,
-                            color: "#71717a",
-                            borderBottom: headerText.trim() ? "1px solid #e4e4e7" : "1px dashed #e4e4e7",
+                            color: "var(--ds-text-muted)",
+                            borderBottom: headerText.trim() ? "1px solid var(--ds-border)" : "1px dashed var(--ds-border)",
                             paddingBottom: 4,
                             minHeight: 14,
                             whiteSpace: "nowrap",
@@ -1509,8 +1517,8 @@ export function DocStage({
                         {headerText.trim() || "(머리글 없음)"}
                     </div>
                     <div style={{display: "flex", flexDirection: "column", gap: 3, opacity: 0.35}}>
-                        <div style={{height: 3, width: "68%", background: "#09090b", borderRadius: 2}} />
-                        <div style={{height: 3, width: "92%", background: "#09090b", borderRadius: 2}} />
+                        <div style={{height: 3, width: "68%", background: "var(--ds-primary)", borderRadius: 2}} />
+                        <div style={{height: 3, width: "92%", background: "var(--ds-primary)", borderRadius: 2}} />
                     </div>
                     <div
                         style={{
@@ -1519,8 +1527,8 @@ export function DocStage({
                             justifyContent: "space-between",
                             gap: 8,
                             fontSize: 10,
-                            color: "#71717a",
-                            borderTop: footerText.trim() || showPageNumbers ? "1px solid #e4e4e7" : "1px dashed #e4e4e7",
+                            color: "var(--ds-text-muted)",
+                            borderTop: footerText.trim() || showPageNumbers ? "1px solid var(--ds-border)" : "1px dashed var(--ds-border)",
                             paddingTop: 4,
                             minHeight: 14,
                             fontVariantNumeric: "tabular-nums",
@@ -1530,7 +1538,7 @@ export function DocStage({
                             {footerText.trim() || "(바닥글 없음)"}
                         </span>
                         {showPageNumbers && (
-                            <span style={{flexShrink: 0, fontWeight: 600, color: "#09090b"}}>
+                            <span style={{flexShrink: 0, fontWeight: 600, color: "var(--ds-text)"}}>
                                 Page 1 / {stats?.pages ?? 1}
                             </span>
                         )}
@@ -1649,14 +1657,14 @@ export function DocStage({
                                 <span>위키</span>
                             </button>
                         )}
-                        <div className="space-divider" />
+                        <ToolbarDivider />
                         <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.undo()} title="실행 취소 (⌘Z)">
                             <Undo2 size={14} />
                         </button>
                         <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.redo()} title="다시 실행 (⌘⇧Z)">
                             <Redo2 size={14} />
                         </button>
-                        <div className="space-divider" />
+                        <ToolbarDivider />
                         <button type="button" className={`space-icon-btn ${activeBlock === "heading1" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("heading1")} title="제목 1">
                             <Heading1 size={14} />
                         </button>
@@ -1666,7 +1674,7 @@ export function DocStage({
                         <button type="button" className={`space-icon-btn ${activeBlock === "paragraph" ? "active" : ""}`} onClick={() => editorRef.current?.setBlockType("paragraph")} title="본문">
                             <Pilcrow size={14} />
                         </button>
-                        <div className="space-divider" />
+                        <ToolbarDivider />
                         <button type="button" className={`space-icon-btn ${activeMarks.bold ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("bold")} title="굵게 (⌘B)">
                             <Bold size={14} />
                         </button>
@@ -1676,7 +1684,7 @@ export function DocStage({
                         <button type="button" className={`space-icon-btn ${activeMarks.code ? "active" : ""}`} onClick={() => editorRef.current?.toggleMark("code")} title="인라인 코드">
                             <Code size={14} />
                         </button>
-                        <div className="space-divider" />
+                        <ToolbarDivider />
                         <button type="button" className="space-icon-btn" onClick={() => editorRef.current?.toggleList("bullet")} title="글머리 목록">
                             <List size={14} />
                         </button>
@@ -2436,25 +2444,29 @@ export function DocStage({
             <div className="doc-workspace-body">
                 {!focusMode && outlineOpen && (
                     <aside className="doc-outline-pane no-print" aria-label={leftTab === "wiki" ? "오피스 위키" : "문서 개요"}>
-                        <div className="wiki-left-tabs" role="tablist">
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={leftTab === "outline"}
-                                className={`wiki-left-tab ${leftTab === "outline" ? "active" : ""}`}
-                                onClick={() => setLeftTab("outline")}
-                            >
-                                목차
-                            </button>
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={leftTab === "wiki"}
-                                className={`wiki-left-tab ${leftTab === "wiki" ? "active" : ""}`}
-                                onClick={() => setLeftTab("wiki")}
-                            >
-                                위키 {wikiGraph ? `(${wikiGraph.totalPages})` : ""}
-                            </button>
+                        <div
+                            className="wiki-left-tabs"
+                            style={{
+                                display: "block",
+                                padding: "0 0 10px",
+                                marginBottom: 10,
+                                borderBottom: "1px solid var(--ds-border)",
+                            }}
+                        >
+                            <SegmentedControl
+                                fullWidth
+                                ariaLabel="문서 개요 및 위키 전환"
+                                value={leftTab}
+                                onChange={setLeftTab}
+                                options={[
+                                    {value: "outline", label: "목차"},
+                                    {
+                                        value: "wiki",
+                                        label: "위키",
+                                        badge: wikiGraph ? wikiGraph.totalPages : undefined,
+                                    },
+                                ]}
+                            />
                         </div>
 
                         {leftTab === "outline" ? (
@@ -2973,7 +2985,7 @@ export function DocStage({
                     aria-label="실시간 시트 바인딩 정보"
                 >
                     <div className="binding-insp-head">
-                        <span style={{display: "inline-flex", alignItems: "center", gap: 5, fontWeight: 700, fontSize: 12, color: "#3730a3"}}>
+                        <span style={{display: "inline-flex", alignItems: "center", gap: 5, fontWeight: 700, fontSize: 12, color: "var(--ds-primary)"}}>
                             <Database size={13} /> {activeBinding.sheetId}!{activeBinding.cellRef}
                         </span>
                         <button type="button" className="tool-btn" style={{padding: 2}} onClick={() => setActiveBinding(null)}><X size={13} /></button>
@@ -3147,7 +3159,7 @@ export function DocStage({
                                     applyWikiCandidate(cand);
                                 }}
                             >
-                                {cand.isNew ? <FilePlus2 size={14} color="#4f46e5" /> : <BookOpen size={14} color="#4f46e5" />}
+                                {cand.isNew ? <FilePlus2 size={14} color="var(--ds-primary)" /> : <BookOpen size={14} color="var(--ds-primary)" />}
                                 <span style={{flex: 1, textAlign: "left"}}>
                                     {cand.isNew ? `"${cand.title}" 새 위키 페이지 생성` : cand.title}
                                 </span>
@@ -3385,43 +3397,59 @@ export function DocStage({
                 .doc-columns-block > div {
                     min-width: 0;
                     padding: 12px 14px;
-                    border: 1px solid #e4e4e7;
+                    border: 1px solid var(--ds-border);
                     border-radius: 8px;
-                    background: #fafafa;
+                    background: var(--ds-bg-canvas);
                 }
                 .doc-columns-block > div:focus-within {
-                    border-color: #09090b;
-                    background: #ffffff;
+                    border-color: var(--ds-primary);
+                    background: var(--ds-bg-surface);
                 }
 
-                /* Notion-style monochrome Block Gutter & 2px solid #09090b Drop Indicator */
+                /* Notion-style quiet borderless Block Gutter (+ ⋮⋮) positioned cleanly outside text */
                 .doc-block-gutter {
-                    background: #ffffff !important;
-                    border: 1px solid #e4e4e7 !important;
-                    box-shadow: 0 2px 8px rgba(9, 9, 11, 0.06) !important;
-                    opacity: 0.92;
-                    transition: opacity 0.14s ease, border-color 0.14s ease;
+                    background: transparent !important;
+                    border: none !important;
+                    box-shadow: none !important;
+                    padding: 0 !important;
+                    gap: 1px !important;
+                    opacity: 0.78;
+                    transition: opacity 0.14s ease;
                 }
                 .doc-block-gutter:hover {
                     opacity: 1;
-                    border-color: #d4d4d8 !important;
+                }
+                .doc-block-gutter .doc-gutter-btn {
+                    width: 22px !important;
+                    height: 22px !important;
+                    border-radius: 4px !important;
+                    color: var(--ds-text-faint) !important;
+                    background: transparent !important;
+                }
+                .doc-block-gutter .doc-gutter-btn:hover {
+                    background: var(--ds-bg-hover) !important;
+                    color: var(--ds-text) !important;
+                }
+                .doc-block-gutter:hover {
+                    opacity: 1;
+                    border-color: var(--ds-border-strong) !important;
                 }
                 .doc-block-gutter.is-dragging {
                     opacity: 0.4;
                 }
                 .doc-block-gutter .doc-gutter-btn {
-                    color: #71717a;
+                    color: var(--ds-text-muted);
                 }
                 .doc-block-gutter .doc-gutter-btn:hover {
-                    background: #fafafa !important;
-                    color: #09090b !important;
+                    background: var(--ds-bg-canvas) !important;
+                    color: var(--ds-text) !important;
                 }
                 .doc-blk-dragging {
                     opacity: 0.42;
                 }
                 .doc-drop-indicator.doc-drop-indicator-mono {
                     height: 0 !important;
-                    border-top: 2px solid #09090b !important;
+                    border-top: 2px solid var(--ds-primary) !important;
                     background: transparent !important;
                     box-shadow: none !important;
                     border-radius: 0 !important;
@@ -3432,7 +3460,7 @@ export function DocStage({
                     left: -3px !important;
                     width: 6px !important;
                     height: 6px !important;
-                    background: #09090b !important;
+                    background: var(--ds-primary) !important;
                 }
 
                 /* Focus / Zen Mode (집중 모드) */
@@ -3440,24 +3468,24 @@ export function DocStage({
                     position: fixed !important;
                     inset: 0 !important;
                     z-index: 700 !important;
-                    background: #fafafa !important;
+                    background: var(--ds-bg-canvas) !important;
                     display: flex !important;
                     flex-direction: column !important;
                 }
                 .doc-focus-mode .doc-workspace-body {
                     flex: 1 1 auto;
                     min-height: 0;
-                    background: #fafafa;
+                    background: var(--ds-bg-canvas);
                 }
                 .doc-focus-mode .stage-scroll {
                     padding: 64px 32px 112px !important;
-                    background: #fafafa !important;
+                    background: var(--ds-bg-canvas) !important;
                 }
                 .doc-focus-mode .doc-continuous-flow {
                     max-width: 740px !important;
                     margin: 0 auto !important;
-                    background: #ffffff;
-                    border: 1px solid #e4e4e7;
+                    background: var(--ds-bg-surface);
+                    border: 1px solid var(--ds-border);
                     border-radius: 10px;
                     padding: 56px 64px !important;
                 }
@@ -3483,20 +3511,20 @@ export function DocStage({
                     height: 32px;
                     padding: 0 13px;
                     border-radius: 999px;
-                    background: #ffffff;
-                    border: 1px solid #e4e4e7;
-                    color: #09090b;
+                    background: var(--ds-bg-surface);
+                    border: 1px solid var(--ds-border);
+                    color: var(--ds-text);
                     font-size: 12px;
                     font-weight: 600;
                     letter-spacing: -0.01em;
                     cursor: pointer;
-                    box-shadow: 0 4px 14px rgba(9, 9, 11, 0.08);
+                    box-shadow: var(--ds-shadow-sm);
                     transition: background 0.12s ease, border-color 0.12s ease;
                 }
                 .doc-focus-exit-pill:hover {
-                    background: #09090b;
-                    border-color: #09090b;
-                    color: #ffffff;
+                    background: var(--ds-primary);
+                    border-color: var(--ds-primary);
+                    color: var(--ds-primary-fg);
                 }
 
                 /* Clipboard Image Paste Feedback Toast */
@@ -3510,27 +3538,27 @@ export function DocStage({
                     gap: 7px;
                     padding: 8px 13px;
                     border-radius: 8px;
-                    background: #09090b;
-                    color: #ffffff;
-                    border: 1px solid #09090b;
+                    background: var(--ds-primary);
+                    color: var(--ds-primary-fg);
+                    border: 1px solid var(--ds-primary);
                     font-size: 12px;
                     font-weight: 600;
-                    box-shadow: 0 8px 24px rgba(9, 9, 11, 0.18);
+                    box-shadow: var(--ds-shadow-popover);
                     pointer-events: none;
                 }
 
                 /* A4 Header / Footer & Page Numbers Swiss-minimal styling */
                 .doc-a4-header {
-                    color: #71717a !important;
-                    border-bottom-color: #e4e4e7 !important;
+                    color: var(--ds-text-muted) !important;
+                    border-bottom-color: var(--ds-border) !important;
                     letter-spacing: -0.005em;
                 }
                 .doc-empty-header .doc-a4-header {
                     border-bottom-color: transparent !important;
                 }
                 .doc-a4-footer {
-                    color: #71717a !important;
-                    border-top-color: #e4e4e7 !important;
+                    color: var(--ds-text-muted) !important;
+                    border-top-color: var(--ds-border) !important;
                     font-variant-numeric: tabular-nums;
                 }
                 .doc-empty-footer .doc-a4-footer {

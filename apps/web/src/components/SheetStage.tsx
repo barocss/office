@@ -84,6 +84,7 @@ import type {RegionLease} from "@barocss/office-sdk";
 import {SheetUnit} from "@barocss/office-core";
 import type {Workspace} from "@barocss/office-core";
 import {useUnitPresence} from "../lib/presence.ts";
+import {Button, ToolbarDivider} from "../ui/index.tsx";
 
 interface SheetStageProps {
     unit: SheetUnit;
@@ -212,7 +213,7 @@ function filterFormulaCatalog(prefix: string) {
     return matches;
 }
 
-const CHART_PALETTE = ["#2563eb", "#059669", "#4f46e5", "#d97706", "#0891b2", "#db2777"];
+const CHART_PALETTE = ["#2563eb", "#059669", "#18181b", "#d97706", "#0891b2", "#db2777"];
 
 function normalizeRange(sel: SelectionRange): {r0: number; r1: number; c0: number; c1: number} {
     return {
@@ -1001,7 +1002,7 @@ export function SheetStage({
                           ? {bg: "#fef3c7", fg: "#b45309", bd: "#fde68a"}
                           : text.includes("미달") || text.includes("지연")
                             ? {bg: "#ffe4e6", fg: "#be123c", bd: "#fecdd3"}
-                            : {bg: "#eef2ff", fg: "#3730a3", bd: "#c7d2fe"};
+                            : {bg: "#f4f4f5", fg: "#18181b", bd: "#e4e4e7"};
                     const pillW = Math.min(w - 22, Math.max(46, ctx.measureText(text).width + 18));
                     const pillH = Math.min(h - 6, 22);
                     const px = x + Math.max(6, (w - 14 - pillW) / 2);
@@ -1149,7 +1150,7 @@ export function SheetStage({
             }
 
             if (typeof entry.cell.note === "string" && entry.cell.note) {
-                ctx.fillStyle = "#4f46e5";
+                ctx.fillStyle = "#18181b";
                 ctx.beginPath();
                 ctx.moveTo(x + w - 8, y + 1);
                 ctx.lineTo(x + w - 1, y + 1);
@@ -1227,13 +1228,13 @@ export function SheetStage({
             const y = rowOffsets[r];
             const w = colWidths[c];
             const h = rowHeights[r];
-            ctx.fillStyle = "rgba(79, 70, 229, 0.10)";
+            ctx.fillStyle = "rgba(24, 24, 27, 0.06)";
             ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
-            ctx.strokeStyle = "#4f46e5";
+            ctx.strokeStyle = "#18181b";
             ctx.setLineDash([4, 2]);
             ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
             ctx.setLineDash([]);
-            ctx.fillStyle = "#4f46e5";
+            ctx.fillStyle = "#18181b";
             ctx.font = "600 12px Inter, sans-serif";
             ctx.textAlign = "left";
             ctx.fillText(previewVal, x + 8, y + h / 2, w - 14);
@@ -3336,10 +3337,10 @@ export function SheetStage({
                             style={
                                 formatPainter
                                     ? {
-                                          background: "#09090b",
-                                          color: "#ffffff",
-                                          border: "1px solid #09090b",
-                                          borderRadius: 999,
+                                          background: "var(--ds-primary)",
+                                          color: "var(--ds-primary-fg)",
+                                          border: "1px solid var(--ds-primary)",
+                                          borderRadius: "var(--ds-radius-sm)",
                                           padding: "0 10px",
                                           fontSize: 11.5,
                                           fontWeight: 600,
@@ -3354,7 +3355,7 @@ export function SheetStage({
                             <Paintbrush size={14} />
                             {formatPainter && <span>서식 복사 중...</span>}
                         </button>
-                        <div className="space-divider" />
+                        <ToolbarDivider />
                         <button
                             type="button"
                             className={`space-icon-btn ${activeFmt === "currency" ? "active" : ""}`}
@@ -3486,7 +3487,7 @@ export function SheetStage({
                         <button type="button" className="space-btn" onClick={handleAutoSum} title="선택 범위 합계 (=SUM)">
                             <Sigma size={13} /><span>합계</span>
                         </button>
-                        <div className="space-divider" />
+                        <ToolbarDivider />
                         <button type="button" className="space-icon-btn" onClick={() => handleSortColumn("asc")} title="오름차순 정렬">
                             <ArrowUpAZ size={14} />
                         </button>
@@ -3588,17 +3589,20 @@ export function SheetStage({
                                 )}
                             </span>
                         )}
-                        <button
-                            type="button"
-                            className={`space-btn ${mdCopied ? "active" : ""}`}
+                        <Button
+                            size="xs"
+                            variant="secondary"
+                            active={mdCopied}
+                            icon={<Copy size={12} />}
                             onClick={handleCopyMarkdownTable}
                             title="선택 범위(또는 요약 표)를 Markdown 표로 복사"
                         >
-                            <Copy size={12} /><span>{mdCopied ? "복사됨" : "MD 복사"}</span>
-                        </button>
-                        <button
-                            type="button"
-                            className="space-btn"
+                            {mdCopied ? "복사됨" : "MD 복사"}
+                        </Button>
+                        <Button
+                            size="xs"
+                            variant="secondary"
+                            icon={<FileSpreadsheet size={12} />}
                             onClick={() =>
                                 triggerBinaryDownload(
                                     `${primaryUnit.id}.xlsx`,
@@ -3608,16 +3612,17 @@ export function SheetStage({
                             }
                             title="Excel (.xlsx) 내보내기"
                         >
-                            <FileSpreadsheet size={13} /><span>XLSX</span>
-                        </button>
-                        <button
-                            type="button"
-                            className="space-btn"
+                            XLSX
+                        </Button>
+                        <Button
+                            size="xs"
+                            variant="secondary"
+                            icon={<Download size={12} />}
                             onClick={() => triggerBinaryDownload(`${unit.id}.csv`, sheetToCsv(unit, VISIBLE_ROWS, VISIBLE_COLS), "text/csv;charset=utf-8")}
                             title="CSV 내보내기"
                         >
-                            <Download size={13} /><span>CSV</span>
-                        </button>
+                            CSV
+                        </Button>
                         <input ref={csvInputRef} type="file" accept=".csv,.tsv,.txt" style={{display: "none"}} onChange={handleCsvImportFile} />
                         <input ref={xlsxInputRef} type="file" accept=".xlsx" style={{display: "none"}} onChange={handleXlsxImportFile} />
                     </div>
@@ -3637,10 +3642,10 @@ export function SheetStage({
                         style={
                             formatPainter
                                 ? {
-                                      background: "#09090b",
-                                      color: "#ffffff",
-                                      border: "1px solid #09090b",
-                                      borderRadius: 999,
+                                      background: "var(--ds-primary)",
+                                      color: "var(--ds-primary-fg)",
+                                      border: "1px solid var(--ds-primary)",
+                                      borderRadius: "var(--ds-radius-sm)",
                                       padding: "0 10px",
                                       fontSize: 11.5,
                                       fontWeight: 600,
@@ -3973,7 +3978,7 @@ export function SheetStage({
 
             {filterOpen && (
                 <div className="find-bar no-print">
-                    <Filter size={14} style={{color: "#4f46e5"}} />
+                    <Filter size={14} style={{color: "var(--ds-primary)"}} />
                     <input
                         className="find-input"
                         value={rowFilterText}
@@ -4063,11 +4068,23 @@ export function SheetStage({
                 </div>
             )}
 
-            <div className="formula-bar" style={{position: "relative"}}>
+            <div
+                className="formula-bar"
+                style={{
+                    position: "relative",
+                    background: "var(--ds-bg-subtle)",
+                    borderBottom: "1px solid var(--ds-border)",
+                }}
+            >
                 <button
                     type="button"
                     className="cell-ref"
-                    style={{cursor: "pointer", border: "1px solid #e2e8f0"}}
+                    style={{
+                        cursor: "pointer",
+                        background: "var(--ds-bg-surface)",
+                        border: "1px solid var(--ds-border)",
+                        color: "var(--ds-text)",
+                    }}
                     title="이름 정의(Named Range) 관리 및 범위 이동"
                     onClick={() => {
                         setNameBoxOpen(o => !o);
@@ -4201,9 +4218,9 @@ export function SheetStage({
                     }}
                     placeholder={'값 또는 수식 입력 (예: =SUM(B2:B4), =SUMIF(B2:B4, ">=40000"), =VLOOKUP(...))'}
                 />
-                <button type="button" className="btn-xs" onClick={() => commitCell(formulaInput)}>
+                <Button size="xs" variant="secondary" onClick={() => commitCell(formulaInput)}>
                     적용
-                </button>
+                </Button>
                 {typeof selectedCell.hyperlink === "string" && selectedCell.hyperlink.trim() && (
                     <a
                         href={selectedCell.hyperlink}
@@ -4261,7 +4278,7 @@ export function SheetStage({
                     <div className="sheet-kanban-viewport" role="region" aria-label="Bases 칸반 보드 뷰">
                         <div className="sheet-kanban-header">
                             <div style={{display: "inline-flex", alignItems: "center", gap: 8}}>
-                                <Kanban size={15} color="#4f46e5" />
+                                <Kanban size={15} color="var(--ds-primary)" />
                                 <strong>Bases 칸반 보드</strong>
                                 <span className="sheet-kanban-sub">
                                     그룹 기준: <code>{kanbanModel.groupHeader}</code> · 카드 {kanbanModel.cards.length}건 (CRDT 시트 실시간 양방향 동기화)
@@ -5193,8 +5210,8 @@ export function SheetStage({
                 style={{
                     height: 32,
                     minHeight: 32,
-                    background: "#fafafa",
-                    borderTop: "1px solid #e4e4e7",
+                    background: "var(--ds-bg-subtle)",
+                    borderTop: "1px solid var(--ds-border)",
                 }}
             >
                 <div className="sheet-tabs-list" role="tablist" aria-label="시트 탭">
@@ -5213,10 +5230,10 @@ export function SheetStage({
                                           padding: "0 10px",
                                           fontSize: 11.5,
                                           fontWeight: isActive ? 600 : 500,
-                                          background: isActive ? "#ffffff" : "transparent",
-                                          color: isActive ? "#09090b" : "#71717a",
-                                          border: isActive ? "1px solid #e4e4e7" : "1px solid transparent",
-                                          borderBottom: isActive ? "2px solid #09090b" : "1px solid transparent",
+                                          background: isActive ? "var(--ds-bg-surface)" : "transparent",
+                                          color: isActive ? "var(--ds-text)" : "var(--ds-text-muted)",
+                                          border: isActive ? "1px solid var(--ds-border)" : "1px solid transparent",
+                                          borderBottom: isActive ? "2px solid var(--ds-primary)" : "1px solid transparent",
                                           borderRadius: 5,
                                       }}
                                       onClick={() => {
@@ -5246,38 +5263,52 @@ export function SheetStage({
                                   </button>
                               );
                           })
-                        : tabs.map((tab, idx) => (
-                              <button
-                                  key={tab.id}
-                                  type="button"
-                                  role="tab"
-                                  aria-selected={idx === safeTabIdx}
-                                  className={`sheet-tab-pill ${idx === safeTabIdx ? "active" : "inactive"}`}
-                                  onClick={() => {
-                                      setActiveTabIdx(idx);
-                                      setEditing(false);
-                                      setSelection({anchor: {row: 1, col: 0}, focus: {row: 1, col: 0}});
-                                  }}
-                                  onDoubleClick={() => {
-                                      const nextName = window.prompt("시트 이름 변경", tab.name);
-                                      if (nextName && nextName.trim()) {
-                                          setTabs(prev => prev.map((t, i) => (i === idx ? {...t, name: nextName.trim()} : t)));
-                                      }
-                                  }}
-                                  title="클릭하여 시트 전환 · 더블클릭하여 이름 변경"
-                              >
-                                  {tab.name}
-                              </button>
-                          ))}
+                        : tabs.map((tab, idx) => {
+                              const isActive = idx === safeTabIdx;
+                              return (
+                                  <button
+                                      key={tab.id}
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={isActive}
+                                      className={`sheet-tab-pill ${isActive ? "active" : "inactive"}`}
+                                      style={{
+                                          height: 24,
+                                          padding: "0 10px",
+                                          fontSize: 11.5,
+                                          fontWeight: isActive ? 600 : 500,
+                                          background: isActive ? "var(--ds-bg-surface)" : "transparent",
+                                          color: isActive ? "var(--ds-text)" : "var(--ds-text-muted)",
+                                          border: isActive ? "1px solid var(--ds-border)" : "1px solid transparent",
+                                          borderBottom: isActive ? "2px solid var(--ds-primary)" : "1px solid transparent",
+                                          borderRadius: 5,
+                                      }}
+                                      onClick={() => {
+                                          setActiveTabIdx(idx);
+                                          setEditing(false);
+                                          setSelection({anchor: {row: 1, col: 0}, focus: {row: 1, col: 0}});
+                                      }}
+                                      onDoubleClick={() => {
+                                          const nextName = window.prompt("시트 이름 변경", tab.name);
+                                          if (nextName && nextName.trim()) {
+                                              setTabs(prev => prev.map((t, i) => (i === idx ? {...t, name: nextName.trim()} : t)));
+                                          }
+                                      }}
+                                      title="클릭하여 시트 전환 · 더블클릭하여 이름 변경"
+                                  >
+                                      {tab.name}
+                                  </button>
+                              );
+                          })}
                     <button
                         type="button"
                         className="sheet-tab-add"
                         style={{
                             width: 24,
                             height: 24,
-                            background: "#ffffff",
-                            border: "1px solid #e4e4e7",
-                            color: "#09090b",
+                            background: "var(--ds-bg-surface)",
+                            border: "1px solid var(--ds-border)",
+                            color: "var(--ds-text)",
                             borderRadius: 5,
                         }}
                         onClick={handleAddSheetTab}
@@ -5286,19 +5317,19 @@ export function SheetStage({
                         <Plus size={13} />
                     </button>
                 </div>
-                <span style={{color: "#64748b", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 8, position: "relative"}}>
+                <span style={{color: "var(--ds-text-muted)", fontSize: 11, display: "inline-flex", alignItems: "center", gap: 8, position: "relative"}}>
                     <span>
                         {colIndexToLabel(selected.col)}{selected.row + 1} 계산값:{" "}
-                        <strong>
+                        <strong style={{color: "var(--ds-text)"}}>
                             {selectedEval === null || selectedEval === undefined
                                 ? "-"
                                 : formatCellValue(selectedEval, activeFmt)}
                         </strong>
                     </span>
-                    <button
-                        type="button"
-                        className="btn-xs"
-                        style={{padding: "1px 7px", fontSize: 10.5}}
+                    <Button
+                        size="xs"
+                        variant="secondary"
+                        style={{height: 20, padding: "0 7px", fontSize: 10.5}}
                         onClick={() => {
                             setNoteDraft(typeof selectedCell.note === "string" ? selectedCell.note : "");
                             setNoteEditorOpen(o => !o);
@@ -5306,7 +5337,7 @@ export function SheetStage({
                         title="현재 셀에 메모 추가 또는 수정"
                     >
                         {selectedCell.note ? `메모: ${String(selectedCell.note).slice(0, 18)}` : "+ 메모"}
-                    </button>
+                    </Button>
                     {noteEditorOpen && (
                         <div
                             className="ribbon-popover no-print"

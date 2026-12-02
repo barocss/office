@@ -95,6 +95,58 @@
 }
 
 /* ============================================================================
+ * Dark Mode Token Scale ([data-theme="dark"]) — Linear / Vercel Zinc 950
+ * ============================================================================ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ds-bg-canvas: #09090b;
+  --ds-bg-surface: #111113;
+  --ds-bg-subtle: #18181b;
+  --ds-bg-hover: #27272a;
+  --ds-bg-active: #3f3f46;
+  --ds-bg-elevated: #18181b;
+
+  --ds-border: #27272a;
+  --ds-border-strong: #3f3f46;
+  --ds-border-subtle: #18181b;
+  --ds-border-focus: #fafafa;
+
+  --ds-text: #fafafa;
+  --ds-text-secondary: #d4d4d8;
+  --ds-text-muted: #a1a1aa;
+  --ds-text-faint: #71717a;
+
+  --ds-primary: #fafafa;
+  --ds-primary-hover: #e4e4e7;
+  --ds-primary-fg: #09090b;
+
+  --ds-success: #4ade80;
+  --ds-success-dot: #22c55e;
+  --ds-success-bg: rgba(34, 197, 94, 0.14);
+  --ds-success-border: rgba(34, 197, 94, 0.32);
+
+  --ds-warn: #facc15;
+  --ds-warn-dot: #eab308;
+  --ds-warn-bg: rgba(234, 179, 8, 0.14);
+  --ds-warn-border: rgba(234, 179, 8, 0.32);
+
+  --ds-danger: #f87171;
+  --ds-danger-dot: #ef4444;
+  --ds-danger-bg: rgba(239, 68, 68, 0.14);
+  --ds-danger-border: rgba(239, 68, 68, 0.32);
+
+  --ds-info: #60a5fa;
+  --ds-info-dot: #3b82f6;
+  --ds-info-bg: rgba(59, 130, 246, 0.14);
+  --ds-info-border: rgba(59, 130, 246, 0.32);
+
+  --ds-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --ds-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.42);
+  --ds-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --ds-shadow-modal: 0 24px 56px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+/* ============================================================================
  * Design System Primitives Base Classes (.ds-*)
  * ============================================================================ */
 

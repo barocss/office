@@ -40,6 +40,7 @@ import type {
     NotebookTableOutput,
 } from "@barocss/office-sdk";
 import {useLocale} from "../lib/i18n.ts";
+import {Badge, Button, IconButton, Toolbar, ToolbarDivider} from "../ui/index.tsx";
 
 type NotebookParam = ReturnType<NotebookFacade["getParams"]>[number];
 type NotebookParamKind = NotebookParam["kind"];
@@ -56,9 +57,9 @@ const CELL_TYPE_META: Record<
     NotebookCellType,
     {label: string; dot: string; bg: string; fg: string}
 > = {
-    sql: {label: "SQL", dot: "#059669", bg: "#ecfdf5", fg: "#065f46"},
-    js: {label: "JS", dot: "#0284c7", bg: "#f0f9ff", fg: "#075985"},
-    markdown: {label: "MD", dot: "#71717a", bg: "#f4f4f5", fg: "#3f3f46"},
+    sql: {label: "SQL", dot: "var(--ds-success-dot)", bg: "var(--ds-success-bg)", fg: "var(--ds-success)"},
+    js: {label: "JS", dot: "var(--ds-info-dot)", bg: "var(--ds-info-bg)", fg: "var(--ds-info)"},
+    markdown: {label: "MD", dot: "var(--ds-text-muted)", bg: "var(--ds-bg-subtle)", fg: "var(--ds-text-secondary)"},
 };
 
 function safeParseJson<T>(raw: string): T | null {
@@ -104,11 +105,11 @@ function renderInlineMarkdown(text: string): ReactNode[] {
                     style={{
                         fontFamily: MONO_FONT,
                         fontSize: "0.84em",
-                        background: "#f4f4f5",
-                        border: "1px solid #e4e4e7",
+                        background: "var(--ds-bg-subtle)",
+                        border: "1px solid var(--ds-border)",
                         borderRadius: 4,
                         padding: "1px 5px",
-                        color: "#18181b",
+                        color: "var(--ds-text)",
                     }}
                 >
                     {part.slice(1, -1)}
@@ -117,7 +118,7 @@ function renderInlineMarkdown(text: string): ReactNode[] {
         }
         if (part.startsWith("**") && part.endsWith("**") && part.length >= 4) {
             return (
-                <strong key={idx} style={{fontWeight: 600, color: "#09090b"}}>
+                <strong key={idx} style={{fontWeight: 600, color: "var(--ds-text)"}}>
                     {part.slice(2, -2)}
                 </strong>
             );
@@ -129,7 +130,7 @@ function renderInlineMarkdown(text: string): ReactNode[] {
 function MarkdownPreview({source}: {source: string}) {
     const lines = source.split("\n");
     return (
-        <div style={{display: "flex", flexDirection: "column", gap: 6, color: "#3f3f46", fontSize: 13.5, lineHeight: 1.7}}>
+        <div style={{display: "flex", flexDirection: "column", gap: 6, color: "var(--ds-text-secondary)", fontSize: 13.5, lineHeight: 1.7}}>
             {lines.map((line, i) => {
                 const trimmed = line.trim();
                 if (!trimmed) return <div key={i} style={{height: 4}} />;
@@ -141,7 +142,7 @@ function MarkdownPreview({source}: {source: string}) {
                                 margin: "2px 0 2px",
                                 fontSize: 13.5,
                                 fontWeight: 650,
-                                color: "#09090b",
+                                color: "var(--ds-text)",
                                 letterSpacing: "-0.01em",
                             }}
                         >
@@ -157,7 +158,7 @@ function MarkdownPreview({source}: {source: string}) {
                                 margin: "4px 0 2px",
                                 fontSize: 16,
                                 fontWeight: 650,
-                                color: "#09090b",
+                                color: "var(--ds-text)",
                                 letterSpacing: "-0.015em",
                             }}
                         >
@@ -173,7 +174,7 @@ function MarkdownPreview({source}: {source: string}) {
                                 margin: "2px 0 4px",
                                 fontSize: 19,
                                 fontWeight: 700,
-                                color: "#09090b",
+                                color: "var(--ds-text)",
                                 letterSpacing: "-0.02em",
                             }}
                         >
@@ -184,7 +185,7 @@ function MarkdownPreview({source}: {source: string}) {
                 if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
                     return (
                         <div key={i} style={{display: "flex", alignItems: "flex-start", gap: 8, paddingLeft: 2}}>
-                            <span style={{color: "#a1a1aa", userSelect: "none", lineHeight: 1.7}}>•</span>
+                            <span style={{color: "var(--ds-text-faint)", userSelect: "none", lineHeight: 1.7}}>•</span>
                             <span>{renderInlineMarkdown(trimmed.slice(2))}</span>
                         </div>
                     );
@@ -202,7 +203,7 @@ function MarkdownPreview({source}: {source: string}) {
 function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
     const data = chart.data ?? [];
     if (data.length === 0) {
-        return <div style={{fontSize: 12, color: "#71717a", padding: "12px 0"}}>차트 데이터가 없습니다.</div>;
+        return <div style={{fontSize: 12, color: "var(--ds-text-muted)", padding: "12px 0"}}>차트 데이터가 없습니다.</div>;
     }
 
     const maxVal = Math.max(...data.map(d => Math.abs(d.value)), 1);
@@ -251,15 +252,15 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
         return (
             <div style={{display: "flex", flexDirection: "column", gap: 10}}>
                 {chart.title && (
-                    <div style={{fontSize: 13, fontWeight: 600, color: "#09090b", letterSpacing: "-0.01em"}}>
+                    <div style={{fontSize: 13, fontWeight: 600, color: "var(--ds-text)", letterSpacing: "-0.01em"}}>
                         {chart.title}
                     </div>
                 )}
                 <div
                     style={{
-                        border: "1px solid #f4f4f5",
+                        border: "1px solid var(--ds-border-subtle)",
                         borderRadius: 8,
-                        background: "#fafafa",
+                        background: "var(--ds-bg-canvas)",
                         padding: "16px 20px",
                         display: "flex",
                         alignItems: "center",
@@ -278,7 +279,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                 cy={cy}
                                 r={(outerR + innerR) / 2}
                                 fill="none"
-                                stroke="#e4e4e7"
+                                stroke="var(--ds-border)"
                                 strokeWidth={outerR - innerR}
                             />
                         ) : (
@@ -302,7 +303,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                         key={idx}
                                         d={slice.pathD}
                                         fill={slice.color}
-                                        stroke="#fafafa"
+                                        stroke="var(--ds-bg-canvas)"
                                         strokeWidth={1.5}
                                         strokeLinejoin="round"
                                     />
@@ -315,7 +316,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                             textAnchor="middle"
                             fontSize={9.5}
                             fontWeight={600}
-                            fill="#71717a"
+                            fill="var(--ds-text-muted)"
                             letterSpacing="0.06em"
                         >
                             TOTAL
@@ -326,7 +327,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                             textAnchor="middle"
                             fontSize={totalDisplay.length > 9 ? 12.5 : 15.5}
                             fontWeight={700}
-                            fill="#09090b"
+                            fill="var(--ds-text)"
                             fontFamily={MONO_FONT}
                         >
                             {totalDisplay}
@@ -353,7 +354,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                         justifyContent: "space-between",
                                         gap: 12,
                                         padding: "6px 4px",
-                                        borderTop: idx === 0 ? "none" : "1px solid #f4f4f5",
+                                        borderTop: idx === 0 ? "none" : "1px solid var(--ds-border-subtle)",
                                     }}
                                 >
                                     <div style={{display: "flex", alignItems: "center", gap: 8, minWidth: 0, flex: 1}}>
@@ -370,7 +371,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                             style={{
                                                 fontSize: 12,
                                                 fontWeight: 500,
-                                                color: "#27272a",
+                                                color: "var(--ds-text-secondary)",
                                                 overflow: "hidden",
                                                 textOverflow: "ellipsis",
                                                 whiteSpace: "nowrap",
@@ -390,13 +391,13 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                             fontVariantNumeric: "tabular-nums",
                                         }}
                                     >
-                                        <span style={{fontSize: 12, fontWeight: 600, color: "#09090b"}}>
+                                        <span style={{fontSize: 12, fontWeight: 600, color: "var(--ds-text)"}}>
                                             {formatNumberDisplay(slice.rawVal)}
                                         </span>
                                         <span
                                             style={{
                                                 fontSize: 11,
-                                                color: "#71717a",
+                                                color: "var(--ds-text-muted)",
                                                 minWidth: 44,
                                                 textAlign: "right",
                                             }}
@@ -437,15 +438,15 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
         return (
             <div style={{display: "flex", flexDirection: "column", gap: 10}}>
                 {chart.title && (
-                    <div style={{fontSize: 13, fontWeight: 600, color: "#09090b", letterSpacing: "-0.01em"}}>
+                    <div style={{fontSize: 13, fontWeight: 600, color: "var(--ds-text)", letterSpacing: "-0.01em"}}>
                         {chart.title}
                     </div>
                 )}
                 <div
                     style={{
-                        border: "1px solid #f4f4f5",
+                        border: "1px solid var(--ds-border-subtle)",
                         borderRadius: 8,
-                        background: "#fafafa",
+                        background: "var(--ds-bg-canvas)",
                         padding: "12px 14px 8px",
                     }}
                 >
@@ -460,7 +461,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                         y1={y}
                                         x2={w - padR}
                                         y2={y}
-                                        stroke="#e4e4e7"
+                                        stroke="var(--ds-border)"
                                         strokeDasharray={ratio === 0 ? undefined : "3 3"}
                                         strokeWidth={1}
                                     />
@@ -469,7 +470,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                         y={y + 4}
                                         textAnchor="end"
                                         fontSize={10}
-                                        fill="#71717a"
+                                        fill="var(--ds-text-muted)"
                                         fontFamily={MONO_FONT}
                                     >
                                         {formatNumberDisplay(Math.round(tickVal * 10) / 10)}
@@ -495,7 +496,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                     textAnchor="middle"
                                     fontSize={10}
                                     fontWeight={600}
-                                    fill="#18181b"
+                                    fill="var(--ds-text)"
                                     fontFamily={MONO_FONT}
                                 >
                                     {formatNumberDisplay(c.pt.value)}
@@ -505,7 +506,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                     y={h - 10}
                                     textAnchor="middle"
                                     fontSize={10.5}
-                                    fill="#52525b"
+                                    fill="var(--ds-text-secondary)"
                                 >
                                     {c.pt.label.length > 14 ? `${c.pt.label.slice(0, 13)}…` : c.pt.label}
                                 </text>
@@ -532,15 +533,15 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
     return (
         <div style={{display: "flex", flexDirection: "column", gap: 10}}>
             {chart.title && (
-                <div style={{fontSize: 13, fontWeight: 600, color: "#09090b", letterSpacing: "-0.01em"}}>
+                <div style={{fontSize: 13, fontWeight: 600, color: "var(--ds-text)", letterSpacing: "-0.01em"}}>
                     {chart.title}
                 </div>
             )}
             <div
                 style={{
-                    border: "1px solid #f4f4f5",
+                    border: "1px solid var(--ds-border-subtle)",
                     borderRadius: 8,
-                    background: "#fafafa",
+                    background: "var(--ds-bg-canvas)",
                     padding: "14px 16px 10px",
                 }}
             >
@@ -565,7 +566,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                     y={h - 6}
                                     textAnchor="middle"
                                     fontSize={10}
-                                    fill="#71717a"
+                                    fill="var(--ds-text-muted)"
                                     fontFamily={MONO_FONT}
                                 >
                                     {formatNumberDisplay(tick)}
@@ -588,7 +589,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                     textAnchor="end"
                                     fontSize={12}
                                     fontWeight={500}
-                                    fill="#27272a"
+                                    fill="var(--ds-text-secondary)"
                                 >
                                     {shortLabel}
                                 </text>
@@ -598,7 +599,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                     width={barAreaW}
                                     height={16}
                                     rx={4}
-                                    fill="#f4f4f5"
+                                    fill="var(--ds-bg-subtle)"
                                 />
                                 <rect
                                     x={labelW}
@@ -614,7 +615,7 @@ function NotebookSvgChart({chart}: {chart: NotebookChartOutput}) {
                                     textAnchor="end"
                                     fontSize={11.5}
                                     fontWeight={600}
-                                    fill="#09090b"
+                                    fill="var(--ds-text)"
                                     fontFamily={MONO_FONT}
                                 >
                                     {formatNumberDisplay(pt.value)}
@@ -756,7 +757,7 @@ function highlightCodeTokens(source: string, cellType: NotebookCellType): ReactN
                     );
                 } else {
                     nodes.push(
-                        <span key={`md-${lineIdx}-${pi}`} style={{color: "#18181b"}}>
+                        <span key={`md-${lineIdx}-${pi}`} style={{color: "var(--ds-text)"}}>
                             {p}
                         </span>,
                     );
@@ -776,16 +777,16 @@ function highlightCodeTokens(source: string, cellType: NotebookCellType): ReactN
     while ((match = re.exec(source)) !== null) {
         if (match.index > lastIdx) {
             nodes.push(
-                <span key={keyIdx++} style={{color: "#18181b"}}>
+                <span key={keyIdx++} style={{color: "var(--ds-text)"}}>
                     {source.slice(lastIdx, match.index)}
                 </span>,
             );
         }
         const tok = match[0];
-        let color = "#18181b";
+        let color = "var(--ds-text)";
 
         if (tok.startsWith("/*") || tok.startsWith("--") || tok.startsWith("//")) {
-            color = "#a1a1aa";
+            color = "var(--ds-text-faint)";
         } else if (cellType === "sql" && tok.startsWith("{{") && tok.endsWith("}}")) {
             color = "#0f766e";
         } else if (tok.startsWith("'") || tok.startsWith('"')) {
@@ -819,7 +820,7 @@ function highlightCodeTokens(source: string, cellType: NotebookCellType): ReactN
 
     if (lastIdx < source.length) {
         nodes.push(
-            <span key={keyIdx++} style={{color: "#18181b"}}>
+            <span key={keyIdx++} style={{color: "var(--ds-text)"}}>
                 {source.slice(lastIdx)}
             </span>,
         );
@@ -857,20 +858,20 @@ function CodeCellEditor({cell, lineCount, editorHeight, placeholder, onChange, o
     const highlighted = useMemo(() => highlightCodeTokens(cell.source, cell.type), [cell.source, cell.type]);
 
     return (
-        <div style={{display: "flex", background: "#fcfcfd"}}>
+        <div style={{display: "flex", background: "var(--ds-bg-canvas)"}}>
             <div
                 aria-hidden="true"
                 style={{
                     width: 38,
                     flexShrink: 0,
                     padding: "12px 10px 12px 0",
-                    background: "#f8fafc",
-                    borderRight: "1px solid #f1f5f9",
+                    background: "var(--ds-bg-subtle)",
+                    borderRight: "1px solid var(--ds-border-subtle)",
                     textAlign: "right",
                     fontFamily: MONO_FONT,
                     fontSize: 11,
                     lineHeight: "21px",
-                    color: "#a1a1aa",
+                    color: "var(--ds-text-faint)",
                     userSelect: "none",
                 }}
             >
@@ -885,7 +886,7 @@ function CodeCellEditor({cell, lineCount, editorHeight, placeholder, onChange, o
                     minWidth: 0,
                     height: editorHeight,
                     minHeight: 68,
-                    background: "#fcfcfd",
+                    background: "var(--ds-bg-canvas)",
                     overflow: "hidden",
                 }}
             >
@@ -899,7 +900,7 @@ function CodeCellEditor({cell, lineCount, editorHeight, placeholder, onChange, o
                         overflow: "hidden",
                         pointerEvents: "none",
                         background: "transparent",
-                        color: "#18181b",
+                        color: "var(--ds-text)",
                         zIndex: 0,
                     }}
                 >
@@ -932,7 +933,7 @@ function CodeCellEditor({cell, lineCount, editorHeight, placeholder, onChange, o
                         background: "transparent",
                         color: "transparent",
                         WebkitTextFillColor: "transparent",
-                        caretColor: "#09090b",
+                        caretColor: "var(--ds-text)",
                         zIndex: 1,
                     }}
                 />
@@ -948,7 +949,23 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
         if (typeof window === "undefined") return false;
         return new URLSearchParams(window.location.search).get("mode") === "app";
     });
-    const [sidebarOpen, setSidebarOpen] = useState(true);
+    const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
+        typeof window !== "undefined" ? window.innerWidth >= 960 : true,
+    );
+    const prevWidthRef = useRef<number>(typeof window !== "undefined" ? window.innerWidth : 1280);
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const onResize = () => {
+            const w = window.innerWidth;
+            if (w < 960 && prevWidthRef.current >= 960) {
+                setSidebarOpen(false);
+            }
+            prevWidthRef.current = w;
+        };
+        window.addEventListener("resize", onResize);
+        return () => window.removeEventListener("resize", onResize);
+    }, []);
     const [expandedSources, setExpandedSources] = useState<Record<string, boolean>>({"sheet-q4-rev": true});
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
     const [exportToast, setExportToast] = useState<Record<string, {ok: boolean; text: string}>>({});
@@ -1200,9 +1217,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
             <section
                 aria-label={t("인터랙티브 파라미터", "Interactive Parameters")}
                 style={{
-                    border: "1px solid #e4e4e7",
+                    border: "1px solid var(--ds-border)",
                     borderRadius: 10,
-                    background: "#fafafa",
+                    background: "var(--ds-bg-canvas)",
                     padding: "12px 14px",
                     display: "flex",
                     flexDirection: "column",
@@ -1227,18 +1244,18 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                             fontFamily: MONO_FONT,
                             letterSpacing: "0.05em",
                             textTransform: "uppercase",
-                            color: "#52525b",
+                            color: "var(--ds-text-secondary)",
                         }}
                     >
-                        <SlidersHorizontal size={11.5} color="#52525b" />
+                        <SlidersHorizontal size={11.5} color="var(--ds-text-secondary)" />
                         <span>{t("인터랙티브 파라미터", "Interactive Parameters")}</span>
                         <span
                             style={{
                                 padding: "1px 5px",
                                 borderRadius: 4,
-                                background: "#ffffff",
-                                border: "1px solid #e4e4e7",
-                                color: "#71717a",
+                                background: "var(--ds-bg-surface)",
+                                border: "1px solid var(--ds-border)",
+                                color: "var(--ds-text-muted)",
                                 fontSize: 10,
                             }}
                         >
@@ -1257,9 +1274,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                 height: 22,
                                 padding: "0 7px",
                                 borderRadius: 5,
-                                border: "1px solid #e4e4e7",
-                                background: "#ffffff",
-                                color: "#3f3f46",
+                                border: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-surface)",
+                                color: "var(--ds-text-secondary)",
                                 fontSize: 10.5,
                                 fontWeight: 500,
                                 cursor: "pointer",
@@ -1286,9 +1303,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                             <div
                                 key={p.id}
                                 style={{
-                                    border: "1px solid #e4e4e7",
+                                    border: "1px solid var(--ds-border)",
                                     borderRadius: 8,
-                                    background: "#ffffff",
+                                    background: "var(--ds-bg-surface)",
                                     padding: "10px 12px",
                                     display: "flex",
                                     flexDirection: "column",
@@ -1308,7 +1325,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                             style={{
                                                 fontSize: 12,
                                                 fontWeight: 600,
-                                                color: "#09090b",
+                                                color: "var(--ds-text)",
                                                 overflow: "hidden",
                                                 textOverflow: "ellipsis",
                                                 whiteSpace: "nowrap",
@@ -1326,9 +1343,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                     `Copy ${token} (JS: params.${p.name})`,
                                                 )}
                                                 style={{
-                                                    border: "1px solid #e4e4e7",
-                                                    background: tokenCopied ? "#ecfdf5" : "#fafafa",
-                                                    color: tokenCopied ? "#059669" : "#71717a",
+                                                    border: "1px solid var(--ds-border)",
+                                                    background: tokenCopied ? "var(--ds-success-bg)" : "var(--ds-bg-canvas)",
+                                                    color: tokenCopied ? "var(--ds-success)" : "var(--ds-text-muted)",
                                                     borderRadius: 4,
                                                     padding: "1px 5px",
                                                     fontSize: 10,
@@ -1348,7 +1365,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                     fontFamily: MONO_FONT,
                                                     fontSize: 11.5,
                                                     fontWeight: 650,
-                                                    color: "#09090b",
+                                                    color: "var(--ds-text)",
                                                     fontVariantNumeric: "tabular-nums",
                                                 }}
                                             >
@@ -1367,7 +1384,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                     borderRadius: 4,
                                                     border: "none",
                                                     background: "transparent",
-                                                    color: "#a1a1aa",
+                                                    color: "var(--ds-text-faint)",
                                                     display: "inline-flex",
                                                     alignItems: "center",
                                                     justifyContent: "center",
@@ -1392,7 +1409,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                             onChange={e => handleParamValueChange(p, Number(e.target.value))}
                                             style={{
                                                 width: "100%",
-                                                accentColor: "#09090b",
+                                                accentColor: "var(--ds-primary)",
                                                 cursor: "pointer",
                                                 margin: "2px 0",
                                             }}
@@ -1403,7 +1420,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                 justifyContent: "space-between",
                                                 fontSize: 10,
                                                 fontFamily: MONO_FONT,
-                                                color: "#a1a1aa",
+                                                color: "var(--ds-text-faint)",
                                                 fontVariantNumeric: "tabular-nums",
                                             }}
                                         >
@@ -1423,9 +1440,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                             height: 28,
                                             padding: "0 8px",
                                             borderRadius: 6,
-                                            border: "1px solid #e4e4e7",
-                                            background: "#ffffff",
-                                            color: "#09090b",
+                                            border: "1px solid var(--ds-border)",
+                                            background: "var(--ds-bg-surface)",
+                                            color: "var(--ds-text)",
                                             fontSize: 12,
                                             cursor: "pointer",
                                         }}
@@ -1450,9 +1467,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                             height: 28,
                                             padding: "0 8px",
                                             borderRadius: 6,
-                                            border: "1px solid #e4e4e7",
-                                            background: "#ffffff",
-                                            color: "#09090b",
+                                            border: "1px solid var(--ds-border)",
+                                            background: "var(--ds-bg-surface)",
+                                            color: "var(--ds-text)",
                                             fontSize: 12,
                                             boxSizing: "border-box",
                                         }}
@@ -1542,143 +1559,69 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                     minHeight: 0,
                     display: "flex",
                     flexDirection: "column",
-                    background: "#ffffff",
-                    color: "#09090b",
+                    background: "var(--ds-bg-surface)",
+                    color: "var(--ds-text)",
                 }}
             >
                 <style>{`
                     .nb-btn { transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
-                    .nb-btn:hover { background: #f4f4f5 !important; border-color: #d4d4d8 !important; color: #09090b !important; }
+                    .nb-btn:hover { background: var(--ds-bg-hover) !important; border-color: var(--ds-border-strong) !important; color: var(--ds-text) !important; }
                     .nb-btn-primary { transition: background 120ms ease; }
-                    .nb-btn-primary:hover { background: #27272a !important; }
+                    .nb-btn-primary:hover { background: var(--ds-primary-hover) !important; }
                 `}</style>
 
                 {/* Sleek Executive Dashboard Banner */}
-                <div
-                    style={{
-                        height: 44,
-                        padding: "0 18px",
-                        background: "#fafafa",
-                        borderBottom: "1px solid #e4e4e7",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 12,
-                        flexShrink: 0,
-                    }}
-                >
-                    <div style={{display: "flex", alignItems: "center", gap: 10, minWidth: 0}}>
-                        <span
-                            style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 6,
-                                padding: "3px 8px",
-                                borderRadius: 999,
-                                border: "1px solid #e4e4e7",
-                                background: "#ffffff",
-                                fontSize: 10.5,
-                                fontWeight: 650,
-                                fontFamily: MONO_FONT,
-                                letterSpacing: "0.04em",
-                                color: "#18181b",
-                            }}
-                        >
-                            <span
-                                style={{
-                                    width: 6,
-                                    height: 6,
-                                    borderRadius: 999,
-                                    background: "#10b981",
-                                }}
-                            />
-                            <span>{t("앱 모드 · LIVE REPORT", "APP MODE · LIVE REPORT")}</span>
-                        </span>
-                        <span style={{fontSize: 11.5, color: "#71717a", fontFamily: MONO_FONT}}>
-                            {codeStats.ran > 0
-                                ? t(`${codeStats.ran}/${codeStats.exec} 실행됨 · ${codeStats.totalMs}ms`, `${codeStats.ran}/${codeStats.exec} live · ${codeStats.totalMs}ms`)
-                                : t("실행 대기 중", "Ready to run")}
-                        </span>
-                    </div>
-
-                    <div style={{display: "flex", alignItems: "center", gap: 6}}>
-                        <button
-                            type="button"
-                            className="nb-btn"
-                            onClick={copyAppModeLink}
-                            style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 5,
-                                height: 28,
-                                padding: "0 10px",
-                                borderRadius: 6,
-                                border: "1px solid #e4e4e7",
-                                background: "#ffffff",
-                                color: isAppLinkCopied ? "#059669" : "#27272a",
-                                fontSize: 11.5,
-                                fontWeight: 500,
-                                cursor: "pointer",
-                            }}
-                        >
-                            {isAppLinkCopied ? <Check size={12} color="#059669" /> : <Share2 size={12} />}
-                            <span>
+                <Toolbar
+                    style={{height: 44, padding: "0 18px", background: "var(--ds-bg-canvas)"}}
+                    left={
+                        <>
+                            <Badge dot tone="success" mono>
+                                {t("앱 모드 · LIVE REPORT", "APP MODE · LIVE REPORT")}
+                            </Badge>
+                            <span style={{fontSize: 11.5, color: "var(--ds-text-muted)", fontFamily: MONO_FONT}}>
+                                {codeStats.ran > 0
+                                    ? t(`${codeStats.ran}/${codeStats.exec} 실행됨 · ${codeStats.totalMs}ms`, `${codeStats.ran}/${codeStats.exec} live · ${codeStats.totalMs}ms`)
+                                    : t("실행 대기 중", "Ready to run")}
+                            </span>
+                        </>
+                    }
+                    right={
+                        <>
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={isAppLinkCopied ? <Check size={12} color="var(--ds-success)" /> : <Share2 size={12} />}
+                                onClick={copyAppModeLink}
+                                style={isAppLinkCopied ? {color: "var(--ds-success)"} : undefined}
+                            >
                                 {isAppLinkCopied
                                     ? t("대시보드 링크 복사됨", "Link Copied")
                                     : t("대시보드 링크 복사", "Copy App Link")}
-                            </span>
-                        </button>
+                            </Button>
 
-                        <button
-                            type="button"
-                            className="nb-btn"
-                            onClick={handleRunAll}
-                            style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 5,
-                                height: 28,
-                                padding: "0 10px",
-                                borderRadius: 6,
-                                border: "1px solid #e4e4e7",
-                                background: "#ffffff",
-                                color: "#18181b",
-                                fontSize: 11.5,
-                                fontWeight: 550,
-                                cursor: "pointer",
-                            }}
-                        >
-                            <RefreshCw size={12} />
-                            <span>{t("새로고침 실행", "Refresh Data")}</span>
-                        </button>
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={<RefreshCw size={12} />}
+                                onClick={handleRunAll}
+                            >
+                                {t("새로고침 실행", "Refresh Data")}
+                            </Button>
 
-                        <button
-                            type="button"
-                            className="nb-btn-primary"
-                            onClick={() => toggleAppMode(false)}
-                            style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 5,
-                                height: 28,
-                                padding: "0 11px",
-                                borderRadius: 6,
-                                border: "1px solid #09090b",
-                                background: "#09090b",
-                                color: "#ffffff",
-                                fontSize: 11.5,
-                                fontWeight: 600,
-                                cursor: "pointer",
-                            }}
-                        >
-                            <Pencil size={11} />
-                            <span>{t("편집 모드", "Edit Mode")}</span>
-                        </button>
-                    </div>
-                </div>
+                            <Button
+                                variant="primary"
+                                size="sm"
+                                icon={<Pencil size={11} />}
+                                onClick={() => toggleAppMode(false)}
+                            >
+                                {t("편집 모드", "Edit Mode")}
+                            </Button>
+                        </>
+                    }
+                />
 
                 {/* Clean Executive Report Body */}
-                <div style={{flex: 1, overflowY: "auto", background: "#ffffff"}}>
+                <div style={{flex: 1, overflowY: "auto", background: "var(--ds-bg-surface)"}}>
                     <div
                         style={{
                             maxWidth: 900,
@@ -1692,7 +1635,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                         <header
                             style={{
                                 paddingBottom: 20,
-                                borderBottom: "1px solid #e4e4e7",
+                                borderBottom: "1px solid var(--ds-border)",
                                 display: "flex",
                                 flexDirection: "column",
                                 gap: 8,
@@ -1704,14 +1647,14 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                     fontSize: 28,
                                     fontWeight: 700,
                                     letterSpacing: "-0.025em",
-                                    color: "#09090b",
+                                    color: "var(--ds-text)",
                                     lineHeight: 1.2,
                                 }}
                             >
                                 {spec.title || t("데이터 대시보드", "Data Dashboard")}
                             </h1>
                             {spec.description && (
-                                <p style={{margin: 0, fontSize: 14, lineHeight: 1.6, color: "#52525b"}}>
+                                <p style={{margin: 0, fontSize: 14, lineHeight: 1.6, color: "var(--ds-text-secondary)"}}>
                                     {spec.description}
                                 </p>
                             )}
@@ -1722,7 +1665,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                         {appBlocks.length === 0 ? (
                             <div
                                 style={{
-                                    border: "1px dashed #d4d4d8",
+                                    border: "1px dashed var(--ds-border-strong)",
                                     borderRadius: 10,
                                     padding: "44px 24px",
                                     textAlign: "center",
@@ -1732,7 +1675,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                     gap: 12,
                                 }}
                             >
-                                <div style={{fontSize: 13.5, color: "#52525b"}}>
+                                <div style={{fontSize: 13.5, color: "var(--ds-text-secondary)"}}>
                                     {t("아직 실행된 분석 결과가 없습니다.", "No evaluated outputs to display yet.")}
                                 </div>
                                 <button
@@ -1746,9 +1689,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                         height: 32,
                                         padding: "0 14px",
                                         borderRadius: 6,
-                                        border: "1px solid #09090b",
-                                        background: "#09090b",
-                                        color: "#ffffff",
+                                        border: "1px solid var(--ds-primary)",
+                                        background: "var(--ds-primary)",
+                                        color: "var(--ds-primary-fg)",
                                         fontSize: 12,
                                         fontWeight: 600,
                                         cursor: "pointer",
@@ -1778,8 +1721,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                         style={{
                                                             padding: "18px 20px",
                                                             borderRadius: 10,
-                                                            border: "1px solid #e4e4e7",
-                                                            background: "#fafafa",
+                                                            border: "1px solid var(--ds-border)",
+                                                            background: "var(--ds-bg-canvas)",
                                                             display: "flex",
                                                             flexDirection: "column",
                                                             gap: 6,
@@ -1789,7 +1732,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             style={{
                                                                 fontSize: 11,
                                                                 fontFamily: MONO_FONT,
-                                                                color: "#71717a",
+                                                                color: "var(--ds-text-muted)",
                                                                 textTransform: "uppercase",
                                                                 letterSpacing: "0.04em",
                                                             }}
@@ -1801,7 +1744,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                 fontSize: 30,
                                                                 fontWeight: 700,
                                                                 letterSpacing: "-0.025em",
-                                                                color: "#09090b",
+                                                                color: "var(--ds-text)",
                                                                 fontVariantNumeric: "tabular-nums",
                                                                 lineHeight: 1.15,
                                                             }}
@@ -1832,9 +1775,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                         <section
                                             key={cell.id}
                                             style={{
-                                                border: "1px solid #e4e4e7",
+                                                border: "1px solid var(--ds-border)",
                                                 borderRadius: 10,
-                                                background: "#ffffff",
+                                                background: "var(--ds-bg-surface)",
                                                 padding: "16px 18px",
                                                 display: "flex",
                                                 flexDirection: "column",
@@ -1851,10 +1794,10 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                 }}
                                             >
                                                 <div style={{display: "flex", alignItems: "center", gap: 8}}>
-                                                    <span style={{fontSize: 13.5, fontWeight: 600, color: "#09090b"}}>
+                                                    <span style={{fontSize: 13.5, fontWeight: 600, color: "var(--ds-text)"}}>
                                                         {cell.name || cell.id}
                                                     </span>
-                                                    <span style={{fontSize: 11, fontFamily: MONO_FONT, color: "#71717a"}}>
+                                                    <span style={{fontSize: 11, fontFamily: MONO_FONT, color: "var(--ds-text-muted)"}}>
                                                         {t(
                                                             `${parsedTable.rows.length}행 · ${parsedTable.columns.length}열`,
                                                             `${parsedTable.rows.length} rows · ${parsedTable.columns.length} cols`,
@@ -1867,9 +1810,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             style={{
                                                                 fontSize: 11,
                                                                 fontFamily: MONO_FONT,
-                                                                color: sheetToast.ok ? "#059669" : "#dc2626",
-                                                                background: sheetToast.ok ? "#ecfdf5" : "#fef2f2",
-                                                                border: `1px solid ${sheetToast.ok ? "#a7f3d0" : "#fecaca"}`,
+                                                                color: sheetToast.ok ? "var(--ds-success)" : "var(--ds-danger)",
+                                                                background: sheetToast.ok ? "var(--ds-success-bg)" : "var(--ds-danger-bg)",
+                                                                border: `1px solid ${sheetToast.ok ? "var(--ds-success-border)" : "var(--ds-danger-border)"}`,
                                                                 borderRadius: 5,
                                                                 padding: "2px 7px",
                                                             }}
@@ -1888,9 +1831,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             height: 24,
                                                             padding: "0 8px",
                                                             borderRadius: 5,
-                                                            border: "1px solid #e4e4e7",
-                                                            background: "#ffffff",
-                                                            color: "#3f3f46",
+                                                            border: "1px solid var(--ds-border)",
+                                                            background: "var(--ds-bg-surface)",
+                                                            color: "var(--ds-text-secondary)",
                                                             fontSize: 11,
                                                             fontWeight: 500,
                                                             cursor: "pointer",
@@ -1902,10 +1845,10 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                 </div>
                                             </div>
                                             {parsedTable.columns.length > 0 && (
-                                                <div style={{overflowX: "auto", border: "1px solid #e4e4e7", borderRadius: 8}}>
+                                                <div style={{overflowX: "auto", border: "1px solid var(--ds-border)", borderRadius: 8}}>
                                                     <table style={{width: "100%", borderCollapse: "collapse", fontSize: 12.5}}>
                                                         <thead>
-                                                            <tr style={{background: "#fafafa"}}>
+                                                            <tr style={{background: "var(--ds-bg-canvas)"}}>
                                                                 {parsedTable.columns.map(col => {
                                                                     const numCol = isColumnNumeric(parsedTable, col);
                                                                     return (
@@ -1915,9 +1858,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                                 padding: "9px 16px",
                                                                                 fontSize: 11.5,
                                                                                 fontWeight: 600,
-                                                                                color: "#52525b",
+                                                                                color: "var(--ds-text-secondary)",
                                                                                 textAlign: numCol ? "right" : "left",
-                                                                                borderBottom: "1px solid #e4e4e7",
+                                                                                borderBottom: "1px solid var(--ds-border)",
                                                                                 whiteSpace: "nowrap",
                                                                             }}
                                                                         >
@@ -1932,8 +1875,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                 <tr
                                                                     key={rIdx}
                                                                     style={{
-                                                                        borderTop: rIdx === 0 ? "none" : "1px solid #f4f4f5",
-                                                                        background: "#ffffff",
+                                                                        borderTop: rIdx === 0 ? "none" : "1px solid var(--ds-border-subtle)",
+                                                                        background: "var(--ds-bg-surface)",
                                                                     }}
                                                                 >
                                                                     {parsedTable.columns.map(col => {
@@ -1945,7 +1888,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                                 key={col}
                                                                                 style={{
                                                                                     padding: "9px 16px",
-                                                                                    color: val === null ? "#a1a1aa" : "#18181b",
+                                                                                    color: val === null ? "var(--ds-text-faint)" : "var(--ds-text)",
                                                                                     fontFamily: isNum ? MONO_FONT : "inherit",
                                                                                     fontVariantNumeric: isNum ? "tabular-nums" : undefined,
                                                                                     textAlign: numCol || isNum ? "right" : "left",
@@ -1974,9 +1917,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                         <section
                                             key={cell.id}
                                             style={{
-                                                border: "1px solid #e4e4e7",
+                                                border: "1px solid var(--ds-border)",
                                                 borderRadius: 10,
-                                                background: "#ffffff",
+                                                background: "var(--ds-bg-surface)",
                                                 padding: "16px 18px",
                                                 display: "flex",
                                                 flexDirection: "column",
@@ -1999,7 +1942,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                         gap: 6,
                                                         fontSize: 11,
                                                         fontFamily: MONO_FONT,
-                                                        color: "#71717a",
+                                                        color: "var(--ds-text-muted)",
                                                         textTransform: "uppercase",
                                                     }}
                                                 >
@@ -2014,9 +1957,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             style={{
                                                                 fontSize: 11,
                                                                 fontFamily: MONO_FONT,
-                                                                color: slideToast.ok ? "#059669" : "#dc2626",
-                                                                background: slideToast.ok ? "#ecfdf5" : "#fef2f2",
-                                                                border: `1px solid ${slideToast.ok ? "#a7f3d0" : "#fecaca"}`,
+                                                                color: slideToast.ok ? "var(--ds-success)" : "var(--ds-danger)",
+                                                                background: slideToast.ok ? "var(--ds-success-bg)" : "var(--ds-danger-bg)",
+                                                                border: `1px solid ${slideToast.ok ? "var(--ds-success-border)" : "var(--ds-danger-border)"}`,
                                                                 borderRadius: 5,
                                                                 padding: "2px 7px",
                                                             }}
@@ -2035,9 +1978,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             height: 24,
                                                             padding: "0 8px",
                                                             borderRadius: 5,
-                                                            border: "1px solid #e4e4e7",
-                                                            background: "#ffffff",
-                                                            color: "#3f3f46",
+                                                            border: "1px solid var(--ds-border)",
+                                                            background: "var(--ds-bg-surface)",
+                                                            color: "var(--ds-text-secondary)",
                                                             fontSize: 11,
                                                             fontWeight: 500,
                                                             cursor: "pointer",
@@ -2065,9 +2008,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                 gap: 8,
                                                 padding: "12px 14px",
                                                 borderRadius: 8,
-                                                background: "#fef2f2",
-                                                border: "1px solid #fecaca",
-                                                color: "#991b1b",
+                                                background: "var(--ds-danger-bg)",
+                                                border: "1px solid var(--ds-danger-border)",
+                                                color: "var(--ds-danger)",
                                                 fontSize: 12,
                                                 fontFamily: MONO_FONT,
                                             }}
@@ -2095,591 +2038,417 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                 minHeight: 0,
                 display: "flex",
                 flexDirection: "column",
-                background: "#ffffff",
-                color: "#09090b",
+                background: "var(--ds-bg-surface)",
+                color: "var(--ds-text)",
             }}
         >
             <style>{`
                 .nb-btn { transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
-                .nb-btn:hover { background: #f4f4f5 !important; border-color: #d4d4d8 !important; color: #09090b !important; }
+                .nb-btn:hover { background: var(--ds-bg-hover) !important; border-color: var(--ds-border-strong) !important; color: var(--ds-text) !important; }
                 .nb-btn-primary { transition: background 120ms ease; }
-                .nb-btn-primary:hover { background: #27272a !important; }
+                .nb-btn-primary:hover { background: var(--ds-primary-hover) !important; }
                 .nb-icon-btn { transition: background 120ms ease, color 120ms ease, border-color 120ms ease; }
-                .nb-icon-btn:hover:not(:disabled) { background: #f4f4f5 !important; color: #09090b !important; }
-                .nb-icon-btn.danger:hover:not(:disabled) { background: #fef2f2 !important; color: #dc2626 !important; }
+                .nb-icon-btn:hover:not(:disabled) { background: var(--ds-bg-hover) !important; color: var(--ds-text) !important; }
+                .nb-icon-btn.danger:hover:not(:disabled) { background: var(--ds-danger-bg) !important; color: var(--ds-danger) !important; }
                 .nb-cell-card { transition: border-color 140ms ease, box-shadow 140ms ease; }
-                .nb-cell-card:focus-within { border-color: #a1a1aa !important; box-shadow: 0 2px 10px rgba(9, 9, 11, 0.05) !important; }
+                .nb-cell-card:focus-within { border-color: var(--ds-border-strong) !important; box-shadow: var(--ds-shadow-xs) !important; }
                 .nb-md-block { transition: background 120ms ease, border-color 120ms ease; }
-                .nb-md-block:hover { background: #fafafa !important; border-color: #e4e4e7 !important; }
+                .nb-md-block:hover { background: var(--ds-bg-canvas) !important; border-color: var(--ds-border) !important; }
                 .nb-md-block .nb-md-actions { opacity: 0.45; transition: opacity 120ms ease; }
                 .nb-md-block:hover .nb-md-actions, .nb-md-block:focus-within .nb-md-actions { opacity: 1; }
                 .nb-code-input:focus { outline: none; }
                 .nb-code-input::selection { background: rgba(29, 78, 216, 0.16); color: transparent; -webkit-text-fill-color: transparent; }
-                .nb-code-input::placeholder { color: #a1a1aa; -webkit-text-fill-color: #a1a1aa; }
-                .nb-name-input:hover { background: #f4f4f5 !important; }
-                .nb-name-input:focus { outline: none; border-color: #a1a1aa !important; background: #ffffff !important; }
-                .nb-rail-item:hover { background: #f4f4f5 !important; }
-                .nb-col-chip:hover { background: #e4e4e7 !important; color: #09090b !important; }
+                .nb-code-input::placeholder { color: var(--ds-text-faint); -webkit-text-fill-color: var(--ds-text-faint); }
+                .nb-name-input:hover { background: var(--ds-bg-hover) !important; }
+                .nb-name-input:focus { outline: none; border-color: var(--ds-border-strong) !important; background: var(--ds-bg-surface) !important; }
+                .nb-rail-item:hover { background: var(--ds-bg-hover) !important; }
+                .nb-col-chip:hover { background: var(--ds-bg-active) !important; color: var(--ds-text) !important; }
             `}</style>
 
             {/* Single Slim Sub-Toolbar (42px — zero title duplication) */}
-            <div
-                style={{
-                    height: 42,
-                    padding: "0 14px",
-                    background: "#ffffff",
-                    borderBottom: "1px solid #e4e4e7",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                    flexShrink: 0,
-                }}
-            >
-                <div style={{display: "flex", alignItems: "center", gap: 8, minWidth: 0}}>
-                    <button
-                        type="button"
-                        className="nb-btn"
-                        onClick={() => setSidebarOpen(v => !v)}
-                        title={sidebarOpen ? t("사이드바 숨기기", "Hide sidebar") : t("데이터 소스 & 개요 보기", "Show data sources & outline")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            height: 28,
-                            padding: "0 9px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: sidebarOpen ? "#f4f4f5" : "#ffffff",
-                            color: "#27272a",
-                            fontSize: 11.5,
-                            fontWeight: 500,
-                            cursor: "pointer",
-                        }}
-                    >
-                        {sidebarOpen ? <PanelLeftClose size={13} /> : <PanelLeftOpen size={13} />}
-                        <span>{t("데이터 · 개요", "Schema & Outline")}</span>
-                    </button>
+            <Toolbar
+                style={{padding: "0 14px"}}
+                left={
+                    <>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            active={sidebarOpen}
+                            icon={sidebarOpen ? <PanelLeftClose size={13} /> : <PanelLeftOpen size={13} />}
+                            onClick={() => setSidebarOpen(v => !v)}
+                            title={sidebarOpen ? t("사이드바 숨기기", "Hide sidebar") : t("데이터 소스 & 개요 보기", "Show data sources & outline")}
+                        >
+                            {t("데이터 · 개요", "Schema & Outline")}
+                        </Button>
 
-                    <span style={{width: 1, height: 16, background: "#e4e4e7"}} />
+                        <ToolbarDivider />
 
-                    <div
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 6,
-                            fontSize: 11.5,
-                            color: "#71717a",
-                            fontFamily: MONO_FONT,
-                        }}
-                    >
-                        <span
-                            style={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: 999,
-                                background: codeStats.ran === codeStats.exec && codeStats.exec > 0 ? "#10b981" : "#a1a1aa",
-                            }}
-                        />
-                        <span>
+                        <Badge
+                            mono
+                            dot
+                            tone={codeStats.ran === codeStats.exec && codeStats.exec > 0 ? "success" : "neutral"}
+                        >
                             {t(`${codeStats.total}셀`, `${codeStats.total} cells`)}
                             {codeStats.ran > 0 ? ` · ${codeStats.totalMs}ms` : ""}
-                        </span>
-                    </div>
-                </div>
-
-                <div style={{display: "flex", alignItems: "center", gap: 6}}>
-                    <button
-                        type="button"
-                        className="nb-btn"
-                        onClick={() => handleAddCell("sql")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            height: 28,
-                            padding: "0 9px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: "#27272a",
-                            fontSize: 11.5,
-                            fontWeight: 500,
-                            cursor: "pointer",
-                        }}
-                    >
-                        <Plus size={12} />
-                        <span>SQL</span>
-                    </button>
-                    <button
-                        type="button"
-                        className="nb-btn"
-                        onClick={() => handleAddCell("js")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            height: 28,
-                            padding: "0 9px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: "#27272a",
-                            fontSize: 11.5,
-                            fontWeight: 500,
-                            cursor: "pointer",
-                        }}
-                    >
-                        <Plus size={12} />
-                        <span>JS</span>
-                    </button>
-                    <button
-                        type="button"
-                        className="nb-btn"
-                        onClick={() => handleAddCell("markdown")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            height: 28,
-                            padding: "0 9px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: "#27272a",
-                            fontSize: 11.5,
-                            fontWeight: 500,
-                            cursor: "pointer",
-                        }}
-                    >
-                        <Plus size={12} />
-                        <span>Markdown</span>
-                    </button>
-
-                    {/* + Parameter Button & Compact Monochrome Popover */}
-                    <div ref={paramPopoverRef} style={{position: "relative", display: "inline-flex"}}>
-                        <button
-                            type="button"
-                            className="nb-btn"
-                            onClick={() => {
-                                setParamFormError(null);
-                                setParamPopoverOpen(v => !v);
-                            }}
-                            title={t("인터랙티브 입력 파라미터 추가", "Add interactive input parameter")}
-                            style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                                height: 28,
-                                padding: "0 9px",
-                                borderRadius: 6,
-                                border: `1px solid ${paramPopoverOpen ? "#09090b" : "#e4e4e7"}`,
-                                background: paramPopoverOpen ? "#f4f4f5" : "#ffffff",
-                                color: "#18181b",
-                                fontSize: 11.5,
-                                fontWeight: 500,
-                                cursor: "pointer",
-                            }}
+                        </Badge>
+                    </>
+                }
+                right={
+                    <>
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<Plus size={12} />}
+                            onClick={() => handleAddCell("sql")}
                         >
-                            <Plus size={12} />
-                            <span>{t("파라미터", "Param")}</span>
-                            {params.length > 0 && (
-                                <span
-                                    style={{
-                                        fontFamily: MONO_FONT,
-                                        fontSize: 10,
-                                        padding: "0 4px",
-                                        borderRadius: 4,
-                                        background: "#f4f4f5",
-                                        color: "#52525b",
-                                    }}
-                                >
-                                    {params.length}
-                                </span>
-                            )}
-                        </button>
+                            SQL
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<Plus size={12} />}
+                            onClick={() => handleAddCell("js")}
+                        >
+                            JS
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<Plus size={12} />}
+                            onClick={() => handleAddCell("markdown")}
+                        >
+                            MD
+                        </Button>
 
-                        {paramPopoverOpen && (
-                            <div
-                                role="dialog"
-                                aria-label={t("파라미터 추가", "Add Parameter")}
-                                style={{
-                                    position: "absolute",
-                                    top: 34,
-                                    right: 0,
-                                    width: 304,
-                                    background: "#ffffff",
-                                    border: "1px solid #e4e4e7",
-                                    borderRadius: 10,
-                                    boxShadow: "0 10px 28px rgba(9, 9, 11, 0.08)",
-                                    padding: 14,
-                                    zIndex: 50,
-                                    display: "flex",
-                                    flexDirection: "column",
-                                    gap: 10,
+                        <ToolbarDivider />
+
+                        {/* Parameter Button & Compact Monochrome Popover */}
+                        <div ref={paramPopoverRef} style={{position: "relative", display: "inline-flex"}}>
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                active={paramPopoverOpen}
+                                icon={<SlidersHorizontal size={12} />}
+                                onClick={() => {
+                                    setParamFormError(null);
+                                    setParamPopoverOpen(v => !v);
                                 }}
+                                title={t("인터랙티브 입력 파라미터 추가", "Add interactive input parameter")}
                             >
-                                <div
-                                    style={{
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "space-between",
-                                    }}
-                                >
-                                    <div style={{display: "flex", alignItems: "center", gap: 6}}>
-                                        <SlidersHorizontal size={12.5} color="#09090b" />
-                                        <span style={{fontSize: 12, fontWeight: 650, color: "#09090b"}}>
-                                            {t("인터랙티브 파라미터 추가", "Add Input Parameter")}
-                                        </span>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        className="nb-icon-btn"
-                                        onClick={() => setParamPopoverOpen(false)}
-                                        style={{
-                                            width: 22,
-                                            height: 22,
-                                            borderRadius: 5,
-                                            border: "none",
-                                            background: "transparent",
-                                            color: "#71717a",
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            justifyContent: "center",
-                                            cursor: "pointer",
-                                        }}
-                                    >
-                                        <X size={12} />
-                                    </button>
-                                </div>
+                                {t("파라미터", "Param")}
+                                {params.length > 0 && (
+                                    <Badge mono style={{height: 16, padding: "0 4px", fontSize: 10}}>
+                                        {params.length}
+                                    </Badge>
+                                )}
+                            </Button>
 
-                                {/* 1-Click Preset */}
-                                <button
-                                    type="button"
-                                    className="nb-btn"
-                                    onClick={handleAddMinRevenuePreset}
+                            {paramPopoverOpen && (
+                                <div
+                                    role="dialog"
+                                    aria-label={t("파라미터 추가", "Add Parameter")}
                                     style={{
+                                        position: "absolute",
+                                        top: 34,
+                                        right: 0,
+                                        width: 304,
+                                        background: "var(--ds-bg-elevated)",
+                                        border: "1px solid var(--ds-border)",
+                                        borderRadius: "var(--ds-radius-md)",
+                                        boxShadow: "var(--ds-shadow-popover)",
+                                        padding: 14,
+                                        zIndex: 50,
                                         display: "flex",
                                         flexDirection: "column",
-                                        alignItems: "flex-start",
-                                        gap: 2,
-                                        padding: "8px 10px",
-                                        borderRadius: 7,
-                                        border: "1px dashed #d4d4d8",
-                                        background: "#fafafa",
-                                        cursor: "pointer",
-                                        textAlign: "left",
+                                        gap: 10,
                                     }}
                                 >
-                                    <span style={{fontSize: 11, fontWeight: 600, color: "#09090b"}}>
-                                        {t("⚡ 프리셋: min_revenue 슬라이더", "⚡ Preset: min_revenue slider")}
-                                    </span>
-                                    <span style={{fontSize: 10.5, fontFamily: MONO_FONT, color: "#71717a"}}>
-                                        0 .. 60,000,000 · SQL {"{{min_revenue}}"}
-                                    </span>
-                                </button>
+                                    <div
+                                        style={{
+                                            display: "flex",
+                                            alignItems: "center",
+                                            justifyContent: "space-between",
+                                        }}
+                                    >
+                                        <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                            <SlidersHorizontal size={12.5} style={{color: "var(--ds-text)"}} />
+                                            <span style={{fontSize: 12, fontWeight: 650, color: "var(--ds-text)"}}>
+                                                {t("인터랙티브 파라미터 추가", "Add Input Parameter")}
+                                            </span>
+                                        </div>
+                                        <IconButton
+                                            size="xs"
+                                            onClick={() => setParamPopoverOpen(false)}
+                                            aria-label={t("닫기", "Close")}
+                                        >
+                                            <X size={12} />
+                                        </IconButton>
+                                    </div>
 
-                                <div style={{height: 1, background: "#f4f4f5"}} />
-
-                                {/* Segmented Kind Selector */}
-                                <div
-                                    style={{
-                                        display: "grid",
-                                        gridTemplateColumns: "repeat(3, 1fr)",
-                                        gap: 4,
-                                        padding: 3,
-                                        borderRadius: 7,
-                                        background: "#f4f4f5",
-                                    }}
-                                >
-                                    {(["slider", "select", "text"] as const).map(k => {
-                                        const active = paramKind === k;
-                                        return (
-                                            <button
-                                                key={k}
-                                                type="button"
-                                                onClick={() => {
-                                                    setParamKind(k);
-                                                    setParamDefault(k === "slider" ? paramMin || "0" : "");
-                                                }}
-                                                style={{
-                                                    height: 24,
-                                                    borderRadius: 5,
-                                                    border: active ? "1px solid #e4e4e7" : "1px solid transparent",
-                                                    background: active ? "#ffffff" : "transparent",
-                                                    color: active ? "#09090b" : "#71717a",
-                                                    fontSize: 11,
-                                                    fontWeight: active ? 600 : 500,
-                                                    cursor: "pointer",
-                                                    textTransform: "capitalize",
-                                                }}
-                                            >
-                                                {k === "slider"
-                                                    ? t("슬라이더", "Slider")
-                                                    : k === "select"
-                                                      ? t("선택", "Select")
-                                                      : t("텍스트", "Text")}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-
-                                <div style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8}}>
-                                    <label style={{display: "flex", flexDirection: "column", gap: 4}}>
-                                        <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>
-                                            {t("변수명", "Name")}
+                                    {/* 1-Click Preset */}
+                                    <button
+                                        type="button"
+                                        className="nb-btn"
+                                        onClick={handleAddMinRevenuePreset}
+                                        style={{
+                                            display: "flex",
+                                            flexDirection: "column",
+                                            alignItems: "flex-start",
+                                            gap: 2,
+                                            padding: "8px 10px",
+                                            borderRadius: "var(--ds-radius-sm)",
+                                            border: "1px dashed var(--ds-border-strong)",
+                                            background: "var(--ds-bg-canvas)",
+                                            cursor: "pointer",
+                                            textAlign: "left",
+                                        }}
+                                    >
+                                        <span style={{fontSize: 11, fontWeight: 600, color: "var(--ds-text)"}}>
+                                            {t("⚡ 프리셋: min_revenue 슬라이더", "⚡ Preset: min_revenue slider")}
                                         </span>
-                                        <input
-                                            type="text"
-                                            value={paramName}
-                                            onChange={e => setParamName(e.target.value)}
-                                            placeholder="min_revenue"
-                                            style={{
-                                                height: 28,
-                                                padding: "0 8px",
-                                                borderRadius: 6,
-                                                border: "1px solid #e4e4e7",
-                                                fontSize: 11.5,
-                                                fontFamily: MONO_FONT,
-                                                color: "#09090b",
-                                                boxSizing: "border-box",
-                                                width: "100%",
-                                            }}
-                                        />
-                                    </label>
-                                    <label style={{display: "flex", flexDirection: "column", gap: 4}}>
-                                        <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>
-                                            {t("라벨", "Label")}
+                                        <span style={{fontSize: 10.5, fontFamily: MONO_FONT, color: "var(--ds-text-muted)"}}>
+                                            0 .. 60,000,000 · SQL {"{{min_revenue}}"}
                                         </span>
-                                        <input
-                                            type="text"
-                                            value={paramLabel}
-                                            onChange={e => setParamLabel(e.target.value)}
-                                            placeholder={t("최소 매출", "Min Revenue")}
-                                            style={{
-                                                height: 28,
-                                                padding: "0 8px",
-                                                borderRadius: 6,
-                                                border: "1px solid #e4e4e7",
-                                                fontSize: 11.5,
-                                                color: "#09090b",
-                                                boxSizing: "border-box",
-                                                width: "100%",
-                                            }}
-                                        />
-                                    </label>
-                                </div>
+                                    </button>
 
-                                {paramKind === "slider" && (
-                                    <div style={{display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6}}>
+                                    <div style={{height: 1, background: "var(--ds-border-subtle)"}} />
+
+                                    {/* Segmented Kind Selector */}
+                                    <div
+                                        style={{
+                                            display: "grid",
+                                            gridTemplateColumns: "repeat(3, 1fr)",
+                                            gap: 4,
+                                            padding: 3,
+                                            borderRadius: "var(--ds-radius-sm)",
+                                            background: "var(--ds-bg-subtle)",
+                                        }}
+                                    >
+                                        {(["slider", "select", "text"] as const).map(k => {
+                                            const active = paramKind === k;
+                                            return (
+                                                <button
+                                                    key={k}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setParamKind(k);
+                                                        setParamDefault(k === "slider" ? paramMin || "0" : "");
+                                                    }}
+                                                    style={{
+                                                        height: 24,
+                                                        borderRadius: 5,
+                                                        border: active ? "1px solid var(--ds-border)" : "1px solid transparent",
+                                                        background: active ? "var(--ds-bg-surface)" : "transparent",
+                                                        color: active ? "var(--ds-text)" : "var(--ds-text-muted)",
+                                                        fontSize: 11,
+                                                        fontWeight: active ? 600 : 500,
+                                                        cursor: "pointer",
+                                                        textTransform: "capitalize",
+                                                    }}
+                                                >
+                                                    {k === "slider"
+                                                        ? t("슬라이더", "Slider")
+                                                        : k === "select"
+                                                          ? t("선택", "Select")
+                                                          : t("텍스트", "Text")}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+
+                                    <div style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8}}>
                                         <label style={{display: "flex", flexDirection: "column", gap: 4}}>
-                                            <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>Min</span>
+                                            <span style={{fontSize: 10.5, fontWeight: 600, color: "var(--ds-text-secondary)"}}>
+                                                {t("변수명", "Name")}
+                                            </span>
                                             <input
-                                                type="number"
-                                                value={paramMin}
-                                                onChange={e => setParamMin(e.target.value)}
+                                                type="text"
+                                                value={paramName}
+                                                onChange={e => setParamName(e.target.value)}
+                                                placeholder="min_revenue"
+                                                className="ds-input"
                                                 style={{
                                                     height: 28,
-                                                    padding: "0 7px",
-                                                    borderRadius: 6,
-                                                    border: "1px solid #e4e4e7",
+                                                    padding: "0 8px",
                                                     fontSize: 11.5,
                                                     fontFamily: MONO_FONT,
-                                                    color: "#09090b",
                                                     boxSizing: "border-box",
                                                     width: "100%",
                                                 }}
                                             />
                                         </label>
                                         <label style={{display: "flex", flexDirection: "column", gap: 4}}>
-                                            <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>Max</span>
+                                            <span style={{fontSize: 10.5, fontWeight: 600, color: "var(--ds-text-secondary)"}}>
+                                                {t("라벨", "Label")}
+                                            </span>
                                             <input
-                                                type="number"
-                                                value={paramMax}
-                                                onChange={e => setParamMax(e.target.value)}
+                                                type="text"
+                                                value={paramLabel}
+                                                onChange={e => setParamLabel(e.target.value)}
+                                                placeholder={t("최소 매출", "Min Revenue")}
+                                                className="ds-input"
                                                 style={{
                                                     height: 28,
-                                                    padding: "0 7px",
-                                                    borderRadius: 6,
-                                                    border: "1px solid #e4e4e7",
+                                                    padding: "0 8px",
                                                     fontSize: 11.5,
-                                                    fontFamily: MONO_FONT,
-                                                    color: "#09090b",
-                                                    boxSizing: "border-box",
-                                                    width: "100%",
-                                                }}
-                                            />
-                                        </label>
-                                        <label style={{display: "flex", flexDirection: "column", gap: 4}}>
-                                            <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>Step</span>
-                                            <input
-                                                type="number"
-                                                value={paramStep}
-                                                onChange={e => setParamStep(e.target.value)}
-                                                style={{
-                                                    height: 28,
-                                                    padding: "0 7px",
-                                                    borderRadius: 6,
-                                                    border: "1px solid #e4e4e7",
-                                                    fontSize: 11.5,
-                                                    fontFamily: MONO_FONT,
-                                                    color: "#09090b",
                                                     boxSizing: "border-box",
                                                     width: "100%",
                                                 }}
                                             />
                                         </label>
                                     </div>
-                                )}
 
-                                {paramKind === "select" && (
+                                    {paramKind === "slider" && (
+                                        <div style={{display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6}}>
+                                            <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                                <span style={{fontSize: 10.5, fontWeight: 600, color: "var(--ds-text-secondary)"}}>Min</span>
+                                                <input
+                                                    type="number"
+                                                    value={paramMin}
+                                                    onChange={e => setParamMin(e.target.value)}
+                                                    className="ds-input"
+                                                    style={{
+                                                        height: 28,
+                                                        padding: "0 7px",
+                                                        fontSize: 11.5,
+                                                        fontFamily: MONO_FONT,
+                                                        boxSizing: "border-box",
+                                                        width: "100%",
+                                                    }}
+                                                />
+                                            </label>
+                                            <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                                <span style={{fontSize: 10.5, fontWeight: 600, color: "var(--ds-text-secondary)"}}>Max</span>
+                                                <input
+                                                    type="number"
+                                                    value={paramMax}
+                                                    onChange={e => setParamMax(e.target.value)}
+                                                    className="ds-input"
+                                                    style={{
+                                                        height: 28,
+                                                        padding: "0 7px",
+                                                        fontSize: 11.5,
+                                                        fontFamily: MONO_FONT,
+                                                        boxSizing: "border-box",
+                                                        width: "100%",
+                                                    }}
+                                                />
+                                            </label>
+                                            <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                                <span style={{fontSize: 10.5, fontWeight: 600, color: "var(--ds-text-secondary)"}}>Step</span>
+                                                <input
+                                                    type="number"
+                                                    value={paramStep}
+                                                    onChange={e => setParamStep(e.target.value)}
+                                                    className="ds-input"
+                                                    style={{
+                                                        height: 28,
+                                                        padding: "0 7px",
+                                                        fontSize: 11.5,
+                                                        fontFamily: MONO_FONT,
+                                                        boxSizing: "border-box",
+                                                        width: "100%",
+                                                    }}
+                                                />
+                                            </label>
+                                        </div>
+                                    )}
+
+                                    {paramKind === "select" && (
+                                        <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                            <span style={{fontSize: 10.5, fontWeight: 600, color: "var(--ds-text-secondary)"}}>
+                                                {t("옵션 (쉼표 구분)", "Options (comma-separated)")}
+                                            </span>
+                                            <input
+                                                type="text"
+                                                value={paramOptions}
+                                                onChange={e => setParamOptions(e.target.value)}
+                                                placeholder="Core, Enterprise"
+                                                className="ds-input"
+                                                style={{
+                                                    height: 28,
+                                                    padding: "0 8px",
+                                                    fontSize: 11.5,
+                                                    boxSizing: "border-box",
+                                                    width: "100%",
+                                                }}
+                                            />
+                                        </label>
+                                    )}
+
                                     <label style={{display: "flex", flexDirection: "column", gap: 4}}>
-                                        <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>
-                                            {t("옵션 (쉼표 구분)", "Options (comma-separated)")}
+                                        <span style={{fontSize: 10.5, fontWeight: 600, color: "var(--ds-text-secondary)"}}>
+                                            {t("기본값", "Default Value")}
                                         </span>
                                         <input
-                                            type="text"
-                                            value={paramOptions}
-                                            onChange={e => setParamOptions(e.target.value)}
-                                            placeholder="Core, Enterprise"
+                                            type={paramKind === "slider" ? "number" : "text"}
+                                            value={paramDefault}
+                                            onChange={e => setParamDefault(e.target.value)}
+                                            placeholder={paramKind === "slider" ? "0" : ""}
+                                            className="ds-input"
                                             style={{
                                                 height: 28,
                                                 padding: "0 8px",
-                                                borderRadius: 6,
-                                                border: "1px solid #e4e4e7",
                                                 fontSize: 11.5,
-                                                color: "#09090b",
+                                                fontFamily: paramKind === "slider" ? MONO_FONT : "inherit",
                                                 boxSizing: "border-box",
                                                 width: "100%",
                                             }}
                                         />
                                     </label>
-                                )}
 
-                                <label style={{display: "flex", flexDirection: "column", gap: 4}}>
-                                    <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>
-                                        {t("기본값", "Default Value")}
-                                    </span>
-                                    <input
-                                        type={paramKind === "slider" ? "number" : "text"}
-                                        value={paramDefault}
-                                        onChange={e => setParamDefault(e.target.value)}
-                                        placeholder={paramKind === "slider" ? "0" : ""}
-                                        style={{
-                                            height: 28,
-                                            padding: "0 8px",
-                                            borderRadius: 6,
-                                            border: "1px solid #e4e4e7",
-                                            fontSize: 11.5,
-                                            fontFamily: paramKind === "slider" ? MONO_FONT : "inherit",
-                                            color: "#09090b",
-                                            boxSizing: "border-box",
-                                            width: "100%",
-                                        }}
-                                    />
-                                </label>
+                                    {paramFormError && (
+                                        <div style={{fontSize: 11, color: "var(--ds-danger)"}}>{paramFormError}</div>
+                                    )}
 
-                                {paramFormError && (
-                                    <div style={{fontSize: 11, color: "#dc2626"}}>{paramFormError}</div>
-                                )}
+                                    <Button
+                                        variant="primary"
+                                        size="sm"
+                                        onClick={handleSubmitNewParam}
+                                        style={{width: "100%"}}
+                                    >
+                                        {t("파라미터 추가", "Add Parameter")}
+                                    </Button>
+                                </div>
+                            )}
+                        </div>
 
-                                <button
-                                    type="button"
-                                    className="nb-btn-primary"
-                                    onClick={handleSubmitNewParam}
-                                    style={{
-                                        height: 30,
-                                        borderRadius: 6,
-                                        border: "1px solid #09090b",
-                                        background: "#09090b",
-                                        color: "#ffffff",
-                                        fontSize: 11.5,
-                                        fontWeight: 600,
-                                        cursor: "pointer",
-                                    }}
-                                >
-                                    {t("파라미터 추가", "Add Parameter")}
-                                </button>
-                            </div>
-                        )}
-                    </div>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            icon={<LayoutDashboard size={12} />}
+                            onClick={() => toggleAppMode(true)}
+                            title={t("코드 없이 리포트만 보는 대시보드 모드로 전환", "Switch to clean executive Dashboard Mode")}
+                        >
+                            {t("대시보드 모드", "Dashboard Mode")}
+                        </Button>
 
-                    <span style={{width: 1, height: 16, background: "#e4e4e7", margin: "0 2px"}} />
+                        <IconButton
+                            size="sm"
+                            onClick={copyAppModeLink}
+                            title={
+                                isAppLinkCopied
+                                    ? t("대시보드 링크 복사됨", "Dashboard link copied")
+                                    : t("?mode=app 대시보드 공유 링크 복사", "Copy ?mode=app dashboard link")
+                            }
+                            aria-label={t("대시보드 링크 복사", "Copy App Link")}
+                        >
+                            {isAppLinkCopied ? <Check size={13} color="var(--ds-success)" /> : <Share2 size={13} />}
+                        </IconButton>
 
-                    <button
-                        type="button"
-                        className="nb-btn"
-                        onClick={() => toggleAppMode(true)}
-                        title={t("코드 없이 리포트만 보는 앱 모드로 전환", "Switch to clean executive App Mode")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            height: 28,
-                            padding: "0 9px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: "#27272a",
-                            fontSize: 11.5,
-                            fontWeight: 500,
-                            cursor: "pointer",
-                        }}
-                    >
-                        <LayoutDashboard size={12} />
-                        <span>{t("앱 모드", "App Mode")}</span>
-                    </button>
+                        <ToolbarDivider />
 
-                    <button
-                        type="button"
-                        className="nb-btn"
-                        onClick={copyAppModeLink}
-                        title={t("?mode=app 대시보드 공유 링크 복사", "Copy ?mode=app dashboard link")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            height: 28,
-                            padding: "0 9px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: isAppLinkCopied ? "#059669" : "#27272a",
-                            fontSize: 11.5,
-                            fontWeight: 500,
-                            cursor: "pointer",
-                        }}
-                    >
-                        {isAppLinkCopied ? <Check size={12} color="#059669" /> : <Share2 size={12} />}
-                        <span>{isAppLinkCopied ? t("복사됨", "Copied") : t("대시보드 링크 복사", "Copy App Link")}</span>
-                    </button>
-
-                    <span style={{width: 1, height: 16, background: "#e4e4e7", margin: "0 2px"}} />
-
-                    <button
-                        type="button"
-                        className="nb-btn-primary"
-                        onClick={handleRunAll}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            height: 28,
-                            padding: "0 11px",
-                            borderRadius: 6,
-                            border: "1px solid #09090b",
-                            background: "#09090b",
-                            color: "#ffffff",
-                            fontSize: 11.5,
-                            fontWeight: 600,
-                            cursor: "pointer",
-                        }}
-                    >
-                        <Play size={11} fill="#ffffff" />
-                        <span>{t("모두 실행", "Run All")}</span>
-                    </button>
-                </div>
-            </div>
+                        <Button
+                            variant="primary"
+                            size="sm"
+                            icon={<Play size={11} fill="currentColor" />}
+                            onClick={handleRunAll}
+                        >
+                            {t("모두 실행", "Run All")}
+                        </Button>
+                    </>
+                }
+            />
 
             {/* 2-Pane Studio Body: Collapsible Left Rail + Clean Editorial Canvas */}
             <div style={{flex: 1, minHeight: 0, display: "flex", overflow: "hidden"}}>
@@ -2688,8 +2457,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                         style={{
                             width: 252,
                             flexShrink: 0,
-                            borderRight: "1px solid #e4e4e7",
-                            background: "#fafafa",
+                            borderRight: "1px solid var(--ds-border)",
+                            background: "var(--ds-bg-canvas)",
                             overflowY: "auto",
                             padding: "14px 12px 24px",
                             display: "flex",
@@ -2708,7 +2477,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                     fontSize: 10.5,
                                     fontWeight: 650,
                                     letterSpacing: "0.05em",
-                                    color: "#71717a",
+                                    color: "var(--ds-text-muted)",
                                     textTransform: "uppercase",
                                 }}
                             >
@@ -2717,7 +2486,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                             </div>
 
                             {dataSources.length === 0 ? (
-                                <div style={{fontSize: 11.5, color: "#a1a1aa", padding: "4px 6px"}}>
+                                <div style={{fontSize: 11.5, color: "var(--ds-text-faint)", padding: "4px 6px"}}>
                                     {t("연결할 시트/DB가 없습니다.", "No sheets or databases.")}
                                 </div>
                             ) : (
@@ -2730,8 +2499,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                 key={ds.id}
                                                 style={{
                                                     borderRadius: 7,
-                                                    border: "1px solid #e4e4e7",
-                                                    background: "#ffffff",
+                                                    border: "1px solid var(--ds-border)",
+                                                    background: "var(--ds-bg-surface)",
                                                     overflow: "hidden",
                                                 }}
                                             >
@@ -2752,7 +2521,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             border: "none",
                                                             background: "transparent",
                                                             padding: 2,
-                                                            color: "#71717a",
+                                                            color: "var(--ds-text-muted)",
                                                             display: "inline-flex",
                                                             cursor: "pointer",
                                                         }}
@@ -2779,7 +2548,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             fontFamily: MONO_FONT,
                                                             fontSize: 11.5,
                                                             fontWeight: 550,
-                                                            color: "#18181b",
+                                                            color: "var(--ds-text)",
                                                             whiteSpace: "nowrap",
                                                             overflow: "hidden",
                                                             textOverflow: "ellipsis",
@@ -2792,7 +2561,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                         style={{
                                                             fontSize: 10,
                                                             fontFamily: MONO_FONT,
-                                                            color: "#a1a1aa",
+                                                            color: "var(--ds-text-faint)",
                                                             flexShrink: 0,
                                                         }}
                                                     >
@@ -2805,7 +2574,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             border: "none",
                                                             background: "transparent",
                                                             padding: 2,
-                                                            color: isCopied ? "#059669" : "#a1a1aa",
+                                                            color: isCopied ? "var(--ds-success)" : "var(--ds-text-faint)",
                                                             display: "inline-flex",
                                                             cursor: "pointer",
                                                         }}
@@ -2818,8 +2587,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                 {expanded && ds.columns.length > 0 && (
                                                     <div
                                                         style={{
-                                                            borderTop: "1px solid #f4f4f5",
-                                                            background: "#fcfcfd",
+                                                            borderTop: "1px solid var(--ds-border-subtle)",
+                                                            background: "var(--ds-bg-canvas)",
                                                             padding: "6px 8px 8px",
                                                             display: "flex",
                                                             flexWrap: "wrap",
@@ -2838,9 +2607,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                     onClick={() => copyText(colKey, sqlIdent)}
                                                                     title={t(`클릭하여 ${sqlIdent} 복사`, `Copy ${sqlIdent}`)}
                                                                     style={{
-                                                                        border: "1px solid #e4e4e7",
-                                                                        background: colCopied ? "#ecfdf5" : "#f4f4f5",
-                                                                        color: colCopied ? "#065f46" : "#52525b",
+                                                                        border: "1px solid var(--ds-border)",
+                                                                        background: colCopied ? "var(--ds-success-bg)" : "var(--ds-bg-subtle)",
+                                                                        color: colCopied ? "var(--ds-success)" : "var(--ds-text-secondary)",
                                                                         borderRadius: 4,
                                                                         padding: "2px 6px",
                                                                         fontSize: 10.5,
@@ -2877,7 +2646,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                     fontSize: 10.5,
                                     fontWeight: 650,
                                     letterSpacing: "0.05em",
-                                    color: "#71717a",
+                                    color: "var(--ds-text-muted)",
                                     textTransform: "uppercase",
                                 }}
                             >
@@ -2914,7 +2683,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                             width: "100%",
                                         }}
                                     >
-                                        <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "#a1a1aa", width: 16}}>
+                                        <span style={{fontFamily: MONO_FONT, fontSize: 10.5, color: "var(--ds-text-faint)", width: 16}}>
                                             {String(idx + 1).padStart(2, "0")}
                                         </span>
                                         <span
@@ -2937,7 +2706,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                 minWidth: 0,
                                                 fontFamily: MONO_FONT,
                                                 fontSize: 11.5,
-                                                color: "#27272a",
+                                                color: "var(--ds-text-secondary)",
                                                 whiteSpace: "nowrap",
                                                 overflow: "hidden",
                                                 textOverflow: "ellipsis",
@@ -2970,14 +2739,14 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                     fontSize: 10.5,
                                     fontWeight: 650,
                                     letterSpacing: "0.05em",
-                                    color: "#71717a",
+                                    color: "var(--ds-text-muted)",
                                     textTransform: "uppercase",
                                 }}
                             >
                                 <Link2 size={11} />
                                 <span>{t("라이브 바인딩", "Live Bindings")}</span>
                             </div>
-                            <div style={{fontSize: 11, color: "#71717a", lineHeight: 1.5, padding: "0 4px"}}>
+                            <div style={{fontSize: 11, color: "var(--ds-text-muted)", lineHeight: 1.5, padding: "0 4px"}}>
                                 {t(
                                     "아래 토큰을 문서·슬라이드에 붙여넣으면 실행 결과가 자동 연동됩니다.",
                                     "Paste into Docs or Slides to bind live outputs.",
@@ -3002,9 +2771,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                 gap: 6,
                                                 padding: "5px 8px",
                                                 borderRadius: 6,
-                                                border: "1px solid #e4e4e7",
-                                                background: "#ffffff",
-                                                color: "#3f3f46",
+                                                border: "1px solid var(--ds-border)",
+                                                background: "var(--ds-bg-surface)",
+                                                color: "var(--ds-text-secondary)",
                                                 fontSize: 10.5,
                                                 fontFamily: MONO_FONT,
                                                 cursor: "pointer",
@@ -3017,7 +2786,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                             {copied ? (
                                                 <Check size={11} color="#059669" style={{flexShrink: 0}} />
                                             ) : (
-                                                <Copy size={11} color="#a1a1aa" style={{flexShrink: 0}} />
+                                                <Copy size={11} color="var(--ds-text-faint)" style={{flexShrink: 0}} />
                                             )}
                                         </button>
                                     );
@@ -3027,7 +2796,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                 )}
 
                 {/* Main Editorial Notebook Canvas */}
-                <div className="nb-canvas-scroll" style={{flex: 1, overflowY: "auto", background: "#ffffff"}}>
+                <div className="nb-canvas-scroll" style={{flex: 1, overflowY: "auto", background: "var(--ds-bg-surface)"}}>
                     <div
                         style={{
                             maxWidth: 820,
@@ -3042,7 +2811,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                         <header
                             style={{
                                 paddingBottom: 18,
-                                borderBottom: "1px solid #f4f4f5",
+                                borderBottom: "1px solid var(--ds-border-subtle)",
                                 display: "flex",
                                 flexDirection: "column",
                                 gap: 6,
@@ -3062,7 +2831,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                     fontSize: 26,
                                     fontWeight: 700,
                                     letterSpacing: "-0.025em",
-                                    color: "#09090b",
+                                    color: "var(--ds-text)",
                                     width: "100%",
                                     padding: 0,
                                 }}
@@ -3080,7 +2849,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                     background: "transparent",
                                     fontSize: 13.5,
                                     lineHeight: 1.5,
-                                    color: "#71717a",
+                                    color: "var(--ds-text-muted)",
                                     width: "100%",
                                     padding: 0,
                                 }}
@@ -3092,7 +2861,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                     gap: 8,
                                     paddingTop: 6,
                                     fontSize: 11,
-                                    color: "#a1a1aa",
+                                    color: "var(--ds-text-faint)",
                                     fontFamily: MONO_FONT,
                                     flexWrap: "wrap",
                                 }}
@@ -3101,8 +2870,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                     style={{
                                         padding: "2px 7px",
                                         borderRadius: 5,
-                                        background: "#f4f4f5",
-                                        color: "#52525b",
+                                        background: "var(--ds-bg-subtle)",
+                                        color: "var(--ds-text-secondary)",
                                     }}
                                 >
                                     {unit.id}
@@ -3121,11 +2890,11 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                         {spec.cells.length === 0 ? (
                             <div
                                 style={{
-                                    border: "1px dashed #d4d4d8",
+                                    border: "1px dashed var(--ds-border-strong)",
                                     borderRadius: 10,
                                     padding: "40px 20px",
                                     textAlign: "center",
-                                    color: "#71717a",
+                                    color: "var(--ds-text-muted)",
                                     fontSize: 13,
                                 }}
                             >
@@ -3195,7 +2964,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                         gap: 6,
                                                         fontSize: 10.5,
                                                         fontFamily: MONO_FONT,
-                                                        color: "#a1a1aa",
+                                                        color: "var(--ds-text-faint)",
                                                     }}
                                                 >
                                                     <span>{String(idx + 1).padStart(2, "0")}</span>
@@ -3219,9 +2988,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             height: 22,
                                                             padding: "0 7px",
                                                             borderRadius: 5,
-                                                            border: "1px solid #e4e4e7",
-                                                            background: "#ffffff",
-                                                            color: "#52525b",
+                                                            border: "1px solid var(--ds-border)",
+                                                            background: "var(--ds-bg-surface)",
+                                                            color: "var(--ds-text-secondary)",
                                                             fontSize: 11,
                                                             cursor: "pointer",
                                                         }}
@@ -3244,7 +3013,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             borderRadius: 5,
                                                             border: "none",
                                                             background: "transparent",
-                                                            color: idx === 0 ? "#e4e4e7" : "#71717a",
+                                                            color: idx === 0 ? "var(--ds-border)" : "var(--ds-text-muted)",
                                                             display: "inline-flex",
                                                             alignItems: "center",
                                                             justifyContent: "center",
@@ -3268,7 +3037,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             borderRadius: 5,
                                                             border: "none",
                                                             background: "transparent",
-                                                            color: idx === spec.cells.length - 1 ? "#e4e4e7" : "#71717a",
+                                                            color: idx === spec.cells.length - 1 ? "var(--ds-border)" : "var(--ds-text-muted)",
                                                             display: "inline-flex",
                                                             alignItems: "center",
                                                             justifyContent: "center",
@@ -3291,7 +3060,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             borderRadius: 5,
                                                             border: "none",
                                                             background: "transparent",
-                                                            color: "#a1a1aa",
+                                                            color: "var(--ds-text-faint)",
                                                             display: "inline-flex",
                                                             alignItems: "center",
                                                             justifyContent: "center",
@@ -3319,8 +3088,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                         }}
                                         className="nb-cell-card"
                                         style={{
-                                            background: "#ffffff",
-                                            border: "1px solid #e4e4e7",
+                                            background: "var(--ds-bg-surface)",
+                                            border: "1px solid var(--ds-border)",
                                             borderRadius: 10,
                                             overflow: "hidden",
                                             boxShadow: "0 1px 2px rgba(9, 9, 11, 0.03)",
@@ -3331,10 +3100,10 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                             style={{
                                                 height: 36,
                                                 padding: "0 10px 0 8px",
-                                                background: "#fafafa",
+                                                background: "var(--ds-bg-canvas)",
                                                 borderBottom:
                                                     !isCodeCollapsed || hasVisibleOutput
-                                                        ? "1px solid #e4e4e7"
+                                                        ? "1px solid var(--ds-border)"
                                                         : "none",
                                                 display: "flex",
                                                 alignItems: "center",
@@ -3370,7 +3139,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             borderRadius: 5,
                                                             border: "none",
                                                             background: "transparent",
-                                                            color: "#71717a",
+                                                            color: "var(--ds-text-muted)",
                                                             display: "inline-flex",
                                                             alignItems: "center",
                                                             justifyContent: "center",
@@ -3391,7 +3160,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                         fontFamily: MONO_FONT,
                                                         fontSize: 10.5,
                                                         fontWeight: 600,
-                                                        color: "#a1a1aa",
+                                                        color: "var(--ds-text-faint)",
                                                         width: 18,
                                                         flexShrink: 0,
                                                     }}
@@ -3427,9 +3196,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             height: 22,
                                                             padding: "0 18px 0 18px",
                                                             borderRadius: 5,
-                                                            border: "1px solid #e4e4e7",
-                                                            background: "#ffffff",
-                                                            color: "#18181b",
+                                                            border: "1px solid var(--ds-border)",
+                                                            background: "var(--ds-bg-surface)",
+                                                            color: "var(--ds-text)",
                                                             fontFamily: MONO_FONT,
                                                             fontSize: 10.5,
                                                             fontWeight: 650,
@@ -3442,7 +3211,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                     </select>
                                                     <ChevronDown
                                                         size={10}
-                                                        color="#71717a"
+                                                        color="var(--ds-text-muted)"
                                                         style={{position: "absolute", right: 5, pointerEvents: "none"}}
                                                     />
                                                 </div>
@@ -3455,7 +3224,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                         gap: 2,
                                                         fontFamily: MONO_FONT,
                                                         fontSize: 11.5,
-                                                        color: "#a1a1aa",
+                                                        color: "var(--ds-text-faint)",
                                                     }}
                                                     title={t("문서/슬라이드 바인딩 식별자", "Binding identifier")}
                                                 >
@@ -3475,7 +3244,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             borderRadius: 5,
                                                             border: "1px solid transparent",
                                                             background: "transparent",
-                                                            color: "#18181b",
+                                                            color: "var(--ds-text)",
                                                             fontFamily: MONO_FONT,
                                                             fontSize: 11.5,
                                                             fontWeight: 550,
@@ -3496,9 +3265,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             height: 20,
                                                             padding: "0 6px",
                                                             borderRadius: 4,
-                                                            border: "1px solid #e4e4e7",
-                                                            background: "#ffffff",
-                                                            color: "#71717a",
+                                                            border: "1px solid var(--ds-border)",
+                                                            background: "var(--ds-bg-surface)",
+                                                            color: "var(--ds-text-muted)",
                                                             fontFamily: MONO_FONT,
                                                             fontSize: 10,
                                                             whiteSpace: "nowrap",
@@ -3519,7 +3288,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                         style={{
                                                             fontFamily: MONO_FONT,
                                                             fontSize: 10,
-                                                            color: "#a1a1aa",
+                                                            color: "var(--ds-text-faint)",
                                                             whiteSpace: "nowrap",
                                                         }}
                                                     >
@@ -3539,8 +3308,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             padding: "0 6px",
                                                             height: 20,
                                                             borderRadius: 4,
-                                                            background: cell.outputKind === "error" ? "#fef2f2" : "#f4f4f5",
-                                                            color: cell.outputKind === "error" ? "#b91c1c" : "#71717a",
+                                                            background: cell.outputKind === "error" ? "var(--ds-danger-bg)" : "var(--ds-bg-subtle)",
+                                                            color: cell.outputKind === "error" ? "var(--ds-danger)" : "var(--ds-text-muted)",
                                                             fontSize: 10.5,
                                                             fontFamily: MONO_FONT,
                                                         }}
@@ -3552,34 +3321,21 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                 )}
 
                                                 {isMd ? (
-                                                    <button
-                                                        type="button"
-                                                        className="nb-btn"
+                                                    <Button
+                                                        variant="secondary"
+                                                        size="xs"
+                                                        icon={<Eye size={11} />}
                                                         onClick={() =>
                                                             setEditingMdIds(prev => ({...prev, [cell.id]: false}))
                                                         }
-                                                        style={{
-                                                            display: "inline-flex",
-                                                            alignItems: "center",
-                                                            gap: 4,
-                                                            height: 24,
-                                                            padding: "0 8px",
-                                                            borderRadius: 5,
-                                                            border: "1px solid #e4e4e7",
-                                                            background: "#ffffff",
-                                                            color: "#18181b",
-                                                            fontSize: 11,
-                                                            fontWeight: 500,
-                                                            cursor: "pointer",
-                                                        }}
                                                     >
-                                                        <Eye size={11} />
-                                                        <span>{t("완료", "Done")}</span>
-                                                    </button>
+                                                        {t("완료", "Done")}
+                                                    </Button>
                                                 ) : (
-                                                    <button
-                                                        type="button"
-                                                        className="nb-btn-primary"
+                                                    <Button
+                                                        variant="primary"
+                                                        size="xs"
+                                                        icon={<Play size={9.5} fill="currentColor" />}
                                                         onClick={() => handleRunCell(cell.id)}
                                                         title={
                                                             downstreamNames.length > 0
@@ -3589,97 +3345,44 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                   )
                                                                 : t("실행 (⌘Enter)", "Run cell (⌘Enter)")
                                                         }
-                                                        style={{
-                                                            display: "inline-flex",
-                                                            alignItems: "center",
-                                                            gap: 4,
-                                                            height: 24,
-                                                            padding: "0 9px",
-                                                            borderRadius: 5,
-                                                            border: "1px solid #18181b",
-                                                            background: "#18181b",
-                                                            color: "#ffffff",
-                                                            fontSize: 11,
-                                                            fontWeight: 600,
-                                                            cursor: "pointer",
-                                                        }}
                                                     >
-                                                        <Play size={9.5} fill="#ffffff" />
-                                                        <span>{t("실행", "Run")}</span>
-                                                    </button>
+                                                        {t("실행", "Run")}
+                                                    </Button>
                                                 )}
 
-                                                <button
-                                                    type="button"
-                                                    className="nb-icon-btn"
+                                                <IconButton
+                                                    size="xs"
                                                     disabled={idx === 0}
                                                     onClick={() => {
                                                         notebook.moveCell(idx, idx - 1);
                                                         refresh();
                                                     }}
                                                     title={t("위로 이동", "Move up")}
-                                                    style={{
-                                                        width: 24,
-                                                        height: 24,
-                                                        borderRadius: 5,
-                                                        border: "none",
-                                                        background: "transparent",
-                                                        color: idx === 0 ? "#d4d4d8" : "#71717a",
-                                                        display: "inline-flex",
-                                                        alignItems: "center",
-                                                        justifyContent: "center",
-                                                        cursor: idx === 0 ? "default" : "pointer",
-                                                    }}
                                                 >
                                                     <ArrowUp size={12} />
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="nb-icon-btn"
+                                                </IconButton>
+                                                <IconButton
+                                                    size="xs"
                                                     disabled={idx === spec.cells.length - 1}
                                                     onClick={() => {
                                                         notebook.moveCell(idx, idx + 1);
                                                         refresh();
                                                     }}
                                                     title={t("아래로 이동", "Move down")}
-                                                    style={{
-                                                        width: 24,
-                                                        height: 24,
-                                                        borderRadius: 5,
-                                                        border: "none",
-                                                        background: "transparent",
-                                                        color: idx === spec.cells.length - 1 ? "#d4d4d8" : "#71717a",
-                                                        display: "inline-flex",
-                                                        alignItems: "center",
-                                                        justifyContent: "center",
-                                                        cursor: idx === spec.cells.length - 1 ? "default" : "pointer",
-                                                    }}
                                                 >
                                                     <ArrowDown size={12} />
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="nb-icon-btn danger"
+                                                </IconButton>
+                                                <IconButton
+                                                    size="xs"
                                                     onClick={() => {
                                                         notebook.removeCell(cell.id);
                                                         refresh();
                                                     }}
                                                     title={t("셀 삭제", "Delete cell")}
-                                                    style={{
-                                                        width: 24,
-                                                        height: 24,
-                                                        borderRadius: 5,
-                                                        border: "none",
-                                                        background: "transparent",
-                                                        color: "#a1a1aa",
-                                                        display: "inline-flex",
-                                                        alignItems: "center",
-                                                        justifyContent: "center",
-                                                        cursor: "pointer",
-                                                    }}
+                                                    style={{color: "var(--ds-text-muted)"}}
                                                 >
                                                     <Trash2 size={12} />
-                                                </button>
+                                                </IconButton>
                                             </div>
                                         </div>
 
@@ -3708,8 +3411,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                         {hasVisibleOutput && (
                                             <div
                                                 style={{
-                                                    borderTop: isCodeCollapsed ? "none" : "1px solid #e4e4e7",
-                                                    background: "#ffffff",
+                                                    borderTop: isCodeCollapsed ? "none" : "1px solid var(--ds-border)",
+                                                    background: "var(--ds-bg-surface)",
                                                     padding: "14px 16px 16px",
                                                 }}
                                             >
@@ -3724,8 +3427,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             flexWrap: "wrap",
                                                             padding: "14px 18px",
                                                             borderRadius: 8,
-                                                            border: "1px solid #e4e4e7",
-                                                            background: "#fafafa",
+                                                            border: "1px solid var(--ds-border)",
+                                                            background: "var(--ds-bg-canvas)",
                                                         }}
                                                     >
                                                         <div style={{display: "flex", flexDirection: "column", gap: 3}}>
@@ -3733,7 +3436,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                 style={{
                                                                     fontSize: 10.5,
                                                                     fontFamily: MONO_FONT,
-                                                                    color: "#71717a",
+                                                                    color: "var(--ds-text-muted)",
                                                                     textTransform: "uppercase",
                                                                     letterSpacing: "0.04em",
                                                                 }}
@@ -3745,7 +3448,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                     fontSize: 28,
                                                                     fontWeight: 700,
                                                                     letterSpacing: "-0.025em",
-                                                                    color: "#09090b",
+                                                                    color: "var(--ds-text)",
                                                                     fontVariantNumeric: "tabular-nums",
                                                                     lineHeight: 1.15,
                                                                 }}
@@ -3764,9 +3467,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                 height: 26,
                                                                 padding: "0 9px",
                                                                 borderRadius: 6,
-                                                                border: "1px solid #e4e4e7",
-                                                                background: "#ffffff",
-                                                                color: "#3f3f46",
+                                                                border: "1px solid var(--ds-border)",
+                                                                background: "var(--ds-bg-surface)",
+                                                                color: "var(--ds-text-secondary)",
                                                                 fontSize: 11,
                                                                 fontFamily: MONO_FONT,
                                                                 cursor: "pointer",
@@ -3802,11 +3505,11 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                     alignItems: "center",
                                                                     gap: 6,
                                                                     fontSize: 11,
-                                                                    color: "#71717a",
+                                                                    color: "var(--ds-text-muted)",
                                                                     fontFamily: MONO_FONT,
                                                                 }}
                                                             >
-                                                                <Table2 size={12} color="#71717a" />
+                                                                <Table2 size={12} color="var(--ds-text-muted)" />
                                                                 <span>
                                                                     {t(
                                                                         `${parsedTable.rows.length}행 · ${parsedTable.columns.length}열`,
@@ -3827,9 +3530,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                             borderRadius: 5,
                                                                             fontSize: 10.5,
                                                                             fontFamily: MONO_FONT,
-                                                                            color: exportToast[`${cell.id}:sheet`].ok ? "#059669" : "#dc2626",
-                                                                            background: exportToast[`${cell.id}:sheet`].ok ? "#ecfdf5" : "#fef2f2",
-                                                                            border: `1px solid ${exportToast[`${cell.id}:sheet`].ok ? "#a7f3d0" : "#fecaca"}`,
+                                                                            color: exportToast[`${cell.id}:sheet`].ok ? "var(--ds-success)" : "var(--ds-danger)",
+                                                                            background: exportToast[`${cell.id}:sheet`].ok ? "var(--ds-success-bg)" : "var(--ds-danger-bg)",
+                                                                            border: `1px solid ${exportToast[`${cell.id}:sheet`].ok ? "var(--ds-success-border)" : "var(--ds-danger-border)"}`,
                                                                         }}
                                                                     >
                                                                         {exportToast[`${cell.id}:sheet`].ok && <Check size={10} />}
@@ -3848,9 +3551,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                         height: 22,
                                                                         padding: "0 8px",
                                                                         borderRadius: 5,
-                                                                        border: "1px solid #e4e4e7",
-                                                                        background: "#ffffff",
-                                                                        color: "#3f3f46",
+                                                                        border: "1px solid var(--ds-border)",
+                                                                        background: "var(--ds-bg-surface)",
+                                                                        color: "var(--ds-text-secondary)",
                                                                         fontSize: 10.5,
                                                                         fontWeight: 500,
                                                                         cursor: "pointer",
@@ -3870,9 +3573,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                         height: 22,
                                                                         padding: "0 8px",
                                                                         borderRadius: 5,
-                                                                        border: "1px solid #e4e4e7",
-                                                                        background: "#ffffff",
-                                                                        color: "#52525b",
+                                                                        border: "1px solid var(--ds-border)",
+                                                                        background: "var(--ds-bg-surface)",
+                                                                        color: "var(--ds-text-secondary)",
                                                                         fontSize: 10.5,
                                                                         fontFamily: MONO_FONT,
                                                                         cursor: "pointer",
@@ -3891,14 +3594,14 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                         </div>
 
                                                         {parsedTable.columns.length === 0 ? (
-                                                            <div style={{fontSize: 12, color: "#71717a", padding: "8px 0"}}>
+                                                            <div style={{fontSize: 12, color: "var(--ds-text-muted)", padding: "8px 0"}}>
                                                                 {t("결과 행이 없습니다.", "Empty result set.")}
                                                             </div>
                                                         ) : (
                                                             <div
                                                                 style={{
                                                                     overflowX: "auto",
-                                                                    border: "1px solid #e4e4e7",
+                                                                    border: "1px solid var(--ds-border)",
                                                                     borderRadius: 8,
                                                                 }}
                                                             >
@@ -3910,7 +3613,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                     }}
                                                                 >
                                                                     <thead>
-                                                                        <tr style={{background: "#fafafa"}}>
+                                                                        <tr style={{background: "var(--ds-bg-canvas)"}}>
                                                                             {parsedTable.columns.map(col => {
                                                                                 const numCol = isColumnNumeric(parsedTable, col);
                                                                                 return (
@@ -3920,9 +3623,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                                             padding: "8px 16px",
                                                                                             fontSize: 11.5,
                                                                                             fontWeight: 600,
-                                                                                            color: "#52525b",
+                                                                                            color: "var(--ds-text-secondary)",
                                                                                             textAlign: numCol ? "right" : "left",
-                                                                                            borderBottom: "1px solid #e4e4e7",
+                                                                                            borderBottom: "1px solid var(--ds-border)",
                                                                                             whiteSpace: "nowrap",
                                                                                         }}
                                                                                     >
@@ -3940,7 +3643,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                                     style={{
                                                                                         padding: "16px",
                                                                                         textAlign: "center",
-                                                                                        color: "#a1a1aa",
+                                                                                        color: "var(--ds-text-faint)",
                                                                                         fontSize: 12,
                                                                                     }}
                                                                                 >
@@ -3955,8 +3658,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                                         borderTop:
                                                                                             rIdx === 0
                                                                                                 ? "none"
-                                                                                                : "1px solid #f4f4f5",
-                                                                                        background: "#ffffff",
+                                                                                                : "1px solid var(--ds-border-subtle)",
+                                                                                        background: "var(--ds-bg-surface)",
                                                                                     }}
                                                                                 >
                                                                                     {parsedTable.columns.map(col => {
@@ -4018,7 +3721,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                     gap: 6,
                                                                     fontSize: 11,
                                                                     fontFamily: MONO_FONT,
-                                                                    color: "#71717a",
+                                                                    color: "var(--ds-text-muted)",
                                                                     textTransform: "uppercase",
                                                                 }}
                                                             >
@@ -4040,9 +3743,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                             borderRadius: 5,
                                                                             fontSize: 10.5,
                                                                             fontFamily: MONO_FONT,
-                                                                            color: exportToast[`${cell.id}:slide`].ok ? "#059669" : "#dc2626",
-                                                                            background: exportToast[`${cell.id}:slide`].ok ? "#ecfdf5" : "#fef2f2",
-                                                                            border: `1px solid ${exportToast[`${cell.id}:slide`].ok ? "#a7f3d0" : "#fecaca"}`,
+                                                                            color: exportToast[`${cell.id}:slide`].ok ? "var(--ds-success)" : "var(--ds-danger)",
+                                                                            background: exportToast[`${cell.id}:slide`].ok ? "var(--ds-success-bg)" : "var(--ds-danger-bg)",
+                                                                            border: `1px solid ${exportToast[`${cell.id}:slide`].ok ? "var(--ds-success-border)" : "var(--ds-danger-border)"}`,
                                                                         }}
                                                                     >
                                                                         {exportToast[`${cell.id}:slide`].ok && <Check size={10} />}
@@ -4061,9 +3764,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                         height: 22,
                                                                         padding: "0 8px",
                                                                         borderRadius: 5,
-                                                                        border: "1px solid #e4e4e7",
-                                                                        background: "#ffffff",
-                                                                        color: "#3f3f46",
+                                                                        border: "1px solid var(--ds-border)",
+                                                                        background: "var(--ds-bg-surface)",
+                                                                        color: "var(--ds-text-secondary)",
                                                                         fontSize: 10.5,
                                                                         fontWeight: 500,
                                                                         cursor: "pointer",
@@ -4083,9 +3786,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                                         height: 22,
                                                                         padding: "0 8px",
                                                                         borderRadius: 5,
-                                                                        border: "1px solid #e4e4e7",
-                                                                        background: "#ffffff",
-                                                                        color: "#52525b",
+                                                                        border: "1px solid var(--ds-border)",
+                                                                        background: "var(--ds-bg-surface)",
+                                                                        color: "var(--ds-text-secondary)",
                                                                         fontSize: 10.5,
                                                                         fontFamily: MONO_FONT,
                                                                         cursor: "pointer",
@@ -4116,9 +3819,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                             gap: 8,
                                                             padding: "10px 12px",
                                                             borderRadius: 6,
-                                                            background: "#fef2f2",
-                                                            border: "1px solid #fecaca",
-                                                            color: "#991b1b",
+                                                            background: "var(--ds-danger-bg)",
+                                                            border: "1px solid var(--ds-danger-border)",
+                                                            color: "var(--ds-danger)",
                                                             fontSize: 12,
                                                             fontFamily: MONO_FONT,
                                                             lineHeight: 1.5,
@@ -4145,72 +3848,33 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                 paddingTop: 6,
                             }}
                         >
-                            <button
-                                type="button"
-                                className="nb-btn"
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={<Database size={11} />}
                                 onClick={() => handleAddCell("sql")}
-                                style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 5,
-                                    height: 28,
-                                    padding: "0 11px",
-                                    borderRadius: 999,
-                                    border: "1px dashed #d4d4d8",
-                                    background: "#ffffff",
-                                    color: "#52525b",
-                                    fontSize: 11.5,
-                                    fontWeight: 500,
-                                    cursor: "pointer",
-                                }}
+                                style={{borderStyle: "dashed"}}
                             >
-                                <Database size={11} />
-                                <span>{t("SQL 셀 추가", "Add SQL")}</span>
-                            </button>
-                            <button
-                                type="button"
-                                className="nb-btn"
+                                {t("SQL 셀 추가", "Add SQL")}
+                            </Button>
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={<Code2 size={11} />}
                                 onClick={() => handleAddCell("js")}
-                                style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 5,
-                                    height: 28,
-                                    padding: "0 11px",
-                                    borderRadius: 999,
-                                    border: "1px dashed #d4d4d8",
-                                    background: "#ffffff",
-                                    color: "#52525b",
-                                    fontSize: 11.5,
-                                    fontWeight: 500,
-                                    cursor: "pointer",
-                                }}
+                                style={{borderStyle: "dashed"}}
                             >
-                                <Code2 size={11} />
-                                <span>{t("JS 셀 추가", "Add JS")}</span>
-                            </button>
-                            <button
-                                type="button"
-                                className="nb-btn"
+                                {t("JS 셀 추가", "Add JS")}
+                            </Button>
+                            <Button
+                                variant="secondary"
+                                size="sm"
+                                icon={<FileText size={11} />}
                                 onClick={() => handleAddCell("markdown")}
-                                style={{
-                                    display: "inline-flex",
-                                    alignItems: "center",
-                                    gap: 5,
-                                    height: 28,
-                                    padding: "0 11px",
-                                    borderRadius: 999,
-                                    border: "1px dashed #d4d4d8",
-                                    background: "#ffffff",
-                                    color: "#52525b",
-                                    fontSize: 11.5,
-                                    fontWeight: 500,
-                                    cursor: "pointer",
-                                }}
+                                style={{borderStyle: "dashed"}}
                             >
-                                <FileText size={11} />
-                                <span>{t("Markdown 추가", "Add Markdown")}</span>
-                            </button>
+                                {t("Markdown 추가", "Add Markdown")}
+                            </Button>
                         </div>
                     </div>
                 </div>

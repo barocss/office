@@ -193,6 +193,152 @@ docker compose up -d`,
         ],
     },
     {
+        slug: "design-system",
+        group: "Get Started",
+        badge: "Design System · v1",
+        title: "Design System v1",
+        description: "Swiss-Minimal Neutral Zinc palette, Light & Dark `--ds-*` tokens, 9 shared primitives, and the Single-Line Topbar Invariant.",
+        editorTarget: "doc",
+        sections: [
+            {
+                id: "ds-overview",
+                heading: "BaroCSS Office Design System v1 overview",
+                paragraphs: [
+                    "BaroCSS Office Design System v1 establishes a **Swiss-Minimal Neutral Zinc** visual grammar across all eight applications (Docs, Sheets, Slides, Boards, Forms, Database, Notebook, and Spec Studio Pro). A single CSS token source (`apps/web/src/ui/tokens.css`) and nine shared primitives (`apps/web/src/ui/primitives.tsx`) govern every editor chrome surface with uniform density, contrast, and focus behavior.",
+                ],
+                cards: [
+                    {
+                        label: "PALETTE",
+                        title: "Swiss-Minimal Neutral Zinc",
+                        meta: "Light & Dark",
+                        body: "A restrained `#fafafa`–`#09090b` neutral scale paired 1:1 with `[data-theme=\"dark\"]` (Zinc 950) keeps focus squarely on user content.",
+                    },
+                    {
+                        label: "ZERO COLOR CLUTTER",
+                        title: "Disciplined Semantic Accents",
+                        meta: "success · warn · danger",
+                        body: "No decorative gradients or saturated chrome. Semantic hues are reserved strictly for 6px status dots (`ds-dot`), subtle status badges, and destructive actions.",
+                    },
+                    {
+                        label: "PRIMITIVES",
+                        title: "9 Shared UI Primitives",
+                        meta: "apps/web/src/ui",
+                        body: "`Button`, `IconButton`, `Badge`, `SegmentedControl`, `Toolbar`, `ToolbarDivider`, `DropdownMenu`, `Select`, and `Input` compose every bar and inspector.",
+                    },
+                    {
+                        label: "INVARIANT",
+                        title: "Single-Line Topbar Rule",
+                        meta: "46px / 42px · nowrap",
+                        body: "Toolbars never wrap (`white-space: nowrap`), allow at most one Primary CTA per surface, and fold secondary controls into `DropdownMenu` overflow.",
+                    },
+                ],
+            },
+            {
+                id: "ds-live-preview",
+                heading: "Live interactive token & primitives preview",
+                paragraphs: [
+                    "Toggle **Light / Dark** inside the sandbox below to test live `apps/web/src/ui/index.tsx` primitives, inspect `--ds-*` color tokens (click any swatch to copy `var(--ds-...)`), and interact with a live 42px single-line toolbar specimen.",
+                ],
+                interactive: "design-system-live",
+            },
+            {
+                id: "ds-tokens",
+                heading: "Design token reference (`--ds-*`)",
+                paragraphs: [
+                    "Components never hardcode hex values. Referencing `--ds-*` custom properties guarantees automatic, zero-flicker inversion whenever `:root[data-theme=\"dark\"]` is toggled.",
+                ],
+                table: {
+                    headers: ["Token", "Light Value", "Dark Value (`[data-theme=\"dark\"]`)", "Usage Rule"],
+                    rows: [
+                        ["`--ds-bg-canvas`", "`#fafafa`", "`#09090b`", "Application backdrop and outer workspace rails"],
+                        ["`--ds-bg-surface`", "`#ffffff`", "`#111113`", "Editor toolbars, cards, and default button surfaces"],
+                        ["`--ds-bg-subtle`", "`#f4f4f5`", "`#18181b`", "SegmentedControl tracks, neutral badges, and active fills"],
+                        ["`--ds-bg-hover` / `--ds-bg-active`", "`#f4f4f5` / `#e4e4e7`", "`#27272a` / `#3f3f46`", "Interactive button and menu item hover/pressed states"],
+                        ["`--ds-border` / `--ds-border-strong`", "`#e4e4e7` / `#d4d4d8`", "`#27272a` / `#3f3f46`", "1px hairline dividers and hover-elevated strokes"],
+                        ["`--ds-border-focus`", "`#18181b`", "`#fafafa`", "Keyboard `:focus-visible` 2px ring and active input borders"],
+                        ["`--ds-text` / `--ds-text-secondary`", "`#09090b` / `#3f3f46`", "`#fafafa` / `#d4d4d8`", "Primary ink and secondary control labels"],
+                        ["`--ds-text-muted` / `--ds-text-faint`", "`#71717a` / `#a1a1aa`", "`#a1a1aa` / `#71717a`", "Shortcut hints, metadata, and subtle captions"],
+                        ["`--ds-primary` / `--ds-primary-fg`", "`#18181b` / `#ffffff`", "`#fafafa` / `#09090b`", "High-contrast monochrome primary CTA (1 per surface)"],
+                        ["`--ds-success` / `--ds-success-bg`", "`#15803d` / `#f0fdf4`", "`#4ade80` / `rgba(34,197,94,0.14)`", "Synced status dots and passing check pills only"],
+                        ["`--ds-warn` / `--ds-warn-bg`", "`#a16207` / `#fefce8`", "`#facc15` / `rgba(234,179,8,0.14)`", "Binding drift (`stale`) and pending review alerts only"],
+                        ["`--ds-danger` / `--ds-danger-bg`", "`#b91c1c` / `#fef2f2`", "`#f87171` / `rgba(239,68,68,0.14)`", "Destructive actions, 409 conflicts, and error badges only"],
+                        ["`--ds-info` / `--ds-info-bg`", "`#1d4ed8` / `#eff6ff`", "`#60a5fa` / `rgba(59,130,246,0.14)`", "Informational callouts and subtle status hints"],
+                        ["`--ds-radius-xs / sm / md / lg / pill`", "`4px / 6px / 8px / 12px / 9999px`", "Same", "xs=kbd, sm=buttons/inputs, md=cards/popovers, lg=modals, pill=dots only"],
+                        ["`--ds-h-topbar / subbar / btn-xs / sm / md`", "`46px / 42px / 24px / 28px / 32px`", "Same", "Shared vertical rhythm and control density scale across all apps"],
+                    ],
+                },
+            },
+            {
+                id: "ds-components",
+                heading: "Component inventory (9 shared primitives)",
+                paragraphs: [
+                    "All nine primitives are exported from the single barrel `apps/web/src/ui/index.tsx`. Avoid custom ad-hoc button styles in editors — compose toolbars and panels directly from these primitives.",
+                ],
+                table: {
+                    headers: ["Component", "Key Props / Variants", "Height · Radius", "Recommended Use"],
+                    rows: [
+                        ["`Button`", "`variant`: `primary` · `secondary` · `subtle` · `ghost` · `danger`, `size`: `xs` · `sm` · `md`, `active`, `icon`, `rightIcon`", "`24 / 28 / 32px` · `6px`", "All text and icon actions (max 1 `primary` per surface)"],
+                        ["`IconButton`", "`size`: `xs` · `sm`, `bordered`, `active`, `dot`: `success` · `warn` · `danger` · `dark`", "`24×24` / `28×28px` · `6px`", "Toolbar toggles, inspector triggers, and status-dot icon actions"],
+                        ["`Badge`", "`tone`: `neutral` · `dark` · `success` · `warn` · `danger`, `dot`, `mono`", "`22px` · `4px`", "Unit kind tags, sync status, version numbers (`tabular-nums`)"],
+                        ["`SegmentedControl`", "`options`, `value`, `onChange`, `fullWidth`, `ariaLabel` (per-option `icon` · `badge` · `dot`)", "`24px` item · `8px` track", "Mode switchers (Editor/Split/Preview), theme toggle, view tabs"],
+                        ["`Toolbar`", "`left`, `center`, `right`, `className`, `style`", "`42px` (`--ds-h-subbar`)", "Editor subbars and panel headers — 3-slot single-line flex bar"],
+                        ["`ToolbarDivider`", "No props (`aria-hidden=\"true\"`)", "`1×16px` hairline", "Visual separator between logical control groups"],
+                        ["`DropdownMenu`", "`trigger`, `items` (`label` · `separator` · `item`), `align`: `left` · `right`, `width`", "Popover `8px` radius · `z-index: 9500`", "Overflow menus, export lists, checked options, keyboard hints"],
+                        ["`Select`", "`value`, `onChange`, `options`, `ghost`, `ariaLabel`, `testId`", "`28px` · `6px`", "Compact native selects for font, zoom, or sort with custom chevron"],
+                        ["`Input`", "Standard `InputHTMLAttributes<HTMLInputElement>`", "`32px` (`--ds-h-input`) · `6px`", "Search boxes, document titles, and modal form text fields"],
+                    ],
+                },
+                code: {
+                    title: "EditorSubbar.tsx",
+                    lang: "typescript",
+                    body: `import { Badge, Button, DropdownMenu, IconButton, Toolbar, ToolbarDivider } from "../ui/index.tsx";
+import { MoreHorizontal, Plus, SlidersHorizontal } from "lucide-react";
+
+export function EditorSubbar({ onPublish, onToggleInspector }: Props) {
+  return (
+    <Toolbar
+      left={<><Badge mono>DOC</Badge><strong>Q4 Product Spec</strong><Badge tone="success" dot>Synced</Badge></>}
+      right={
+        <>
+          <IconButton aria-label="Inspector" onClick={onToggleInspector}><SlidersHorizontal size={13} /></IconButton>
+          <ToolbarDivider />
+          <DropdownMenu
+            trigger={({ toggle }) => <IconButton aria-label="More" onClick={toggle}><MoreHorizontal size={14} /></IconButton>}
+            items={[{ id: "export", label: "Export DOCX", hint: "⇧⌘E", onSelect: () => {} }]}
+          />
+          <Button variant="primary" icon={<Plus size={12} />} onClick={onPublish}>Publish</Button>
+        </>
+      }
+    />
+  );
+}`,
+                },
+            },
+            {
+                id: "ds-guardrails",
+                heading: "Layout & responsive guardrails",
+                paragraphs: [
+                    "Four quantitative invariants prevent dense office toolbars from wrapping onto two lines or accumulating visual noise across viewports.",
+                ],
+                table: {
+                    headers: ["Guardrail", "Value / Token", "Enforcement Criteria"],
+                    rows: [
+                        ["Global topbar height", "`46px` (`--ds-h-topbar`)", "Locks app switcher, breadcrumbs, collaboration presence, and theme toggle to one row"],
+                        ["Editor subbar height", "`42px` (`--ds-h-subbar`)", "All `Toolbar` rows enforce `flex-wrap: nowrap` and `white-space: nowrap`"],
+                        ["Default control density", "`28px` (`--ds-h-btn-sm`)", "Standard toolbar button, select, and icon button height (`24px` compact, `32px` forms/modals)"],
+                        ["Responsive rail collapse", "`< 960px` breakpoint", "Below 960px viewport width, left/right inspector rails auto-collapse into overlay drawers"],
+                        ["Single Primary CTA", "Max `1` per surface", "Reserve `variant=\"primary\"` for the single decisive action; keep sibling controls `secondary` or `ghost`"],
+                    ],
+                },
+                callout: {
+                    tone: "tip",
+                    title: "Single-Line Topbar Invariant checklist",
+                    body: "Before adding a new button to an editor subbar, move lower-frequency commands (export, history, advanced settings) into a `DropdownMenu` overflow so every toolbar holds its 42px single-line height and Zero Color Clutter discipline.",
+                },
+            },
+        ],
+    },
+    {
         slug: "editors/docs",
         group: "Editors",
         badge: "Editor · Docs & Wiki",
@@ -950,7 +1096,7 @@ const office = createOffice(ws).use(financePlugin);`,
     {
         slug: "sdk/packages",
         group: "SDK & Extensions",
-        badge: "npm · v1.8.0",
+        badge: "npm · v1.9.0",
         title: "Packages",
         description: "Layered dependency graph and responsibilities across all 7 published `@barocss/office-*` packages.",
         sections: [
@@ -964,17 +1110,17 @@ const office = createOffice(ws).use(financePlugin);`,
             },
             {
                 id: "package-matrix",
-                heading: "Published packages (v1.8.0)",
+                heading: "Published packages (v1.9.0)",
                 table: {
                     headers: ["Package", "Version", "Scope"],
                     rows: [
-                        ["`@barocss/office-sdk`", "1.8.0", "Unified Facades (**8 Apps**: Docs, Sheets, Slides, Boards, Forms, Database, Notebook, **Spec Studio Pro**), Clarification Queue, `Flow→Board`, SDD Bundle, `office.automations`, Multi-Agent Collab, 66+ tools in 5-Tool Compact MCP CLI"],
-                        ["`@barocss/office-core`", "1.8.0", "`Workspace`, `DocUnit`, `SheetUnit`, CRDT `ProjectRecord` (Constitution & Non-Goals), 8-unit Local & HTTP/SSE sync adapters"],
-                        ["`@barocss/office-schemas`", "1.8.0", "CRDT schemas for Docs, Sheets, Slides/Boards + native `OFFICE_FORM_SCHEMA`, `OFFICE_DATABASE_SCHEMA`, `OFFICE_NOTEBOOK_SCHEMA`, `OFFICE_SPEC_SCHEMA` (incl. `ux_spec`)"],
-                        ["`@barocss/office-doc`", "1.8.0", "Block drag handles, Focus Mode, `{{` live binding picker, 2-column blocks, A4 header/footer, clipboard image paste & DOCX I/O"],
-                        ["`@barocss/office-sheet`", "1.8.0", "68-function AST engine, formula autocomplete, Format Painter, Freeze Panes, Conditional Formatting, Multi-Sheet tabs, pivot & XLSX I/O"],
-                        ["`@barocss/office-slide`", "1.8.0", "Slides (thumbnail DnD, Layers, master footer) & Boards (timer, dot voting, color cluster, Mermaid, Flow→Board) + PPTX I/O"],
-                        ["`@barocss/office-ai-harness`", "1.8.0", "AI edit proposal preview, Worktree PR Review Inbox, LLM tool loop"],
+                        ["`@barocss/office-sdk`", "1.9.0", "Unified Facades (**8 Apps**: Docs, Sheets, Slides, Boards, Forms, Database, Notebook, **Spec Studio Pro**), Clarification Queue, `Flow→Board`, SDD Bundle, `office.automations`, Multi-Agent Collab, 66+ tools in 5-Tool Compact MCP CLI"],
+                        ["`@barocss/office-core`", "1.9.0", "`Workspace`, `DocUnit`, `SheetUnit`, CRDT `ProjectRecord` (Constitution & Non-Goals), 8-unit Local & HTTP/SSE sync adapters"],
+                        ["`@barocss/office-schemas`", "1.9.0", "CRDT schemas for Docs, Sheets, Slides/Boards + native `OFFICE_FORM_SCHEMA`, `OFFICE_DATABASE_SCHEMA`, `OFFICE_NOTEBOOK_SCHEMA`, `OFFICE_SPEC_SCHEMA` (incl. `ux_spec`)"],
+                        ["`@barocss/office-doc`", "1.9.0", "Block drag handles, Focus Mode, `{{` live binding picker, 2-column blocks, A4 header/footer, clipboard image paste & DOCX I/O"],
+                        ["`@barocss/office-sheet`", "1.9.0", "68-function AST engine, formula autocomplete, Format Painter, Freeze Panes, Conditional Formatting, Multi-Sheet tabs, pivot & XLSX I/O"],
+                        ["`@barocss/office-slide`", "1.9.0", "Slides (thumbnail DnD, Layers, master footer) & Boards (timer, dot voting, color cluster, Mermaid, Flow→Board) + PPTX I/O"],
+                        ["`@barocss/office-ai-harness`", "1.9.0", "AI edit proposal preview, Worktree PR Review Inbox, LLM tool loop"],
                     ],
                 },
             },
