@@ -15,10 +15,12 @@ import {
     FileText,
     FolderOpen,
     GitBranch,
+    GitPullRequest,
     Globe,
     LayoutGrid,
     LayoutPanelTop,
     Link2,
+    MoreHorizontal,
     Presentation,
     RefreshCw,
     Save,
@@ -47,6 +49,8 @@ import type {TemplateId} from "./components/ShowcasePage.tsx";
 import type {WorkspaceAppKind} from "./components/WorkspaceFilesModal.tsx";
 import {useUnitPresence} from "./lib/presence.ts";
 import {useLocale} from "./lib/i18n.ts";
+import {Button, DropdownMenu, IconButton} from "./ui/index.tsx";
+import type {DropdownMenuEntry} from "./ui/index.tsx";
 
 const DocStage = lazy(() => import("./components/DocStage.tsx"));
 const SheetStage = lazy(() => import("./components/SheetStage.tsx"));
@@ -2007,82 +2011,162 @@ export function App() {
         );
     }
 
+    const collabCount = (() => {
+        try {
+            const c = createOffice(runtime.ownerWs).collab;
+            return c.listLeases().length + c.listComments({status: "open"}).length;
+        } catch {
+            return 0;
+        }
+    })();
+
+    const moreMenuItems: DropdownMenuEntry[] = [
+        {type: "label", label: t("화면 · 언어", "View & Language")},
+        {
+            id: "look-space",
+            label: t("AI Space 룩", "AI Space Look"),
+            icon: <Sparkles size={13} />,
+            checked: look === "space",
+            active: look === "space",
+            onSelect: () => switchLook("space"),
+        },
+        {
+            id: "look-classic",
+            label: t("Classic Office 룩", "Classic Office Look"),
+            icon: <LayoutPanelTop size={13} />,
+            checked: look === "classic",
+            active: look === "classic",
+            onSelect: () => switchLook("classic"),
+        },
+        {
+            id: "toggle-locale",
+            label:
+                locale === "ko"
+                    ? "언어 전환 (English로 전환)"
+                    : "Switch Language (한국어로 전환)",
+            icon: <Globe size={13} />,
+            hint: locale === "ko" ? "EN" : "KO",
+            onSelect: toggleLocale,
+        },
+        {type: "separator"},
+        {type: "label", label: t("AI 하네스 · 진단", "AI Harness & Diagnostics")},
+        ...(activeLint
+            ? [
+                  {
+                      id: "toggle-lint",
+                      label: t("Lint 진단", "Lint Diagnostics"),
+                      icon:
+                          activeLint.errorCount === 0 && activeLint.warningCount === 0 ? (
+                              <CheckCircle2 size={13} />
+                          ) : (
+                              <AlertTriangle size={13} />
+                          ),
+                      hint:
+                          activeLint.errorCount === 0 && activeLint.warningCount === 0
+                              ? "OK"
+                              : `${activeLint.issues.length}건`,
+                      active: lintOpen,
+                      onSelect: () => setLintOpen(o => !o),
+                  } satisfies DropdownMenuEntry,
+              ]
+            : []),
+        {
+            id: "toggle-svg-preview",
+            label: t("SVG 비주얼 프리뷰", "SVG Visual Preview"),
+            icon: <Eye size={13} />,
+            active: previewOpen,
+            onSelect: () => setPreviewOpen(o => !o),
+        },
+        {
+            id: "open-pr-review",
+            label: t("Worktree PR 리뷰 인박스", "Worktree PR Review Inbox"),
+            icon: <GitPullRequest size={13} />,
+            hint: `${worktrees.length}건`,
+            onSelect: () => setReviewOpen(true),
+        },
+        {type: "separator"},
+        {type: "label", label: t("동기화 상태", "Sync Mode")},
+        {
+            id: "toggle-sync",
+            label: runtime.serverConnected
+                ? t("Live SSE 서버 연결됨", "Live SSE Server")
+                : mode === "sync"
+                  ? t("로컬 Sync (오프라인)", "Local Sync (Offline)")
+                  : t("단독 Local 모드", "Standalone Local"),
+            hint: mode === "sync" ? "Sync" : "Local",
+            onSelect: toggleMode,
+        },
+        ...(mode === "local"
+            ? [
+                  {
+                      id: "save-local-snapshot",
+                      label: t("스냅샷 저장", "Save Snapshot"),
+                      icon: <Save size={13} />,
+                      onSelect: handleSaveLocal,
+                  } satisfies DropdownMenuEntry,
+              ]
+            : []),
+    ];
+
+    const activeFileTitle = activeMeta?.title ?? DEFAULT_ROUTES[route.kind].fileName;
+
     return (
         <div className={`office-shell look-${look}`} data-look={look}>
             <header className="office-topbar">
-                <div className="topbar-left" style={{position: "relative"}}>
-                    <button
-                        type="button"
-                        className="launcher-btn"
+                <div
+                    className="topbar-left"
+                    style={{position: "relative", flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6}}
+                >
+                    <IconButton
                         aria-label="오피스 앱 전환기"
                         title="다른 오피스 앱 / 파일 열기"
+                        active={launcherOpen}
                         onClick={() => setLauncherOpen(o => !o)}
                     >
-                        <LayoutGrid size={17} />
-                    </button>
+                        <LayoutGrid size={15} />
+                    </IconButton>
 
                     <div className="app-file-identity">
                         <span className="app-badge" style={{background: appColor}}>
-                            <AppIcon size={14} strokeWidth={2.2} />
+                            <AppIcon size={13} strokeWidth={2.2} />
                         </span>
-                        <span className="app-file-title">{activeMeta?.title ?? DEFAULT_ROUTES[route.kind].fileName}</span>
+                        <span className="app-file-title" title={activeFileTitle}>
+                            {activeFileTitle}
+                        </span>
                         <span className="app-ext-chip">.{route.kind}</span>
-                        <button
-                            type="button"
-                            className="preview-pill"
-                            style={{marginLeft: 6, height: 24, padding: "0 8px", fontSize: 11}}
+                        <Button
+                            variant="subtle"
+                            size="sm"
+                            icon={<FolderOpen size={13} />}
                             onClick={() => setFilesOpen(true)}
                             title={t("워크스페이스 파일 관리 (⌘O)", "Workspace Files (⌘O)")}
                         >
-                            <FolderOpen size={12} />
-                            <span>{t("파일", "Files")} ({runtime.ownerWs.listUnits().length})</span>
-                        </button>
+                            {t("파일", "Files")} ({runtime.ownerWs.listUnits().length})
+                        </Button>
                         {linkedSpecs.length > 0 && (
-                            <div ref={backlinksRef} style={{position: "relative", display: "inline-flex", alignItems: "center"}}>
-                                <button
-                                    type="button"
+                            <div
+                                ref={backlinksRef}
+                                style={{position: "relative", display: "inline-flex", alignItems: "center", flexShrink: 0}}
+                            >
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    active={backlinksOpen}
                                     data-testid="unit-backlinks-pill"
                                     aria-expanded={backlinksOpen}
                                     aria-haspopup="menu"
+                                    icon={<Link2 size={13} />}
                                     onClick={() => setBacklinksOpen(o => !o)}
                                     title={t("이 문서를 참조하는 기획서 보기", "View specs referencing this unit")}
-                                    style={{
-                                        marginLeft: 4,
-                                        display: "inline-flex",
-                                        alignItems: "center",
-                                        gap: 4,
-                                        height: 26,
-                                        padding: "0 8px",
-                                        background: backlinksOpen ? "#f4f4f5" : "#fafafa",
-                                        border: "1px solid #e4e4e7",
-                                        color: "#18181b",
-                                        borderRadius: 6,
-                                        fontSize: 11.5,
-                                        fontWeight: 600,
-                                        cursor: "pointer",
-                                        whiteSpace: "nowrap",
-                                        flexShrink: 0,
-                                    }}
                                 >
-                                    <Link2 size={12} />
-                                    <span>{t(`기획서 (${linkedSpecs.length})`, `Specs (${linkedSpecs.length})`)}</span>
-                                </button>
+                                    {t(`기획서 (${linkedSpecs.length})`, `Specs (${linkedSpecs.length})`)}
+                                </Button>
                                 {backlinksOpen && (
                                     <div
                                         data-testid="unit-backlinks-popover"
                                         role="menu"
-                                        style={{
-                                            position: "absolute",
-                                            top: "calc(100% + 6px)",
-                                            left: 4,
-                                            width: 280,
-                                            background: "#ffffff",
-                                            border: "1px solid #e4e4e7",
-                                            borderRadius: 8,
-                                            boxShadow: "0 8px 24px rgba(0,0,0,0.08)",
-                                            zIndex: 100,
-                                            padding: 6,
-                                        }}
+                                        className="ds-popover"
+                                        style={{left: 0, width: 284, padding: 6}}
                                     >
                                         <div
                                             style={{
@@ -2283,61 +2367,105 @@ export function App() {
                     )}
                 </div>
 
-                {/* Dual-Look Switcher: AI Space (Claude/Codex calm canvas) vs Classic Office (full ribbon) */}
-                <div className="look-switcher" role="tablist" aria-label="에디터 룩 전환">
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={look === "space"}
-                        className={`look-tab ${look === "space" ? "active" : ""}`}
-                        onClick={() => switchLook("space")}
-                        title="AI Space 룩 — Claude/Codex 스타일 심플 공동 편집 캔버스"
+                <div className="topbar-right" style={{position: "relative", flexShrink: 0}}>
+                    {notice && (
+                        <span
+                            title={notice}
+                            style={{
+                                fontSize: 11.5,
+                                color: "var(--ds-text-muted)",
+                                fontWeight: 500,
+                                maxWidth: 200,
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                            }}
+                        >
+                            {notice}
+                        </span>
+                    )}
+                    {bindingStatus.staleCount > 0 && (
+                        <Button
+                            variant="primary"
+                            size="sm"
+                            icon={<RefreshCw size={12} />}
+                            onClick={handleSyncBindings}
+                            title={t(
+                                "Sheets 값이 변경되었습니다. 클릭해 Docs/Slides 바인딩을 즉시 동기화합니다.",
+                                "Sheet values changed. Click to sync Docs/Slides bindings.",
+                            )}
+                        >
+                            {t(`동기화 (${bindingStatus.staleCount})`, `Sync (${bindingStatus.staleCount})`)}
+                        </Button>
+                    )}
+                    {worktrees.length > 0 && (
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<GitPullRequest size={12} />}
+                            onClick={() => setReviewOpen(true)}
+                            title={t("AI Worktree PR 리뷰 인박스 열기", "Open AI Worktree PR Review Inbox")}
+                        >
+                            PR ({worktrees.length})
+                        </Button>
+                    )}
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        active={agentsOpen}
+                        icon={<Bot size={13} />}
+                        onClick={() => setAgentsOpen(o => !o)}
+                        title={t("멀티 에이전트 영역 잠금 · 핸드오프 · 선택적 롤백", "Multi-Agent Leases, Handoffs & Rollback")}
                     >
-                        <Sparkles size={13} />
-                        <span>AI Space</span>
-                    </button>
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={look === "classic"}
-                        className={`look-tab ${look === "classic" ? "active" : ""}`}
-                        onClick={() => switchLook("classic")}
-                        title="Classic Office 룩 — 전통 오피스 전체 리본 및 속성 패널"
-                    >
-                        <LayoutPanelTop size={13} />
-                        <span>Classic</span>
-                    </button>
-                </div>
-
-                <div className="topbar-right" style={{position: "relative"}}>
-                    {notice && <span style={{fontSize: 11, color: "#059669", fontWeight: 600}}>{notice}</span>}
-                    <div style={{position: "relative"}}>
-                        <button
-                            type="button"
-                            className="presence-avatars"
-                            style={{border: "1px solid #e4e4e7", background: "#ffffff", borderRadius: 999, padding: "2px 7px 2px 3px", cursor: "pointer"}}
+                        {t("에이전트", "Agents")}
+                        {collabCount > 0 ? ` (${collabCount})` : ""}
+                    </Button>
+                    {agentsOpen && (
+                        <Suspense fallback={null}>
+                            <MultiAgentPopover
+                                workspace={runtime.ownerWs}
+                                unitId={route.unitId}
+                                onRunSimulation={handleRunMultiAgentDemo}
+                                simRunning={simRunning}
+                                onMutated={bump}
+                                onClose={() => setAgentsOpen(false)}
+                            />
+                        </Suspense>
+                    )}
+                    <div style={{position: "relative", display: "inline-flex", alignItems: "center", flexShrink: 0}}>
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            active={shareOpen}
                             onClick={() => {
                                 setNameDraft(localPeer.name);
                                 setShareOpen(o => !o);
                             }}
                             title={`협업자 ${unitPeers.length + 1}명 · 클릭하여 이름 설정 및 링크 공유`}
                         >
-                            <span className="presence-dot" style={{background: localPeer.color}}>
+                            <span className="presence-dot" style={{background: localPeer.color, color: "#ffffff"}}>
                                 {localPeer.name.slice(0, 1)}
                             </span>
-                            {unitPeers.slice(0, 3).map(p => (
-                                <span key={p.peerId} className="presence-dot" style={{background: p.color}} title={`${p.name} 접속 중`}>
+                            {unitPeers.slice(0, 2).map(p => (
+                                <span
+                                    key={p.peerId}
+                                    className="presence-dot"
+                                    style={{background: p.color, color: "#ffffff", marginLeft: -4}}
+                                    title={`${p.name} 접속 중`}
+                                >
                                     {p.name.slice(0, 1)}
                                 </span>
                             ))}
-                            <span style={{fontSize: 11, fontWeight: 600, color: "#3f3f46", marginLeft: 3}}>
-                                {unitPeers.length > 0 ? t(`${unitPeers.length + 1}명`, `${unitPeers.length + 1} online`) : t("공유", "Share")}
+                            <span>
+                                {unitPeers.length > 0
+                                    ? t(`${unitPeers.length + 1}명`, `${unitPeers.length + 1} online`)
+                                    : t("공유", "Share")}
                             </span>
-                        </button>
+                        </Button>
                         {shareOpen && (
                             <div
-                                className="ribbon-popover no-print"
-                                style={{right: 0, top: "calc(100% + 8px)", width: 280, zIndex: 9200, padding: 12}}
+                                className="ds-popover no-print"
+                                style={{right: 0, width: 280, padding: 12}}
                             >
                                 <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8}}>
                                     <strong style={{fontSize: 12.5, color: "#09090b"}}>{t("실시간 협업 · 공유", "Real-Time Share")}</strong>
@@ -2361,29 +2489,29 @@ export function App() {
                                     }}
                                 >
                                     <input
-                                        className="formula-input"
-                                        style={{height: 28, fontSize: 12, padding: "0 8px", flex: 1}}
+                                        className="ds-input"
+                                        style={{height: 28, fontSize: 12, padding: "0 8px", flex: 1, minWidth: 0}}
                                         value={nameDraft}
                                         onChange={e => setNameDraft(e.target.value)}
                                         placeholder={t("내 표시 이름...", "Your display name...")}
                                     />
-                                    <button type="submit" className="btn-xs active">
+                                    <Button type="submit" variant="primary" size="sm">
                                         {t("저장", "Save")}
-                                    </button>
+                                    </Button>
                                 </form>
                                 <div style={{display: "flex", flexDirection: "column", gap: 5, marginBottom: 10}}>
                                     <div style={{fontSize: 11, fontWeight: 600, color: "#71717a"}}>
                                         {t(`현재 접속 (${unitPeers.length + 1}명)`, `Active now (${unitPeers.length + 1})`)}
                                     </div>
                                     <div style={{display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "#18181b"}}>
-                                        <span className="presence-dot" style={{background: localPeer.color, width: 20, height: 20, fontSize: 10}}>
+                                        <span className="presence-dot" style={{background: localPeer.color, color: "#ffffff", width: 20, height: 20, fontSize: 10}}>
                                             {localPeer.name.slice(0, 1)}
                                         </span>
                                         <span style={{fontWeight: 600}}>{localPeer.name} ({t("나", "You")})</span>
                                     </div>
                                     {unitPeers.map(p => (
                                         <div key={p.peerId} style={{display: "flex", alignItems: "center", gap: 7, fontSize: 12, color: "#18181b"}}>
-                                            <span className="presence-dot" style={{background: p.color, width: 20, height: 20, fontSize: 10}}>
+                                            <span className="presence-dot" style={{background: p.color, color: "#ffffff", width: 20, height: 20, fontSize: 10}}>
                                                 {p.name.slice(0, 1)}
                                             </span>
                                             <span>{p.name}</span>
@@ -2396,10 +2524,10 @@ export function App() {
                                     ))}
                                 </div>
                                 <div style={{display: "flex", gap: 6, borderTop: "1px solid #f4f4f5", paddingTop: 8}}>
-                                    <button
-                                        type="button"
-                                        className="btn-xs"
-                                        style={{flex: 1, justifyContent: "center"}}
+                                    <Button
+                                        variant="secondary"
+                                        size="xs"
+                                        style={{flex: 1}}
                                         onClick={() => {
                                             void navigator.clipboard?.writeText(window.location.href);
                                             setNotice(t("현재 문서 공유 링크를 복사했습니다.", "Copied shareable link."));
@@ -2407,74 +2535,26 @@ export function App() {
                                         }}
                                     >
                                         {t("링크 복사", "Copy Link")}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="btn-xs active"
-                                        style={{flex: 1, justifyContent: "center"}}
+                                    </Button>
+                                    <Button
+                                        variant="primary"
+                                        size="xs"
+                                        style={{flex: 1}}
                                         onClick={() => {
                                             window.open(window.location.href, "_blank", "noopener");
                                             setShareOpen(false);
                                         }}
                                     >
                                         {t("새 탭 동시 편집", "Open Side Tab")}
-                                    </button>
+                                    </Button>
                                 </div>
                             </div>
                         )}
                     </div>
-                    <button
-                        type="button"
-                        className={`preview-pill ${agentsOpen ? "active" : ""}`}
-                        onClick={() => setAgentsOpen(o => !o)}
-                        title={t("멀티 에이전트 영역 잠금 · 핸드오프 · 선택적 롤백", "Multi-Agent Leases, Handoffs & Rollback")}
-                    >
-                        <Bot size={12} />
-                        <span>
-                            {t("에이전트", "Agents")}
-                            {(() => {
-                                const c = createOffice(runtime.ownerWs).collab;
-                                const n = c.listLeases().length + c.listComments({status: "open"}).length;
-                                return n > 0 ? ` (${n})` : "";
-                            })()}
-                        </span>
-                    </button>
-                    {agentsOpen && (
-                        <Suspense fallback={null}>
-                            <MultiAgentPopover
-                                workspace={runtime.ownerWs}
-                                unitId={route.unitId}
-                                onRunSimulation={handleRunMultiAgentDemo}
-                                simRunning={simRunning}
-                                onMutated={bump}
-                                onClose={() => setAgentsOpen(false)}
-                            />
-                        </Suspense>
-                    )}
-                    <button
-                        type="button"
-                        className="preview-pill"
-                        onClick={toggleLocale}
-                        aria-label={t("영어로 전환", "Switch to Korean")}
-                        title={t("언어 전환 (한국어 / English)", "Switch language (Korean / English)")}
-                    >
-                        <Globe size={12} />
-                        <span>{locale === "ko" ? "EN" : "KO"}</span>
-                    </button>
-                    {bindingStatus.staleCount > 0 && (
-                        <button
-                            type="button"
-                            className="preview-pill active"
-                            onClick={handleSyncBindings}
-                            title="Sheets 값이 변경되었습니다. 클릭해 Docs/Slides 바인딩을 즉시 동기화합니다."
-                        >
-                            <RefreshCw size={12} />
-                            <span>시트 동기화 ({bindingStatus.staleCount})</span>
-                        </button>
-                    )}
-                    <button
-                        type="button"
-                        className="preview-pill cmdk-trigger-pill"
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<Command size={12} />}
                         onClick={() => {
                             setCmdkOpen(true);
                             setCmdkQuery("");
@@ -2483,92 +2563,68 @@ export function App() {
                         }}
                         title="빠른 명령 팔레트 열기 (⌘K)"
                     >
-                        <Command size={12} />
-                        <span>K</span>
-                    </button>
-                    <button
-                        type="button"
-                        className={`preview-pill ${previewOpen ? "active" : ""}`}
-                        onClick={() => setPreviewOpen(o => !o)}
-                        title="AI Visual Feedback — 헤드리스 SVG 렌더링 스냅샷 보기"
-                    >
-                        <Eye size={13} />
-                        <span>SVG</span>
-                    </button>
-                    {activeLint && (
-                        <>
-                            <button
-                                type="button"
-                                className={`lint-pill ${activeLint.errorCount > 0 ? "has-error" : activeLint.warningCount > 0 ? "has-warn" : "is-ok"}`}
-                                onClick={() => setLintOpen(o => !o)}
-                                title="AI Harness 구조 · 수식 · 레이아웃 Lint 진단"
+                        K
+                    </Button>
+                    <DropdownMenu
+                        align="right"
+                        width={248}
+                        menuTestId="topbar-more-popover"
+                        trigger={({open, toggle}) => (
+                            <IconButton
+                                bordered
+                                active={open}
+                                dot={
+                                    activeLint && activeLint.errorCount > 0
+                                        ? "danger"
+                                        : activeLint && activeLint.warningCount > 0
+                                          ? "warn"
+                                          : false
+                                }
+                                aria-label={t("워크스페이스 메뉴", "Workspace menu")}
+                                title={t("워크스페이스 메뉴", "Workspace menu")}
+                                data-testid="topbar-more-menu"
+                                onClick={toggle}
                             >
-                                {activeLint.errorCount === 0 && activeLint.warningCount === 0 ? (
-                                    <><CheckCircle2 size={13} /><span>Lint OK</span></>
-                                ) : (
-                                    <><AlertTriangle size={13} /><span>Lint {activeLint.issues.length}건</span></>
-                                )}
-                            </button>
-                            {lintOpen && (
-                                <div className="ribbon-popover" style={{right: 170, top: 42, width: 320, zIndex: 9000}}>
-                                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8}}>
-                                        <span className="popover-label" style={{marginBottom: 0}}>Office Harness Lint 진단</span>
-                                        <button type="button" className="tool-btn" style={{padding: 2}} onClick={() => setLintOpen(false)}><X size={13} /></button>
-                                    </div>
-                                    {activeLint.issues.length === 0 ? (
-                                        <div style={{fontSize: 12, color: "#059669", padding: "8px 0"}}>
-                                            ✓ 구조·수식·레이아웃 오류가 없습니다.
+                                <MoreHorizontal size={15} />
+                            </IconButton>
+                        )}
+                        items={moreMenuItems}
+                    />
+                    {activeLint && lintOpen && (
+                        <div className="ds-popover no-print" style={{right: 0, width: 320, padding: 12}}>
+                            <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8}}>
+                                <span className="popover-label" style={{marginBottom: 0}}>Office Harness Lint 진단</span>
+                                <IconButton size="xs" aria-label={t("닫기", "Close")} onClick={() => setLintOpen(false)}>
+                                    <X size={13} />
+                                </IconButton>
+                            </div>
+                            {activeLint.issues.length === 0 ? (
+                                <div style={{fontSize: 12, color: "#059669", padding: "8px 0"}}>
+                                    ✓ 구조·수식·레이아웃 오류가 없습니다.
+                                </div>
+                            ) : (
+                                <div style={{display: "flex", flexDirection: "column", gap: 6, maxHeight: 220, overflowY: "auto"}}>
+                                    {activeLint.issues.map((iss, i) => (
+                                        <div key={i} className={`lint-issue-row ${iss.severity}`}>
+                                            <div style={{fontWeight: 700, fontSize: 11}}>{iss.code} · {iss.location}</div>
+                                            <div style={{fontSize: 11, color: "#334155"}}>{iss.message}</div>
                                         </div>
-                                    ) : (
-                                        <div style={{display: "flex", flexDirection: "column", gap: 6, maxHeight: 220, overflowY: "auto"}}>
-                                            {activeLint.issues.map((iss, i) => (
-                                                <div key={i} className={`lint-issue-row ${iss.severity}`}>
-                                                    <div style={{fontWeight: 700, fontSize: 11}}>{iss.code} · {iss.location}</div>
-                                                    <div style={{fontSize: 11, color: "#334155"}}>{iss.message}</div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    )}
-                                    {route.kind === "slide" && activeLint.issues.some(i => i.autoFixable) && (
-                                        <button
-                                            type="button"
-                                            className="btn-xs btn-accept"
-                                            style={{width: "100%", marginTop: 8, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 5}}
-                                            onClick={handleAutoFixLint}
-                                        >
-                                            <Wand2 size={12} /> 레이아웃 자동 수정 (Auto-Fix)
-                                        </button>
-                                    )}
+                                    ))}
                                 </div>
                             )}
-                        </>
+                            {route.kind === "slide" && activeLint.issues.some(i => i.autoFixable) && (
+                                <Button
+                                    variant="primary"
+                                    size="sm"
+                                    icon={<Wand2 size={12} />}
+                                    style={{width: "100%", marginTop: 8}}
+                                    onClick={handleAutoFixLint}
+                                >
+                                    레이아웃 자동 수정 (Auto-Fix)
+                                </Button>
+                            )}
+                        </div>
                     )}
-                    {mode === "local" && (
-                        <button
-                            type="button"
-                            className="btn-xs"
-                            style={{display: "inline-flex", alignItems: "center", gap: 4}}
-                            onClick={handleSaveLocal}
-                        >
-                            <Save size={12} />
-                            <span>스냅샷 저장</span>
-                        </button>
-                    )}
-                    <button
-                        type="button"
-                        className="sync-pill"
-                        onClick={toggleMode}
-                        title="Live Sync / 단독 Local 모드 전환"
-                    >
-                        <span className={`sync-dot ${mode === "local" ? "local" : ""}`} />
-                        <span>
-                            {mode === "local"
-                                ? "단독 Local"
-                                : runtime.serverConnected
-                                  ? "Live Server · MCP Connected"
-                                  : "Local Sync · Offline"}
-                        </span>
-                    </button>
                 </div>
             </header>
 

@@ -26,10 +26,9 @@ import {
     LayoutTemplate,
     Link2,
     ListChecks,
-    PanelLeftClose,
-    PanelLeftOpen,
-    PanelRightClose,
-    PanelRightOpen,
+    MoreHorizontal,
+    PanelLeft,
+    PanelRight,
     Play,
     Plus,
     Presentation,
@@ -91,6 +90,17 @@ import type {
     TraceabilityEdge,
 } from "@barocss/office-sdk";
 import {useLocale} from "../lib/i18n.ts";
+import {
+    Badge,
+    Button,
+    DropdownMenu,
+    IconButton,
+    SegmentedControl,
+    Select,
+    Toolbar,
+    ToolbarDivider,
+} from "../ui/index.tsx";
+import type {BadgeTone} from "../ui/index.tsx";
 
 export interface SpecStageProps {
     workspace: Workspace;
@@ -5236,15 +5246,18 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
 
     /* ─────────────── Derived Visual Metadata ─────────────── */
 
-    const scoreTone = readinessTone(lint.readinessScore);
+    const readinessBadgeTone: BadgeTone =
+        lint.readinessScore >= 80 ? "success" : lint.readinessScore >= 60 ? "warn" : "danger";
     const statusMeta = SPEC_STATUS_META[spec.header.status];
-    const headerPrioMeta = priorityStyle(spec.header.priority);
     const staleSignoffSet = useMemo(() => new Set(lint.staleSignoffIds), [lint.staleSignoffIds]);
     const availableNewRoles = ALL_SIGNOFF_ROLES.filter(r => !spec.signoffs.some(s => s.role === r));
     const approvedRequiredCount = spec.signoffs.filter(
         s => s.required && ((s.status === "approved" && !staleSignoffSet.has(s.signoffId)) || s.status === "waived"),
     ).length;
     const totalRequiredSignoffs = spec.signoffs.filter(s => s.required).length;
+    const pendingSignoffs = spec.signoffs.filter(
+        s => s.required && (s.status === "pending" || s.status === "changes_requested" || staleSignoffSet.has(s.signoffId)),
+    ).length;
 
     const domainBars: Array<{key: keyof typeof lint.breakdown; ko: string; en: string; max: number}> = [
         {key: "structure", ko: "구조", en: "Structure", max: 25},
@@ -5253,8 +5266,6 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
         {key: "traceability", ko: "추적성", en: "Traceability", max: 15},
         {key: "governance", ko: "거버넌스", en: "Governance", max: 15},
     ];
-
-    const templateLabel = (kind: SpecTemplateKind): string => formatTemplateBadge(kind);
 
     const sharedStyles = (
         <style>{`
@@ -5269,6 +5280,21 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
             .spec-card { transition: border-color 140ms ease; }
             .spec-card:hover { border-color: #d4d4d8 !important; }
             .spec-textarea:focus { border-color: #a1a1aa !important; background: #ffffff !important; }
+            .spec-prop-input {
+                border: none;
+                outline: none;
+                background: transparent;
+                border-radius: 6px;
+                height: 26px;
+                padding: 0 6px;
+                font-size: 12px;
+                font-weight: 500;
+                color: var(--ds-text);
+                transition: background-color 110ms ease, box-shadow 110ms ease;
+            }
+            .spec-prop-input:hover { background: #f4f4f5; }
+            .spec-prop-input:focus { background: #f4f4f5; box-shadow: inset 0 0 0 1px var(--ds-border-strong); }
+            .spec-prop-input::placeholder { color: var(--ds-text-faint); font-weight: 400; }
         `}</style>
     );
 
@@ -5322,357 +5348,173 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
         >
             {sharedStyles}
 
-            {/* ──────────── 1. Single Slim 42px Sub-Toolbar (NO duplicate title bar) ──────────── */}
-            <div
-                style={{
-                    height: 42,
-                    padding: "0 10px",
-                    background: "#ffffff",
-                    borderBottom: "1px solid #e4e4e7",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 6,
-                    flexShrink: 0,
-                    flexWrap: "nowrap",
-                    overflowX: "auto",
-                    overflowY: "hidden",
-                }}
-            >
-                {/* Left cluster */}
-                <div style={{display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexShrink: 0}}>
-                    <button
-                        type="button"
-                        className="spec-btn"
-                        onClick={() => setLeftOpen(v => !v)}
-                        title={leftOpen ? t("좌측 패널 숨기기", "Hide left rail") : t("좌측 패널 열기", "Show left rail")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            height: 28,
-                            padding: "0 8px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: leftOpen ? "#f4f4f5" : "#ffffff",
-                            color: "#27272a",
-                            fontSize: 11,
-                            fontWeight: 500,
-                            cursor: "pointer",
-                            flexShrink: 0,
-                            whiteSpace: "nowrap",
-                        }}
-                    >
-                        {leftOpen ? <PanelLeftClose size={13} /> : <PanelLeftOpen size={13} />}
-                        <span>{t("탐색", "Explorer")}</span>
-                    </button>
+            {/* ──────────── 1. Calm 42px Sub-Toolbar (5 Hierarchical Groups) ──────────── */}
+            <Toolbar
+                left={
+                    <>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            active={leftOpen}
+                            icon={<PanelLeft size={14} />}
+                            onClick={() => setLeftOpen(o => !o)}
+                            title={
+                                leftOpen
+                                    ? t("좌측 패널 숨기기", "Hide left rail")
+                                    : t("좌측 패널 열기", "Show left rail")
+                            }
+                        >
+                            {t("탐색", "Explorer")}
+                        </Button>
 
-                    <span style={{width: 1, height: 16, background: "#e4e4e7", flexShrink: 0}} />
+                        <ToolbarDivider />
 
-                    {/* Readiness Score Pill */}
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setRightOpen(true);
-                            setInspectorTab("readiness");
-                        }}
-                        title={t("준비도 인스펙터 열기", "Open readiness inspector")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 5,
-                            height: 26,
-                            padding: "0 8px",
-                            borderRadius: 999,
-                            border: `1px solid ${scoreTone.border}`,
-                            background: scoreTone.bg,
-                            color: scoreTone.fg,
-                            fontSize: 11,
-                            fontWeight: 600,
-                            fontVariantNumeric: "tabular-nums",
-                            cursor: "pointer",
-                            flexShrink: 0,
-                            whiteSpace: "nowrap",
-                        }}
-                    >
-                        <span
-                            style={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: 999,
-                                background: scoreTone.dot,
-                            }}
-                        />
-                        <span>{lint.readinessScore}% Ready</span>
-                    </button>
-
-                    {/* Template Badge */}
-                    <span
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            height: 24,
-                            padding: "0 7px",
-                            borderRadius: 5,
-                            border: "1px solid #e4e4e7",
-                            background: "#fafafa",
-                            color: "#27272a",
-                            fontFamily: MONO_FONT,
-                            fontSize: 10,
-                            fontWeight: 650,
-                            letterSpacing: "0.04em",
-                            flexShrink: 0,
-                            whiteSpace: "nowrap",
-                        }}
-                    >
-                        {templateLabel(spec.header.templateKind)}
-                    </span>
-                </div>
-
-                {/* Right cluster — single row, zero wrapping at 1280px */}
-                <div style={{display: "flex", alignItems: "center", gap: 5, flexShrink: 0}}>
-                    <button
-                        type="button"
-                        className="spec-btn"
-                        onClick={handleSyncBindings}
-                        title={t("문서 내 {{sheet!/nb!}} 실시간 바인딩 동기화", "Sync live {{sheet!/nb!}} data bindings")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            height: 28,
-                            padding: "0 8px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: "#27272a",
-                            fontSize: 11,
-                            fontWeight: 500,
-                            cursor: "pointer",
-                            whiteSpace: "nowrap",
-                        }}
-                    >
-                        <RefreshCw size={11} />
-                        <span>{t("동기화", "Sync")}</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        className="spec-btn"
-                        onClick={handleSyncToDb}
-                        title={t("요구사항을 실행 Database에 양방향 동기화", "Sync requirements bidirectionally to Database")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            height: 28,
-                            padding: "0 8px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: "#27272a",
-                            fontSize: 11,
-                            fontWeight: 550,
-                            cursor: "pointer",
-                            whiteSpace: "nowrap",
-                        }}
-                    >
-                        <Database size={11} />
-                        <span>{t("DB 동기화", "REQ→DB")}</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        className="spec-btn"
-                        onClick={handleGenerateDeck}
-                        title={t("경영진 보고 슬라이드 덱 자동 생성", "Generate executive slide deck from spec")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            height: 28,
-                            padding: "0 8px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: "#27272a",
-                            fontSize: 11,
-                            fontWeight: 550,
-                            cursor: "pointer",
-                            whiteSpace: "nowrap",
-                        }}
-                    >
-                        <Presentation size={11} />
-                        <span>{t("슬라이드", "Deck")}</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        className="spec-btn"
-                        data-testid="spec-flow-board-btn"
-                        onClick={handleGenerateFlowBoard}
-                        title={t("유저 플로우/시나리오에서 실시간 보드 다이어그램 생성", "Generate live Flow Board diagram from spec")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            height: 28,
-                            padding: "0 8px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: "#09090b",
-                            fontSize: 11,
-                            fontWeight: 550,
-                            cursor: "pointer",
-                            whiteSpace: "nowrap",
-                        }}
-                    >
-                        <GitBranch size={11} />
-                        <span>{t("플로우→보드", "Flow→Board")}</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        className="spec-btn-primary"
-                        data-testid="spec-copy-agent-bundle-btn"
-                        onClick={handleCopyAgentBundle}
-                        title={t("AI 코딩 에이전트용 SDD 프롬프트 번들 복사", "Copy SDD Agent Prompt Bundle")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            height: 28,
-                            padding: "0 9px",
-                            borderRadius: 6,
-                            border: "1px solid #09090b",
-                            background: "#09090b",
-                            color: "#ffffff",
-                            fontSize: 11,
-                            fontWeight: 550,
-                            cursor: "pointer",
-                            whiteSpace: "nowrap",
-                        }}
-                    >
-                        <Copy size={11} />
-                        <span>Agent SDD</span>
-                    </button>
-
-                    <div style={{display: "inline-flex", alignItems: "center", gap: 3}}>
                         <button
                             type="button"
-                            className="spec-btn"
+                            onClick={() => {
+                                setRightOpen(true);
+                                setInspectorTab("readiness");
+                            }}
+                            title={t("준비도 인스펙터 열기", "Open readiness inspector")}
+                            style={{
+                                background: "none",
+                                border: "none",
+                                padding: 0,
+                                cursor: "pointer",
+                                display: "inline-flex",
+                                alignItems: "center",
+                            }}
+                        >
+                            <Badge tone={readinessBadgeTone} dot mono>
+                                {lint.readinessScore}% Ready
+                            </Badge>
+                        </button>
+
+                        <Badge mono>{formatTemplateBadge(spec.header.templateKind)}</Badge>
+                    </>
+                }
+                right={
+                    <>
+                        <DropdownMenu
+                            align="right"
+                            width={292}
+                            trigger={({open, toggle}) => (
+                                <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    active={open}
+                                    icon={<Sparkles size={13} />}
+                                    rightIcon={<ChevronDown size={12} />}
+                                    data-testid="spec-actions-menu"
+                                    onClick={toggle}
+                                >
+                                    {t("생성 · 동기화", "Actions")}
+                                </Button>
+                            )}
+                            items={[
+                                {
+                                    id: "sync-bindings",
+                                    label: t("바인딩·임베드 동기화", "Sync live bindings & embeds"),
+                                    icon: <RefreshCw size={13} />,
+                                    onSelect: handleSyncBindings,
+                                },
+                                {
+                                    id: "sync-db",
+                                    label: t("REQ → Database 동기화", "Sync REQ → Database"),
+                                    icon: <Database size={13} />,
+                                    onSelect: handleSyncToDb,
+                                },
+                                {type: "separator"},
+                                {
+                                    id: "generate-deck",
+                                    label: t(
+                                        "임원 슬라이드 덱 생성 (Spec → Deck)",
+                                        "Generate Executive Deck (Spec → Deck)",
+                                    ),
+                                    icon: <Presentation size={13} />,
+                                    onSelect: handleGenerateDeck,
+                                },
+                                {
+                                    id: "generate-flow-board",
+                                    label: t(
+                                        "유저 플로우 → 보드 생성 (Flow → Board)",
+                                        "Generate Flow Board (Flow → Board)",
+                                    ),
+                                    icon: <GitBranch size={13} />,
+                                    testId: "spec-flow-board-btn",
+                                    onSelect: handleGenerateFlowBoard,
+                                },
+                            ]}
+                        />
+
+                        <Button
+                            variant="primary"
+                            size="sm"
+                            icon={<Copy size={13} />}
+                            data-testid="spec-copy-agent-bundle-btn"
+                            onClick={handleCopyAgentBundle}
+                            title={t("AI 코딩 에이전트용 SDD 프롬프트 번들 복사", "Copy SDD Agent Prompt Bundle")}
+                        >
+                            Agent SDD
+                        </Button>
+
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<Eye size={13} />}
                             data-testid="spec-review-mode-toggle"
                             onClick={() => toggleReviewMode(true)}
                             title={t("리뷰 및 이해관계자 승인 모드로 전환", "Switch to Review & Sign-off mode")}
-                            style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: 4,
-                                height: 28,
-                                padding: "0 8px",
-                                borderRadius: 6,
-                                border: "1px solid #e4e4e7",
-                                background: "#fafafa",
-                                color: "#09090b",
-                                fontSize: 11,
-                                fontWeight: 550,
-                                cursor: "pointer",
-                                whiteSpace: "nowrap",
-                            }}
                         >
-                            <Eye size={11} />
-                            <span>{t("리뷰 모드", "Review")}</span>
-                        </button>
-                        <button
-                            type="button"
-                            className="spec-btn"
-                            data-testid="spec-copy-review-link-btn"
-                            onClick={handleCopyReviewLink}
-                            title={t("리뷰 링크 복사 (?mode=review)", "Copy review link (?mode=review)")}
-                            aria-label={t("리뷰 링크 복사", "Copy review link")}
-                            style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                width: 28,
-                                height: 28,
-                                borderRadius: 6,
-                                border: "1px solid #e4e4e7",
-                                background: "#ffffff",
-                                color: "#27272a",
-                                cursor: "pointer",
-                                flexShrink: 0,
-                            }}
+                            {t("리뷰 모드", "Review")}
+                        </Button>
+
+                        <DropdownMenu
+                            align="right"
+                            width={220}
+                            trigger={({open, toggle}) => (
+                                <IconButton
+                                    bordered
+                                    active={open}
+                                    aria-label={t("더보기", "More actions")}
+                                    title={t("더보기", "More actions")}
+                                    data-testid="spec-more-menu"
+                                    onClick={toggle}
+                                >
+                                    <MoreHorizontal size={14} />
+                                </IconButton>
+                            )}
+                            items={[
+                                {
+                                    id: "copy-review-link",
+                                    label: t("리뷰 링크 복사", "Copy review link"),
+                                    icon: <Link2 size={13} />,
+                                    testId: "spec-copy-review-link-btn",
+                                    onSelect: handleCopyReviewLink,
+                                },
+                                {
+                                    id: "export-markdown",
+                                    label: t("Markdown (.md) 내보내기", "Export Markdown (.md)"),
+                                    icon: <Download size={13} />,
+                                    onSelect: handleExportMarkdown,
+                                },
+                            ]}
+                        />
+
+                        <ToolbarDivider />
+
+                        <IconButton
+                            active={rightOpen}
+                            dot={pendingSignoffs > 0 || clarifications.length > 0 ? "warn" : false}
+                            aria-label={t("인스펙터", "Inspector")}
+                            title={t("인스펙터 토글", "Toggle inspector")}
+                            onClick={() => setRightOpen(o => !o)}
                         >
-                            <Link2 size={12} />
-                        </button>
-                    </div>
-
-                    <button
-                        type="button"
-                        className="spec-btn"
-                        onClick={handleExportMarkdown}
-                        title={t("Markdown(.md)으로 내보내기", "Download as Markdown (.md)")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 3,
-                            height: 28,
-                            padding: "0 7px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: "#ffffff",
-                            color: "#27272a",
-                            fontFamily: MONO_FONT,
-                            fontSize: 10.5,
-                            fontWeight: 600,
-                            cursor: "pointer",
-                            whiteSpace: "nowrap",
-                        }}
-                    >
-                        <Download size={11} />
-                        <span>MD</span>
-                    </button>
-
-                    <span style={{width: 1, height: 16, background: "#e4e4e7", flexShrink: 0}} />
-
-                    <button
-                        type="button"
-                        className="spec-btn"
-                        onClick={() => setRightOpen(v => !v)}
-                        title={rightOpen ? t("우측 인스펙터 숨기기", "Hide inspector") : t("우측 인스펙터 열기", "Show inspector")}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 4,
-                            height: 28,
-                            padding: "0 8px",
-                            borderRadius: 6,
-                            border: "1px solid #e4e4e7",
-                            background: rightOpen ? "#f4f4f5" : "#ffffff",
-                            color: "#27272a",
-                            fontSize: 11,
-                            fontWeight: 500,
-                            cursor: "pointer",
-                            whiteSpace: "nowrap",
-                        }}
-                    >
-                        {rightOpen ? <PanelRightClose size={13} /> : <PanelRightOpen size={13} />}
-                        <span>{t("인스펙터", "Inspector")}</span>
-                        {(lint.staleSignoffIds.length > 0 || clarifications.length > 0) && (
-                            <span
-                                style={{
-                                    width: 6,
-                                    height: 6,
-                                    borderRadius: 999,
-                                    background: lint.staleSignoffIds.length > 0 ? "#f59e0b" : "#09090b",
-                                }}
-                            />
-                        )}
-                    </button>
-                </div>
-            </div>
+                            <PanelRight size={15} />
+                        </IconButton>
+                    </>
+                }
+            />
 
             {/* Floating Transient Status Toast (never crowds 42px toolbar) */}
             {toast && (
@@ -6356,160 +6198,33 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                             gap: 24,
                         }}
                     >
-                        {/* Borderless Editorial Metadata Header */}
+                        {/* Borderless Linear/Notion Editorial Metadata Header */}
                         <header style={{display: "flex", flexDirection: "column", gap: 10}}>
-                            {/* Top Metadata Pills Row */}
-                            <div style={{display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
-                                <input
-                                    type="text"
-                                    aria-label={t("기획서 키", "Spec key")}
-                                    value={spec.header.specKey}
-                                    onChange={e => {
-                                        facade.setHeader({specKey: e.target.value});
-                                        refresh();
-                                    }}
-                                    style={{
-                                        width: Math.max(76, spec.header.specKey.length * 8 + 18),
-                                        height: 24,
-                                        padding: "0 8px",
-                                        borderRadius: 6,
-                                        border: "1px solid #e4e4e7",
-                                        background: "#f4f4f5",
-                                        color: "#09090b",
-                                        fontFamily: MONO_FONT,
-                                        fontSize: 11,
-                                        fontWeight: 650,
-                                        outline: "none",
-                                    }}
-                                />
-
-                                <SelectPill<SpecStatus>
-                                    ariaLabel={t("기획서 상태", "Spec status")}
-                                    value={spec.header.status}
-                                    onChange={status => {
-                                        facade.setHeader({status});
-                                        refresh();
-                                    }}
-                                    options={(Object.keys(SPEC_STATUS_META) as SpecStatus[]).map(k => ({
-                                        value: k,
-                                        label: t(SPEC_STATUS_META[k].ko, SPEC_STATUS_META[k].en),
-                                    }))}
-                                    dotColor={statusMeta.dot}
-                                    bg={statusMeta.bg}
-                                    fg={statusMeta.fg}
-                                    border={statusMeta.border}
-                                />
-
-                                <SelectPill<SpecPriority>
-                                    ariaLabel={t("우선순위", "Priority")}
-                                    value={spec.header.priority}
-                                    onChange={priority => {
-                                        facade.setHeader({priority});
-                                        refresh();
-                                    }}
-                                    options={[
-                                        {value: "P0", label: "P0"},
-                                        {value: "P1", label: "P1"},
-                                        {value: "P2", label: "P2"},
-                                        {value: "P3", label: "P3"},
-                                    ]}
-                                    bg={headerPrioMeta.bg}
-                                    fg={headerPrioMeta.fg}
-                                    border={headerPrioMeta.border}
-                                    mono
-                                />
-
-                                {/* Inline Owner Pill */}
-                                <div
-                                    style={{
-                                        display: "inline-flex",
-                                        alignItems: "center",
-                                        gap: 5,
-                                        height: 24,
-                                        padding: "0 8px",
-                                        borderRadius: 6,
-                                        border: "1px solid #e4e4e7",
-                                        background: "#ffffff",
-                                    }}
-                                >
-                                    <User size={11} color="#71717a" />
-                                    <input
-                                        type="text"
-                                        aria-label={t("담당자", "Owner")}
-                                        value={spec.header.owner}
-                                        onChange={e => {
-                                            facade.setHeader({owner: e.target.value});
-                                            refresh();
-                                        }}
-                                        placeholder={t("담당자 입력", "Owner")}
-                                        style={{
-                                            width: Math.max(76, spec.header.owner.length * 8 + 10),
-                                            maxWidth: 160,
-                                            border: "none",
-                                            outline: "none",
-                                            background: "transparent",
-                                            fontSize: 11.5,
-                                            color: "#27272a",
-                                        }}
-                                    />
-                                </div>
-
-                                {/* Inline Target Release Pill */}
-                                <div
-                                    style={{
-                                        display: "inline-flex",
-                                        alignItems: "center",
-                                        gap: 5,
-                                        height: 24,
-                                        padding: "0 8px",
-                                        borderRadius: 6,
-                                        border: "1px solid #e4e4e7",
-                                        background: "#ffffff",
-                                    }}
-                                >
-                                    <Calendar size={11} color="#71717a" />
-                                    <input
-                                        type="text"
-                                        aria-label={t("목표 릴리즈", "Target Release")}
-                                        value={spec.header.targetRelease}
-                                        onChange={e => {
-                                            facade.setHeader({targetRelease: e.target.value});
-                                            refresh();
-                                        }}
-                                        placeholder={t("목표 릴리즈", "Target release")}
-                                        style={{
-                                            width: Math.max(84, spec.header.targetRelease.length * 7.5 + 10),
-                                            maxWidth: 160,
-                                            border: "none",
-                                            outline: "none",
-                                            background: "transparent",
-                                            fontFamily: MONO_FONT,
-                                            fontSize: 11,
-                                            color: "#27272a",
-                                        }}
-                                    />
-                                </div>
-
+                            {/* Minimal Eyebrow Row */}
+                            <div style={{display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap"}}>
+                                <Badge mono>{spec.header.specKey}</Badge>
                                 {activeProject && (
-                                    <span
-                                        style={{
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            gap: 4,
-                                            height: 24,
-                                            padding: "0 8px",
-                                            borderRadius: 6,
-                                            background: "#fafafa",
-                                            border: "1px solid #e4e4e7",
-                                            fontFamily: MONO_FONT,
-                                            fontSize: 10.5,
-                                            color: "#52525b",
-                                        }}
-                                    >
+                                    <Badge mono>
                                         <FolderKanban size={10} />
                                         {activeProject.key}
-                                    </span>
+                                    </Badge>
                                 )}
+                                <span
+                                    style={{
+                                        fontSize: 11.5,
+                                        fontWeight: 500,
+                                        color: "var(--ds-text-muted)",
+                                    }}
+                                >
+                                    {spec.header.templateKind in SPEC_TEMPLATES
+                                        ? t(
+                                              SPEC_TEMPLATES[spec.header.templateKind as SpecStandardTemplateKind]
+                                                  .nameKo,
+                                              SPEC_TEMPLATES[spec.header.templateKind as SpecStandardTemplateKind]
+                                                  .nameEn,
+                                          )
+                                        : formatTemplateBadge(spec.header.templateKind)}
+                                </span>
                             </div>
 
                             {/* Borderless Title Input */}
@@ -6531,7 +6246,7 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     letterSpacing: "-0.025em",
                                     lineHeight: 1.25,
                                     color: "#09090b",
-                                    padding: "2px 0",
+                                    padding: "4px 0 2px",
                                 }}
                             />
 
@@ -6551,15 +6266,121 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                     border: "none",
                                     outline: "none",
                                     background: "transparent",
-                                    fontSize: 13.5,
+                                    fontSize: 14,
                                     lineHeight: 1.6,
-                                    color: "#71717a",
+                                    color: "#52525b",
                                     padding: 0,
                                 }}
                             />
-                        </header>
 
-                        <div style={{height: 1, background: "#e4e4e7"}} />
+                            {/* Inline Document Properties Strip */}
+                            <div
+                                style={{
+                                    marginTop: 6,
+                                    borderTop: "1px solid var(--ds-border-subtle)",
+                                    borderBottom: "1px solid var(--ds-border)",
+                                    padding: "8px 0",
+                                    display: "flex",
+                                    flexWrap: "wrap",
+                                    alignItems: "center",
+                                    gap: 16,
+                                }}
+                            >
+                                {/* Status */}
+                                <div style={{display: "inline-flex", alignItems: "center", gap: 6}}>
+                                    <span style={{fontSize: 11.5, color: "var(--ds-text-muted)", fontWeight: 500}}>
+                                        {t("상태", "Status")}
+                                    </span>
+                                    <span style={{display: "inline-flex", alignItems: "center", gap: 4}}>
+                                        <span
+                                            aria-hidden="true"
+                                            style={{
+                                                width: 7,
+                                                height: 7,
+                                                borderRadius: 9999,
+                                                background: statusMeta.dot,
+                                                flexShrink: 0,
+                                            }}
+                                        />
+                                        <Select<SpecStatus>
+                                            ghost
+                                            ariaLabel={t("기획서 상태", "Spec status")}
+                                            value={spec.header.status}
+                                            onChange={status => {
+                                                facade.setHeader({status});
+                                                refresh();
+                                            }}
+                                            options={(Object.keys(SPEC_STATUS_META) as SpecStatus[]).map(k => ({
+                                                value: k,
+                                                label: t(SPEC_STATUS_META[k].ko, SPEC_STATUS_META[k].en),
+                                            }))}
+                                        />
+                                    </span>
+                                </div>
+
+                                {/* Priority */}
+                                <div style={{display: "inline-flex", alignItems: "center", gap: 6}}>
+                                    <span style={{fontSize: 11.5, color: "var(--ds-text-muted)", fontWeight: 500}}>
+                                        {t("우선순위", "Priority")}
+                                    </span>
+                                    <Select<SpecPriority>
+                                        ghost
+                                        ariaLabel={t("우선순위", "Priority")}
+                                        value={spec.header.priority}
+                                        onChange={priority => {
+                                            facade.setHeader({priority});
+                                            refresh();
+                                        }}
+                                        options={[
+                                            {value: "P0", label: "P0"},
+                                            {value: "P1", label: "P1"},
+                                            {value: "P2", label: "P2"},
+                                            {value: "P3", label: "P3"},
+                                        ]}
+                                    />
+                                </div>
+
+                                {/* Owner */}
+                                <div style={{display: "inline-flex", alignItems: "center", gap: 5}}>
+                                    <User size={12} color="var(--ds-text-muted)" />
+                                    <span style={{fontSize: 11.5, color: "var(--ds-text-muted)", fontWeight: 500}}>
+                                        {t("담당자", "Owner")}
+                                    </span>
+                                    <input
+                                        type="text"
+                                        className="spec-prop-input"
+                                        aria-label={t("담당자", "Owner")}
+                                        value={spec.header.owner}
+                                        onChange={e => {
+                                            facade.setHeader({owner: e.target.value});
+                                            refresh();
+                                        }}
+                                        placeholder={t("미지정", "Unassigned")}
+                                        style={{width: 110}}
+                                    />
+                                </div>
+
+                                {/* Target Release */}
+                                <div style={{display: "inline-flex", alignItems: "center", gap: 5}}>
+                                    <Calendar size={12} color="var(--ds-text-muted)" />
+                                    <span style={{fontSize: 11.5, color: "var(--ds-text-muted)", fontWeight: 500}}>
+                                        {t("목표 릴리즈", "Target")}
+                                    </span>
+                                    <input
+                                        type="text"
+                                        className="spec-prop-input"
+                                        aria-label={t("목표 릴리즈", "Target Release")}
+                                        value={spec.header.targetRelease}
+                                        onChange={e => {
+                                            facade.setHeader({targetRelease: e.target.value});
+                                            refresh();
+                                        }}
+                                        placeholder={t("미지정", "TBD")}
+                                        style={{width: 110, fontFamily: MONO_FONT, fontSize: 11.5}}
+                                    />
+                                </div>
+                            </div>
+                        </header>
 
                         {/* Template-Guided Sections */}
                         <div style={{display: "flex", flexDirection: "column", gap: 22}}>
@@ -6663,58 +6484,22 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                 />
 
                                                 {sec.required ? (
-                                                    <span
-                                                        style={{
-                                                            display: "inline-flex",
-                                                            alignItems: "center",
-                                                            gap: 4,
-                                                            height: 20,
-                                                            padding: "0 7px",
-                                                            borderRadius: 999,
-                                                            fontSize: 10.5,
-                                                            fontWeight: 550,
-                                                            background: isFilled ? "#ecfdf5" : "#fffbeb",
-                                                            color: isFilled ? "#065f46" : "#92400e",
-                                                            border: `1px solid ${isFilled ? "#a7f3d0" : "#fde68a"}`,
-                                                            flexShrink: 0,
-                                                        }}
-                                                    >
-                                                        <span
-                                                            style={{
-                                                                width: 5,
-                                                                height: 5,
-                                                                borderRadius: 999,
-                                                                background: isFilled ? "#10b981" : "#f59e0b",
-                                                            }}
-                                                        />
+                                                    <Badge tone={isFilled ? "success" : "warn"} dot>
                                                         {isFilled
                                                             ? t("필수 · 완료", "Required · Done")
                                                             : t("필수 · 작성 필요", "Required · Empty")}
-                                                    </span>
+                                                    </Badge>
                                                 ) : (
-                                                    <span
-                                                        style={{
-                                                            height: 20,
-                                                            padding: "0 7px",
-                                                            borderRadius: 999,
-                                                            fontSize: 10.5,
-                                                            color: "#71717a",
-                                                            background: "#f4f4f5",
-                                                            display: "inline-flex",
-                                                            alignItems: "center",
-                                                            flexShrink: 0,
-                                                        }}
-                                                    >
-                                                        {t("선택", "Optional")}
-                                                    </span>
+                                                    <Badge>{t("선택", "Optional")}</Badge>
                                                 )}
                                             </div>
 
                                             {/* Quick Add Buttons */}
-                                            <div style={{display: "flex", alignItems: "center", gap: 4, flexShrink: 0}}>
-                                                <button
-                                                    type="button"
-                                                    className="spec-btn"
+                                            <div style={{display: "flex", alignItems: "center", gap: 2, flexShrink: 0}}>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    icon={<Plus size={12} />}
                                                     onClick={e => {
                                                         e.stopPropagation();
                                                         facade.upsertRequirement({
@@ -6726,52 +6511,24 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         });
                                                         refresh();
                                                     }}
-                                                    style={{
-                                                        display: "inline-flex",
-                                                        alignItems: "center",
-                                                        gap: 3,
-                                                        height: 24,
-                                                        padding: "0 7px",
-                                                        borderRadius: 5,
-                                                        border: "1px solid #e4e4e7",
-                                                        background: "#ffffff",
-                                                        color: "#27272a",
-                                                        fontSize: 11,
-                                                        fontWeight: 500,
-                                                        cursor: "pointer",
-                                                    }}
                                                 >
-                                                    <Plus size={11} />
-                                                    <span>REQ</span>
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="spec-btn"
+                                                    REQ
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    icon={<Plus size={12} />}
                                                     onClick={e => {
                                                         e.stopPropagation();
                                                         openEmbedPickerFor(sec.sectionId);
                                                     }}
-                                                    style={{
-                                                        display: "inline-flex",
-                                                        alignItems: "center",
-                                                        gap: 3,
-                                                        height: 24,
-                                                        padding: "0 7px",
-                                                        borderRadius: 5,
-                                                        border: "1px solid #e4e4e7",
-                                                        background: "#ffffff",
-                                                        color: "#27272a",
-                                                        fontSize: 11,
-                                                        fontWeight: 500,
-                                                        cursor: "pointer",
-                                                    }}
                                                 >
-                                                    <Plus size={11} />
-                                                    <span>{t("요소 임베드", "Embed")}</span>
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="spec-btn"
+                                                    {t("임베드", "Embed")}
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    icon={<Plus size={12} />}
                                                     onClick={e => {
                                                         e.stopPropagation();
                                                         facade.upsertDecision({
@@ -6782,49 +6539,22 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                                                         });
                                                         refresh();
                                                     }}
-                                                    style={{
-                                                        display: "inline-flex",
-                                                        alignItems: "center",
-                                                        gap: 3,
-                                                        height: 24,
-                                                        padding: "0 7px",
-                                                        borderRadius: 5,
-                                                        border: "1px solid #e4e4e7",
-                                                        background: "#ffffff",
-                                                        color: "#27272a",
-                                                        fontSize: 11,
-                                                        fontWeight: 500,
-                                                        cursor: "pointer",
-                                                    }}
                                                 >
-                                                    <Plus size={11} />
-                                                    <span>{t("의사결정", "Decision")}</span>
-                                                </button>
+                                                    {t("의사결정", "Decision")}
+                                                </Button>
                                                 {!sec.required && spec.sections.length > 1 && (
-                                                    <button
-                                                        type="button"
-                                                        className="spec-icon-btn"
+                                                    <IconButton
+                                                        size="xs"
                                                         onClick={e => {
                                                             e.stopPropagation();
                                                             facade.removeSection(sec.sectionId);
                                                             refresh();
                                                         }}
                                                         title={t("섹션 삭제", "Delete section")}
-                                                        style={{
-                                                            display: "inline-flex",
-                                                            alignItems: "center",
-                                                            justifyContent: "center",
-                                                            width: 24,
-                                                            height: 24,
-                                                            borderRadius: 5,
-                                                            border: "none",
-                                                            background: "transparent",
-                                                            color: "#a1a1aa",
-                                                            cursor: "pointer",
-                                                        }}
+                                                        aria-label={t("섹션 삭제", "Delete section")}
                                                     >
                                                         <Trash2 size={12} />
-                                                    </button>
+                                                    </IconButton>
                                                 )}
                                             </div>
                                         </div>
@@ -7067,66 +6797,32 @@ export default function SpecStage({workspace, unit, onOpenUnit, onMutated}: Spec
                         {/* 4-Tab Switcher */}
                         <div
                             style={{
-                                display: "flex",
-                                alignItems: "center",
-                                background: "#ffffff",
-                                borderBottom: "1px solid #e4e4e7",
-                                padding: "6px 8px",
-                                gap: 4,
+                                background: "var(--ds-bg-surface)",
+                                borderBottom: "1px solid var(--ds-border)",
+                                padding: "8px 10px",
                                 flexShrink: 0,
                             }}
                         >
-                            {(
-                                [
-                                    {id: "readiness" as const, ko: "완성도", en: "Ready"},
+                            <SegmentedControl<InspectorTab>
+                                fullWidth
+                                ariaLabel={t("인스펙터 탭", "Inspector tabs")}
+                                value={inspectorTab}
+                                onChange={setInspectorTab}
+                                options={[
+                                    {value: "readiness", label: t("완성도", "Ready")},
                                     {
-                                        id: "clarify" as const,
-                                        ko: `모호성 (${clarifications.length})`,
-                                        en: `Clarify (${clarifications.length})`,
+                                        value: "clarify",
+                                        label: t("모호성", "Clarify"),
+                                        badge: clarifications.length > 0 ? clarifications.length : undefined,
                                     },
-                                    {id: "trace" as const, ko: "추적성", en: "Trace"},
-                                    {id: "signoff" as const, ko: "승인", en: "Sign-off"},
-                                ] as const
-                            ).map(tab => {
-                                const active = inspectorTab === tab.id;
-                                return (
-                                    <button
-                                        key={tab.id}
-                                        type="button"
-                                        data-testid={`spec-inspector-tab-${tab.id}`}
-                                        onClick={() => setInspectorTab(tab.id)}
-                                        style={{
-                                            flex: tab.id === "clarify" ? "1.3 1 auto" : "1 1 auto",
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            justifyContent: "center",
-                                            gap: 4,
-                                            height: 28,
-                                            padding: "0 6px",
-                                            borderRadius: 6,
-                                            border: `1px solid ${active ? "#e4e4e7" : "transparent"}`,
-                                            background: active ? "#f4f4f5" : "transparent",
-                                            color: active ? "#09090b" : "#71717a",
-                                            fontSize: 11,
-                                            fontWeight: active ? 650 : 500,
-                                            cursor: "pointer",
-                                            whiteSpace: "nowrap",
-                                        }}
-                                    >
-                                        <span>{t(tab.ko, tab.en)}</span>
-                                        {tab.id === "signoff" && lint.staleSignoffIds.length > 0 && (
-                                            <span
-                                                style={{
-                                                    width: 6,
-                                                    height: 6,
-                                                    borderRadius: 999,
-                                                    background: "#f59e0b",
-                                                }}
-                                            />
-                                        )}
-                                    </button>
-                                );
-                            })}
+                                    {value: "trace", label: t("추적성", "Trace")},
+                                    {
+                                        value: "signoff",
+                                        label: t("승인", "Sign-off"),
+                                        dot: lint.staleSignoffIds.length > 0 ? "warn" : false,
+                                    },
+                                ]}
+                            />
                         </div>
 
                         {/* Tab Content */}

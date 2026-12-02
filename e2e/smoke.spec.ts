@@ -16,7 +16,7 @@ test("Public site, KO/EN switcher, and interactive Multi-Agent Docs Sandbox work
 
     // Changelog & Packages page
     await page.goto("/changelog");
-    await expect(page.locator("body")).toContainText("1.8.0");
+    await expect(page.locator("body")).toContainText("1.8.1");
 
     expect(pageErrors).toEqual([]);
 });

@@ -2998,76 +2998,277 @@ export class SpecFacade {
 
         const oldChildCount = slideUnit.readModel().children?.length ?? 0;
 
+        // Local Swiss-Minimal deck helpers (strictly within OFFICE_SLIDE_SCHEMA)
+        const createDeckTextBox = (cfg: {
+            text: string;
+            frame: {x: number; y: number; width: number; height: number; z?: number};
+            fontSize: number;
+            textColor?: string;
+            textAlign?: "left" | "center" | "right";
+            bold?: boolean;
+        }): NodeJSON => {
+            const node = createTextBoxNode({
+                text: cfg.text,
+                frame: cfg.frame,
+                bold: cfg.bold,
+            });
+            node.attrs = {
+                ...(node.attrs ?? {}),
+                fontSize: cfg.fontSize,
+                textAlign: cfg.textAlign ?? "left",
+                textColor: cfg.textColor ?? "#18181b",
+            };
+            return node;
+        };
+
+        const truncateDeckText = (raw: string, maxChars: number): string => {
+            const normalized = raw.replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+            if (normalized.length <= maxChars) return normalized;
+            // Avoid truncating in the middle of a {{...}} live binding token
+            const cut = normalized.slice(0, maxChars - 1);
+            const openIdx = cut.lastIndexOf("{{");
+            const closeIdx = cut.lastIndexOf("}}");
+            if (openIdx > closeIdx) {
+                const tokenEnd = normalized.indexOf("}}", openIdx);
+                if (tokenEnd !== -1 && tokenEnd < maxChars + 48) {
+                    return `${normalized.slice(0, tokenEnd + 2)}…`;
+                }
+            }
+            return `${cut.trimEnd()}…`;
+        };
+
+        const specStatusLabels: Record<SpecStatus, string> = {
+            draft: "초안",
+            in_review: "검토 중",
+            approved: "승인 완료",
+            in_progress: "진행 중",
+            shipped: "출시 완료",
+            archived: "보관",
+        };
+        const reqStatusLabels: Record<SpecReqStatus, string> = {
+            draft: "초안",
+            ready: "준비 완료",
+            in_progress: "개발 중",
+            implemented: "구현 완료",
+            verified: "검증 완료",
+            cut: "제외",
+        };
+        const decisionStatusLabels: Record<SpecDecisionStatus, string> = {
+            proposed: "제안됨",
+            accepted: "확정",
+            superseded: "대체됨",
+            rejected: "반려",
+        };
+        const signoffStatusLabels: Record<SpecSignoffStatus, string> = {
+            approved: "승인 완료",
+            pending: "검토 대기",
+            changes_requested: "수정 요청",
+            waived: "면제",
+        };
+
         // Slide 1: Executive Cover
+        const coverMetaColumns: Array<{label: string; value: string; accent?: string}> = [
+            {label: "담당 오너", value: spec.header.owner || "미지정"},
+            {label: "목표 릴리즈", value: spec.header.targetRelease || "미정"},
+            {label: "문서 상태", value: specStatusLabels[spec.header.status] ?? spec.header.status},
+            {
+                label: "Readiness Score",
+                value: `${lintReport.readinessScore}%`,
+                accent: lintReport.readinessScore >= 80 ? "#16a34a" : "#18181b",
+            },
+        ];
+
+        const coverObjects: NodeJSON[] = [
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 0, y: 0, width: 1280, height: 6, z: 1},
+                fill: "#18181b",
+                stroke: "#18181b",
+                strokeWidth: 0,
+                radius: 0,
+                label: "",
+            }),
+            createDeckTextBox({
+                text: `${spec.header.specKey}  ·  ${spec.header.templateKind.toUpperCase()}  ·  ${spec.header.priority}`,
+                frame: {x: 80, y: 96, width: 820, height: 36, z: 10},
+                fontSize: 14,
+                textColor: "#71717a",
+                bold: true,
+            }),
+            createDeckTextBox({
+                text: truncateDeckText(spec.header.title, 70),
+                frame: {x: 80, y: 152, width: 1120, height: 116, z: 11},
+                fontSize: 42,
+                textColor: "#18181b",
+                bold: true,
+            }),
+            createDeckTextBox({
+                text: truncateDeckText(
+                    spec.header.summary ||
+                        `담당 오너: ${spec.header.owner || "미지정"} · 목표 릴리즈: ${spec.header.targetRelease || "미정"}`,
+                    220,
+                ),
+                frame: {x: 80, y: 288, width: 1040, height: 120, z: 12},
+                fontSize: 19,
+                textColor: "#52525b",
+            }),
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 80, y: 520, width: 1120, height: 108, z: 4},
+                fill: "#fafafa",
+                stroke: "#e4e4e7",
+                strokeWidth: 1,
+                radius: 10,
+                label: "",
+            }),
+        ];
+
+        coverMetaColumns.forEach((col, idx) => {
+            const colX = 108 + idx * 272;
+            coverObjects.push(
+                createDeckTextBox({
+                    text: col.label,
+                    frame: {x: colX, y: 536, width: 248, height: 30, z: 13 + idx * 2},
+                    fontSize: 13,
+                    textColor: "#71717a",
+                }),
+                createDeckTextBox({
+                    text: truncateDeckText(col.value, 22),
+                    frame: {x: colX, y: 568, width: 248, height: 44, z: 14 + idx * 2},
+                    fontSize: 20,
+                    textColor: col.accent ?? "#18181b",
+                    bold: true,
+                }),
+            );
+        });
+
         appendSlide(slideUnit, {
             title: spec.header.title,
             background: "#ffffff",
             notes: `Spec Studio (${this.unit.id} · ${spec.header.specKey})에서 자동 생성된 표지 슬라이드`,
-            objects: [
-                createShapeNode({
-                    kind: "rectangle",
-                    frame: {x: 80, y: 64, width: 1120, height: 14, z: 1},
-                    fill: "#18181b",
-                    stroke: "#18181b",
-                }),
-                createTextBoxNode({
-                    text: `${spec.header.specKey} · ${spec.header.templateKind.toUpperCase()} · ${spec.header.priority}`,
-                    frame: {x: 80, y: 110, width: 720, height: 48, z: 10},
-                }),
-                createTextBoxNode({
-                    text: spec.header.title,
-                    frame: {x: 80, y: 176, width: 1120, height: 110, z: 11},
-                    bold: true,
-                }),
-                createTextBoxNode({
-                    text:
-                        spec.header.summary ||
-                        `담당: ${spec.header.owner || "미지정"} · 목표 릴리즈: ${spec.header.targetRelease || "미정"}`,
-                    frame: {x: 80, y: 312, width: 1120, height: 130, z: 12},
-                }),
-                createShapeNode({
-                    kind: "rectangle",
-                    frame: {x: 80, y: 496, width: 1120, height: 112, z: 4},
-                    fill: "#f8fafc",
-                    stroke: "#cbd5e1",
-                    label: `오너: ${spec.header.owner || "미지정"}  |  릴리즈: ${spec.header.targetRelease || "미정"}  |  상태: ${spec.header.status}  |  Readiness: ${lintReport.readinessScore}%`,
-                }),
-            ],
+            objects: coverObjects,
         });
 
         // Slide 2: Problem & KPIs
         const problemSec =
-            spec.sections.find(s => s.sectionKey === "overview" || s.sectionKey === "context" || s.sectionKey === "executive_summary" || s.sectionKey === "positioning") ??
-            spec.sections[0];
+            spec.sections.find(
+                s =>
+                    s.sectionKey === "overview" ||
+                    s.sectionKey === "context" ||
+                    s.sectionKey === "executive_summary" ||
+                    s.sectionKey === "positioning",
+            ) ?? spec.sections[0];
         const kpiSec =
             spec.sections.find(s => s.sectionKey === "goals_kpis" || s.sectionKey === "security_perf") ??
             spec.sections[1];
+
+        const problemBody = truncateDeckText(problemSec?.body || "내용을 입력해 주세요.", 320);
+        const kpiBody = truncateDeckText(kpiSec?.body || "KPI 목표를 입력해 주세요.", 320);
+        const kpiBindingTokens = (kpiSec?.body ?? "").match(new RegExp(BINDING_TOKEN_RE.source, "g")) ?? [];
+
+        const slide2Objects: NodeJSON[] = [
+            createDeckTextBox({
+                text: "문제 정의 및 핵심 KPI",
+                frame: {x: 80, y: 52, width: 1120, height: 56, z: 10},
+                fontSize: 28,
+                textColor: "#18181b",
+                bold: true,
+            }),
+            createShapeNode({
+                kind: "line",
+                frame: {x: 80, y: 118, width: 1120, height: 4, z: 2},
+                fill: "#e4e4e7",
+                stroke: "#e4e4e7",
+                strokeWidth: 2,
+                label: "",
+            }),
+            // Left card (Problem)
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 80, y: 152, width: 540, height: 484, z: 2},
+                fill: "#fafafa",
+                stroke: "#e4e4e7",
+                strokeWidth: 1,
+                radius: 10,
+                label: "",
+            }),
+            createShapeNode({
+                kind: "line",
+                frame: {x: 80, y: 152, width: 540, height: 6, z: 5},
+                fill: "#18181b",
+                stroke: "#18181b",
+                strokeWidth: 4,
+                label: "",
+            }),
+            createDeckTextBox({
+                text: truncateDeckText(problemSec?.title ?? "문제 정의", 42),
+                frame: {x: 108, y: 180, width: 484, height: 42, z: 11},
+                fontSize: 20,
+                textColor: "#18181b",
+                bold: true,
+            }),
+            createDeckTextBox({
+                text: problemBody,
+                frame: {x: 108, y: 236, width: 484, height: 372, z: 12},
+                fontSize: 16,
+                textColor: "#3f3f46",
+            }),
+            // Right card (KPIs)
+            createShapeNode({
+                kind: "rectangle",
+                frame: {x: 660, y: 152, width: 540, height: 484, z: 3},
+                fill: "#fafafa",
+                stroke: "#e4e4e7",
+                strokeWidth: 1,
+                radius: 10,
+                label: "",
+            }),
+            createShapeNode({
+                kind: "line",
+                frame: {x: 660, y: 152, width: 540, height: 6, z: 6},
+                fill: "#2563eb",
+                stroke: "#2563eb",
+                strokeWidth: 4,
+                label: "",
+            }),
+            createDeckTextBox({
+                text: truncateDeckText(kpiSec?.title ?? "핵심 KPI", 42),
+                frame: {x: 688, y: 180, width: 484, height: 42, z: 13},
+                fontSize: 20,
+                textColor: "#18181b",
+                bold: true,
+            }),
+            createDeckTextBox({
+                text: kpiBody,
+                frame: {x: 688, y: 236, width: 484, height: 372, z: 14},
+                fontSize: 16,
+                textColor: "#3f3f46",
+            }),
+        ];
+
+        // Non-visual live-binding index shape for backward compatibility with shape-label binding queries
+        if (kpiBindingTokens.length > 0) {
+            const bindingIndexShape = createShapeNode({
+                kind: "rectangle",
+                frame: {x: 660, y: 152, width: 540, height: 484, z: 1},
+                fill: "#fafafa",
+                stroke: "#e4e4e7",
+                strokeWidth: 0,
+                label: kpiBindingTokens.join(" · "),
+            });
+            bindingIndexShape.attrs = {
+                ...(bindingIndexShape.attrs ?? {}),
+                hidden: true,
+                locked: true,
+            };
+            slide2Objects.push(bindingIndexShape);
+        }
 
         appendSlide(slideUnit, {
             title: "문제 정의 및 핵심 KPI",
             background: "#ffffff",
             notes: "기획서 배경 및 정량 KPI 요약",
-            objects: [
-                createTextBoxNode({
-                    text: "문제 정의 및 핵심 KPI",
-                    frame: {x: 80, y: 56, width: 1120, height: 74, z: 10},
-                    bold: true,
-                }),
-                createShapeNode({
-                    kind: "rectangle",
-                    frame: {x: 80, y: 164, width: 540, height: 440, z: 2},
-                    fill: "#eff6ff",
-                    stroke: "#2563eb",
-                    label: `${problemSec?.title ?? "문제 정의"}\n\n${(problemSec?.body || "내용을 입력해 주세요.").slice(0, 260)}`,
-                }),
-                createShapeNode({
-                    kind: "rectangle",
-                    frame: {x: 660, y: 164, width: 540, height: 440, z: 3},
-                    fill: "#ecfdf5",
-                    stroke: "#059669",
-                    label: `${kpiSec?.title ?? "핵심 KPI"}\n\n${(kpiSec?.body || "KPI 목표를 입력해 주세요.").slice(0, 260)}`,
-                }),
-            ],
+            objects: slide2Objects,
         });
 
         // Slide 3: Core Requirements
@@ -3075,33 +3276,73 @@ export class SpecFacade {
             .filter(r => r.status !== "cut")
             .sort((a, b) => a.priority.localeCompare(b.priority));
         const topReqs = activeReqs.slice(0, 4);
-        const reqPalette = [
-            {fill: "#eff6ff", stroke: "#2563eb"},
-            {fill: "#ecfdf5", stroke: "#059669"},
-            {fill: "#ede9fe", stroke: "#7c3aed"},
-            {fill: "#fef3c7", stroke: "#d97706"},
-        ];
         const reqObjects: NodeJSON[] = [
-            createTextBoxNode({
+            createDeckTextBox({
                 text: `핵심 요구사항 (${activeReqs.length}건)`,
-                frame: {x: 80, y: 56, width: 1120, height: 74, z: 10},
+                frame: {x: 80, y: 52, width: 1120, height: 56, z: 10},
+                fontSize: 28,
+                textColor: "#18181b",
                 bold: true,
             }),
+            createShapeNode({
+                kind: "line",
+                frame: {x: 80, y: 118, width: 1120, height: 4, z: 2},
+                fill: "#e4e4e7",
+                stroke: "#e4e4e7",
+                strokeWidth: 2,
+                label: "",
+            }),
         ];
+
         if (topReqs.length > 0) {
             const count = topReqs.length;
-            const gap = 24;
+            const gap = 20;
             const cardW = Math.floor((1120 - gap * (count - 1)) / count);
+            const padX = 20;
+            const innerW = Math.max(120, cardW - padX * 2);
             topReqs.forEach((req, idx) => {
+                const cardX = 80 + idx * (cardW + gap);
                 const doneAc = req.acceptanceCriteria.filter(ac => ac.done).length;
-                const pal = reqPalette[idx % reqPalette.length];
+                const stripeColor = req.priority === "P0" ? "#18181b" : "#71717a";
+                const reqStatusLabel = reqStatusLabels[req.status] ?? req.status;
+
                 reqObjects.push(
                     createShapeNode({
                         kind: "rectangle",
-                        frame: {x: 80 + idx * (cardW + gap), y: 176, width: cardW, height: 410, z: 2 + idx},
-                        fill: pal.fill,
-                        stroke: pal.stroke,
-                        label: `${req.reqId} · ${req.priority}\n${req.title}\n\n상태: ${req.status}\nAC: ${doneAc}/${req.acceptanceCriteria.length}\n담당: ${req.owner || "미지정"}`,
+                        frame: {x: cardX, y: 152, width: cardW, height: 484, z: 2 + idx},
+                        fill: "#fafafa",
+                        stroke: "#e4e4e7",
+                        strokeWidth: 1,
+                        radius: 10,
+                        label: "",
+                    }),
+                    createShapeNode({
+                        kind: "line",
+                        frame: {x: cardX, y: 152, width: cardW, height: 6, z: 6 + idx},
+                        fill: stripeColor,
+                        stroke: stripeColor,
+                        strokeWidth: 4,
+                        label: "",
+                    }),
+                    createDeckTextBox({
+                        text: `${req.reqId}  ·  ${req.priority}`,
+                        frame: {x: cardX + padX, y: 178, width: innerW, height: 32, z: 12 + idx * 3},
+                        fontSize: 13,
+                        textColor: "#71717a",
+                        bold: true,
+                    }),
+                    createDeckTextBox({
+                        text: truncateDeckText(req.title, count >= 4 ? 54 : 76),
+                        frame: {x: cardX + padX, y: 218, width: innerW, height: 112, z: 13 + idx * 3},
+                        fontSize: count >= 4 ? 17 : 19,
+                        textColor: "#18181b",
+                        bold: true,
+                    }),
+                    createDeckTextBox({
+                        text: `상태: ${reqStatusLabel}\n인수 조건: ${doneAc}/${req.acceptanceCriteria.length}\n담당: ${req.owner || "미지정"}`,
+                        frame: {x: cardX + padX, y: 356, width: innerW, height: 244, z: 14 + idx * 3},
+                        fontSize: 14,
+                        textColor: "#52525b",
                     }),
                 );
             });
@@ -3109,13 +3350,22 @@ export class SpecFacade {
             reqObjects.push(
                 createShapeNode({
                     kind: "rectangle",
-                    frame: {x: 80, y: 176, width: 1120, height: 340, z: 2},
-                    fill: "#f8fafc",
-                    stroke: "#94a3b8",
-                    label: "등록된 요구사항이 없습니다. Spec Studio에서 REQ 항목을 추가해 주세요.",
+                    frame: {x: 80, y: 152, width: 1120, height: 220, z: 2},
+                    fill: "#fafafa",
+                    stroke: "#e4e4e7",
+                    strokeWidth: 1,
+                    radius: 10,
+                    label: "",
+                }),
+                createDeckTextBox({
+                    text: "등록된 요구사항이 없습니다. Spec Studio에서 REQ 항목을 추가해 주세요.",
+                    frame: {x: 112, y: 232, width: 1056, height: 64, z: 11},
+                    fontSize: 18,
+                    textColor: "#71717a",
                 }),
             );
         }
+
         appendSlide(slideUnit, {
             title: "핵심 요구사항",
             background: "#ffffff",
@@ -3124,18 +3374,34 @@ export class SpecFacade {
         });
 
         // Slide 4: Decisions & Sign-offs
+        const decisionJoiner = spec.decisions.length >= 4 ? "\n" : "\n\n";
         const decisionLines =
             spec.decisions.length > 0
                 ? spec.decisions
                       .slice(0, 5)
-                      .map(d => `• ${d.decisionId} [${d.status}] ${d.title}${d.decision ? ` — ${d.decision.slice(0, 60)}` : ""}`)
-                      .join("\n")
+                      .map(d => {
+                          const st = decisionStatusLabels[d.status] ?? d.status;
+                          const title = truncateDeckText(d.title, 44);
+                          const detail = d.decision ? truncateDeckText(d.decision, 56) : "";
+                          return `• ${d.decisionId} [${st}] ${title}${detail ? `\n   ${detail}` : ""}`;
+                      })
+                      .join(decisionJoiner)
                 : "등록된 의사결정 로그가 없습니다.";
+
+        const allApproved =
+            spec.signoffs.length > 0 &&
+            spec.signoffs.every(s => s.status === "approved" || s.status === "waived");
+        const signoffJoiner = spec.signoffs.length > 5 ? "\n" : "\n\n";
         const signoffLines =
             spec.signoffs.length > 0
                 ? spec.signoffs
-                      .map(s => `• ${s.role}: ${s.status}${s.reviewer ? ` (${s.reviewer})` : ""}`)
-                      .join("\n")
+                      .map(s => {
+                          const st = signoffStatusLabels[s.status] ?? s.status;
+                          const mark =
+                              s.status === "approved" ? "✓" : s.status === "changes_requested" ? "!" : "○";
+                          return `${mark} ${s.role} · ${st}${s.reviewer ? ` (${s.reviewer})` : ""}`;
+                      })
+                      .join(signoffJoiner)
                 : "승인자 슬롯이 없습니다.";
 
         appendSlide(slideUnit, {
@@ -3143,24 +3409,82 @@ export class SpecFacade {
             background: "#ffffff",
             notes: `Readiness ${lintReport.readinessScore}% · Decisions ${spec.decisions.length} · Signoffs ${spec.signoffs.length}`,
             objects: [
-                createTextBoxNode({
-                    text: `의사결정 및 승인 현황 (Readiness ${lintReport.readinessScore}%)`,
-                    frame: {x: 80, y: 56, width: 1120, height: 74, z: 10},
+                createDeckTextBox({
+                    text: `의사결정 및 승인 현황 · Readiness ${lintReport.readinessScore}%`,
+                    frame: {x: 80, y: 52, width: 1120, height: 56, z: 10},
+                    fontSize: 28,
+                    textColor: "#18181b",
                     bold: true,
                 }),
                 createShapeNode({
-                    kind: "rectangle",
-                    frame: {x: 80, y: 164, width: 540, height: 440, z: 2},
-                    fill: "#f8fafc",
-                    stroke: "#475569",
-                    label: `주요 의사결정 (ADR)\n\n${decisionLines}`,
+                    kind: "line",
+                    frame: {x: 80, y: 118, width: 1120, height: 4, z: 2},
+                    fill: "#e4e4e7",
+                    stroke: "#e4e4e7",
+                    strokeWidth: 2,
+                    label: "",
                 }),
+                // Left card: ADR Decisions
                 createShapeNode({
                     kind: "rectangle",
-                    frame: {x: 660, y: 164, width: 540, height: 440, z: 3},
-                    fill: "#fef3c7",
-                    stroke: "#d97706",
-                    label: `승인 게이트 (Sign-offs)\n\n${signoffLines}`,
+                    frame: {x: 80, y: 152, width: 640, height: 484, z: 2},
+                    fill: "#fafafa",
+                    stroke: "#e4e4e7",
+                    strokeWidth: 1,
+                    radius: 10,
+                    label: "",
+                }),
+                createShapeNode({
+                    kind: "line",
+                    frame: {x: 80, y: 152, width: 640, height: 6, z: 5},
+                    fill: "#18181b",
+                    stroke: "#18181b",
+                    strokeWidth: 4,
+                    label: "",
+                }),
+                createDeckTextBox({
+                    text: "주요 의사결정 (ADR)",
+                    frame: {x: 108, y: 180, width: 584, height: 42, z: 11},
+                    fontSize: 20,
+                    textColor: "#18181b",
+                    bold: true,
+                }),
+                createDeckTextBox({
+                    text: decisionLines,
+                    frame: {x: 108, y: 236, width: 584, height: 372, z: 12},
+                    fontSize: 15,
+                    textColor: "#3f3f46",
+                }),
+                // Right card: Sign-offs
+                createShapeNode({
+                    kind: "rectangle",
+                    frame: {x: 756, y: 152, width: 444, height: 484, z: 3},
+                    fill: "#fafafa",
+                    stroke: "#e4e4e7",
+                    strokeWidth: 1,
+                    radius: 10,
+                    label: "",
+                }),
+                createShapeNode({
+                    kind: "line",
+                    frame: {x: 756, y: 152, width: 444, height: 6, z: 6},
+                    fill: allApproved ? "#16a34a" : "#18181b",
+                    stroke: allApproved ? "#16a34a" : "#18181b",
+                    strokeWidth: 4,
+                    label: "",
+                }),
+                createDeckTextBox({
+                    text: "승인 게이트 (Sign-offs)",
+                    frame: {x: 784, y: 180, width: 388, height: 42, z: 13},
+                    fontSize: 20,
+                    textColor: "#18181b",
+                    bold: true,
+                }),
+                createDeckTextBox({
+                    text: signoffLines,
+                    frame: {x: 784, y: 236, width: 388, height: 372, z: 14},
+                    fontSize: 16,
+                    textColor: "#3f3f46",
                 }),
             ],
         });

@@ -1,0 +1,376 @@
+/* ============================================================================
+ * BaroCSS Office Design System v1 — Cross-App Shell Unification Layer
+ * Loaded AFTER legacy styles.css so ALL 8 editors + both AI Space & Classic
+ * looks share one calm, Swiss-minimal Zinc design language with zero wrapping
+ * glitches, zero clashing pill radii, and crisp monochrome hierarchy.
+ * ============================================================================ */
+
+html,
+body,
+#root {
+  font-family: var(--ds-font-sans);
+  background: var(--ds-bg-canvas);
+  color: var(--ds-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ── Global Topbar: Single-Line Invariant (Zero Vertical Text Wrapping) ─── */
+.office-shell .office-topbar,
+.office-shell.look-space .office-topbar,
+.office-shell.look-classic .office-topbar {
+  height: var(--ds-h-topbar) !important;
+  min-height: var(--ds-h-topbar) !important;
+  padding: 0 12px !important;
+  background: var(--ds-bg-surface) !important;
+  border-bottom: 1px solid var(--ds-border) !important;
+  box-shadow: none !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  flex-wrap: nowrap !important;
+  overflow: visible !important;
+}
+
+.office-shell .topbar-left {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  flex-wrap: nowrap !important;
+}
+
+.office-shell .topbar-right {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  flex: 0 0 auto !important;
+  flex-wrap: nowrap !important;
+}
+
+.office-shell .app-file-identity {
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+  flex-wrap: nowrap !important;
+}
+
+.office-shell .app-badge {
+  width: 22px !important;
+  height: 22px !important;
+  border-radius: 6px !important;
+  flex-shrink: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+}
+
+.office-shell .app-file-title {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: var(--ds-text) !important;
+  letter-spacing: -0.015em !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  min-width: 0 !important;
+  max-width: 280px !important;
+  line-height: 1.2 !important;
+}
+
+.office-shell .app-ext-chip {
+  font-family: var(--ds-font-mono) !important;
+  font-size: 10.5px !important;
+  font-weight: 500 !important;
+  color: var(--ds-text-muted) !important;
+  background: var(--ds-bg-subtle) !important;
+  border: 1px solid var(--ds-border) !important;
+  border-radius: var(--ds-radius-xs) !important;
+  padding: 2px 5px !important;
+  line-height: 1.2 !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+
+.office-shell .launcher-btn {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: var(--ds-radius-sm) !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--ds-text-secondary) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0 !important;
+  cursor: pointer !important;
+}
+
+.office-shell .launcher-btn:hover {
+  background: var(--ds-bg-hover) !important;
+  color: var(--ds-text) !important;
+}
+
+/* Unify legacy topbar pills anywhere still rendered */
+.office-shell .preview-pill,
+.office-shell .lint-pill,
+.office-shell .mode-pill,
+.office-shell .presence-avatars {
+  height: var(--ds-h-btn-sm) !important;
+  border-radius: var(--ds-radius-sm) !important;
+  border: 1px solid var(--ds-border) !important;
+  background: var(--ds-bg-surface) !important;
+  color: var(--ds-text-secondary) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  padding: 0 8px !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+  box-shadow: none !important;
+}
+
+.office-shell .preview-pill:hover,
+.office-shell .lint-pill:hover,
+.office-shell .mode-pill:hover,
+.office-shell .presence-avatars:hover {
+  background: var(--ds-bg-hover) !important;
+  border-color: var(--ds-border-strong) !important;
+  color: var(--ds-text) !important;
+}
+
+.office-shell .preview-pill.active {
+  background: var(--ds-primary) !important;
+  border-color: var(--ds-primary) !important;
+  color: var(--ds-primary-fg) !important;
+}
+
+.office-shell .lint-pill.has-warn {
+  background: var(--ds-warn-bg) !important;
+  border-color: var(--ds-warn-border) !important;
+  color: var(--ds-warn) !important;
+}
+
+.office-shell .lint-pill.has-error {
+  background: var(--ds-danger-bg) !important;
+  border-color: var(--ds-danger-border) !important;
+  color: var(--ds-danger) !important;
+}
+
+.office-shell .lint-pill.is-ok {
+  background: var(--ds-success-bg) !important;
+  border-color: var(--ds-success-border) !important;
+  color: var(--ds-success) !important;
+}
+
+.office-shell .presence-dot {
+  width: 18px !important;
+  height: 18px !important;
+  border-radius: var(--ds-radius-pill) !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0 !important;
+}
+
+/* ── Unify Warm-Beige AI Space Drift -> Crisp Neutral Zinc Canvas ───────── */
+.office-shell.look-space,
+.office-shell.look-classic {
+  background: var(--ds-bg-canvas) !important;
+}
+
+/* Launcher Popover */
+.office-shell .launcher-popover {
+  background: var(--ds-bg-elevated) !important;
+  border: 1px solid var(--ds-border) !important;
+  border-radius: var(--ds-radius-md) !important;
+  box-shadow: var(--ds-shadow-popover) !important;
+  padding: 6px !important;
+}
+
+.office-shell .launcher-row {
+  border-radius: var(--ds-radius-sm) !important;
+}
+
+.office-shell .launcher-row.active {
+  background: var(--ds-bg-subtle) !important;
+}
+
+/* ── Unified Sub-Toolbars & Ribbons Across All 8 Editors ────────────────── */
+.doc-ribbon,
+.sheet-ribbon,
+.slide-ribbon,
+.board-ribbon,
+.office-shell.look-space .doc-ribbon,
+.office-shell.look-space .sheet-ribbon,
+.office-shell.look-space .slide-ribbon,
+.office-shell.look-space .board-ribbon {
+  background: var(--ds-bg-surface) !important;
+  border-bottom: 1px solid var(--ds-border) !important;
+  box-shadow: none !important;
+  min-height: var(--ds-h-subbar) !important;
+  padding: 4px 12px !important;
+  gap: 4px !important;
+}
+
+.ribbon-btn,
+.btn-xs {
+  border-radius: var(--ds-radius-sm) !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  font-family: var(--ds-font-sans) !important;
+  transition: background var(--ds-dur-fast) var(--ds-ease),
+    border-color var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease) !important;
+}
+
+.ribbon-btn:hover {
+  background: var(--ds-bg-hover) !important;
+  color: var(--ds-text) !important;
+}
+
+.ribbon-btn.active,
+.btn-xs.active {
+  background: var(--ds-primary) !important;
+  border-color: var(--ds-primary) !important;
+  color: var(--ds-primary-fg) !important;
+}
+
+.ribbon-select {
+  border-radius: var(--ds-radius-sm) !important;
+  border: 1px solid var(--ds-border) !important;
+  background: var(--ds-bg-surface) !important;
+  color: var(--ds-text) !important;
+  height: var(--ds-h-btn-sm) !important;
+  font-size: 12px !important;
+}
+
+.ribbon-popover {
+  background: var(--ds-bg-elevated) !important;
+  border: 1px solid var(--ds-border) !important;
+  border-radius: var(--ds-radius-md) !important;
+  box-shadow: var(--ds-shadow-popover) !important;
+}
+
+/* ── Slides & Boards Stage Canvas Neutrality (Fix Beige & Orange Clashes) ── */
+.slide-stage-body,
+.office-shell.look-space .slide-stage-body {
+  background: var(--ds-bg-canvas) !important;
+}
+
+.slide-thumbs-rail,
+.office-shell.look-space .slide-thumbs-rail {
+  background: var(--ds-bg-surface) !important;
+  border-right: 1px solid var(--ds-border) !important;
+}
+
+.slide-thumb {
+  border: 1px solid var(--ds-border) !important;
+  border-radius: var(--ds-radius-md) !important;
+  background: var(--ds-bg-surface) !important;
+  transition: border-color var(--ds-dur-fast) var(--ds-ease),
+    box-shadow var(--ds-dur-fast) var(--ds-ease) !important;
+}
+
+.slide-thumb:hover {
+  border-color: var(--ds-border-strong) !important;
+}
+
+.slide-thumb.active,
+.office-shell.look-space .slide-thumb.active {
+  border: 2px solid var(--ds-primary) !important;
+  box-shadow: 0 2px 8px rgba(9, 9, 11, 0.10) !important;
+}
+
+.slide-canvas-wrap,
+.office-shell.look-space .slide-canvas-wrap {
+  background-color: #f4f4f5 !important;
+  background-image: radial-gradient(#d4d4d8 1px, transparent 1px) !important;
+  background-size: 20px 20px !important;
+}
+
+.slide-canvas,
+.office-shell.look-space .slide-canvas {
+  border: 1px solid var(--ds-border) !important;
+  border-radius: var(--ds-radius-xs) !important;
+  box-shadow: 0 12px 32px rgba(9, 9, 11, 0.08), 0 2px 6px rgba(9, 9, 11, 0.04) !important;
+}
+
+.slide-inspector,
+.office-shell.look-space .slide-inspector {
+  background: var(--ds-bg-surface) !important;
+  border-left: 1px solid var(--ds-border) !important;
+}
+
+.slide-notes-bar,
+.office-shell.look-space .slide-notes-bar {
+  background: var(--ds-bg-surface) !important;
+  border-top: 1px solid var(--ds-border) !important;
+}
+
+/* Docs, Sheets, Boards, Forms neutral stage surfaces */
+.doc-stage-body,
+.office-shell.look-space .doc-stage-body {
+  background: var(--ds-bg-canvas) !important;
+}
+
+.doc-page-sheet,
+.office-shell.look-space .doc-page-sheet {
+  border: 1px solid var(--ds-border) !important;
+  box-shadow: 0 4px 20px rgba(9, 9, 11, 0.05) !important;
+}
+
+.board-stage,
+.office-shell.look-space .board-stage {
+  background-color: var(--ds-bg-canvas) !important;
+}
+
+/* Responsive safeguard for narrow editor viewports */
+.space-slide-dock {
+  max-width: calc(100% - 24px) !important;
+  overflow-x: auto !important;
+  scrollbar-width: none !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--ds-border) !important;
+  background: var(--ds-bg-surface) !important;
+  box-shadow: var(--ds-shadow-popover) !important;
+  flex-wrap: nowrap !important;
+}
+
+.space-slide-dock::-webkit-scrollbar {
+  display: none;
+}
+
+.space-slide-dock .space-btn,
+.space-slide-dock .space-present-pill {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  border-radius: var(--ds-radius-sm) !important;
+}
+
+@media (max-width: 1120px) {
+  .office-shell .app-ext-chip {
+    display: none !important;
+  }
+  .office-shell .app-file-title {
+    max-width: 160px !important;
+  }
+  .space-slide-dock {
+    padding: 4px 6px !important;
+    gap: 2px !important;
+  }
+  .space-slide-dock .space-btn {
+    padding: 4px 6px !important;
+    font-size: 11.5px !important;
+  }
+}

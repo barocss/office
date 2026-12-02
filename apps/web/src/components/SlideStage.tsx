@@ -164,9 +164,9 @@ type DragState =
           startY: number;
       };
 
-const SWATCHES = ["#ffffff", "#f8fafc", "#eff6ff", "#ecfdf5", "#fef3c7", "#fce7f3", "#ede9fe", "#1e293b"];
-const STROKE_SWATCHES = ["#2563eb", "#059669", "#d97706", "#db2777", "#7c3aed", "#0f172a", "#94a3b8"];
-const TEXT_SWATCHES = ["", "#0f172a", "#ffffff", "#2563eb", "#059669", "#d97706", "#dc2626", "#7c3aed"];
+const SWATCHES = ["#ffffff", "#fafafa", "#f4f4f5", "#eff6ff", "#ecfdf5", "#e4e4e7", "#27272a", "#18181b"];
+const STROKE_SWATCHES = ["#18181b", "#2563eb", "#16a34a", "#52525b", "#71717a", "#e4e4e7", "#dc2626"];
+const TEXT_SWATCHES = ["", "#18181b", "#52525b", "#71717a", "#ffffff", "#2563eb", "#16a34a", "#dc2626"];
 
 interface SlideThemeSpec {
     id: string;
@@ -179,51 +179,51 @@ interface SlideThemeSpec {
 
 const SLIDE_THEMES: SlideThemeSpec[] = [
     {
+        id: "swiss-minimal",
+        name: "Swiss Minimal",
+        desc: "정갈한 모노크롬 Zinc · 화이트",
+        background: "#ffffff",
+        textColor: "#18181b",
+        cards: [
+            {fill: "#fafafa", stroke: "#e4e4e7"},
+            {fill: "#ffffff", stroke: "#18181b"},
+            {fill: "#f4f4f5", stroke: "#d4d4d8"},
+        ],
+    },
+    {
         id: "clean-paper",
         name: "Clean Paper",
-        desc: "밝고 정갈한 화이트 덱",
+        desc: "화이트 & 포인트 블루 덱",
         background: "#ffffff",
-        textColor: "#0f172a",
+        textColor: "#18181b",
         cards: [
+            {fill: "#fafafa", stroke: "#e4e4e7"},
             {fill: "#eff6ff", stroke: "#2563eb"},
-            {fill: "#ecfdf5", stroke: "#059669"},
-            {fill: "#ede9fe", stroke: "#7c3aed"},
+            {fill: "#ecfdf5", stroke: "#16a34a"},
         ],
     },
     {
         id: "executive-navy",
-        name: "Executive Navy",
-        desc: "임원 보고용 다크 네이비",
-        background: "#0f172a",
-        textColor: "#f8fafc",
+        name: "Executive Dark",
+        desc: "임원 보고용 다크 차콜",
+        background: "#18181b",
+        textColor: "#fafafa",
         cards: [
-            {fill: "#1e293b", stroke: "#38bdf8"},
-            {fill: "#1e293b", stroke: "#34d399"},
-            {fill: "#1e293b", stroke: "#a78bfa"},
+            {fill: "#27272a", stroke: "#3f3f46"},
+            {fill: "#27272a", stroke: "#2563eb"},
+            {fill: "#27272a", stroke: "#71717a"},
         ],
     },
     {
-        id: "warm-editorial",
-        name: "Warm Editorial",
-        desc: "차분한 아이보리 & 앰버",
-        background: "#faf7f2",
-        textColor: "#1c1917",
+        id: "soft-zinc",
+        name: "Soft Zinc",
+        desc: "차분한 라이트 그레이 캔버스",
+        background: "#fafafa",
+        textColor: "#18181b",
         cards: [
-            {fill: "#fef3c7", stroke: "#d97706"},
-            {fill: "#ffedd5", stroke: "#ea580c"},
-            {fill: "#f5f5f4", stroke: "#78716c"},
-        ],
-    },
-    {
-        id: "tech-violet",
-        name: "Tech Violet",
-        desc: "AI 프로덕트 피치 덱",
-        background: "#f5f3ff",
-        textColor: "#1e1b4b",
-        cards: [
-            {fill: "#ffffff", stroke: "#6366f1"},
-            {fill: "#eef2ff", stroke: "#4f46e5"},
-            {fill: "#fdf4ff", stroke: "#a855f7"},
+            {fill: "#ffffff", stroke: "#e4e4e7"},
+            {fill: "#ffffff", stroke: "#18181b"},
+            {fill: "#f4f4f5", stroke: "#d4d4d8"},
         ],
     },
 ];
@@ -835,13 +835,26 @@ function renderSlideChartBody(obj: SlideObjectView) {
     );
 }
 
+function isTextBoxBold(unit: DocUnit | undefined, path: number[]): boolean | undefined {
+    if (!unit || path.length < 2) return undefined;
+    const slideNode = unit.readModel().children?.[path[0]];
+    const objNode = slideNode?.children?.[path[1]];
+    if (!objNode || objNode.type !== "text-box") return undefined;
+    const firstPara = objNode.children?.find(c => c.type === "paragraph" && Array.isArray(c.runs) && c.runs.length > 0);
+    const firstRun = firstPara?.runs?.[0] as {marks?: {bold?: boolean}} | undefined;
+    if (firstRun && firstRun.marks && typeof firstRun.marks.bold === "boolean") {
+        return firstRun.marks.bold;
+    }
+    return undefined;
+}
+
 function renderObjectBody(
     obj: SlideObjectView,
     slideBg: string,
-    opts?: {interactive?: boolean; onEditTableCell?: (r: number, c: number, val: string) => void},
+    opts?: {interactive?: boolean; isBold?: boolean; onEditTableCell?: (r: number, c: number, val: string) => void},
 ) {
     if (obj.type === "shape") {
-        const darkFill = isDarkHex(obj.fill ?? "#eff6ff");
+        const darkFill = isDarkHex(obj.fill ?? "#fafafa");
         const displayLabel = obj.label ? formatBindingDisplay(obj.label) : "";
         return (
             <div style={{position: "relative", width: "100%", height: "100%"}}>
@@ -849,7 +862,11 @@ function renderObjectBody(
                 {displayLabel && obj.shapeKind !== "line" && obj.shapeKind !== "arrow" && (
                     <div
                         className="slide-shape-label"
-                        style={{color: darkFill ? "#f8fafc" : "#0f172a"}}
+                        style={{
+                            color: darkFill ? "#fafafa" : "#18181b",
+                            wordBreak: "keep-all",
+                            overflowWrap: "break-word",
+                        }}
                     >
                         {displayLabel}
                     </div>
@@ -862,11 +879,11 @@ function renderObjectBody(
     }
     if (obj.type === "table") {
         const rows = obj.tableRows && obj.tableRows.length > 0 ? obj.tableRows : [["항목", "값"]];
-        const headerFill = obj.headerFill || "#eff6ff";
+        const headerFill = obj.headerFill || "#fafafa";
         return (
             <div
                 className="slide-table-card"
-                style={{boxShadow: obj.shadow ? "0 10px 26px rgba(15,23,42,0.12)" : undefined}}
+                style={{boxShadow: obj.shadow ? "0 10px 26px rgba(24,24,27,0.12)" : undefined}}
             >
                 <table className="slide-data-table">
                     <tbody>
@@ -877,7 +894,7 @@ function renderObjectBody(
                                     return (
                                         <Tag
                                             key={cIdx}
-                                            style={rIdx === 0 ? {background: headerFill, color: obj.accentColor || "#1e3a8a"} : undefined}
+                                            style={rIdx === 0 ? {background: headerFill, color: obj.accentColor || "#18181b"} : undefined}
                                         >
                                             {opts?.interactive && opts.onEditTableCell ? (
                                                 <input
@@ -912,22 +929,45 @@ function renderObjectBody(
                     borderRadius: 10,
                     display: "block",
                     pointerEvents: "none",
-                    boxShadow: obj.shadow ? "0 12px 28px rgba(15,23,42,0.22)" : undefined,
+                    boxShadow: obj.shadow ? "0 12px 28px rgba(24,24,27,0.22)" : undefined,
                 }}
             />
         );
     }
     const isHeadingSize = obj.frame.y < 180 && obj.frame.width > 500;
     const fontSize = obj.fontSize ?? (isHeadingSize ? 40 : 22);
-    const color = obj.textColor || (isDarkHex(slideBg) ? "#f8fafc" : "#0f172a");
+    const fontWeight =
+        opts?.isBold !== undefined
+            ? opts.isBold
+                ? fontSize >= 32
+                    ? 800
+                    : 700
+                : 400
+            : obj.fontSize !== undefined
+              ? obj.fontSize >= 32
+                  ? 800
+                  : 500
+              : isHeadingSize
+                ? 800
+                : 500;
+    const color = obj.textColor || (isDarkHex(slideBg) ? "#fafafa" : "#18181b");
     const displayText = obj.text ? formatBindingDisplay(obj.text) : "";
     return (
         <div
             className="slide-textbox-render"
             style={{
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "flex-start",
+                padding: "8px 10px",
+                boxSizing: "border-box",
                 fontSize,
-                fontWeight: isHeadingSize ? 800 : 500,
+                fontWeight,
+                lineHeight: 1.5,
                 textAlign: obj.textAlign ?? "left",
+                whiteSpace: "pre-wrap",
+                wordBreak: "keep-all",
+                overflowWrap: "break-word",
                 color,
             }}
         >
@@ -1455,9 +1495,10 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
         const path = addShape(unit, currentSlide.rootIndex, {
             kind: "rectangle",
             frame: {x: 160 + offset, y: 220 + offset, width: 320, height: 190, z: currentSlide.objects.length + 6},
-            fill: "#eef2ff",
-            stroke: "#4f46e5",
-            radius: 14,
+            fill: "#fafafa",
+            stroke: "#18181b",
+            strokeWidth: 1,
+            radius: 10,
         });
         updateShapeStyle(unit, path, {label: "{{sheet-q4-rev!B5:currency}}\nQ4 실시간 총 매출"});
         setSelectedIds([path.join(".")]);
@@ -1502,15 +1543,15 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
         if (!currentSlide) return;
         const offset = (currentSlide.objects.length % 5) * 28;
         const palette: Record<SlideShapeKind, {fill: string; stroke: string}> = {
-            rectangle: {fill: "#eff6ff", stroke: "#2563eb"},
-            ellipse: {fill: "#fef3c7", stroke: "#d97706"},
-            diamond: {fill: "#ede9fe", stroke: "#7c3aed"},
-            triangle: {fill: "#ecfdf5", stroke: "#059669"},
-            arrow: {fill: "#2563eb", stroke: "#2563eb"},
-            line: {fill: "#0f172a", stroke: "#0f172a"},
+            rectangle: {fill: "#fafafa", stroke: "#18181b"},
+            ellipse: {fill: "#fafafa", stroke: "#2563eb"},
+            diamond: {fill: "#f4f4f5", stroke: "#18181b"},
+            triangle: {fill: "#fafafa", stroke: "#3f3f46"},
+            arrow: {fill: "#18181b", stroke: "#18181b"},
+            line: {fill: "#18181b", stroke: "#18181b"},
             frame: {fill: "#f4f4f5", stroke: "#a1a1aa"},
             freehand: {fill: "#ffffff", stroke: "#18181b"},
-            text: {fill: "#ffffff", stroke: "#09090b"},
+            text: {fill: "#ffffff", stroke: "#18181b"},
         };
         const path = addShape(unit, currentSlide.rootIndex, {
             kind,
@@ -2259,7 +2300,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                     onClick={() => handleAddTemplateSlide(tpl.id)}
                                 >
                                     <span style={{fontWeight: 700, fontSize: 12}}>{tpl.label}</span>
-                                    <span style={{fontSize: 11, color: "#64748b"}}>{tpl.desc}</span>
+                                    <span style={{fontSize: 11, color: "#71717a"}}>{tpl.desc}</span>
                                 </button>
                             ))}
                         </div>
@@ -2290,7 +2331,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                         </span>
                                         <div style={{textAlign: "left"}}>
                                             <div style={{fontWeight: 700, fontSize: 12}}>{theme.name}</div>
-                                            <div style={{fontSize: 10.5, color: "#64748b"}}>{theme.desc}</div>
+                                            <div style={{fontSize: 10.5, color: "#71717a"}}>{theme.desc}</div>
                                         </div>
                                     </button>
                                     <button
@@ -2490,6 +2531,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                 {/* Left Filmstrip with Drag-and-Drop Reordering */}
                 <div
                     className="slide-filmstrip"
+                    style={{background: "#fafafa", borderRight: "1px solid #e4e4e7"}}
                     onDragOver={e => {
                         if (dragSlideIdx === null) return;
                         e.preventDefault();
@@ -2579,8 +2621,23 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                     onClick={() => { setActiveSlideIdx(idx); setSelectedIds([]); setEditingObjId(null); }}
                                     title="드래그하여 슬라이드 순서 변경"
                                 >
-                                    <div className="slide-thumb-num">{slide.slideNumber}</div>
-                                    <div className="slide-thumb-frame" style={{background: slide.canvas.background}}>
+                                    <div
+                                        className="slide-thumb-num"
+                                        style={{color: idx === safeSlideIdx ? "#18181b" : "#71717a"}}
+                                    >
+                                        {slide.slideNumber}
+                                    </div>
+                                    <div
+                                        className="slide-thumb-frame"
+                                        style={{
+                                            background: slide.canvas.background,
+                                            borderColor: idx === safeSlideIdx ? "#18181b" : "#e4e4e7",
+                                            boxShadow:
+                                                idx === safeSlideIdx
+                                                    ? "0 0 0 2px rgba(24, 24, 27, 0.14)"
+                                                    : undefined,
+                                        }}
+                                    >
                                         <div className="slide-thumb-scaled">
                                             {slide.objects.filter(o => !o.hidden).map(obj => (
                                                 <div
@@ -2596,7 +2653,9 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                                         overflow: "hidden",
                                                     }}
                                                 >
-                                                    {renderObjectBody(obj, slide.canvas.background)}
+                                                    {renderObjectBody(obj, slide.canvas.background, {
+                                                        isBold: isTextBoxBold(unit, obj.path),
+                                                    })}
                                                 </div>
                                             ))}
                                             {renderMasterSlideFooter(slide, deck.length)}
@@ -2636,7 +2695,12 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                             </div>
                         );
                     })}
-                    <button type="button" className="slide-add-thumb-btn" onClick={() => handleAddTemplateSlide("blank")}>
+                    <button
+                        type="button"
+                        className="slide-add-thumb-btn"
+                        style={{borderColor: "#d4d4d8", color: "#52525b"}}
+                        onClick={() => handleAddTemplateSlide("blank")}
+                    >
                         <Plus size={14} /> 새 슬라이드
                     </button>
                 </div>
@@ -2767,6 +2831,10 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                     )}
                     <div
                         className="slide-artboard-scroll"
+                        style={{
+                            backgroundColor: "#f4f4f5",
+                            backgroundImage: "radial-gradient(#d4d4d8 1px, transparent 1px)",
+                        }}
                         onPointerDown={handleArtboardPointerDown}
                         onContextMenu={e => {
                             e.preventDefault();
@@ -2791,6 +2859,22 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                     const isSingleSelected = isSelected && selectedIds.length === 1;
                                     const isEditing = editingObjId === obj.id;
                                     const isHeadingSize = f.y < 180 && f.width > 500;
+                                    const objBold = isTextBoxBold(unit, obj.path);
+                                    const editFontSize = obj.fontSize ?? (isHeadingSize ? 40 : 22);
+                                    const editFontWeight =
+                                        objBold !== undefined
+                                            ? objBold
+                                                ? editFontSize >= 32
+                                                    ? 800
+                                                    : 700
+                                                : 400
+                                            : obj.fontSize !== undefined
+                                              ? obj.fontSize >= 32
+                                                  ? 800
+                                                  : 500
+                                              : isHeadingSize
+                                                ? 800
+                                                : 500;
 
                                     return (
                                         <div
@@ -2834,6 +2918,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                                     <textarea
                                                         autoFocus
                                                         className="slide-shape-editor"
+                                                        style={{wordBreak: "keep-all", overflowWrap: "break-word"}}
                                                         value={editDraft}
                                                         onChange={e => setEditDraft(e.target.value)}
                                                         onBlur={commitInlineEdit}
@@ -2847,9 +2932,17 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                                     autoFocus
                                                     className="slide-textbox-editor"
                                                     style={{
-                                                        fontSize: obj.fontSize ?? (isHeadingSize ? 40 : 22),
-                                                        fontWeight: isHeadingSize ? 800 : 500,
+                                                        fontSize: editFontSize,
+                                                        fontWeight: editFontWeight,
+                                                        lineHeight: 1.5,
+                                                        padding: "8px 10px",
                                                         textAlign: obj.textAlign ?? "left",
+                                                        wordBreak: "keep-all",
+                                                        overflowWrap: "break-word",
+                                                        color:
+                                                            obj.textColor ||
+                                                            (isDarkHex(currentSlide.canvas.background) ? "#fafafa" : "#18181b"),
+                                                        borderColor: "#18181b",
                                                     }}
                                                     value={editDraft}
                                                     onChange={e => setEditDraft(e.target.value)}
@@ -2860,6 +2953,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                             ) : (
                                                 renderObjectBody(obj, currentSlide.canvas.background, {
                                                     interactive: isSingleSelected && !obj.locked,
+                                                    isBold: objBold,
                                                     onEditTableCell: (r, c, val) => {
                                                         const nextRows = (obj.tableRows ?? []).map((row, rIdx) =>
                                                             rIdx === r ? row.map((cell, cIdx) => (cIdx === c ? val : cell)) : row,
@@ -3023,16 +3117,16 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                             onClick={() => handleAddTemplateSlide(tpl.id)}
                                         >
                                             <span style={{fontWeight: 700, fontSize: 12}}>{tpl.label}</span>
-                                            <span style={{fontSize: 11, color: "#64748b"}}>{tpl.desc}</span>
+                                            <span style={{fontSize: 11, color: "#71717a"}}>{tpl.desc}</span>
                                         </button>
                                     ))}
                                     {onGenerateFromDoc && (
                                         <>
-                                            <div style={{borderTop: "1px solid #e2e8f0", margin: "6px 0"}} />
+                                            <div style={{borderTop: "1px solid #e4e4e7", margin: "6px 0"}} />
                                             <button
                                                 type="button"
                                                 className="popover-menu-btn"
-                                                style={{display: "flex", alignItems: "center", gap: 6, color: "#4338ca", fontWeight: 700}}
+                                                style={{display: "flex", alignItems: "center", gap: 6, color: "#18181b", fontWeight: 700}}
                                                 onClick={() => {
                                                     setOpenPopover(null);
                                                     onGenerateFromDoc();
@@ -3070,7 +3164,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                                 </span>
                                                 <div style={{textAlign: "left"}}>
                                                     <div style={{fontWeight: 700, fontSize: 12}}>{theme.name}</div>
-                                                    <div style={{fontSize: 10.5, color: "#64748b"}}>{theme.desc}</div>
+                                                    <div style={{fontSize: 10.5, color: "#71717a"}}>{theme.desc}</div>
                                                 </div>
                                             </button>
                                             <button
@@ -3172,6 +3266,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                             <button
                                 type="button"
                                 className="space-present-pill"
+                                style={{background: "#18181b", color: "#ffffff"}}
                                 onClick={() => { if (editingObjId) commitInlineEdit(); setPresenting(true); }}
                                 title="전체화면 발표 시작"
                             >
@@ -3182,7 +3277,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
 
                     <input ref={pptxInputRef} type="file" accept=".pptx" style={{display: "none"}} onChange={handlePptxImportFile} />
                     {/* Speaker Notes Strip */}
-                    <div className="slide-notes-bar">
+                    <div className="slide-notes-bar" style={{background: "#ffffff", borderTop: "1px solid #e4e4e7"}}>
                         <span className="slide-notes-label">발표자 노트</span>
                         <input
                             className="slide-notes-input"
@@ -3331,7 +3426,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                             <input type="range" min={0} max={64} value={primaryObj.radius ?? 12} style={{width: "100%"}} onChange={e => { updateShapeStyle(unit, primaryObj.path, {radius: Number(e.target.value)}); bump(); }} />
                                         </>
                                     )}
-                                    <div style={{fontSize: 11, color: "#64748b", marginTop: 8}}>
+                                    <div style={{fontSize: 11, color: "#71717a", marginTop: 8}}>
                                         팁: 도형을 <strong>더블클릭</strong>하면 도형 안에 직접 텍스트를 입력할 수 있습니다.
                                     </div>
                                 </>
@@ -3393,7 +3488,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                             <button key={c} type="button" className={`swatch ${primaryObj.headerFill === c ? "active" : ""}`} style={{background: c}} onClick={() => { updateSlideTable(unit, primaryObj.path, {headerFill: c}); bump(); }} />
                                         ))}
                                     </div>
-                                    <div style={{fontSize: 11, color: "#64748b", marginTop: 6}}>
+                                    <div style={{fontSize: 11, color: "#71717a", marginTop: 6}}>
                                         팁: 표가 선택된 상태에서 셀을 클릭해 바로 내용을 편집할 수 있습니다.
                                     </div>
                                 </>
@@ -3585,7 +3680,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                     ) : (
                         <>
                             <div className="insp-title">슬라이드 캔버스</div>
-                            <div style={{fontSize: 12, color: "#475569", marginBottom: 10}}>
+                            <div style={{fontSize: 12, color: "#52525b", marginBottom: 10}}>
                                 크기: <strong>{currentSlide.canvas.width} × {currentSlide.canvas.height}</strong> (16:9)
                             </div>
                             <div className="insp-subtitle">배경 테마</div>
@@ -3606,7 +3701,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                 <option value="slide">슬라이드 밀기 (Slide)</option>
                                 <option value="zoom">확대 전환 (Zoom)</option>
                             </select>
-                            <div style={{fontSize: 11, color: "#64748b", marginTop: 14, lineHeight: 1.6}}>
+                            <div style={{fontSize: 11, color: "#71717a", marginTop: 14, lineHeight: 1.6}}>
                                 • 도형 더블클릭으로 내부 텍스트 직접 입력<br />
                                 • 캔버스 우클릭으로 빠른 컨텍스트 메뉴 열기<br />
                                 • 좌측 필름스트립을 드래그해 슬라이드 순서 변경
@@ -3713,7 +3808,9 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                                 transform: `rotate(${obj.frame.rotation}deg)`,
                                             }}
                                         >
-                                            {renderObjectBody(obj, currentSlide.canvas.background)}
+                                            {renderObjectBody(obj, currentSlide.canvas.background, {
+                                                isBold: isTextBoxBold(unit, obj.path),
+                                            })}
                                         </div>
                                     ))}
                                     {renderMasterSlideFooter(currentSlide, deck.length)}
@@ -3777,7 +3874,9 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                                             transform: `rotate(${obj.frame.rotation}deg)`,
                                                         }}
                                                     >
-                                                        {renderObjectBody(obj, nextSlide.canvas.background)}
+                                                        {renderObjectBody(obj, nextSlide.canvas.background, {
+                                                            isBold: isTextBoxBold(unit, obj.path),
+                                                        })}
                                                     </div>
                                                 ))}
                                                 {renderMasterSlideFooter(nextSlide, deck.length)}

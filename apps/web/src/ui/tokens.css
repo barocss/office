@@ -1,0 +1,563 @@
+/* ============================================================================
+ * BaroCSS Office Design System v1 — Core Design Tokens
+ * Swiss-Minimal Monochrome Architecture (Linear / Notion / Vercel caliber)
+ * Single source of truth for palette, radius, density, elevation & motion.
+ * ============================================================================ */
+
+:root {
+  /* ── Surface & Canvas Palette (Neutral Zinc Scale) ─────────────────────── */
+  --ds-bg-canvas: #fafafa;
+  --ds-bg-surface: #ffffff;
+  --ds-bg-subtle: #f4f4f5;
+  --ds-bg-hover: #f4f4f5;
+  --ds-bg-active: #e4e4e7;
+  --ds-bg-elevated: #ffffff;
+
+  /* ── Borders ───────────────────────────────────────────────────────────── */
+  --ds-border: #e4e4e7;
+  --ds-border-strong: #d4d4d8;
+  --ds-border-subtle: #f4f4f5;
+  --ds-border-focus: #18181b;
+
+  /* ── Typography Colors ─────────────────────────────────────────────────── */
+  --ds-text: #09090b;
+  --ds-text-secondary: #3f3f46;
+  --ds-text-muted: #71717a;
+  --ds-text-faint: #a1a1aa;
+
+  /* ── Primary Monochrome Action ─────────────────────────────────────────── */
+  --ds-primary: #18181b;
+  --ds-primary-hover: #27272a;
+  --ds-primary-fg: #ffffff;
+
+  /* ── Restrained Semantic Tokens (Dots, subtle pills & alerts ONLY) ─────── */
+  --ds-success: #15803d;
+  --ds-success-dot: #16a34a;
+  --ds-success-bg: #f0fdf4;
+  --ds-success-border: #bbf7d0;
+
+  --ds-warn: #a16207;
+  --ds-warn-dot: #eab308;
+  --ds-warn-bg: #fefce8;
+  --ds-warn-border: #fef08a;
+
+  --ds-danger: #b91c1c;
+  --ds-danger-dot: #dc2626;
+  --ds-danger-bg: #fef2f2;
+  --ds-danger-border: #fecaca;
+
+  --ds-info: #1d4ed8;
+  --ds-info-dot: #2563eb;
+  --ds-info-bg: #eff6ff;
+  --ds-info-border: #bfdbfe;
+
+  /* ── Geometry & Radius Scale (Strict Consistency) ──────────────────────── */
+  --ds-radius-xs: 4px;     /* Micro key tags, kbd */
+  --ds-radius-sm: 6px;     /* ALL buttons, inputs, selects, dropdown items */
+  --ds-radius-md: 8px;     /* Cards, popovers, segmented track */
+  --ds-radius-lg: 12px;    /* Modals, executive paper frames */
+  --ds-radius-pill: 9999px;/* ONLY status dots, avatars, tiny counters */
+
+  /* ── Density & Heights ─────────────────────────────────────────────────── */
+  --ds-h-topbar: 46px;
+  --ds-h-subbar: 42px;
+  --ds-h-btn-xs: 24px;
+  --ds-h-btn-sm: 28px;
+  --ds-h-btn-md: 32px;
+  --ds-h-input: 32px;
+
+  /* ── Elevation ─────────────────────────────────────────────────────────── */
+  --ds-shadow-xs: 0 1px 2px rgba(9, 9, 11, 0.04);
+  --ds-shadow-sm: 0 2px 6px rgba(9, 9, 11, 0.06), 0 1px 2px rgba(9, 9, 11, 0.04);
+  --ds-shadow-popover: 0 10px 28px rgba(9, 9, 11, 0.10), 0 2px 6px rgba(9, 9, 11, 0.05);
+  --ds-shadow-modal: 0 20px 48px rgba(9, 9, 11, 0.16), 0 4px 12px rgba(9, 9, 11, 0.06);
+
+  /* ── Font Families ─────────────────────────────────────────────────────── */
+  --ds-font-sans: "Pretendard Variable", "Pretendard", "Inter", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+  --ds-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* ── Motion ────────────────────────────────────────────────────────────── */
+  --ds-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ds-dur-fast: 110ms;
+
+  /* ── Bridge Legacy CSS Custom Properties to Design System Tokens ───────── */
+  --bg: var(--ds-bg-canvas);
+  --surface: var(--ds-bg-surface);
+  --surface-subtle: var(--ds-bg-subtle);
+  --border: var(--ds-border);
+  --border-strong: var(--ds-border-strong);
+  --text: var(--ds-text);
+  --text-muted: var(--ds-text-muted);
+  --accent: var(--ds-primary);
+  --accent-soft: var(--ds-bg-subtle);
+  --accent-border: var(--ds-border-strong);
+  --shadow-sm: var(--ds-shadow-xs);
+}
+
+/* ============================================================================
+ * Design System Primitives Base Classes (.ds-*)
+ * ============================================================================ */
+
+.ds-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: var(--ds-h-btn-sm);
+  padding: 0 9px;
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-bg-surface);
+  color: var(--ds-text);
+  font-family: var(--ds-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--ds-dur-fast) var(--ds-ease),
+    border-color var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease),
+    box-shadow var(--ds-dur-fast) var(--ds-ease);
+}
+
+.ds-btn:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+  border-color: var(--ds-border-strong);
+}
+
+.ds-btn:focus-visible {
+  outline: 2px solid var(--ds-border-focus);
+  outline-offset: 1px;
+}
+
+.ds-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.ds-btn-xs {
+  height: var(--ds-h-btn-xs);
+  padding: 0 7px;
+  font-size: 11.5px;
+  gap: 4px;
+}
+
+.ds-btn-md {
+  height: var(--ds-h-btn-md);
+  padding: 0 12px;
+  font-size: 12.5px;
+  gap: 6px;
+}
+
+.ds-btn-primary {
+  background: var(--ds-primary);
+  border-color: var(--ds-primary);
+  color: var(--ds-primary-fg);
+  font-weight: 600;
+}
+
+.ds-btn-primary:hover:not(:disabled) {
+  background: var(--ds-primary-hover);
+  border-color: var(--ds-primary-hover);
+}
+
+.ds-btn-secondary {
+  background: var(--ds-bg-surface);
+  border-color: var(--ds-border);
+  color: var(--ds-text);
+}
+
+.ds-btn-subtle {
+  background: var(--ds-bg-subtle);
+  border-color: transparent;
+  color: var(--ds-text-secondary);
+}
+
+.ds-btn-subtle:hover:not(:disabled) {
+  background: var(--ds-bg-active);
+  border-color: transparent;
+  color: var(--ds-text);
+}
+
+.ds-btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ds-text-secondary);
+}
+
+.ds-btn-ghost:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+  border-color: transparent;
+  color: var(--ds-text);
+}
+
+.ds-btn-danger {
+  background: var(--ds-bg-surface);
+  border-color: var(--ds-danger-border);
+  color: var(--ds-danger);
+}
+
+.ds-btn-danger:hover:not(:disabled) {
+  background: var(--ds-danger-bg);
+  border-color: var(--ds-danger);
+}
+
+.ds-btn.is-active {
+  background: var(--ds-bg-subtle);
+  border-color: var(--ds-border-strong);
+  color: var(--ds-text);
+  font-weight: 600;
+}
+
+.ds-btn-ghost.is-active {
+  background: var(--ds-bg-subtle);
+  border-color: transparent;
+  color: var(--ds-text);
+  font-weight: 600;
+}
+
+.ds-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ds-h-btn-sm);
+  height: var(--ds-h-btn-sm);
+  padding: 0;
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ds-text-secondary);
+  flex-shrink: 0;
+  cursor: pointer;
+  position: relative;
+  transition: background var(--ds-dur-fast) var(--ds-ease),
+    border-color var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.ds-icon-btn:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text);
+}
+
+.ds-icon-btn.is-bordered {
+  border-color: var(--ds-border);
+  background: var(--ds-bg-surface);
+}
+
+.ds-icon-btn.is-bordered:hover:not(:disabled) {
+  border-color: var(--ds-border-strong);
+  background: var(--ds-bg-hover);
+}
+
+.ds-icon-btn.is-active {
+  background: var(--ds-bg-subtle);
+  color: var(--ds-text);
+}
+
+.ds-icon-btn-xs {
+  width: var(--ds-h-btn-xs);
+  height: var(--ds-h-btn-xs);
+}
+
+/* ── Badges & Status Chips ─────────────────────────────────────────────── */
+.ds-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: var(--ds-radius-xs);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-bg-subtle);
+  color: var(--ds-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-badge-mono {
+  font-family: var(--ds-font-mono);
+  font-size: 10.5px;
+  letter-spacing: -0.01em;
+}
+
+.ds-badge-dark {
+  background: var(--ds-primary);
+  border-color: var(--ds-primary);
+  color: var(--ds-primary-fg);
+}
+
+.ds-badge-success {
+  background: var(--ds-success-bg);
+  border-color: var(--ds-success-border);
+  color: var(--ds-success);
+}
+
+.ds-badge-warn {
+  background: var(--ds-warn-bg);
+  border-color: var(--ds-warn-border);
+  color: var(--ds-warn);
+}
+
+.ds-badge-danger {
+  background: var(--ds-danger-bg);
+  border-color: var(--ds-danger-border);
+  color: var(--ds-danger);
+}
+
+.ds-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--ds-radius-pill);
+  flex-shrink: 0;
+  background: var(--ds-text-faint);
+}
+
+.ds-dot-success { background: var(--ds-success-dot); }
+.ds-dot-warn { background: var(--ds-warn-dot); }
+.ds-dot-danger { background: var(--ds-danger-dot); }
+.ds-dot-dark { background: var(--ds-primary); }
+
+/* ── Segmented Control ─────────────────────────────────────────────────── */
+.ds-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--ds-bg-subtle);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+  flex-shrink: 0;
+}
+
+.ds-segmented-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--ds-dur-fast) var(--ds-ease),
+    color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.ds-segmented-item:hover {
+  color: var(--ds-text);
+}
+
+.ds-segmented-item.is-active {
+  background: var(--ds-bg-surface);
+  border-color: var(--ds-border);
+  color: var(--ds-text);
+  font-weight: 600;
+  box-shadow: var(--ds-shadow-xs);
+}
+
+/* ── Toolbar & Divider ─────────────────────────────────────────────────── */
+.ds-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: var(--ds-h-subbar);
+  padding: 0 12px;
+  background: var(--ds-bg-surface);
+  border-bottom: 1px solid var(--ds-border);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.ds-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.ds-toolbar-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--ds-border);
+  flex-shrink: 0;
+  margin: 0 2px;
+}
+
+/* ── Dropdown Menu / Popover ───────────────────────────────────────────── */
+.ds-menu-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.ds-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  background: var(--ds-bg-elevated);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+  box-shadow: var(--ds-shadow-popover);
+  padding: 4px;
+  z-index: 9500;
+  min-width: 200px;
+}
+
+.ds-menu-label {
+  padding: 6px 8px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ds-text-muted);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.ds-menu-sep {
+  height: 1px;
+  background: var(--ds-border-subtle);
+  margin: 4px 0;
+}
+
+.ds-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ds-text);
+  font-family: var(--ds-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--ds-dur-fast) var(--ds-ease);
+}
+
+.ds-menu-item:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+}
+
+.ds-menu-item.is-active {
+  background: var(--ds-bg-subtle);
+  font-weight: 600;
+}
+
+.ds-menu-item.is-danger {
+  color: var(--ds-danger);
+}
+
+.ds-menu-item.is-danger:hover:not(:disabled) {
+  background: var(--ds-danger-bg);
+}
+
+.ds-menu-item-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ds-menu-item-hint {
+  font-size: 11px;
+  color: var(--ds-text-muted);
+  font-family: var(--ds-font-mono);
+  flex-shrink: 0;
+}
+
+/* ── Custom Select & Input ─────────────────────────────────────────────── */
+.ds-input {
+  height: var(--ds-h-input);
+  padding: 0 10px;
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-bg-surface);
+  color: var(--ds-text);
+  font-family: var(--ds-font-sans);
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color var(--ds-dur-fast) var(--ds-ease);
+}
+
+.ds-input:focus {
+  border-color: var(--ds-border-focus);
+}
+
+.ds-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.ds-select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: var(--ds-h-btn-sm);
+  padding: 0 24px 0 8px;
+  border-radius: var(--ds-radius-sm);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-bg-surface);
+  color: var(--ds-text);
+  font-family: var(--ds-font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+}
+
+.ds-select:hover {
+  border-color: var(--ds-border-strong);
+}
+
+.ds-select:focus {
+  border-color: var(--ds-border-focus);
+}
+
+.ds-select-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ds-text-secondary);
+}
+
+.ds-select-ghost:hover {
+  background: var(--ds-bg-hover);
+  border-color: transparent;
+  color: var(--ds-text);
+}
+
+.ds-select-chevron {
+  position: absolute;
+  right: 7px;
+  pointer-events: none;
+  color: var(--ds-text-muted);
+  display: inline-flex;
+  align-items: center;
+}
+
+.ds-card {
+  background: var(--ds-bg-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+}

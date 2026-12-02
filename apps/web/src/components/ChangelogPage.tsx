@@ -24,6 +24,32 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "1.8.1",
+        date: "2026-12-02",
+        titleKo: "BaroCSS Office Design System v1 — 공용 UI 프리미티브 · 탑바 다이어트 · Spec Studio 크롬 & 슬라이드 타이포 전면 통일",
+        titleEn: "BaroCSS Office Design System v1 — Shared UI Primitives · Topbar Diet · Unified Spec Studio Chrome & Executive Slide Typography",
+        changes: [
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**BaroCSS Office Design System v1 (`apps/web/src/ui/`)** — 단일 Neutral Zinc 토큰(`tokens.css`), 공용 프리미티브 9종(`Button`·`IconButton`·`Badge`·`SegmentedControl`·`Toolbar`·`DropdownMenu`·`Select`·`Input`), 8개 앱 공통 쉘 통일 레이어(`shell-unify.css`) 구축으로 반경·높이·여백·색상 체계를 단일화했습니다.",
+                en: "**BaroCSS Office Design System v1 (`apps/web/src/ui/`)** — unified Zinc token scale (`tokens.css`), 9 reusable UI primitives (`Button`, `IconButton`, `Badge`, `SegmentedControl`, `Toolbar`, `DropdownMenu`, `Select`, `Input`), and cross-app shell unification (`shell-unify.css`).",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**글로벌 탑바 & Spec Studio 툴바 다이어트** — 13개 요소가 겹치던 상단 바를 핵심 5~6개(`앱 전환·제목 말줄임·파일·기획서·에이전트·공유·⌘K·⋯ 오버플로우 메뉴`)로 정리해 `1024px` 좁은 화면에서도 줄바꿈을 원천 차단했고, Spec Studio 툴바 12개 버튼을 `생성·동기화 ▾` + 단일 Primary `Agent SDD` + 무테두리 인라인 속성 바로 정돈했습니다.",
+                en: "**Global Topbar & Spec Studio Toolbar Diet** — distilled 13 crowded header pills into 5–6 single-line controls plus a `⋯` workspace menu (zero text wrapping down to `1024px`), and streamlined Spec Studio's 12 toolbar buttons into `Generate & Sync ▾`, a single primary `Agent SDD` CTA, and a borderless inline properties strip.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**`Spec → Deck` 경영진 슬라이드 타이포 & 캔버스 개편** — 중앙 정렬된 컬러 박스 대신 좌측 정렬(`word-break: keep-all`) 텍스트 박스·모노크롬 Zinc 카드·4px 상단 포인트 바로 재설계하고, `SlideStage` 캔버스/썸네일/하단 플로팅 독 반응형을 통일했습니다.",
+                en: "**Executive `Spec → Deck` Slide Layout & `SlideStage` Polish** — replaced centered pastel shape walls with left-aligned executive typography (`word-break: keep-all`), monochrome Zinc structural cards, crisp active thumbnail rings, and responsive floating dock scrolling.",
+            },
+        ],
+    },
+    {
         version: "1.8.0",
         date: "2026-12-02",
         titleKo: "Spec Studio Pro — 프로젝트 Constitution · 모호성 해소 큐 · UX Spec & Flow→Board · 양방향 6-App Backlinks · AI Agent SDD 루프",
