@@ -4,8 +4,13 @@ import {
     ArrowUpRight,
     Bot,
     Building2,
+    Check,
+    Copy,
     Download,
+    KeyRound,
+    Link2,
     Plus,
+    RefreshCw,
     ScrollText,
     Settings,
     Shield,
@@ -33,10 +38,34 @@ export interface WorkspaceSettingsModalProps {
     profile: WorkspaceProfile;
     unitCount: number;
     auditLogs: WorkspaceAuditEntry[];
+    serverConnected?: boolean;
     onUpdateProfile: (next: WorkspaceProfile, auditAction?: string, auditDetail?: string) => void;
     onDeleteWorkspace?: () => void;
     canDelete?: boolean;
     onClose: () => void;
+}
+
+interface ServerInvitationRecord {
+    id: string;
+    workspaceId: string;
+    email: string;
+    role: WorkspaceMemberRole;
+    invitedBy: string;
+    expiresAt: string;
+    acceptedAt?: string | null;
+    createdAt: string;
+}
+
+interface ServerAgentTokenRecord {
+    id: string;
+    workspaceId: string;
+    name: string;
+    actor: string;
+    role: "admin" | "editor" | "viewer";
+    toolset?: string;
+    createdBy: string;
+    createdAt: string;
+    revokedAt?: string | null;
 }
 
 type SettingsTab = "general" | "teamspaces" | "members" | "governance" | "audit";
@@ -46,6 +75,23 @@ const ROLE_OPTIONS: Array<SelectOption<WorkspaceMemberRole>> = [
     {value: "admin", label: "Admin"},
     {value: "editor", label: "Editor"},
     {value: "viewer", label: "Viewer"},
+];
+
+const INVITE_ROLE_OPTIONS: Array<SelectOption<WorkspaceMemberRole>> = [
+    {value: "admin", label: "Admin"},
+    {value: "editor", label: "Editor"},
+    {value: "viewer", label: "Viewer"},
+];
+
+const AGENT_TOKEN_ROLE_OPTIONS: Array<SelectOption<"editor" | "viewer">> = [
+    {value: "editor", label: "Editor"},
+    {value: "viewer", label: "Viewer"},
+];
+
+const AGENT_TOOLSET_OPTIONS: Array<SelectOption<string>> = [
+    {value: "compact", label: "compact"},
+    {value: "sheets,collab", label: "sheets,collab"},
+    {value: "spec", label: "spec"},
 ];
 
 const CLASSIFICATION_OPTIONS: Array<SelectOption<UnitClassification>> = [
@@ -185,10 +231,35 @@ function PolicyToggleRow({
     );
 }
 
+async function copyTextToClipboard(text: string): Promise<boolean> {
+    try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+            await navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch {
+        // Fall back to execCommand copy below
+    }
+    try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+    } catch {
+        return false;
+    }
+}
+
 export function WorkspaceSettingsModal({
     profile,
     unitCount,
     auditLogs,
+    serverConnected = false,
     onUpdateProfile,
     onDeleteWorkspace,
     canDelete = false,
@@ -215,6 +286,29 @@ export function WorkspaceSettingsModal({
     const [memberToolset, setMemberToolset] = useState("compact");
     const [memberRole, setMemberRole] = useState<WorkspaceMemberRole>("editor");
 
+    // Server-backed Invite Links state
+    const [inviteEmail, setInviteEmail] = useState("");
+    const [inviteRole, setInviteRole] = useState<WorkspaceMemberRole>("editor");
+    const [invitations, setInvitations] = useState<ServerInvitationRecord[]>([]);
+    const [generatedInviteUrl, setGeneratedInviteUrl] = useState<string | null>(null);
+    const [inviteBusy, setInviteBusy] = useState(false);
+    const [inviteError, setInviteError] = useState<string | null>(null);
+    const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+    // Server-backed DB MCP Agent Tokens state
+    const [tokenName, setTokenName] = useState("");
+    const [tokenRole, setTokenRole] = useState<"editor" | "viewer">("editor");
+    const [tokenToolset, setTokenToolset] = useState("compact");
+    const [agentTokens, setAgentTokens] = useState<ServerAgentTokenRecord[]>([]);
+    const [tokensLoading, setTokensLoading] = useState(false);
+    const [tokenBusy, setTokenBusy] = useState(false);
+    const [tokenError, setTokenError] = useState<string | null>(null);
+    const [revokingTokenId, setRevokingTokenId] = useState<string | null>(null);
+    const [createdTokenSecret, setCreatedTokenSecret] = useState<{
+        token: string;
+        record: ServerAgentTokenRecord;
+    } | null>(null);
+
     // Constitution draft state
     const [newGuardrail, setNewGuardrail] = useState("");
 
@@ -224,7 +318,178 @@ export function WorkspaceSettingsModal({
     useEffect(() => {
         setNameDraft(profile.name);
         setDescDraft(profile.description);
+        setGeneratedInviteUrl(null);
+        setCreatedTokenSecret(null);
+        setInviteError(null);
+        setTokenError(null);
     }, [profile.id, profile.name, profile.description]);
+
+    const loadServerMembersData = async () => {
+        if (!serverConnected) return;
+        setTokensLoading(true);
+        try {
+            const wsIdEnc = encodeURIComponent(profile.id);
+            const [invRes, tokRes] = await Promise.all([
+                fetch(`/api/w/${wsIdEnc}/invitations`, {credentials: "include"}).catch(() => null),
+                fetch(`/api/w/${wsIdEnc}/agent-tokens`, {credentials: "include"}).catch(() => null),
+            ]);
+            if (invRes && invRes.ok) {
+                const invData = (await invRes.json()) as {invitations?: ServerInvitationRecord[]};
+                if (Array.isArray(invData.invitations)) {
+                    setInvitations(invData.invitations);
+                }
+            }
+            if (tokRes && tokRes.ok) {
+                const tokData = (await tokRes.json()) as {tokens?: ServerAgentTokenRecord[]};
+                if (Array.isArray(tokData.tokens)) {
+                    setAgentTokens(tokData.tokens);
+                }
+            }
+        } finally {
+            setTokensLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (!serverConnected || tab !== "members") return;
+        void loadServerMembersData();
+    }, [serverConnected, tab, profile.id]);
+
+    const handleCopy = async (key: string, text: string) => {
+        const ok = await copyTextToClipboard(text);
+        if (ok) {
+            setCopiedKey(key);
+            window.setTimeout(() => {
+                setCopiedKey(prev => (prev === key ? null : prev));
+            }, 1800);
+        }
+    };
+
+    const handleCreateServerInvite = async (e: FormEvent) => {
+        e.preventDefault();
+        if (!serverConnected) return;
+        const email = inviteEmail.trim();
+        if (!email) return;
+        setInviteBusy(true);
+        setInviteError(null);
+        try {
+            const res = await fetch(`/api/w/${encodeURIComponent(profile.id)}/invitations`, {
+                method: "POST",
+                credentials: "include",
+                headers: {"content-type": "application/json"},
+                body: JSON.stringify({email, role: inviteRole}),
+            });
+            const data = (await res.json().catch(() => null)) as {
+                invitation?: ServerInvitationRecord;
+                token?: string;
+                invitePath?: string;
+                error?: string;
+                message?: string;
+            } | null;
+            if (!res.ok) {
+                setInviteError(
+                    data?.error ||
+                        data?.message ||
+                        t("초대 링크를 발급할 수 없습니다.", "Could not create invitation link."),
+                );
+                return;
+            }
+            const invitePath =
+                data?.invitePath || (data?.token ? `/?invite=${encodeURIComponent(data.token)}` : "");
+            if (invitePath) {
+                const fullUrl = invitePath.startsWith("http")
+                    ? invitePath
+                    : `${window.location.origin}${invitePath.startsWith("/") ? invitePath : `/${invitePath}`}`;
+                setGeneratedInviteUrl(fullUrl);
+            }
+            if (data?.invitation) {
+                setInvitations(prev => [data.invitation!, ...prev.filter(i => i.id !== data.invitation!.id)]);
+            }
+            setInviteEmail("");
+        } catch {
+            setInviteError(t("서버 요청 중 오류가 발생했습니다.", "Network error while creating invitation."));
+        } finally {
+            setInviteBusy(false);
+        }
+    };
+
+    const handleCreateAgentToken = async (e: FormEvent) => {
+        e.preventDefault();
+        if (!serverConnected) return;
+        const name = tokenName.trim();
+        if (!name) return;
+        setTokenBusy(true);
+        setTokenError(null);
+        try {
+            const actorSlug =
+                name
+                    .toLowerCase()
+                    .replace(/[^a-z0-9_-]+/g, "-")
+                    .replace(/^-+|-+$/g, "") || `agent-${Date.now().toString(36)}`;
+            const res = await fetch(`/api/w/${encodeURIComponent(profile.id)}/agent-tokens`, {
+                method: "POST",
+                credentials: "include",
+                headers: {"content-type": "application/json"},
+                body: JSON.stringify({
+                    name,
+                    actor: actorSlug,
+                    role: tokenRole,
+                    toolset: tokenToolset,
+                }),
+            });
+            const data = (await res.json().catch(() => null)) as {
+                token?: string;
+                record?: ServerAgentTokenRecord;
+                error?: string;
+                message?: string;
+            } | null;
+            if (!res.ok || !data?.token || !data?.record) {
+                setTokenError(
+                    data?.error ||
+                        data?.message ||
+                        t("MCP 에이전트 토큰을 발급할 수 없습니다.", "Could not create MCP agent token."),
+                );
+                return;
+            }
+            setCreatedTokenSecret({token: data.token, record: data.record});
+            setAgentTokens(prev => [data.record!, ...prev.filter(item => item.id !== data.record!.id)]);
+            setTokenName("");
+        } catch {
+            setTokenError(t("서버 요청 중 오류가 발생했습니다.", "Network error while creating token."));
+        } finally {
+            setTokenBusy(false);
+        }
+    };
+
+    const handleRevokeAgentToken = async (tok: ServerAgentTokenRecord) => {
+        if (!serverConnected) return;
+        setRevokingTokenId(tok.id);
+        setTokenError(null);
+        try {
+            const res = await fetch(
+                `/api/w/${encodeURIComponent(profile.id)}/agent-tokens/${encodeURIComponent(tok.id)}`,
+                {
+                    method: "DELETE",
+                    credentials: "include",
+                },
+            );
+            if (!res.ok) {
+                const data = (await res.json().catch(() => null)) as {error?: string; message?: string} | null;
+                setTokenError(
+                    data?.error || data?.message || t("토큰을 폐기할 수 없습니다.", "Could not revoke token."),
+                );
+                return;
+            }
+            setAgentTokens(prev => prev.filter(item => item.id !== tok.id));
+            if (createdTokenSecret?.record.id === tok.id) {
+                setCreatedTokenSecret(null);
+            }
+        } catch {
+            setTokenError(t("토큰 폐기 요청 중 오류가 발생했습니다.", "Network error while revoking token."));
+        } finally {
+            setRevokingTokenId(null);
+        }
+    };
 
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
@@ -970,6 +1235,532 @@ export function WorkspaceSettingsModal({
                     {/* 3. MEMBERS & AI TAB (Team & Company) */}
                     {tab === "members" && showMembers && (
                         <>
+                            {serverConnected && (
+                                <>
+                                    {/* Server-backed Real Invite Link Card */}
+                                    <form
+                                        onSubmit={handleCreateServerInvite}
+                                        style={SECTION_CARD_STYLE}
+                                        data-testid="server-invite-card"
+                                    >
+                                        <div
+                                            style={{
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "space-between",
+                                                gap: 8,
+                                                flexWrap: "wrap",
+                                            }}
+                                        >
+                                            <div style={{display: "flex", alignItems: "center", gap: 7}}>
+                                                <Link2 size={14} style={{color: "var(--ds-text-secondary)"}} />
+                                                <span style={{fontSize: 12.5, fontWeight: 600, color: "var(--ds-text)"}}>
+                                                    {t("실제 초대 링크 발급", "Workspace Invite Links")}
+                                                </span>
+                                                <Badge tone="success" dot>
+                                                    LIVE
+                                                </Badge>
+                                            </div>
+                                            {invitations.length > 0 && (
+                                                <Badge mono>{invitations.length}</Badge>
+                                            )}
+                                        </div>
+
+                                        <div
+                                            style={{
+                                                display: "grid",
+                                                gridTemplateColumns: "1fr 120px auto",
+                                                gap: 8,
+                                                alignItems: "center",
+                                            }}
+                                        >
+                                            <Input
+                                                type="email"
+                                                required
+                                                data-testid="server-invite-email-input"
+                                                value={inviteEmail}
+                                                onChange={e => setInviteEmail(e.target.value)}
+                                                placeholder={t("초대할 이메일 (예: alex@company.com)", "Email to invite (e.g. alex@company.com)")}
+                                            />
+                                            <Select
+                                                value={inviteRole}
+                                                onChange={setInviteRole}
+                                                options={INVITE_ROLE_OPTIONS}
+                                                ariaLabel={t("초대 역할", "Invitation role")}
+                                                testId="server-invite-role-select"
+                                                style={{width: "100%"}}
+                                            />
+                                            <Button
+                                                type="submit"
+                                                variant="secondary"
+                                                size="md"
+                                                icon={<Link2 size={13} />}
+                                                disabled={inviteBusy || !inviteEmail.trim()}
+                                                data-testid="server-invite-submit-btn"
+                                            >
+                                                {inviteBusy
+                                                    ? t("발급 중...", "Creating...")
+                                                    : t("초대 링크 생성", "Create Link")}
+                                            </Button>
+                                        </div>
+
+                                        {inviteError && (
+                                            <div
+                                                role="alert"
+                                                style={{
+                                                    padding: "7px 10px",
+                                                    borderRadius: "var(--ds-radius-sm)",
+                                                    border: "1px solid var(--ds-danger-border)",
+                                                    background: "var(--ds-danger-bg)",
+                                                    color: "var(--ds-danger)",
+                                                    fontSize: 11.5,
+                                                }}
+                                            >
+                                                {inviteError}
+                                            </div>
+                                        )}
+
+                                        {generatedInviteUrl && (
+                                            <div
+                                                data-testid="server-invite-link-box"
+                                                style={{
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "space-between",
+                                                    gap: 8,
+                                                    padding: "8px 10px",
+                                                    borderRadius: "var(--ds-radius-sm)",
+                                                    border: "1px solid var(--ds-success-border)",
+                                                    background: "var(--ds-success-bg)",
+                                                }}
+                                            >
+                                                <code
+                                                    style={{
+                                                        fontFamily: "var(--ds-font-mono)",
+                                                        fontSize: 11.5,
+                                                        color: "var(--ds-text)",
+                                                        overflow: "hidden",
+                                                        textOverflow: "ellipsis",
+                                                        whiteSpace: "nowrap",
+                                                        minWidth: 0,
+                                                        flex: 1,
+                                                    }}
+                                                    title={generatedInviteUrl}
+                                                >
+                                                    {generatedInviteUrl}
+                                                </code>
+                                                <Button
+                                                    variant="secondary"
+                                                    size="xs"
+                                                    icon={
+                                                        copiedKey === "invite-url" ? (
+                                                            <Check size={12} />
+                                                        ) : (
+                                                            <Copy size={12} />
+                                                        )
+                                                    }
+                                                    onClick={() => void handleCopy("invite-url", generatedInviteUrl)}
+                                                    data-testid="server-invite-copy-btn"
+                                                >
+                                                    {copiedKey === "invite-url"
+                                                        ? t("복사됨", "Copied")
+                                                        : t("복사", "Copy")}
+                                                </Button>
+                                            </div>
+                                        )}
+
+                                        {invitations.length > 0 && (
+                                            <div style={{display: "flex", flexDirection: "column", gap: 5}}>
+                                                {invitations.slice(0, 6).map(inv => {
+                                                    const isAccepted = Boolean(inv.acceptedAt);
+                                                    return (
+                                                        <div
+                                                            key={inv.id}
+                                                            style={{
+                                                                display: "flex",
+                                                                alignItems: "center",
+                                                                justifyContent: "space-between",
+                                                                gap: 8,
+                                                                padding: "6px 9px",
+                                                                borderRadius: "var(--ds-radius-sm)",
+                                                                border: "1px solid var(--ds-border)",
+                                                                background: "var(--ds-bg-canvas)",
+                                                                fontSize: 11.5,
+                                                            }}
+                                                        >
+                                                            <div
+                                                                style={{
+                                                                    display: "flex",
+                                                                    alignItems: "center",
+                                                                    gap: 7,
+                                                                    minWidth: 0,
+                                                                }}
+                                                            >
+                                                                <span
+                                                                    style={{
+                                                                        color: "var(--ds-text)",
+                                                                        fontWeight: 500,
+                                                                        overflow: "hidden",
+                                                                        textOverflow: "ellipsis",
+                                                                        whiteSpace: "nowrap",
+                                                                    }}
+                                                                >
+                                                                    {inv.email}
+                                                                </span>
+                                                                <Badge mono>{inv.role}</Badge>
+                                                            </div>
+                                                            <Badge tone={isAccepted ? "success" : "warn"} dot>
+                                                                {isAccepted
+                                                                    ? t("수락됨", "Accepted")
+                                                                    : t("대기 중", "Pending")}
+                                                            </Badge>
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </form>
+
+                                    {/* Server-backed DB MCP Agent Tokens Card */}
+                                    <div style={SECTION_CARD_STYLE} data-testid="server-agent-tokens-card">
+                                        <div
+                                            style={{
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "space-between",
+                                                gap: 8,
+                                                flexWrap: "wrap",
+                                            }}
+                                        >
+                                            <div style={{display: "flex", alignItems: "center", gap: 7}}>
+                                                <KeyRound size={14} style={{color: "var(--ds-text-secondary)"}} />
+                                                <span style={{fontSize: 12.5, fontWeight: 600, color: "var(--ds-text)"}}>
+                                                    {t("MCP 에이전트 토큰 발급 & 회수", "MCP Agent Tokens (DB-Backed)")}
+                                                </span>
+                                                <Badge mono>{agentTokens.filter(tok => !tok.revokedAt).length}</Badge>
+                                            </div>
+                                            <IconButton
+                                                size="xs"
+                                                title={t("토큰 목록 새로고침", "Refresh tokens")}
+                                                onClick={() => void loadServerMembersData()}
+                                                disabled={tokensLoading}
+                                            >
+                                                <RefreshCw size={12} />
+                                            </IconButton>
+                                        </div>
+
+                                        <form
+                                            onSubmit={handleCreateAgentToken}
+                                            style={{
+                                                display: "grid",
+                                                gridTemplateColumns: "1fr 110px 136px auto",
+                                                gap: 8,
+                                                alignItems: "center",
+                                            }}
+                                        >
+                                            <Input
+                                                required
+                                                data-testid="mcp-token-name-input"
+                                                value={tokenName}
+                                                onChange={e => setTokenName(e.target.value)}
+                                                placeholder={t("토큰 이름 (예: claude-code-agent)", "Token name (e.g. claude-code-agent)")}
+                                            />
+                                            <Select
+                                                value={tokenRole}
+                                                onChange={setTokenRole}
+                                                options={AGENT_TOKEN_ROLE_OPTIONS}
+                                                ariaLabel={t("토큰 역할", "Token role")}
+                                                testId="mcp-token-role-select"
+                                                style={{width: "100%"}}
+                                            />
+                                            <Select
+                                                value={tokenToolset}
+                                                onChange={setTokenToolset}
+                                                options={AGENT_TOOLSET_OPTIONS}
+                                                ariaLabel={t("MCP Toolset", "MCP Toolset")}
+                                                testId="mcp-token-toolset-select"
+                                                style={{width: "100%"}}
+                                            />
+                                            <Button
+                                                type="submit"
+                                                variant="primary"
+                                                size="md"
+                                                icon={<KeyRound size={12} />}
+                                                disabled={tokenBusy || !tokenName.trim()}
+                                                data-testid="mcp-token-create-btn"
+                                            >
+                                                {tokenBusy ? t("발급 중...", "Issuing...") : t("토큰 발급", "Issue Token")}
+                                            </Button>
+                                        </form>
+
+                                        {tokenError && (
+                                            <div
+                                                role="alert"
+                                                style={{
+                                                    padding: "7px 10px",
+                                                    borderRadius: "var(--ds-radius-sm)",
+                                                    border: "1px solid var(--ds-danger-border)",
+                                                    background: "var(--ds-danger-bg)",
+                                                    color: "var(--ds-danger)",
+                                                    fontSize: 11.5,
+                                                }}
+                                            >
+                                                {tokenError}
+                                            </div>
+                                        )}
+
+                                        {createdTokenSecret && (() => {
+                                            const mcpUrl = `${window.location.origin}/api/w/${encodeURIComponent(profile.id)}/mcp`;
+                                            const mcpSnippet = JSON.stringify(
+                                                {
+                                                    mcpServers: {
+                                                        "barocss-office": {
+                                                            type: "http",
+                                                            url: mcpUrl,
+                                                            headers: {
+                                                                Authorization: `Bearer ${createdTokenSecret.token}`,
+                                                            },
+                                                        },
+                                                    },
+                                                },
+                                                null,
+                                                2,
+                                            );
+                                            return (
+                                                <div
+                                                    data-testid="mcp-token-secret-box"
+                                                    style={{
+                                                        padding: "11px 12px",
+                                                        borderRadius: "var(--ds-radius-sm)",
+                                                        border: "1px solid var(--ds-warn-border)",
+                                                        background: "var(--ds-warn-bg)",
+                                                        display: "flex",
+                                                        flexDirection: "column",
+                                                        gap: 9,
+                                                    }}
+                                                >
+                                                    <div
+                                                        style={{
+                                                            display: "flex",
+                                                            alignItems: "center",
+                                                            justifyContent: "space-between",
+                                                            gap: 8,
+                                                        }}
+                                                    >
+                                                        <span
+                                                            style={{
+                                                                fontSize: 11.5,
+                                                                fontWeight: 600,
+                                                                color: "var(--ds-warn)",
+                                                            }}
+                                                        >
+                                                            {t(
+                                                                "1회성 시크릿 — 지금 복사해 두세요. 창을 닫으면 다시 확인할 수 없습니다.",
+                                                                "One-time secret — copy now. It will not be shown again.",
+                                                            )}
+                                                        </span>
+                                                        <IconButton
+                                                            size="xs"
+                                                            aria-label={t("시크릿 박스 닫기", "Dismiss secret")}
+                                                            onClick={() => setCreatedTokenSecret(null)}
+                                                        >
+                                                            <X size={12} />
+                                                        </IconButton>
+                                                    </div>
+
+                                                    <div
+                                                        style={{
+                                                            display: "flex",
+                                                            alignItems: "center",
+                                                            justifyContent: "space-between",
+                                                            gap: 8,
+                                                            padding: "7px 9px",
+                                                            borderRadius: "var(--ds-radius-xs)",
+                                                            border: "1px solid var(--ds-border)",
+                                                            background: "var(--ds-bg-surface)",
+                                                        }}
+                                                    >
+                                                        <code
+                                                            data-testid="mcp-token-plaintext"
+                                                            style={{
+                                                                fontFamily: "var(--ds-font-mono)",
+                                                                fontSize: 11.5,
+                                                                color: "var(--ds-text)",
+                                                                overflow: "hidden",
+                                                                textOverflow: "ellipsis",
+                                                                whiteSpace: "nowrap",
+                                                                flex: 1,
+                                                                minWidth: 0,
+                                                            }}
+                                                        >
+                                                            {createdTokenSecret.token}
+                                                        </code>
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="xs"
+                                                            icon={
+                                                                copiedKey === "mcp-token" ? (
+                                                                    <Check size={12} />
+                                                                ) : (
+                                                                    <Copy size={12} />
+                                                                )
+                                                            }
+                                                            onClick={() =>
+                                                                void handleCopy("mcp-token", createdTokenSecret.token)
+                                                            }
+                                                            data-testid="mcp-token-copy-btn"
+                                                        >
+                                                            {copiedKey === "mcp-token"
+                                                                ? t("복사됨", "Copied")
+                                                                : t("토큰 복사", "Copy Token")}
+                                                        </Button>
+                                                    </div>
+
+                                                    <div style={{display: "flex", flexDirection: "column", gap: 5}}>
+                                                        <div
+                                                            style={{
+                                                                display: "flex",
+                                                                alignItems: "center",
+                                                                justifyContent: "space-between",
+                                                                gap: 8,
+                                                            }}
+                                                        >
+                                                            <span
+                                                                style={{
+                                                                    fontSize: 11,
+                                                                    fontWeight: 600,
+                                                                    color: "var(--ds-text-secondary)",
+                                                                }}
+                                                            >
+                                                                {t(
+                                                                    "Claude / Codex HTTP MCP 설정 스니펫",
+                                                                    "Claude / Codex HTTP MCP Snippet",
+                                                                )}
+                                                            </span>
+                                                            <Button
+                                                                variant="secondary"
+                                                                size="xs"
+                                                                icon={
+                                                                    copiedKey === "mcp-snippet" ? (
+                                                                        <Check size={12} />
+                                                                    ) : (
+                                                                        <Copy size={12} />
+                                                                    )
+                                                                }
+                                                                onClick={() =>
+                                                                    void handleCopy("mcp-snippet", mcpSnippet)
+                                                                }
+                                                                data-testid="mcp-snippet-copy-btn"
+                                                            >
+                                                                {copiedKey === "mcp-snippet"
+                                                                    ? t("스니펫 복사됨", "Copied")
+                                                                    : t("스니펫 복사", "Copy Snippet")}
+                                                            </Button>
+                                                        </div>
+                                                        <pre
+                                                            style={{
+                                                                margin: 0,
+                                                                padding: "8px 10px",
+                                                                borderRadius: "var(--ds-radius-xs)",
+                                                                border: "1px solid var(--ds-border)",
+                                                                background: "var(--ds-bg-surface)",
+                                                                fontFamily: "var(--ds-font-mono)",
+                                                                fontSize: 10.5,
+                                                                lineHeight: 1.45,
+                                                                color: "var(--ds-text)",
+                                                                overflowX: "auto",
+                                                            }}
+                                                        >
+                                                            {mcpSnippet}
+                                                        </pre>
+                                                    </div>
+                                                </div>
+                                            );
+                                        })()}
+
+                                        {agentTokens.filter(tok => !tok.revokedAt).length === 0 ? (
+                                            <div style={{fontSize: 12, color: "var(--ds-text-muted)", padding: "6px 0"}}>
+                                                {tokensLoading
+                                                    ? t("토큰 목록을 불러오는 중...", "Loading agent tokens...")
+                                                    : t(
+                                                          "발급된 활성 MCP 에이전트 토큰이 없습니다.",
+                                                          "No active MCP agent tokens issued yet.",
+                                                      )}
+                                            </div>
+                                        ) : (
+                                            <div style={{display: "flex", flexDirection: "column", gap: 6}}>
+                                                {agentTokens
+                                                    .filter(tok => !tok.revokedAt)
+                                                    .map(tok => (
+                                                        <div
+                                                            key={tok.id}
+                                                            data-testid={`mcp-token-row-${tok.id}`}
+                                                            style={{
+                                                                display: "flex",
+                                                                alignItems: "center",
+                                                                justifyContent: "space-between",
+                                                                gap: 10,
+                                                                padding: "8px 10px",
+                                                                borderRadius: "var(--ds-radius-sm)",
+                                                                border: "1px solid var(--ds-border)",
+                                                                background: "var(--ds-bg-canvas)",
+                                                            }}
+                                                        >
+                                                            <div style={{minWidth: 0}}>
+                                                                <div
+                                                                    style={{
+                                                                        display: "flex",
+                                                                        alignItems: "center",
+                                                                        gap: 6,
+                                                                        flexWrap: "wrap",
+                                                                    }}
+                                                                >
+                                                                    <span
+                                                                        style={{
+                                                                            fontSize: 12.5,
+                                                                            fontWeight: 600,
+                                                                            color: "var(--ds-text)",
+                                                                        }}
+                                                                    >
+                                                                        {tok.name}
+                                                                    </span>
+                                                                    <Badge tone="dark" mono>
+                                                                        {tok.role}
+                                                                    </Badge>
+                                                                    {tok.toolset && (
+                                                                        <Badge mono>{tok.toolset}</Badge>
+                                                                    )}
+                                                                </div>
+                                                                <div
+                                                                    style={{
+                                                                        fontSize: 11,
+                                                                        fontFamily: "var(--ds-font-mono)",
+                                                                        color: "var(--ds-text-muted)",
+                                                                        marginTop: 2,
+                                                                    }}
+                                                                >
+                                                                    actor: {tok.actor} · {formatAuditTime(tok.createdAt)}
+                                                                </div>
+                                                            </div>
+                                                            <Button
+                                                                variant="danger"
+                                                                size="xs"
+                                                                disabled={revokingTokenId === tok.id}
+                                                                onClick={() => void handleRevokeAgentToken(tok)}
+                                                                data-testid={`mcp-token-revoke-${tok.id}`}
+                                                            >
+                                                                {revokingTokenId === tok.id
+                                                                    ? t("폐기 중...", "Revoking...")
+                                                                    : t("폐기 (Revoke)", "Revoke")}
+                                                            </Button>
+                                                        </div>
+                                                    ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                </>
+                            )}
+
                             <form onSubmit={handleAddMember} style={SECTION_CARD_STYLE}>
                                 <div
                                     style={{

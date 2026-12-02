@@ -1,6 +1,6 @@
 # BaroCSS Office (`barocss/office`)
 
-**Open-Source Collaborative Office Suite & Multi-Agent AI Harness** — edit **Docs & Wiki**, **Sheets & Bases**, **Slides**, **Boards**, **Forms**, **Relational Database**, **Executable SQL/JS Notebook**, and **Spec Studio Pro (PRD / UX Spec / RFC / SDD Hub)** across **Personal · Team · Company 3-Tier Workspaces** (Light & Dark Mode on BaroCSS Office Design System v1) or directly from **Claude Code, OpenAI Codex, and Cursor** over standard MCP (`v2.0.0`).
+**Open-Source Collaborative Office Suite & Multi-Agent AI Harness** — edit **Docs & Wiki**, **Sheets & Bases**, **Slides**, **Boards**, **Forms**, **Relational Database**, **Executable SQL/JS Notebook**, and **Spec Studio Pro (PRD / UX Spec / RFC / SDD Hub)** across **1-Command Docker Self-Hosting (`Personal · Team · Company` 3-Tier Workspaces with Auth, RBAC & DB MCP Tokens)** or directly from **Claude Code, OpenAI Codex, and Cursor** over standard MCP (`v2.1.0`).
 
 - **Live Demo & Docs:** [https://barocss.github.io/office/](https://barocss.github.io/office/)
 - **Interactive SDK Playground:** [https://barocss.github.io/office/playground](https://barocss.github.io/office/playground)

@@ -3,15 +3,22 @@ services:
     build: .
     image: barocss/office:latest
     ports:
-      - "5420:5420"
+      - "${PORT:-5420}:5420"
+    env_file:
+      - path: .env
+        required: false
     environment:
       HOST: "0.0.0.0"
       PORT: "5420"
-      DOC_OFFICE_DATA_DIR: "/data"
       STATIC_DIR: "/app/apps/web/dist"
+      OFFICE_STORAGE: "${OFFICE_STORAGE:-sqlite}"
+      OFFICE_DATA_DIR: "/data"
+      OFFICE_AUTH_MODE: "${OFFICE_AUTH_MODE:-accounts}"
+      OFFICE_ALLOW_SIGNUP: "${OFFICE_ALLOW_SIGNUP:-1}"
+      COOKIE_SECURE: "${COOKIE_SECURE:-0}"
     volumes:
-      - office-data:/data
+      - barocss_office_data:/data
     restart: unless-stopped
 
 volumes:
-  office-data:
+  barocss_office_data:

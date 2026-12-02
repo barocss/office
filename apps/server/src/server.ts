@@ -14,14 +14,35 @@ import type {
     UnitClassification,
     WorkspaceAuditEntry,
     WorkspaceMember,
+    WorkspaceMemberRole,
     WorkspacePolicy,
     WorkspaceProfile,
     WorkspaceTier,
 } from "@barocss/office-schemas";
+import {DEFAULT_MAX_BLOB_BYTES, LocalBlobStorageAdapter} from "./adapters/local-blob-store.ts";
+import type {
+    AgentTokenRecord,
+    AgentTokenRole,
+    BlobStorageAdapter,
+    MembershipRecord,
+    UserRecord,
+} from "./adapters/types.ts";
+import {
+    buildClearSessionCookie,
+    buildSessionCookie,
+    generateOpaqueToken,
+    hashPassword,
+    parseCookies,
+    SESSION_COOKIE_NAME,
+    sha256Hex,
+    validateEmail,
+    validatePassword,
+    verifyPassword,
+} from "./auth-service.ts";
 import {OfficeMcpBridge} from "./mcp.ts";
 import type {JsonRpcRequest} from "./mcp.ts";
 import {ServerAuthGuard} from "./auth.ts";
-import type {ScopedAgentToken} from "./auth.ts";
+import type {AuthPrincipal, AuthRole, ScopedAgentToken} from "./auth.ts";
 import {DurableCollabStore} from "./collab-store.ts";
 import {DurableSheetStore} from "./sheet-store.ts";
 import {
@@ -38,6 +59,8 @@ import type {
 } from "./sqlite-store.ts";
 import {DurableHubStore} from "./store.ts";
 
+export type AuthMode = "auto" | "accounts" | "none";
+
 export interface OfficeServerOptions {
     dataDir?: string | null;
     staticDir?: string | null;
@@ -45,10 +68,18 @@ export interface OfficeServerOptions {
     port?: number;
     /** Persistence engine: `"json"` (default) or `"sqlite"` (Node built-in `node:sqlite`). */
     storage?: StorageMode;
+    /** Account/session auth mode: `"auto"` (default), `"accounts"`, or `"none"`. */
+    authMode?: AuthMode;
+    /** Allow public self-registration when users already exist (default `true`, reads `OFFICE_ALLOW_SIGNUP !== "0"`). */
+    allowSignup?: boolean;
+    /** Set `Secure` attribute on session cookies (default `false`, reads `COOKIE_SECURE === "1"`). */
+    cookieSecure?: boolean;
     /** Optional Bearer/x-api-key admin secret (also reads `OFFICE_API_KEY` env var). */
     apiKey?: string | null;
     /** Optional per-agent scoped tokens (also reads `OFFICE_AGENT_TOKENS` env var). */
     agentTokens?: ScopedAgentToken[];
+    /** Optional custom binary blob storage adapter (defaults to `LocalBlobStorageAdapter`). */
+    blobStore?: BlobStorageAdapter;
 }
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -69,6 +100,7 @@ export interface OfficeServerHandle {
     readonly mcp: OfficeMcpBridge;
     readonly storage: StorageMode;
     readonly sqlite: SqliteWorkspaceStore | null;
+    readonly blobs: BlobStorageAdapter;
     readonly url: string;
     close(): Promise<void>;
 }
@@ -95,35 +127,142 @@ interface WorkspaceRuntime {
     readonly unsubscribeCollab: () => void;
 }
 
+type ResolvedActor =
+    | {
+          kind: "user";
+          user: UserRecord;
+          membership: MembershipRecord | null;
+          actor: string;
+          role: WorkspaceMemberRole | null;
+      }
+    | {
+          kind: "agent_token";
+          agentToken: AgentTokenRecord;
+          actor: string;
+          role: AgentTokenRole;
+          toolset?: string;
+      }
+    | {
+          kind: "legacy";
+          principal: AuthPrincipal;
+          actor: string;
+          role: AuthRole;
+          toolset?: string;
+      };
+
 const MAX_BODY_BYTES = 1_048_576;
+const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const VALID_WORKSPACE_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 
-function setCors(res: ServerResponse): void {
-    res.setHeader("access-control-allow-origin", "*");
-    res.setHeader("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
+function isValidMemberRole(value: unknown): value is WorkspaceMemberRole {
+    return value === "owner" || value === "admin" || value === "editor" || value === "viewer";
+}
+
+function isValidAgentTokenRole(value: unknown): value is AgentTokenRole {
+    return value === "admin" || value === "editor" || value === "viewer";
+}
+
+function setCors(res: ServerResponse, req?: IncomingMessage): void {
+    const origin = typeof req?.headers.origin === "string" && req.headers.origin.trim() ? req.headers.origin.trim() : null;
+    if (origin) {
+        res.setHeader("access-control-allow-origin", origin);
+        res.setHeader("access-control-allow-credentials", "true");
+        res.setHeader("vary", "Origin");
+    } else {
+        res.setHeader("access-control-allow-origin", "*");
+    }
+    res.setHeader("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     res.setHeader(
         "access-control-allow-headers",
-        "content-type, authorization, x-api-key, x-mcp-toolset, x-doc-sync-protocol, x-doc-sync-epoch, x-doc-sync-schema",
+        "content-type, authorization, x-api-key, x-mcp-toolset, x-doc-sync-protocol, x-doc-sync-epoch, x-doc-sync-schema, x-filename",
     );
 }
 
-function sendJson(res: ServerResponse, status: number, payload: unknown): void {
-    setCors(res);
-    res.writeHead(status, {"content-type": "application/json; charset=utf-8"});
+function sendJson(
+    res: ServerResponse,
+    status: number,
+    payload: unknown,
+    extraHeaders?: Record<string, string | string[]>,
+): void {
+    if (!res.hasHeader("access-control-allow-origin")) {
+        setCors(res);
+    }
+    res.writeHead(status, {"content-type": "application/json; charset=utf-8", ...(extraHeaders ?? {})});
     res.end(JSON.stringify(payload));
 }
 
-async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
+class PayloadTooLargeError extends Error {
+    constructor(maxBytes: number) {
+        super(`Request body exceeds maximum size (${maxBytes} bytes)`);
+        this.name = "PayloadTooLargeError";
+    }
+}
+
+async function readRawBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<Buffer> {
     const chunks: Buffer[] = [];
     let total = 0;
     for await (const chunk of req) {
         const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
         total += buf.length;
-        if (total > MAX_BODY_BYTES) throw new Error("Request body too large");
+        if (total > maxBytes) throw new PayloadTooLargeError(maxBytes);
         chunks.push(buf);
     }
-    const text = Buffer.concat(chunks).toString("utf8");
-    return JSON.parse(text) as T;
+    return Buffer.concat(chunks);
+}
+
+async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
+    const raw = await readRawBody(req, MAX_BODY_BYTES);
+    return JSON.parse(raw.toString("utf8")) as T;
+}
+
+function extractMcpTargetUnitIds(rpc: JsonRpcRequest): string[] {
+    const method = rpc.method;
+    const params = rpc.params;
+    if (!method || !params || typeof params !== "object") return [];
+    if (method === "resources/read") {
+        const uri = String(params.uri ?? "");
+        if (uri.startsWith("office://unit/")) {
+            return [decodeURIComponent(uri.slice("office://unit/".length))];
+        }
+        if (uri.startsWith("office://bases/")) {
+            return [decodeURIComponent(uri.slice("office://bases/".length))];
+        }
+        if (uri.startsWith("office://spec/")) {
+            const tail = uri.slice("office://spec/".length);
+            return [
+                tail.endsWith("/markdown")
+                    ? decodeURIComponent(tail.slice(0, -"/markdown".length))
+                    : decodeURIComponent(tail),
+            ];
+        }
+        return [];
+    }
+    if (method === "tools/call") {
+        const name = String(params.name ?? "");
+        let args = (params.arguments ?? {}) as Record<string, unknown>;
+        if (name === "office_invoke" && args.arguments && typeof args.arguments === "object") {
+            args = args.arguments as Record<string, unknown>;
+        }
+        const candidates = [
+            args.unitId,
+            args.specUnitId,
+            args.sheetUnitId,
+            args.dbUnitId,
+            args.targetUnitId,
+            args.docUnitId,
+            args.slideUnitId,
+            args.boardUnitId,
+        ];
+        const out: string[] = [];
+        for (const raw of candidates) {
+            if (typeof raw === "string" && raw.trim()) {
+                out.push(raw.trim());
+            }
+        }
+        return out;
+    }
+    return [];
 }
 
 function inferUnitKindFromId(unitId: string): string {
@@ -218,9 +357,22 @@ export async function startOfficeServer(
     const dataDir = options.dataDir ?? null;
     const storage: StorageMode =
         options.storage ?? (process.env.BAROCSS_STORAGE === "sqlite" ? "sqlite" : "json");
+    const rawAuthMode = (options.authMode ?? process.env.OFFICE_AUTH_MODE ?? "auto").trim().toLowerCase();
+    const authMode: AuthMode =
+        rawAuthMode === "accounts" || rawAuthMode === "none" ? rawAuthMode : "auto";
+    const allowSignup =
+        options.allowSignup !== undefined ? options.allowSignup : process.env.OFFICE_ALLOW_SIGNUP !== "0";
+    const cookieSecure =
+        options.cookieSecure !== undefined ? options.cookieSecure : process.env.COOKIE_SECURE === "1";
     const sqliteStore = storage === "sqlite" ? new SqliteWorkspaceStore(dataDir) : null;
+    const blobStore: BlobStorageAdapter = options.blobStore ?? new LocalBlobStorageAdapter(dataDir);
     const auth = new ServerAuthGuard({apiKey: options.apiKey, agentTokens: options.agentTokens});
     const activeStreams = new Set<ServerResponse>();
+
+    const isAccountsActive = (): boolean =>
+        Boolean(sqliteStore && (authMode === "accounts" || (authMode === "auto" && sqliteStore.countUsers() > 0)));
+    const isSetupRequired = (): boolean =>
+        Boolean(sqliteStore && sqliteStore.countUsers() === 0 && authMode === "accounts");
 
     // Workspace registry & audit logs for JSON mode (SQLite mode uses SqliteWorkspaceStore directly)
     const jsonRegistryFile = !sqliteStore && dataDir ? path.join(dataDir, "workspaces.json") : null;
@@ -506,8 +658,143 @@ export async function startOfficeServer(
 
     const defaultRuntime = getOrCreateRuntime("default");
 
+    const listUserWorkspacesWithCounts = (userId: string) => {
+        if (!sqliteStore) return [];
+        return sqliteStore.listWorkspacesForUser(userId).map(ws => ({
+            ...ws,
+            unitCount: countWorkspaceUnits(ws.id),
+        }));
+    };
+
+    const issueSessionCookie = (req: IncomingMessage, userId: string): string => {
+        if (!sqliteStore) {
+            throw new Error("SQLite storage is required for sessions");
+        }
+        const {raw: sessionToken, hash: sessionHash} = generateOpaqueToken("bo_sess_", 32);
+        const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000).toISOString();
+        sqliteStore.createSession({
+            tokenHash: sessionHash,
+            userId,
+            expiresAt,
+            ip: req.socket.remoteAddress,
+            userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : undefined,
+        });
+        return buildSessionCookie(sessionToken, {
+            maxAgeSeconds: SESSION_MAX_AGE_SECONDS,
+            secure: cookieSecure,
+        });
+    };
+
+    const resolveRequestActor = (
+        req: IncomingMessage,
+        url: URL,
+        targetWorkspaceId?: string,
+    ): ResolvedActor | null => {
+        // 1) Session cookie (barocss_session)
+        if (sqliteStore) {
+            const cookies = parseCookies(req.headers.cookie);
+            const rawSession = cookies[SESSION_COOKIE_NAME];
+            if (rawSession) {
+                const sessionData = sqliteStore.getSessionWithUser(sha256Hex(rawSession));
+                if (sessionData) {
+                    const membership = targetWorkspaceId
+                        ? sqliteStore.getMembership(targetWorkspaceId, sessionData.user.id)
+                        : null;
+                    return {
+                        kind: "user",
+                        user: sessionData.user,
+                        membership,
+                        actor: sessionData.user.email,
+                        role: membership?.role ?? null,
+                    };
+                }
+            }
+        }
+
+        // 2) DB-backed scoped AI agent token (Authorization: Bearer bo_live_... / x-api-key / ?token)
+        const rawToken = auth.extractToken(req, url);
+        if (rawToken && sqliteStore) {
+            const agentToken = sqliteStore.verifyAgentToken(sha256Hex(rawToken));
+            if (agentToken) {
+                return {
+                    kind: "agent_token",
+                    agentToken,
+                    actor: agentToken.actor,
+                    role: agentToken.role,
+                    toolset: agentToken.toolset,
+                };
+            }
+        }
+
+        // 3) Legacy ServerAuthGuard (OFFICE_API_KEY / OFFICE_AGENT_TOKENS)
+        if (auth.enabled) {
+            const principal = auth.authenticate(req, url);
+            if (principal) {
+                return {
+                    kind: "legacy",
+                    principal,
+                    actor: principal.actor,
+                    role: principal.role,
+                    toolset: principal.toolset,
+                };
+            }
+            return null;
+        }
+
+        // Unauthenticated fallback only allowed when account enforcement is inactive
+        if (!isAccountsActive()) {
+            return {
+                kind: "legacy",
+                principal: {actor: "anonymous", role: "admin"},
+                actor: "anonymous",
+                role: "admin",
+            };
+        }
+        return null;
+    };
+
+    const isWorkspaceAdmin = (actor: ResolvedActor): boolean => {
+        if (actor.kind === "user") {
+            return actor.membership?.role === "owner" || actor.membership?.role === "admin";
+        }
+        if (actor.kind === "agent_token") {
+            return actor.agentToken.role === "admin";
+        }
+        return actor.role === "admin";
+    };
+
+    const canMutateWorkspace = (actor: ResolvedActor): boolean => {
+        if (actor.kind === "user") {
+            const role = actor.membership?.role;
+            return role === "owner" || role === "admin" || role === "editor";
+        }
+        if (actor.kind === "agent_token") {
+            return actor.agentToken.role === "admin" || actor.agentToken.role === "editor";
+        }
+        return actor.role === "admin" || actor.role === "editor";
+    };
+
+    const checkRestrictedUnitAccess = (
+        runtime: WorkspaceRuntime,
+        actor: ResolvedActor,
+        unitId: string,
+        requiresWrite: boolean,
+    ): boolean => {
+        if (!isAccountsActive() || !sqliteStore) return true;
+        if (actor.kind !== "user") return true;
+        if (!unitId || unitId === "__workspace_meta__") return true;
+        const role = actor.membership?.role;
+        if (role === "owner" || role === "admin") return true;
+        const classification = readUnitClassification(runtime.store, unitId);
+        if (classification !== "restricted") return true;
+        const acl = sqliteStore.getUnitAcl(runtime.id, unitId, actor.user.id);
+        if (!acl) return false;
+        if (requiresWrite && acl.permission !== "write") return false;
+        return true;
+    };
+
     const server = http.createServer(async (req, res) => {
-        setCors(res);
+        setCors(res, req);
         if (req.method === "OPTIONS") {
             res.writeHead(204);
             res.end();
@@ -515,11 +802,15 @@ export async function startOfficeServer(
         }
 
         const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        const accountsActive = isAccountsActive();
+
         if (req.method === "GET" && url.pathname === "/api/health") {
             sendJson(res, 200, {
                 ok: true,
                 storage,
-                authEnabled: auth.enabled,
+                authMode,
+                accountsActive,
+                authEnabled: auth.enabled || accountsActive,
                 docs: defaultRuntime.store.listDocIds(),
                 sheets: defaultRuntime.sheets.listSheetIds(),
                 mcp: "/api/mcp",
@@ -527,27 +818,269 @@ export async function startOfficeServer(
             return;
         }
 
-        const tenantMatch = /^\/api\/w\/([^/]+)(\/.*)$/.exec(url.pathname);
-        const effectivePath = tenantMatch ? `/api${tenantMatch[2]}` : url.pathname;
-
-        // Enforce Bearer / x-api-key / ?token auth on all /api/* endpoints when configured
-        const principal = url.pathname.startsWith("/api/") ? auth.authenticate(req, url) : {actor: "public", role: "viewer" as const};
-        if (url.pathname.startsWith("/api/") && !principal) {
-            sendJson(res, 401, {error: "Unauthorized: valid Bearer token or x-api-key required"});
+        // ── Authentication Endpoints (/api/auth/*) ────────────────
+        if (req.method === "GET" && url.pathname === "/api/auth/me") {
+            if (!sqliteStore) {
+                sendJson(res, 200, {
+                    authMode,
+                    accountsActive: false,
+                    setupRequired: false,
+                    allowSignup,
+                    authenticated: false,
+                    user: null,
+                    workspaces: [],
+                });
+                return;
+            }
+            const cookies = parseCookies(req.headers.cookie);
+            const rawSession = cookies[SESSION_COOKIE_NAME];
+            const sessionData = rawSession ? sqliteStore.getSessionWithUser(sha256Hex(rawSession)) : null;
+            const sessionUser = sessionData?.user ?? null;
+            sendJson(res, 200, {
+                authMode,
+                accountsActive,
+                setupRequired: isSetupRequired(),
+                allowSignup,
+                authenticated: Boolean(sessionUser),
+                user: sessionUser,
+                workspaces: sessionUser ? listUserWorkspacesWithCounts(sessionUser.id) : [],
+            });
             return;
         }
-        if (
-            url.pathname.startsWith("/api/") &&
-            effectivePath !== "/api/mcp" &&
-            req.method !== "GET" &&
-            principal?.role === "viewer"
-        ) {
-            sendJson(res, 403, {error: "Forbidden: viewer token has read-only access"});
+
+        if (req.method === "POST" && url.pathname === "/api/auth/register") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Account authentication requires SQLite storage (--storage sqlite)"});
+                return;
+            }
+            try {
+                const body = await readJsonBody<{
+                    email?: string;
+                    password?: string;
+                    name?: string;
+                    inviteToken?: string;
+                    createTeamWorkspace?: boolean;
+                    teamWorkspaceName?: string;
+                }>(req);
+                const email = validateEmail(body?.email ?? "");
+                if (!email) {
+                    sendJson(res, 400, {error: "Invalid email address"});
+                    return;
+                }
+                const passwordErr = validatePassword(body?.password ?? "");
+                if (passwordErr) {
+                    sendJson(res, 400, {error: passwordErr});
+                    return;
+                }
+                if (sqliteStore.findUserByEmail(email)) {
+                    sendJson(res, 409, {error: "Email is already registered"});
+                    return;
+                }
+                const isFirstUser = sqliteStore.countUsers() === 0;
+                const inviteToken =
+                    typeof body?.inviteToken === "string" && body.inviteToken.trim()
+                        ? body.inviteToken.trim()
+                        : undefined;
+                if (!isFirstUser && !allowSignup && !inviteToken) {
+                    sendJson(res, 403, {error: "Signups are disabled; an invitation token is required."});
+                    return;
+                }
+
+                const user = sqliteStore.createUser({
+                    email,
+                    name: typeof body?.name === "string" ? body.name : "",
+                    passwordHash: hashPassword(body.password!),
+                });
+
+                if (inviteToken) {
+                    const accepted = sqliteStore.acceptInvitation(sha256Hex(inviteToken), user.id);
+                    if (accepted) {
+                        recordWorkspaceAudit({
+                            workspaceId: accepted.invitation.workspaceId,
+                            actor: user.email,
+                            actorKind: "human",
+                            action: "member.updated",
+                            targetId: user.id,
+                            detail: `Registered via invitation as ${accepted.membership.role}`,
+                            outcome: "allowed",
+                        });
+                    }
+                }
+
+                // Always ensure personal workspace with owner membership
+                const personalWsId = `ws-personal-${user.id.slice(-6)}`;
+                sqliteStore.ensureWorkspace(personalWsId, `${user.name}의 개인 공간`, {tier: "personal"});
+                sqliteStore.upsertMembership({
+                    workspaceId: personalWsId,
+                    userId: user.id,
+                    role: "owner",
+                });
+
+                if (isFirstUser) {
+                    if (sqliteStore.getWorkspace("default")) {
+                        sqliteStore.upsertMembership({
+                            workspaceId: "default",
+                            userId: user.id,
+                            role: "owner",
+                        });
+                    }
+                    if (body?.createTeamWorkspace) {
+                        const teamWsId = `ws-team-${user.id.slice(-6)}`;
+                        const teamName =
+                            typeof body.teamWorkspaceName === "string" && body.teamWorkspaceName.trim()
+                                ? body.teamWorkspaceName.trim()
+                                : `${user.name}의 팀 공간`;
+                        sqliteStore.ensureWorkspace(teamWsId, teamName, {tier: "team"});
+                        sqliteStore.upsertMembership({
+                            workspaceId: teamWsId,
+                            userId: user.id,
+                            role: "owner",
+                        });
+                    }
+                }
+
+                const cookie = issueSessionCookie(req, user.id);
+                sendJson(
+                    res,
+                    201,
+                    {user, workspaces: listUserWorkspacesWithCounts(user.id)},
+                    {"set-cookie": cookie},
+                );
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/auth/login") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Account authentication requires SQLite storage (--storage sqlite)"});
+                return;
+            }
+            try {
+                const body = await readJsonBody<{email?: string; password?: string}>(req);
+                const email = validateEmail(body?.email ?? "");
+                const password = typeof body?.password === "string" ? body.password : "";
+                if (!email || !password) {
+                    sendJson(res, 401, {error: "Invalid email or password"});
+                    return;
+                }
+                const found = sqliteStore.findUserByEmail(email);
+                if (!found || !verifyPassword(password, found.passwordHash)) {
+                    sendJson(res, 401, {error: "Invalid email or password"});
+                    return;
+                }
+                const {passwordHash: _passwordHash, ...user} = found;
+                const cookie = issueSessionCookie(req, user.id);
+                sendJson(
+                    res,
+                    200,
+                    {user, workspaces: listUserWorkspacesWithCounts(user.id)},
+                    {"set-cookie": cookie},
+                );
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/auth/logout") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Account authentication requires SQLite storage (--storage sqlite)"});
+                return;
+            }
+            const cookies = parseCookies(req.headers.cookie);
+            const rawSession = cookies[SESSION_COOKIE_NAME];
+            if (rawSession) {
+                sqliteStore.deleteSession(sha256Hex(rawSession));
+            }
+            sendJson(res, 200, {ok: true}, {"set-cookie": buildClearSessionCookie(cookieSecure)});
+            return;
+        }
+
+        // ── Invitation Acceptance Endpoint (/api/invitations/:token/accept) ─
+        const inviteAcceptMatch = /^\/api\/invitations\/([^/]+)\/accept$/.exec(url.pathname);
+        if (inviteAcceptMatch && req.method === "POST") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Invitations require SQLite storage (--storage sqlite)"});
+                return;
+            }
+            const actor = resolveRequestActor(req, url);
+            if (!actor || actor.kind !== "user") {
+                sendJson(res, 401, {error: "Unauthorized: please sign in to accept an invitation"});
+                return;
+            }
+            const rawToken = decodeURIComponent(inviteAcceptMatch[1]);
+            const accepted = sqliteStore.acceptInvitation(sha256Hex(rawToken), actor.user.id);
+            if (!accepted) {
+                sendJson(res, 404, {error: "Invitation is invalid, already accepted, or expired"});
+                return;
+            }
+            const workspace = getWorkspaceRecord(accepted.invitation.workspaceId);
+            recordWorkspaceAudit({
+                workspaceId: accepted.invitation.workspaceId,
+                actor: actor.user.email,
+                actorKind: "human",
+                action: "member.updated",
+                targetId: actor.user.id,
+                detail: `Accepted invitation as ${accepted.membership.role}`,
+                outcome: "allowed",
+            });
+            sendJson(res, 200, {
+                ok: true,
+                invitation: accepted.invitation,
+                membership: accepted.membership,
+                workspace,
+            });
+            return;
+        }
+
+        // ── Non-API Static SPA Hosting ────────────────────────────
+        if (!url.pathname.startsWith("/api/")) {
+            if (options.staticDir && req.method === "GET") {
+                const resolvedStatic = path.resolve(options.staticDir);
+                const rel = decodeURIComponent(url.pathname).replace(/^\/+/, "");
+                const candidate = path.resolve(resolvedStatic, rel || "index.html");
+                const safeCandidate =
+                    (candidate === resolvedStatic || candidate.startsWith(resolvedStatic + path.sep)) &&
+                    fs.existsSync(candidate) &&
+                    fs.statSync(candidate).isFile()
+                        ? candidate
+                        : path.join(resolvedStatic, "index.html");
+                if (fs.existsSync(safeCandidate)) {
+                    const ext = path.extname(safeCandidate).toLowerCase();
+                    res.writeHead(200, {"content-type": MIME_BY_EXT[ext] ?? "application/octet-stream"});
+                    fs.createReadStream(safeCandidate).pipe(res);
+                    return;
+                }
+            }
+            sendJson(res, 404, {error: "Not found"});
             return;
         }
 
         // ── Multi-Workspace Management Endpoints (/api/workspaces) ─
         if (req.method === "GET" && url.pathname === "/api/workspaces") {
+            const actor = resolveRequestActor(req, url);
+            if (!actor) {
+                sendJson(res, 401, {error: "Unauthorized: authentication required"});
+                return;
+            }
+            if (accountsActive) {
+                if (actor.kind === "user") {
+                    sendJson(res, 200, {storage, workspaces: listUserWorkspacesWithCounts(actor.user.id)});
+                    return;
+                }
+                if (actor.kind === "agent_token") {
+                    const ws = getWorkspaceRecord(actor.agentToken.workspaceId);
+                    sendJson(res, 200, {
+                        storage,
+                        workspaces: ws
+                            ? [{...ws, role: actor.agentToken.role, unitCount: countWorkspaceUnits(ws.id)}]
+                            : [],
+                    });
+                    return;
+                }
+            }
             const workspaces = listWorkspaceRecords().map(ws => ({
                 ...ws,
                 unitCount: countWorkspaceUnits(ws.id),
@@ -556,6 +1089,19 @@ export async function startOfficeServer(
             return;
         }
         if (req.method === "POST" && url.pathname === "/api/workspaces") {
+            const actor = resolveRequestActor(req, url);
+            if (!actor) {
+                sendJson(res, 401, {error: "Unauthorized: authentication required"});
+                return;
+            }
+            if (actor.kind === "agent_token") {
+                sendJson(res, 403, {error: "Forbidden: agent tokens cannot create workspaces"});
+                return;
+            }
+            if (actor.kind === "legacy" && actor.role === "viewer") {
+                sendJson(res, 403, {error: "Forbidden: viewer token has read-only access"});
+                return;
+            }
             try {
                 const body = await readJsonBody<{
                     id?: string;
@@ -595,16 +1141,27 @@ export async function startOfficeServer(
                     policy: body?.policy,
                     profile: body?.profile,
                 });
+                if (sqliteStore && actor.kind === "user") {
+                    sqliteStore.upsertMembership({
+                        workspaceId: record.id,
+                        userId: actor.user.id,
+                        role: "owner",
+                    });
+                }
                 recordWorkspaceAudit({
                     workspaceId: record.id,
-                    actor: principal?.actor ?? "anonymous",
+                    actor: actor.actor,
                     actorKind: "human",
                     action: "workspace.created",
                     targetId: record.id,
                     detail: `Created ${record.tier} workspace "${record.name}"`,
                     outcome: "allowed",
                 });
-                const item = {...record, unitCount: countWorkspaceUnits(record.id)};
+                const item = {
+                    ...record,
+                    ...(actor.kind === "user" ? {role: "owner" as const} : {}),
+                    unitCount: countWorkspaceUnits(record.id),
+                };
                 sendJson(res, 201, {ok: true, ...item, workspace: item});
             } catch (error) {
                 sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
@@ -614,6 +1171,24 @@ export async function startOfficeServer(
         const wsItemMatch = /^\/api\/workspaces\/([^/]+)$/.exec(url.pathname);
         if (wsItemMatch && req.method === "PATCH") {
             const workspaceId = decodeURIComponent(wsItemMatch[1]);
+            const actor = resolveRequestActor(req, url, workspaceId);
+            if (!actor) {
+                sendJson(res, 401, {error: "Unauthorized: authentication required"});
+                return;
+            }
+            if (accountsActive) {
+                if (actor.kind === "agent_token" && actor.agentToken.workspaceId !== workspaceId) {
+                    sendJson(res, 403, {error: "Forbidden: agent token is not authorized for this workspace"});
+                    return;
+                }
+                if (!isWorkspaceAdmin(actor)) {
+                    sendJson(res, 403, {error: "Forbidden: workspace owner or admin role required"});
+                    return;
+                }
+            } else if (actor.role === "viewer") {
+                sendJson(res, 403, {error: "Forbidden: viewer token has read-only access"});
+                return;
+            }
             if (!getWorkspaceRecord(workspaceId)) {
                 sendJson(res, 404, {error: `Workspace not found: ${workspaceId}`});
                 return;
@@ -647,12 +1222,12 @@ export async function startOfficeServer(
                     sendJson(res, 404, {error: `Workspace not found: ${workspaceId}`});
                     return;
                 }
-                const actor = principal?.actor ?? "anonymous";
+                const actorName = actor.actor;
                 let logged = false;
                 if (body?.policy !== undefined || body?.tier !== undefined) {
                     recordWorkspaceAudit({
                         workspaceId,
-                        actor,
+                        actor: actorName,
                         actorKind: "human",
                         action: "policy.updated",
                         targetId: workspaceId,
@@ -664,7 +1239,7 @@ export async function startOfficeServer(
                 if (Array.isArray(body?.teamspaces)) {
                     recordWorkspaceAudit({
                         workspaceId,
-                        actor,
+                        actor: actorName,
                         actorKind: "human",
                         action: "teamspace.updated",
                         targetId: workspaceId,
@@ -676,7 +1251,7 @@ export async function startOfficeServer(
                 if (Array.isArray(body?.members)) {
                     recordWorkspaceAudit({
                         workspaceId,
-                        actor,
+                        actor: actorName,
                         actorKind: "human",
                         action: "member.updated",
                         targetId: workspaceId,
@@ -688,7 +1263,7 @@ export async function startOfficeServer(
                 if (!logged) {
                     recordWorkspaceAudit({
                         workspaceId,
-                        actor,
+                        actor: actorName,
                         actorKind: "human",
                         action: "policy.updated",
                         targetId: workspaceId,
@@ -705,6 +1280,24 @@ export async function startOfficeServer(
         }
         if (wsItemMatch && req.method === "DELETE") {
             const workspaceId = decodeURIComponent(wsItemMatch[1]);
+            const actor = resolveRequestActor(req, url, workspaceId);
+            if (!actor) {
+                sendJson(res, 401, {error: "Unauthorized: authentication required"});
+                return;
+            }
+            if (accountsActive) {
+                if (actor.kind === "agent_token" && actor.agentToken.workspaceId !== workspaceId) {
+                    sendJson(res, 403, {error: "Forbidden: agent token is not authorized for this workspace"});
+                    return;
+                }
+                if (!isWorkspaceAdmin(actor)) {
+                    sendJson(res, 403, {error: "Forbidden: workspace owner or admin role required"});
+                    return;
+                }
+            } else if (actor.role === "viewer") {
+                sendJson(res, 403, {error: "Forbidden: viewer token has read-only access"});
+                return;
+            }
             if (workspaceId === "default") {
                 sendJson(res, 400, {error: "Cannot delete the default workspace"});
                 return;
@@ -735,18 +1328,383 @@ export async function startOfficeServer(
             return;
         }
 
+        // ── Tenant / Default Workspace Auth & RBAC Enforcement ───
+        const tenantMatch = /^\/api\/w\/([^/]+)(\/.*)$/.exec(url.pathname);
+        const effectivePath = tenantMatch ? `/api${tenantMatch[2]}` : url.pathname;
+        const targetWorkspaceId = tenantMatch ? decodeURIComponent(tenantMatch[1]) : "default";
+
+        const actor = resolveRequestActor(req, url, targetWorkspaceId);
+        if (!actor) {
+            sendJson(res, 401, {error: "Unauthorized: valid session, Bearer token, or x-api-key required"});
+            return;
+        }
+        if (actor.kind === "agent_token" && actor.agentToken.workspaceId !== targetWorkspaceId) {
+            sendJson(res, 403, {error: "Forbidden: agent token is not authorized for this workspace"});
+            return;
+        }
+        if (accountsActive && actor.kind === "user" && !actor.membership) {
+            sendJson(res, 403, {error: "Forbidden: not a member of this workspace"});
+            return;
+        }
+        if (effectivePath !== "/api/mcp" && req.method !== "GET" && !canMutateWorkspace(actor)) {
+            sendJson(res, 403, {error: "Forbidden: viewer role has read-only access"});
+            return;
+        }
+
         // Resolve isolated WorkspaceRuntime (default or /api/w/:workspaceId/*)
         let runtime = defaultRuntime;
         if (tenantMatch) {
-            const workspaceId = decodeURIComponent(tenantMatch[1]);
-            if (!getWorkspaceRecord(workspaceId)) {
-                sendJson(res, 404, {error: `Workspace not found: ${workspaceId}`});
+            if (!getWorkspaceRecord(targetWorkspaceId)) {
+                sendJson(res, 404, {error: `Workspace not found: ${targetWorkspaceId}`});
                 return;
             }
-            runtime = getOrCreateRuntime(workspaceId);
+            runtime = getOrCreateRuntime(targetWorkspaceId);
         }
 
         const {store, sheets, collab, mcp, collabStreams, presenceRooms, presenceListeners} = runtime;
+
+        // ── Workspace Members Endpoints (/api/w/:wsId/members) ───
+        if (req.method === "GET" && effectivePath === "/api/members") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Workspace members require SQLite storage (--storage sqlite)"});
+                return;
+            }
+            sendJson(res, 200, {
+                workspaceId: runtime.id,
+                members: sqliteStore.listMemberships(runtime.id),
+            });
+            return;
+        }
+        const memberItemMatch = /^\/api\/members\/([^/]+)$/.exec(effectivePath);
+        if (memberItemMatch && req.method === "PATCH") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Workspace members require SQLite storage (--storage sqlite)"});
+                return;
+            }
+            if (!isWorkspaceAdmin(actor)) {
+                sendJson(res, 403, {error: "Forbidden: workspace owner or admin role required"});
+                return;
+            }
+            const targetUserId = decodeURIComponent(memberItemMatch[1]);
+            const existing = sqliteStore.getMembership(runtime.id, targetUserId);
+            if (!existing) {
+                sendJson(res, 404, {error: `Member not found: ${targetUserId}`});
+                return;
+            }
+            try {
+                const body = await readJsonBody<{role?: WorkspaceMemberRole; teamspaceIds?: string[]}>(req);
+                if (body?.role !== undefined && !isValidMemberRole(body.role)) {
+                    sendJson(res, 400, {error: `Invalid role: ${String(body.role)}`});
+                    return;
+                }
+                const updated = sqliteStore.upsertMembership({
+                    workspaceId: runtime.id,
+                    userId: targetUserId,
+                    role: body?.role ?? existing.role,
+                    teamspaceIds: Array.isArray(body?.teamspaceIds) ? body.teamspaceIds : existing.teamspaceIds,
+                });
+                recordWorkspaceAudit({
+                    workspaceId: runtime.id,
+                    actor: actor.actor,
+                    actorKind: actor.kind === "agent_token" ? "agent" : "human",
+                    action: "member.updated",
+                    targetId: targetUserId,
+                    detail: `Updated member ${targetUserId} role to ${updated.role}`,
+                    outcome: "allowed",
+                });
+                sendJson(res, 200, {ok: true, member: updated});
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+        if (memberItemMatch && req.method === "DELETE") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Workspace members require SQLite storage (--storage sqlite)"});
+                return;
+            }
+            if (!isWorkspaceAdmin(actor)) {
+                sendJson(res, 403, {error: "Forbidden: workspace owner or admin role required"});
+                return;
+            }
+            const targetUserId = decodeURIComponent(memberItemMatch[1]);
+            const deleted = sqliteStore.deleteMembership(runtime.id, targetUserId);
+            if (!deleted) {
+                sendJson(res, 404, {error: `Member not found: ${targetUserId}`});
+                return;
+            }
+            recordWorkspaceAudit({
+                workspaceId: runtime.id,
+                actor: actor.actor,
+                actorKind: actor.kind === "agent_token" ? "agent" : "human",
+                action: "member.updated",
+                targetId: targetUserId,
+                detail: `Removed member ${targetUserId}`,
+                outcome: "allowed",
+            });
+            sendJson(res, 200, {ok: true, deleted: targetUserId});
+            return;
+        }
+
+        // ── Workspace Invitations Endpoints (/api/w/:wsId/invitations) ──
+        if (effectivePath === "/api/invitations" && req.method === "GET") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Invitations require SQLite storage (--storage sqlite)"});
+                return;
+            }
+            if (!isWorkspaceAdmin(actor)) {
+                sendJson(res, 403, {error: "Forbidden: workspace owner or admin role required"});
+                return;
+            }
+            sendJson(res, 200, {
+                workspaceId: runtime.id,
+                invitations: sqliteStore.listInvitations(runtime.id),
+            });
+            return;
+        }
+        if (effectivePath === "/api/invitations" && req.method === "POST") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Invitations require SQLite storage (--storage sqlite)"});
+                return;
+            }
+            if (!isWorkspaceAdmin(actor)) {
+                sendJson(res, 403, {error: "Forbidden: workspace owner or admin role required"});
+                return;
+            }
+            try {
+                const body = await readJsonBody<{email?: string; role?: WorkspaceMemberRole}>(req);
+                const email = validateEmail(body?.email ?? "");
+                if (!email) {
+                    sendJson(res, 400, {error: "Valid email is required"});
+                    return;
+                }
+                const role: WorkspaceMemberRole = body?.role !== undefined ? body.role : "editor";
+                if (!isValidMemberRole(role)) {
+                    sendJson(res, 400, {error: `Invalid role: ${String(body?.role)}`});
+                    return;
+                }
+                const {raw: rawToken, hash: tokenHash} = generateOpaqueToken("bo_inv_", 24);
+                const expiresAt = new Date(Date.now() + INVITATION_TTL_MS).toISOString();
+                const invitedBy = actor.kind === "user" ? actor.user.id : actor.actor;
+                const invitation = sqliteStore.createInvitation({
+                    tokenHash,
+                    workspaceId: runtime.id,
+                    email,
+                    role,
+                    invitedBy,
+                    expiresAt,
+                });
+                recordWorkspaceAudit({
+                    workspaceId: runtime.id,
+                    actor: actor.actor,
+                    actorKind: actor.kind === "agent_token" ? "agent" : "human",
+                    action: "member.updated",
+                    targetId: invitation.id,
+                    detail: `Invited ${email} as ${role}`,
+                    outcome: "allowed",
+                });
+                sendJson(res, 201, {
+                    invitation,
+                    token: rawToken,
+                    invitePath: `/?invite=${rawToken}`,
+                });
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+
+        // ── Scoped AI Agent Tokens Endpoints (/api/w/:wsId/agent-tokens) ──
+        if (effectivePath === "/api/agent-tokens" && req.method === "GET") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "DB-backed agent tokens require SQLite storage (--storage sqlite)"});
+                return;
+            }
+            if (!isWorkspaceAdmin(actor)) {
+                sendJson(res, 403, {error: "Forbidden: workspace owner or admin role required"});
+                return;
+            }
+            sendJson(res, 200, {
+                workspaceId: runtime.id,
+                tokens: sqliteStore.listAgentTokens(runtime.id),
+            });
+            return;
+        }
+        if (effectivePath === "/api/agent-tokens" && req.method === "POST") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "DB-backed agent tokens require SQLite storage (--storage sqlite)"});
+                return;
+            }
+            if (!isWorkspaceAdmin(actor)) {
+                sendJson(res, 403, {error: "Forbidden: workspace owner or admin role required"});
+                return;
+            }
+            try {
+                const body = await readJsonBody<{
+                    name?: string;
+                    actor?: string;
+                    role?: AgentTokenRole;
+                    toolset?: string;
+                }>(req);
+                const name = typeof body?.name === "string" ? body.name.trim() : "";
+                if (!name) {
+                    sendJson(res, 400, {error: "Token name is required"});
+                    return;
+                }
+                const role: AgentTokenRole = body?.role !== undefined ? body.role : "editor";
+                if (!isValidAgentTokenRole(role)) {
+                    sendJson(res, 400, {error: `Invalid agent token role: ${String(body?.role)}`});
+                    return;
+                }
+                const agentActor =
+                    typeof body?.actor === "string" && body.actor.trim()
+                        ? body.actor.trim()
+                        : name
+                              .toLowerCase()
+                              .replace(/[^a-z0-9_-]+/g, "-")
+                              .replace(/^-+|-+$/g, "") || "agent";
+                const toolset =
+                    typeof body?.toolset === "string" && body.toolset.trim() ? body.toolset.trim() : undefined;
+                const {raw: rawToken, hash: tokenHash} = generateOpaqueToken("bo_live_", 24);
+                const createdBy = actor.kind === "user" ? actor.user.id : actor.actor;
+                const record = sqliteStore.createAgentToken({
+                    workspaceId: runtime.id,
+                    name,
+                    actor: agentActor,
+                    role,
+                    toolset,
+                    tokenHash,
+                    createdBy,
+                });
+                recordWorkspaceAudit({
+                    workspaceId: runtime.id,
+                    actor: actor.actor,
+                    actorKind: actor.kind === "agent_token" ? "agent" : "human",
+                    action: "member.updated",
+                    targetId: record.id,
+                    detail: `Issued scoped agent token "${record.name}" (${record.actor}, ${record.role})`,
+                    outcome: "allowed",
+                });
+                sendJson(res, 201, {token: rawToken, record});
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+        const agentTokenItemMatch = /^\/api\/agent-tokens\/([^/]+)$/.exec(effectivePath);
+        if (agentTokenItemMatch && req.method === "DELETE") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "DB-backed agent tokens require SQLite storage (--storage sqlite)"});
+                return;
+            }
+            if (!isWorkspaceAdmin(actor)) {
+                sendJson(res, 403, {error: "Forbidden: workspace owner or admin role required"});
+                return;
+            }
+            const tokenId = decodeURIComponent(agentTokenItemMatch[1]);
+            const revoked = sqliteStore.revokeAgentToken(runtime.id, tokenId);
+            if (!revoked) {
+                sendJson(res, 404, {error: `Agent token not found: ${tokenId}`});
+                return;
+            }
+            recordWorkspaceAudit({
+                workspaceId: runtime.id,
+                actor: actor.actor,
+                actorKind: actor.kind === "agent_token" ? "agent" : "human",
+                action: "member.updated",
+                targetId: tokenId,
+                detail: `Revoked scoped agent token ${tokenId}`,
+                outcome: "allowed",
+            });
+            sendJson(res, 200, {ok: true, revoked: tokenId});
+            return;
+        }
+
+        // ── Authenticated Binary Asset Storage (/api/w/:wsId/assets) ──
+        if (effectivePath === "/api/assets" && req.method === "POST") {
+            if (!canMutateWorkspace(actor)) {
+                sendJson(res, 403, {error: "Forbidden: editor, admin, or owner role required to upload assets"});
+                return;
+            }
+            try {
+                const rawContentTypeHeader =
+                    typeof req.headers["content-type"] === "string" ? req.headers["content-type"] : "";
+                const baseContentType = rawContentTypeHeader.split(";")[0]?.trim().toLowerCase() ?? "";
+                let bytes: Uint8Array;
+                let contentType = baseContentType || "application/octet-stream";
+                let filename: string | undefined =
+                    url.searchParams.get("filename") ??
+                    (typeof req.headers["x-filename"] === "string" ? req.headers["x-filename"] : undefined);
+
+                if (baseContentType === "application/json") {
+                    const maxJsonBytes = Math.ceil(DEFAULT_MAX_BLOB_BYTES * 1.4) + 8192;
+                    const rawBuf = await readRawBody(req, maxJsonBytes);
+                    const parsed = JSON.parse(rawBuf.toString("utf8")) as unknown;
+                    if (
+                        parsed &&
+                        typeof parsed === "object" &&
+                        !Array.isArray(parsed) &&
+                        typeof (parsed as {dataBase64?: unknown}).dataBase64 === "string"
+                    ) {
+                        const jsonBody = parsed as {
+                            dataBase64: string;
+                            contentType?: string;
+                            filename?: string;
+                        };
+                        bytes = Buffer.from(jsonBody.dataBase64, "base64");
+                        contentType =
+                            typeof jsonBody.contentType === "string" && jsonBody.contentType.trim()
+                                ? jsonBody.contentType.trim()
+                                : "application/octet-stream";
+                        if (typeof jsonBody.filename === "string" && jsonBody.filename.trim()) {
+                            filename = jsonBody.filename.trim();
+                        }
+                    } else {
+                        bytes = rawBuf;
+                        contentType = "application/json";
+                    }
+                } else {
+                    bytes = await readRawBody(req, DEFAULT_MAX_BLOB_BYTES);
+                }
+
+                const saved = await blobStore.put(runtime.id, bytes, contentType, filename);
+                const assetUrl = `/api/w/${encodeURIComponent(runtime.id)}/assets/${encodeURIComponent(saved.key)}`;
+                sendJson(res, 201, {
+                    key: saved.key,
+                    size: saved.size,
+                    contentType: saved.contentType,
+                    url: assetUrl,
+                });
+            } catch (error) {
+                if (error instanceof PayloadTooLargeError) {
+                    sendJson(res, 413, {error: error.message});
+                    return;
+                }
+                const message = error instanceof Error ? error.message : String(error);
+                sendJson(res, message.includes("exceeds maximum") ? 413 : 400, {error: message});
+            }
+            return;
+        }
+        const assetItemMatch = /^\/api\/assets\/([^/]+)$/.exec(effectivePath);
+        if (assetItemMatch && req.method === "GET") {
+            const assetKey = decodeURIComponent(assetItemMatch[1]);
+            try {
+                const found = await blobStore.get(runtime.id, assetKey);
+                if (!found) {
+                    sendJson(res, 404, {error: `Asset not found: ${assetKey}`});
+                    return;
+                }
+                res.writeHead(200, {
+                    "content-type": found.contentType,
+                    "content-length": String(found.bytes.byteLength),
+                    "cache-control": "private, max-age=31536000, immutable",
+                });
+                res.end(Buffer.from(found.bytes));
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid asset key"});
+            }
+            return;
+        }
 
         // ── Workspace Audit Log Endpoint (/api/audit & /api/w/:workspaceId/audit) ──
         if (req.method === "GET" && effectivePath === "/api/audit") {
@@ -780,13 +1738,16 @@ export async function startOfficeServer(
         const previewMatch = /^\/api\/preview\/([^/]+?)(?:\.svg)?$/.exec(effectivePath);
         if (previewMatch && req.method === "GET") {
             const unitId = decodeURIComponent(previewMatch[1]);
+            if (!checkRestrictedUnitAccess(runtime, actor, unitId, false)) {
+                sendJson(res, 403, {error: "Forbidden: restricted unit access denied"});
+                return;
+            }
             const worktreeId = url.searchParams.get("worktreeId") || undefined;
             const slideIndexRaw = url.searchParams.get("slideIndex");
             const slideIndex = slideIndexRaw !== null ? Math.max(0, Number.parseInt(slideIndexRaw, 10) || 0) : 0;
             const showLintOverlay = url.searchParams.get("lintOverlay") === "1" || url.searchParams.get("lintOverlay") === "true";
             try {
                 const preview = mcp.renderPreview(unitId, {worktreeId, slideIndex, showLintOverlay});
-                setCors(res);
                 res.writeHead(200, {
                     "content-type": "image/svg+xml; charset=utf-8",
                     "cache-control": "no-store",
@@ -813,8 +1774,8 @@ export async function startOfficeServer(
                 if (action === "merge") {
                     recordWorkspaceAudit({
                         workspaceId: runtime.id,
-                        actor: principal?.actor ?? "anonymous",
-                        actorKind: "human",
+                        actor: actor.actor,
+                        actorKind: actor.kind === "agent_token" ? "agent" : "human",
                         action: "worktree.merged",
                         targetId: wtId,
                         detail: `Merged worktree ${wtId}`,
@@ -831,7 +1792,6 @@ export async function startOfficeServer(
 
         // ── Multi-Agent Coordination Endpoints (/api/collab/*) ───
         if (effectivePath === "/api/collab/stream" && req.method === "GET") {
-            setCors(res);
             res.writeHead(200, {
                 "content-type": "text/event-stream; charset=utf-8",
                 "cache-control": "no-cache, no-transform",
@@ -868,6 +1828,10 @@ export async function startOfficeServer(
                     sendJson(res, 400, {error: "unitId and actor are required"});
                     return;
                 }
+                if (!checkRestrictedUnitAccess(runtime, actor, body.unitId, true)) {
+                    sendJson(res, 403, {error: "Forbidden: restricted unit access denied"});
+                    return;
+                }
                 const result = collab.claimLease({
                     unitId: body.unitId,
                     scope: body.scope ?? "all",
@@ -899,6 +1863,10 @@ export async function startOfficeServer(
                 const body = await readJsonBody<{unitId?: string; target?: string; author?: string; body?: string}>(req);
                 if (!body.unitId || !body.body) {
                     sendJson(res, 400, {error: "unitId and body are required"});
+                    return;
+                }
+                if (!checkRestrictedUnitAccess(runtime, actor, body.unitId, true)) {
+                    sendJson(res, 403, {error: "Forbidden: restricted unit access denied"});
                     return;
                 }
                 const comment = collab.addComment({
@@ -934,7 +1902,10 @@ export async function startOfficeServer(
         const presenceStreamMatch = /^\/api\/presence\/([^/]+)\/stream$/.exec(effectivePath);
         if (presenceStreamMatch && req.method === "GET") {
             const unitId = decodeURIComponent(presenceStreamMatch[1]);
-            setCors(res);
+            if (!checkRestrictedUnitAccess(runtime, actor, unitId, false)) {
+                sendJson(res, 403, {error: "Forbidden: restricted unit access denied"});
+                return;
+            }
             res.writeHead(200, {
                 "content-type": "text/event-stream; charset=utf-8",
                 "cache-control": "no-cache, no-transform",
@@ -962,6 +1933,10 @@ export async function startOfficeServer(
         const presenceMatch = /^\/api\/presence\/([^/]+)$/.exec(effectivePath);
         if (presenceMatch) {
             const unitId = decodeURIComponent(presenceMatch[1]);
+            if (!checkRestrictedUnitAccess(runtime, actor, unitId, req.method !== "GET")) {
+                sendJson(res, 403, {error: "Forbidden: restricted unit access denied"});
+                return;
+            }
             if (req.method === "GET") {
                 sendJson(res, 200, {unitId, peers: listFreshPeers(runtime, unitId)});
                 return;
@@ -1012,6 +1987,10 @@ export async function startOfficeServer(
         const formSubmitMatch = /^\/api\/forms\/([^/]+)\/submit$/.exec(effectivePath);
         if (formSubmitMatch && req.method === "POST") {
             const formId = decodeURIComponent(formSubmitMatch[1]);
+            if (!checkRestrictedUnitAccess(runtime, actor, formId, true)) {
+                sendJson(res, 403, {error: "Forbidden: restricted unit access denied"});
+                return;
+            }
             try {
                 const body = await readJsonBody<{
                     answers?: Record<string, string | number | boolean | null | undefined>;
@@ -1035,21 +2014,31 @@ export async function startOfficeServer(
         if (req.method === "POST" && effectivePath === "/api/mcp") {
             try {
                 const rpc = await readJsonBody<JsonRpcRequest>(req);
-                if (principal?.role === "viewer" && !auth.isReadOnlyMcpCall(rpc.method, rpc.params)) {
+                const isReadOnlyMcp = auth.isReadOnlyMcpCall(rpc.method, rpc.params);
+                if (!canMutateWorkspace(actor) && !isReadOnlyMcp) {
                     sendJson(res, 403, {
                         jsonrpc: "2.0",
                         id: rpc.id ?? null,
-                        error: {code: -32003, message: "Forbidden: viewer token cannot execute mutating MCP tools"},
+                        error: {code: -32003, message: "Forbidden: viewer role cannot execute mutating MCP tools"},
                     });
                     return;
                 }
+                if (actor.kind === "user") {
+                    for (const targetUnitId of extractMcpTargetUnitIds(rpc)) {
+                        if (!checkRestrictedUnitAccess(runtime, actor, targetUnitId, !isReadOnlyMcp)) {
+                            sendJson(res, 403, {error: "Forbidden: restricted unit access denied"});
+                            return;
+                        }
+                    }
+                }
+                const actorToolset = actor.kind === "user" ? undefined : actor.toolset;
                 const toolset =
-                    principal?.toolset ??
+                    actorToolset ??
                     url.searchParams.get("toolset") ??
                     (typeof req.headers["x-mcp-toolset"] === "string" ? req.headers["x-mcp-toolset"] : undefined) ??
                     process.env.OFFICE_MCP_TOOLSET ??
                     undefined;
-                sendJson(res, 200, mcp.handle(rpc, {toolset, actor: principal?.actor}));
+                sendJson(res, 200, mcp.handle(rpc, {toolset, actor: actor.actor}));
             } catch (error) {
                 sendJson(res, 400, {
                     jsonrpc: "2.0",
@@ -1065,6 +2054,10 @@ export async function startOfficeServer(
         if (sheetMatch) {
             const sheetId = decodeURIComponent(sheetMatch[1]);
             const action = sheetMatch[2];
+            if (!checkRestrictedUnitAccess(runtime, actor, sheetId, action === "ops")) {
+                sendJson(res, 403, {error: "Forbidden: restricted unit access denied"});
+                return;
+            }
             const room = sheets.getOrCreate(sheetId);
 
             if (req.method === "GET" && action === "stream") {
@@ -1111,29 +2104,16 @@ export async function startOfficeServer(
         // ── DocHub Sync Endpoints ─────────────────────────────────
         const match = /^\/api\/docs\/([^/]+)\/(stream|changes|ack|presence|leave)$/.exec(effectivePath);
         if (!match) {
-            if (options.staticDir && req.method === "GET" && !url.pathname.startsWith("/api/")) {
-                const resolvedStatic = path.resolve(options.staticDir);
-                const rel = decodeURIComponent(url.pathname).replace(/^\/+/, "");
-                const candidate = path.resolve(resolvedStatic, rel || "index.html");
-                const safeCandidate =
-                    (candidate === resolvedStatic || candidate.startsWith(resolvedStatic + path.sep)) &&
-                    fs.existsSync(candidate) &&
-                    fs.statSync(candidate).isFile()
-                        ? candidate
-                        : path.join(resolvedStatic, "index.html");
-                if (fs.existsSync(safeCandidate)) {
-                    const ext = path.extname(safeCandidate).toLowerCase();
-                    res.writeHead(200, {"content-type": MIME_BY_EXT[ext] ?? "application/octet-stream"});
-                    fs.createReadStream(safeCandidate).pipe(res);
-                    return;
-                }
-            }
             sendJson(res, 404, {error: "Not found"});
             return;
         }
 
         const docId = decodeURIComponent(match[1]);
         const action = match[2];
+        if (!checkRestrictedUnitAccess(runtime, actor, docId, action === "changes")) {
+            sendJson(res, 403, {error: "Forbidden: restricted unit access denied"});
+            return;
+        }
         const schemaHeader = (req.headers["x-doc-sync-schema"] as string | undefined)
             ?? url.searchParams.get("schemaVersion")
             ?? undefined;
@@ -1141,7 +2121,7 @@ export async function startOfficeServer(
 
         if (req.method === "GET" && action === "stream") {
             const since = Number(url.searchParams.get("since") ?? "0") || 0;
-            const actor = url.searchParams.get("actor") ?? "";
+            const streamActor = url.searchParams.get("actor") ?? "";
             const epoch = url.searchParams.get("epoch") ?? undefined;
 
             res.writeHead(200, {
@@ -1157,7 +2137,7 @@ export async function startOfficeServer(
                 }
             };
 
-            if (actor) hub.connect(actor, since);
+            if (streamActor) hub.connect(streamActor, since);
             const hello = hub.hello(since, epoch);
             writeEvent(hello);
             if (hello.type === "hello" && hello.snapshot === null) {
@@ -1175,9 +2155,9 @@ export async function startOfficeServer(
                 clearInterval(heartbeat);
                 unlisten();
                 activeStreams.delete(res);
-                if (actor) {
-                    hub.disconnect(actor);
-                    hub.dropPresence(actor);
+                if (streamActor) {
+                    hub.disconnect(streamActor);
+                    hub.dropPresence(streamActor);
                 }
             });
             return;
@@ -1242,6 +2222,7 @@ export async function startOfficeServer(
         mcp: defaultRuntime.mcp,
         storage,
         sqlite: sqliteStore,
+        blobs: blobStore,
         url,
         close: () =>
             new Promise<void>((resolve, reject) => {

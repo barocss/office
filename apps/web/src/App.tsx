@@ -22,6 +22,8 @@ import {
     LayoutGrid,
     LayoutPanelTop,
     Link2,
+    Lock,
+    LogOut,
     Moon,
     MoreHorizontal,
     Plus,
@@ -51,6 +53,7 @@ import type {
     TeamspaceRecord,
     UnitClassification,
     WorkspaceAuditAction,
+    WorkspaceAuditEntry,
     WorkspaceMember,
     WorkspaceProfile,
     WorkspaceTier,
@@ -63,6 +66,7 @@ import {
     SheetUnit,
     Workspace,
 } from "@barocss/office-core";
+import type {AuthUser, AuthWorkspaceItem} from "./components/AuthModal.tsx";
 import type {TemplateId} from "./components/ShowcasePage.tsx";
 import type {WorkspaceAppKind} from "./components/WorkspaceFilesModal.tsx";
 import {useUnitPresence} from "./lib/presence.ts";
@@ -70,6 +74,7 @@ import {useLocale} from "./lib/i18n.ts";
 import {Badge, Button, DropdownMenu, IconButton} from "./ui/index.tsx";
 import type {DropdownMenuEntry} from "./ui/index.tsx";
 
+const AuthModal = lazy(() => import("./components/AuthModal.tsx"));
 const DocStage = lazy(() => import("./components/DocStage.tsx"));
 const SheetStage = lazy(() => import("./components/SheetStage.tsx"));
 const SlideStage = lazy(() => import("./components/SlideStage.tsx"));
@@ -1808,6 +1813,80 @@ async function connectLiveServerRuntime(teamProfile?: WorkspaceProfile): Promise
     return liveConnectPromise;
 }
 
+interface ServerAuthState {
+    checked: boolean;
+    available: boolean;
+    accountsActive: boolean;
+    setupRequired: boolean;
+    allowSignup: boolean;
+    authenticated: boolean;
+    user: AuthUser | null;
+}
+
+interface AuthMeApiResponse {
+    authMode?: string;
+    accountsActive?: boolean;
+    setupRequired?: boolean;
+    allowSignup?: boolean;
+    authenticated?: boolean;
+    user?: AuthUser | null;
+    workspaces?: Array<{
+        id: string;
+        name: string;
+        tier: WorkspaceTier;
+        profile?: Partial<WorkspaceProfile>;
+        role?: string;
+        createdAt?: string;
+    }>;
+}
+
+function normalizeServerWorkspaceProfile(ws: {
+    id: string;
+    name: string;
+    tier: WorkspaceTier;
+    profile?: Partial<WorkspaceProfile>;
+    createdAt?: string;
+}): WorkspaceProfile {
+    const p = ws.profile ?? {};
+    const tier: WorkspaceTier =
+        ws.tier === "personal" || ws.tier === "team" || ws.tier === "company"
+            ? ws.tier
+            : p.tier === "personal" || p.tier === "team" || p.tier === "company"
+              ? p.tier
+              : "team";
+    const now = ws.createdAt || p.createdAt || new Date().toISOString();
+    return {
+        id: ws.id,
+        name: ws.name || p.name || ws.id,
+        tier,
+        description: typeof p.description === "string" ? p.description : "",
+        icon:
+            p.icon === "user" || p.icon === "users" || p.icon === "building"
+                ? p.icon
+                : tier === "company"
+                  ? "building"
+                  : tier === "personal"
+                    ? "user"
+                    : "users",
+        teamspaces: Array.isArray(p.teamspaces) ? p.teamspaces : [],
+        members: Array.isArray(p.members) ? p.members : [],
+        policy: p.policy ? {...defaultPolicyForTier(tier), ...p.policy} : defaultPolicyForTier(tier),
+        createdAt: p.createdAt ?? now,
+        updatedAt: p.updatedAt ?? now,
+    };
+}
+
+function clearInviteParamFromUrl(): void {
+    try {
+        const url = new URL(window.location.href);
+        if (!url.searchParams.has("invite")) return;
+        url.searchParams.delete("invite");
+        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+        // Ignore URL manipulation errors
+    }
+}
+
 export function App() {
     const initialSite = useMemo(() => parseSitePageMode(window.location.pathname), []);
     const [siteMode, setSiteMode] = useState<SitePageMode>(initialSite.mode);
@@ -1845,6 +1924,21 @@ export function App() {
     const wsMenuRef = useRef<HTMLDivElement | null>(null);
     const [wsCreateOpen, setWsCreateOpen] = useState(false);
     const [wsSettingsOpen, setWsSettingsOpen] = useState(false);
+    const [serverAuthState, setServerAuthState] = useState<ServerAuthState>({
+        checked: false,
+        available: false,
+        accountsActive: false,
+        setupRequired: false,
+        allowSignup: false,
+        authenticated: false,
+        user: null,
+    });
+    const [authModalOpen, setAuthModalOpen] = useState(false);
+    const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(() => {
+        if (typeof window === "undefined") return null;
+        return new URLSearchParams(window.location.search).get("invite")?.trim() || null;
+    });
+    const [serverAuditLogs, setServerAuditLogs] = useState<WorkspaceAuditEntry[] | null>(null);
     const [filesOpen, setFilesOpen] = useState(false);
     const [reviewOpen, setReviewOpen] = useState(false);
     const [agentsOpen, setAgentsOpen] = useState(false);
@@ -1878,7 +1972,8 @@ export function App() {
         const params = new URLSearchParams(window.location.search);
         return params.get("appMode") === "full" || params.has("ws");
     }, [siteMode, route.unitId, tick]);
-    const multiWorkspaceEnabled = runtime.serverConnected || fullAppModeRequested;
+    const multiWorkspaceEnabled = runtime.serverConnected || serverAuthState.available || fullAppModeRequested;
+    const liveBackendConnected = runtime.serverConnected || serverAuthState.available;
 
     const getOrCreateCachedRuntime = (profile: WorkspaceProfile, targetMode: SessionMode = mode): OfficeRuntime => {
         const cached = runtimeCacheRef.current.get(profile.id);
@@ -1889,6 +1984,206 @@ export function App() {
         const created = createWorkspaceRuntime(profile, targetMode);
         runtimeCacheRef.current.set(profile.id, created);
         return created;
+    };
+
+    const hydrateServerWorkspaces = (
+        rawWorkspaces: Array<{
+            id: string;
+            name: string;
+            tier: WorkspaceTier;
+            profile?: Partial<WorkspaceProfile>;
+            createdAt?: string;
+        }>,
+        preferredWsId?: string,
+    ): WorkspaceProfile | null => {
+        if (!Array.isArray(rawWorkspaces) || rawWorkspaces.length === 0) return null;
+        const hydrated = rawWorkspaces.map(normalizeServerWorkspaceProfile);
+        setProfiles(hydrated);
+        saveWorkspaceProfiles(hydrated);
+
+        const targetProfile =
+            (preferredWsId ? hydrated.find(p => p.id === preferredWsId) : undefined) ??
+            hydrated.find(p => p.id === activeWorkspaceId) ??
+            hydrated.find(p => p.id === "ws-team") ??
+            hydrated[0];
+
+        if (targetProfile) {
+            if (targetProfile.id === activeWorkspaceId) {
+                runtime.ownerWs.setWorkspaceProfile(targetProfile);
+            } else {
+                const nextRt = getOrCreateCachedRuntime(targetProfile);
+                setActiveWorkspaceId(targetProfile.id);
+                setRuntime(nextRt);
+                try {
+                    window.localStorage.setItem(WS_ACTIVE_STORAGE_KEY, targetProfile.id);
+                } catch {
+                    // Ignore storage errors
+                }
+            }
+            setTick(t => t + 1);
+        }
+        return targetProfile ?? null;
+    };
+
+    // Probe live backend authentication status (/api/auth/me) without breaking static Public Demo
+    useEffect(() => {
+        let cancelled = false;
+        const probeAuth = async () => {
+            try {
+                const res = await fetch("/api/auth/me", {
+                    credentials: "include",
+                    signal: AbortSignal.timeout(4000),
+                });
+                if (!res.ok) {
+                    if (!cancelled) {
+                        setServerAuthState(prev => ({...prev, checked: true, available: false}));
+                    }
+                    return;
+                }
+                const data = (await res.json()) as AuthMeApiResponse;
+                if (cancelled) return;
+
+                let resolvedUser = data.user ?? null;
+                let resolvedWorkspaces = Array.isArray(data.workspaces) ? data.workspaces : [];
+                let isAuthenticated = Boolean(data.authenticated && resolvedUser);
+
+                // If user already has an active session and visited ?invite=<token>, accept automatically
+                const initialInvite = new URLSearchParams(window.location.search).get("invite")?.trim() || null;
+                let joinedWsId: string | undefined;
+                if (isAuthenticated && initialInvite) {
+                    try {
+                        const acceptRes = await fetch(
+                            `/api/invitations/${encodeURIComponent(initialInvite)}/accept`,
+                            {
+                                method: "POST",
+                                credentials: "include",
+                            },
+                        );
+                        if (acceptRes.ok) {
+                            const acceptData = (await acceptRes.json().catch(() => null)) as {
+                                workspace?: {id?: string};
+                            } | null;
+                            joinedWsId = acceptData?.workspace?.id;
+                            const refreshRes = await fetch("/api/auth/me", {credentials: "include"});
+                            if (refreshRes.ok) {
+                                const refreshData = (await refreshRes.json()) as AuthMeApiResponse;
+                                if (refreshData.user) resolvedUser = refreshData.user;
+                                if (Array.isArray(refreshData.workspaces)) {
+                                    resolvedWorkspaces = refreshData.workspaces;
+                                }
+                                isAuthenticated = Boolean(refreshData.authenticated && resolvedUser);
+                            }
+                        }
+                    } catch {
+                        // Non-fatal
+                    }
+                    if (!cancelled) {
+                        setPendingInviteToken(null);
+                        clearInviteParamFromUrl();
+                    }
+                }
+
+                if (cancelled) return;
+                setServerAuthState({
+                    checked: true,
+                    available: true,
+                    accountsActive: Boolean(data.accountsActive),
+                    setupRequired: Boolean(data.setupRequired),
+                    allowSignup: Boolean(data.allowSignup),
+                    authenticated: isAuthenticated,
+                    user: resolvedUser,
+                });
+
+                if (isAuthenticated && resolvedUser) {
+                    setDisplayName(resolvedUser.name);
+                    if (resolvedWorkspaces.length > 0) {
+                        hydrateServerWorkspaces(resolvedWorkspaces, joinedWsId);
+                    }
+                }
+            } catch {
+                // Public Demo / static site: no backend available, keep zero errors & zero modal
+                if (!cancelled) {
+                    setServerAuthState(prev => ({...prev, checked: true, available: false}));
+                }
+            }
+        };
+        void probeAuth();
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    // Fetch live server audit logs when WorkspaceSettingsModal is opened
+    const fetchServerAuditLogs = async (wsId: string) => {
+        if (!liveBackendConnected) return;
+        try {
+            const res = await fetch(`/api/w/${encodeURIComponent(wsId)}/audit?limit=200`, {
+                credentials: "include",
+            });
+            if (!res.ok) return;
+            const data = (await res.json()) as {entries?: WorkspaceAuditEntry[]};
+            if (Array.isArray(data.entries)) {
+                setServerAuditLogs(data.entries);
+            }
+        } catch {
+            // Fall back smoothly to local audit logs
+        }
+    };
+
+    useEffect(() => {
+        if (!wsSettingsOpen || !liveBackendConnected) {
+            setServerAuditLogs(null);
+            return;
+        }
+        void fetchServerAuditLogs(activeProfile.id);
+    }, [wsSettingsOpen, activeProfile.id, liveBackendConnected, serverAuthState.authenticated]);
+
+    const handleAuthenticated = (payload: {user: AuthUser; workspaces: AuthWorkspaceItem[]}) => {
+        setServerAuthState(prev => ({
+            ...prev,
+            checked: true,
+            available: true,
+            setupRequired: false,
+            authenticated: true,
+            user: payload.user,
+        }));
+        setAuthModalOpen(false);
+        setDisplayName(payload.user.name);
+        const hadInvite = Boolean(pendingInviteToken);
+        if (pendingInviteToken) {
+            setPendingInviteToken(null);
+            clearInviteParamFromUrl();
+        }
+        const target = hydrateServerWorkspaces(payload.workspaces);
+        if (hadInvite || siteMode === "landing") {
+            const targetRt = target ? runtimeCacheRef.current.get(target.id) : runtime;
+            const firstRoute = targetRt ? firstRouteForWorkspace(targetRt.ownerWs) : route;
+            navigateTo(firstRoute.kind, firstRoute.unitId, target?.id ?? activeWorkspaceId);
+        }
+        setNotice(
+            t(
+                `${payload.user.name}님으로 로그인했습니다.`,
+                `Signed in as ${payload.user.name}.`,
+            ),
+        );
+    };
+
+    const handleLogout = async () => {
+        try {
+            await fetch("/api/auth/logout", {
+                method: "POST",
+                credentials: "include",
+            });
+        } catch {
+            // Clear client auth state even if network request fails
+        }
+        setServerAuthState(prev => ({
+            ...prev,
+            authenticated: false,
+            user: null,
+        }));
+        setServerAuditLogs(null);
+        setNotice(t("로그아웃되었습니다.", "Signed out."));
     };
 
     useEffect(() => {
@@ -2386,79 +2681,123 @@ export function App() {
         bump();
     };
 
-    const handleCreateWorkspace = (input: {name: string; tier: WorkspaceTier; description: string}) => {
+    const handleCreateWorkspace = async (input: {name: string; tier: WorkspaceTier; description: string}) => {
         const now = new Date().toISOString();
-        const id = `ws-${input.tier}-${Date.now().toString(36)}`;
+        const ownerName = serverAuthState.user?.name || localPeer.name || "나";
+
+        let serverProfile: WorkspaceProfile | null = null;
+        if (liveBackendConnected) {
+            try {
+                const res = await fetch("/api/workspaces", {
+                    method: "POST",
+                    credentials: "include",
+                    headers: {"content-type": "application/json"},
+                    body: JSON.stringify({
+                        name: input.name,
+                        tier: input.tier,
+                        description: input.description,
+                    }),
+                });
+                if (res.ok) {
+                    const data = (await res.json()) as {
+                        workspace?: {
+                            id: string;
+                            name: string;
+                            tier: WorkspaceTier;
+                            profile?: Partial<WorkspaceProfile>;
+                            createdAt?: string;
+                        };
+                    };
+                    if (data.workspace?.id) {
+                        serverProfile = normalizeServerWorkspaceProfile(data.workspace);
+                    }
+                }
+            } catch {
+                // Fall back smoothly to local workspace creation
+            }
+        }
+
+        const id = serverProfile?.id ?? `ws-${input.tier}-${Date.now().toString(36)}`;
         const icon: WorkspaceProfile["icon"] =
             input.tier === "company" ? "building" : input.tier === "team" ? "users" : "user";
-        const ownerName = localPeer.name || "나";
         const teamspaces: TeamspaceRecord[] =
-            input.tier === "company"
-                ? [
-                      {
-                          id: `ts-exec-${Date.now().toString(36)}`,
-                          key: "EXEC",
-                          name: "경영·전략",
-                          description: "전사 핸드북, OKR 및 주요 의사결정",
-                          defaultRole: "viewer",
-                          memberIds: ["usr-owner"],
-                          createdAt: now,
-                      },
-                      {
-                          id: `ts-prod-${(Date.now() + 1).toString(36)}`,
-                          key: "PROD",
-                          name: "제품·디자인",
-                          description: "제품 기획 및 디자인 시스템",
-                          defaultRole: "editor",
-                          memberIds: ["usr-owner"],
-                          createdAt: now,
-                      },
-                      {
-                          id: `ts-eng-${(Date.now() + 2).toString(36)}`,
-                          key: "ENG",
-                          name: "엔지니어링",
-                          description: "아키텍처 RFC 및 보안 정책",
-                          defaultRole: "editor",
-                          memberIds: ["usr-owner"],
-                          createdAt: now,
-                      },
-                  ]
-                : [];
+            serverProfile && serverProfile.teamspaces.length > 0
+                ? serverProfile.teamspaces
+                : input.tier === "company"
+                  ? [
+                        {
+                            id: `ts-exec-${Date.now().toString(36)}`,
+                            key: "EXEC",
+                            name: "경영·전략",
+                            description: "전사 핸드북, OKR 및 주요 의사결정",
+                            defaultRole: "viewer",
+                            memberIds: ["usr-owner"],
+                            createdAt: now,
+                        },
+                        {
+                            id: `ts-prod-${(Date.now() + 1).toString(36)}`,
+                            key: "PROD",
+                            name: "제품·디자인",
+                            description: "제품 기획 및 디자인 시스템",
+                            defaultRole: "editor",
+                            memberIds: ["usr-owner"],
+                            createdAt: now,
+                        },
+                        {
+                            id: `ts-eng-${(Date.now() + 2).toString(36)}`,
+                            key: "ENG",
+                            name: "엔지니어링",
+                            description: "아키텍처 RFC 및 보안 정책",
+                            defaultRole: "editor",
+                            memberIds: ["usr-owner"],
+                            createdAt: now,
+                        },
+                    ]
+                  : [];
         const members: WorkspaceMember[] =
-            input.tier === "personal"
-                ? [{id: "usr-owner", name: ownerName, role: "owner", kind: "human", teamspaceIds: [], addedAt: now}]
-                : [
-                      {
-                          id: "usr-owner",
-                          name: ownerName,
-                          role: "owner",
-                          kind: "human",
-                          teamspaceIds: teamspaces.map(ts => ts.id),
-                          addedAt: now,
-                      },
-                      {
-                          id: `agent-assistant-${Date.now().toString(36)}`,
-                          name: input.tier === "company" ? "corp-doc-bot" : "team-spec-agent",
-                          role: "editor",
-                          kind: "agent",
-                          teamspaceIds: teamspaces.slice(1).map(ts => ts.id),
-                          agentToolset: "compact",
-                          addedAt: now,
-                      },
-                  ];
-        const newProfile: WorkspaceProfile = {
-            id,
-            name: input.name,
-            tier: input.tier,
-            description: input.description,
-            icon,
-            teamspaces,
-            members,
-            policy: defaultPolicyForTier(input.tier),
-            createdAt: now,
-            updatedAt: now,
-        };
-        const nextProfiles = [...profiles, newProfile];
+            serverProfile && serverProfile.members.length > 0
+                ? serverProfile.members
+                : input.tier === "personal"
+                  ? [{id: "usr-owner", name: ownerName, role: "owner", kind: "human", teamspaceIds: [], addedAt: now}]
+                  : [
+                        {
+                            id: "usr-owner",
+                            name: ownerName,
+                            email: serverAuthState.user?.email,
+                            role: "owner",
+                            kind: "human",
+                            teamspaceIds: teamspaces.map(ts => ts.id),
+                            addedAt: now,
+                        },
+                        {
+                            id: `agent-assistant-${Date.now().toString(36)}`,
+                            name: input.tier === "company" ? "corp-doc-bot" : "team-spec-agent",
+                            role: "editor",
+                            kind: "agent",
+                            teamspaceIds: teamspaces.slice(1).map(ts => ts.id),
+                            agentToolset: "compact",
+                            addedAt: now,
+                        },
+                    ];
+        const newProfile: WorkspaceProfile = serverProfile
+            ? {
+                  ...serverProfile,
+                  teamspaces,
+                  members,
+              }
+            : {
+                  id,
+                  name: input.name,
+                  tier: input.tier,
+                  description: input.description,
+                  icon,
+                  teamspaces,
+                  members,
+                  policy: defaultPolicyForTier(input.tier),
+                  createdAt: now,
+                  updatedAt: now,
+              };
+        const nextProfiles = [...profiles.filter(p => p.id !== newProfile.id), newProfile];
         setProfiles(nextProfiles);
         saveWorkspaceProfiles(nextProfiles);
 
@@ -2509,12 +2848,35 @@ export function App() {
                 : "policy.updated";
         runtime.ownerWs.recordAudit({
             workspaceId: synced.id,
-            actor: localPeer.name || "Owner",
+            actor: serverAuthState.user?.name || localPeer.name || "Owner",
             actorKind: "human",
             action,
             detail: auditDetail || `워크스페이스 설정 업데이트: ${synced.name}`,
             outcome: "allowed",
         });
+        if (liveBackendConnected) {
+            void fetch(`/api/workspaces/${encodeURIComponent(synced.id)}`, {
+                method: "PATCH",
+                credentials: "include",
+                headers: {"content-type": "application/json"},
+                body: JSON.stringify({
+                    name: synced.name,
+                    tier: synced.tier,
+                    description: synced.description,
+                    teamspaces: synced.teamspaces,
+                    members: synced.members,
+                    policy: synced.policy,
+                }),
+            })
+                .then(res => {
+                    if (res.ok && wsSettingsOpen) {
+                        void fetchServerAuditLogs(synced.id);
+                    }
+                })
+                .catch(() => {
+                    // Keep optimistic local state if offline
+                });
+        }
         if (auditDetail) {
             setNotice(auditDetail);
         }
@@ -3237,17 +3599,44 @@ export function App() {
         }
     }, [cmdkQuery, bindingStatus.totalBindings, activeLint, route.kind, mode, look, theme, runtime, tick, t, activeProfile.name]);
 
+    const authGateEnforced =
+        serverAuthState.available &&
+        (serverAuthState.setupRequired || (serverAuthState.accountsActive && !serverAuthState.authenticated));
+    const showAuthModal =
+        authGateEnforced ||
+        (serverAuthState.available && !serverAuthState.authenticated && (authModalOpen || Boolean(pendingInviteToken)));
+
     if (siteMode === "landing") {
         return (
-            <Suspense fallback={<div className="stage-loading">BaroCSS Office 로딩 중...</div>}>
-                <LandingSite
-                    onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)}
-                    onOpenDocs={navigateToDocs}
-                    onOpenShowcase={navigateToShowcase}
-                    onOpenPlayground={navigateToPlayground}
-                    onOpenChangelog={navigateToChangelog}
-                />
-            </Suspense>
+            <>
+                <Suspense fallback={<div className="stage-loading">BaroCSS Office 로딩 중...</div>}>
+                    <LandingSite
+                        onLaunchEditor={kind => navigateTo(kind, DEFAULT_ROUTES[kind].unitId)}
+                        onOpenDocs={navigateToDocs}
+                        onOpenShowcase={navigateToShowcase}
+                        onOpenPlayground={navigateToPlayground}
+                        onOpenChangelog={navigateToChangelog}
+                    />
+                </Suspense>
+                {showAuthModal && (
+                    <Suspense fallback={null}>
+                        <AuthModal
+                            setupRequired={serverAuthState.setupRequired}
+                            allowSignup={serverAuthState.allowSignup}
+                            inviteToken={pendingInviteToken}
+                            canDismiss={!authGateEnforced}
+                            onAuthenticated={handleAuthenticated}
+                            onClose={() => {
+                                setAuthModalOpen(false);
+                                if (pendingInviteToken) {
+                                    setPendingInviteToken(null);
+                                    clearInviteParamFromUrl();
+                                }
+                            }}
+                        />
+                    </Suspense>
+                )}
+            </>
         );
     }
 
@@ -3320,6 +3709,59 @@ export function App() {
     })();
 
     const moreMenuItems: DropdownMenuEntry[] = [
+        ...(serverAuthState.available && serverAuthState.user
+            ? [
+                  {type: "label", label: t("계정", "Account")} satisfies DropdownMenuEntry,
+                  {
+                      id: "account-user",
+                      label: serverAuthState.user.name,
+                      hint: serverAuthState.user.email,
+                      icon: (
+                          <span
+                              style={{
+                                  width: 16,
+                                  height: 16,
+                                  borderRadius: "var(--ds-radius-pill)",
+                                  background: serverAuthState.user.avatarColor || "var(--ds-primary)",
+                                  color: "#ffffff",
+                                  fontSize: 9.5,
+                                  fontWeight: 700,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  flexShrink: 0,
+                              }}
+                          >
+                              {(serverAuthState.user.name || serverAuthState.user.email || "U").slice(0, 1).toUpperCase()}
+                          </span>
+                      ),
+                      disabled: true,
+                      testId: "account-user-badge",
+                      onSelect: () => {},
+                  } satisfies DropdownMenuEntry,
+                  {
+                      id: "account-logout",
+                      label: t("로그아웃", "Sign Out"),
+                      icon: <LogOut size={13} />,
+                      danger: true,
+                      testId: "account-logout-btn",
+                      onSelect: () => void handleLogout(),
+                  } satisfies DropdownMenuEntry,
+                  {type: "separator"} satisfies DropdownMenuEntry,
+              ]
+            : serverAuthState.available && !serverAuthState.authenticated
+              ? [
+                    {type: "label", label: t("계정", "Account")} satisfies DropdownMenuEntry,
+                    {
+                        id: "account-login",
+                        label: t("로그인 / 회원가입", "Sign In / Sign Up"),
+                        icon: <Lock size={13} />,
+                        testId: "account-login-btn",
+                        onSelect: () => setAuthModalOpen(true),
+                    } satisfies DropdownMenuEntry,
+                    {type: "separator"} satisfies DropdownMenuEntry,
+                ]
+              : []),
         ...(multiWorkspaceEnabled
             ? [
                   {type: "label", label: t("워크스페이스", "Workspace")} satisfies DropdownMenuEntry,
@@ -4680,11 +5122,30 @@ export function App() {
                     <WorkspaceSettingsModal
                         profile={activeProfile}
                         unitCount={workspaceUnits.length}
-                        auditLogs={runtime.ownerWs.listAuditLogs(200)}
+                        auditLogs={serverAuditLogs ?? runtime.ownerWs.listAuditLogs(200)}
+                        serverConnected={liveBackendConnected}
                         onUpdateProfile={handleUpdateWorkspaceProfile}
                         onDeleteWorkspace={handleDeleteWorkspace}
                         canDelete={profiles.length > 1}
                         onClose={() => setWsSettingsOpen(false)}
+                    />
+                </Suspense>
+            )}
+            {showAuthModal && (
+                <Suspense fallback={null}>
+                    <AuthModal
+                        setupRequired={serverAuthState.setupRequired}
+                        allowSignup={serverAuthState.allowSignup}
+                        inviteToken={pendingInviteToken}
+                        canDismiss={!authGateEnforced}
+                        onAuthenticated={handleAuthenticated}
+                        onClose={() => {
+                            setAuthModalOpen(false);
+                            if (pendingInviteToken) {
+                                setPendingInviteToken(null);
+                                clearInviteParamFromUrl();
+                            }
+                        }}
                     />
                 </Suspense>
             )}

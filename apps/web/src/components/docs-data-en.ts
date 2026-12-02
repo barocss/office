@@ -339,6 +339,270 @@ export function EditorSubbar({ onPublish, onToggleInspector }: Props) {
         ],
     },
     {
+        slug: "self-hosting",
+        group: "Get Started",
+        badge: "Self-Hosting · Docker + SQLite",
+        title: "Self-Hosting Guide",
+        description: "Deploy BaroCSS Office on your own server with a single `docker compose up -d` — complete with email + password login, Personal/Team/Company 3-tier workspaces, DB-issued AI agent MCP tokens (`bo_live_...`), and SQLite WAL persistence.",
+        sections: [
+            {
+                id: "docker-quickstart",
+                heading: "1-Command Docker Self-Hosting",
+                paragraphs: [
+                    "The production multi-stage `Dockerfile` (`node:24-slim`) builds every workspace package and compiles the web client with `VITE_APP_MODE=app npm run build:web`, so the self-hosted container launches directly in **full authenticated Multi-Workspace mode** rather than static marketing/demo mode.",
+                    "No external database container is required: Node 24's built-in `node:sqlite` (WAL mode) persists workspaces, accounts, tokens, and audit logs on the named volume `barocss_office_data:/data`, with a built-in `HEALTHCHECK` against `http://127.0.0.1:5420/api/health`.",
+                ],
+                steps: [
+                    {
+                        title: "Clone the repository and configure optional .env",
+                        body: "Sensible defaults are baked into `docker-compose.yml`, so `.env` is optional. Copy `.env.example` when you want to customize the host port, disable public signup, or enable HTTPS cookies.",
+                        code: {
+                            title: "Terminal",
+                            lang: "bash",
+                            body: `git clone https://github.com/barocss/office.git
+cd office
+cp .env.example .env`,
+                        },
+                    },
+                    {
+                        title: "Start everything with one command",
+                        body: "`docker compose up -d` serves the SPA (`STATIC_DIR=/app/apps/web/dist`), real-time HTTP/SSE sync, and `/api/mcp` together on port `5420`.",
+                        code: {
+                            title: "Terminal",
+                            lang: "bash",
+                            body: `docker compose up -d`,
+                        },
+                    },
+                    {
+                        title: "Verify health and open the workspace",
+                        body: "Once the container reports `healthy`, open `http://localhost:5420` to create your first Admin account.",
+                        code: {
+                            title: "Terminal",
+                            lang: "bash",
+                            body: `curl -fsS http://localhost:5420/api/health
+# -> {"ok":true,...}`,
+                        },
+                    },
+                ],
+                codeTabs: [
+                    {
+                        label: "docker-compose.yml",
+                        lang: "text",
+                        body: `services:
+  barocss-office:
+    build: .
+    image: barocss/office:latest
+    ports:
+      - "\${PORT:-5420}:5420"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "5420"
+      STATIC_DIR: "/app/apps/web/dist"
+      OFFICE_STORAGE: "\${OFFICE_STORAGE:-sqlite}"
+      OFFICE_DATA_DIR: "/data"
+      OFFICE_AUTH_MODE: "\${OFFICE_AUTH_MODE:-accounts}"
+      OFFICE_ALLOW_SIGNUP: "\${OFFICE_ALLOW_SIGNUP:-1}"
+      COOKIE_SECURE: "\${COOKIE_SECURE:-0}"
+    volumes:
+      - barocss_office_data:/data
+    restart: unless-stopped
+
+volumes:
+  barocss_office_data:`,
+                    },
+                    {
+                        label: ".env (Production)",
+                        lang: "bash",
+                        body: `PORT=5420
+OFFICE_STORAGE=sqlite
+OFFICE_DATA_DIR=/data
+OFFICE_AUTH_MODE=accounts
+# Lock down public registration after creating your first Admin account
+OFFICE_ALLOW_SIGNUP=0
+# Always set to 1 behind an HTTPS reverse proxy (Nginx/Caddy/Traefik)
+COOKIE_SECURE=1`,
+                    },
+                    {
+                        label: "Caddyfile (HTTPS)",
+                        lang: "text",
+                        body: `office.example.com {
+  reverse_proxy 127.0.0.1:5420 {
+    flush_interval -1
+  }
+}`,
+                    },
+                ],
+            },
+            {
+                id: "first-run-admin",
+                heading: "First-Run Admin Setup & 3-Tier Workspaces",
+                paragraphs: [
+                    "When started with `OFFICE_AUTH_MODE=accounts`, visiting the app presents an email + password login and signup flow backed by HTTP-only session cookies. **The very first registered user is automatically promoted to Instance Admin**.",
+                    "After onboarding your initial admin and team, set `OFFICE_ALLOW_SIGNUP=0` in `.env` and re-run `docker compose up -d` to switch to invite-only mode. Members can create and switch across three workspace governance tiers:",
+                ],
+                cards: [
+                    {
+                        label: "TIER 1 · PERSONAL",
+                        title: "Personal Workspace",
+                        meta: "Fast solo editing · direct agent writes",
+                        body: "Built for individual drafts, notes, and scratchpads. AI agents can apply edits directly (`requireWorktreeForAgents: false`) and external sharing is enabled by default.",
+                    },
+                    {
+                        label: "TIER 2 · TEAM",
+                        title: "Team Workspace",
+                        meta: "Teamspaces · role-based access",
+                        body: "Organizes shared project teamspaces with `owner`, `admin`, `editor`, and `viewer` roles, `internal` default document classification, and customizable agent review policies.",
+                    },
+                    {
+                        label: "TIER 3 · COMPANY",
+                        title: "Company Workspace",
+                        meta: "Worktree PR gate · Restricted isolation",
+                        body: "Ships with enterprise governance defaults: AI writes are forced through Worktree PR review (`requireWorktreeForAgents: true`), `restricted` units are blocked from agents (`allowAgentAccessRestricted: false`), and `enforceSpecSignoff` + `orgConstitution` guardrails are active.",
+                    },
+                ],
+                callout: {
+                    tone: "tip",
+                    title: "Post-install hardening checklist",
+                    body: "1) Register your first Admin account → 2) Create your Team or Company workspace and review its governance policy → 3) Set `OFFICE_ALLOW_SIGNUP=0` and (behind HTTPS) `COOKIE_SECURE=1` in `.env`, then run `docker compose up -d`.",
+                },
+            },
+            {
+                id: "env-reference",
+                heading: "Environment Variables Reference",
+                paragraphs: [
+                    "All self-hosting runtime flags and future Cloud SaaS migration settings are documented in `.env.example`.",
+                ],
+                table: {
+                    headers: ["Variable", "Default", "Values & Description"],
+                    rows: [
+                        ["`OFFICE_STORAGE`", "`sqlite`", "`sqlite` (recommended, Node 24 built-in WAL database) or `json` (lightweight local dev). Planned: `postgres`"],
+                        ["`OFFICE_DATA_DIR`", "`/data`", "Persistent directory storing `office.sqlite`, WAL files, and local workspace data (mounted to `barocss_office_data:/data`)"],
+                        ["`OFFICE_AUTH_MODE`", "`accounts`", "`accounts` (email + password login, HTTP-only session cookies, multi-workspace RBAC) or `open` (isolated local dev only)"],
+                        ["`OFFICE_ALLOW_SIGNUP`", "`1`", "`1` enables self-signup on the login screen (first user becomes Admin); `0` closes public signup for invite-only operation"],
+                        ["`COOKIE_SECURE`", "`0`", "Set to `1` behind an HTTPS reverse proxy to require TLS on session cookies; keep `0` only on local HTTP / private LAN"],
+                        ["`PORT`", "`5420`", "Host port published by `docker-compose.yml` (`${PORT:-5420}:5420`); internal container port remains `5420` for healthchecks"],
+                        ["`OFFICE_API_KEY`", "*(unset)*", "Optional static Admin Bearer / `x-api-key` secret for headless scripts. For AI coding agents, prefer DB-issued `bo_live_...` tokens"],
+                        ["`DATABASE_URL`", "*(roadmap)*", "Planned PostgreSQL connection string (`postgresql://...`) for horizontal multi-replica Cloud SaaS deployments"],
+                        ["`BLOB_STORAGE`", "`local`", "Currently `local` under `OFFICE_DATA_DIR`. Planned: `s3` / `r2` object storage for uploads, exports, and snapshots"],
+                    ],
+                },
+                callout: {
+                    tone: "warning",
+                    title: "TLS cookies & SSE streaming proxies",
+                    body: "Always enable `COOKIE_SECURE=1` behind HTTPS termination, and disable proxy response buffering (`proxy_buffering off` in Nginx or `flush_interval -1` in Caddy) so real-time SSE and `/api/mcp` streams stay responsive.",
+                },
+            },
+            {
+                id: "agent-mcp-tokens",
+                heading: "DB-Issued AI Agent MCP Tokens (`bo_live_...`)",
+                paragraphs: [
+                    "Rather than sharing static admin secrets, workspace admins mint scoped `bo_live_...` tokens in **Workspace Settings → Agent Tokens**. Tokens are stored hashed in SQLite, bound to a single workspace, role (`editor` or `viewer`), and MCP toolset (`compact`, `sheets,collab`, etc.), and can be revoked in one click.",
+                    "Connecting Claude Code, OpenAI Codex, or Cursor with a `bo_live_...` bearer token syncs live with browser editors while enforcing workspace tier governance server-side.",
+                ],
+                codeTabs: [
+                    {
+                        label: "Claude Code (.mcp.json)",
+                        lang: "json",
+                        body: `{
+  "mcpServers": {
+    "barocss-office": {
+      "type": "http",
+      "url": "http://localhost:5420/api/mcp?toolset=compact",
+      "headers": {
+        "Authorization": "Bearer bo_live_your_scoped_token_here"
+      }
+    }
+  }
+}`,
+                    },
+                    {
+                        label: "OpenAI Codex (.codex/config.toml)",
+                        lang: "text",
+                        body: `[mcp_servers.barocss-office]
+url = "http://localhost:5420/api/mcp?toolset=compact"
+bearer_token_env_var = "BAROCSS_OFFICE_TOKEN"
+
+# Export your token in the shell before launching Codex:
+# export BAROCSS_OFFICE_TOKEN="bo_live_your_scoped_token_here"`,
+                    },
+                    {
+                        label: "Cursor (.cursor/mcp.json)",
+                        lang: "json",
+                        body: `{
+  "mcpServers": {
+    "barocss-office": {
+      "url": "http://localhost:5420/api/mcp?toolset=compact",
+      "headers": {
+        "Authorization": "Bearer bo_live_your_scoped_token_here"
+      }
+    }
+  }
+}`,
+                    },
+                    {
+                        label: "Verify (curl)",
+                        lang: "bash",
+                        body: `curl -fsS -X POST "http://localhost:5420/api/mcp?toolset=compact" \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer bo_live_your_scoped_token_here" \\
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'`,
+                    },
+                ],
+                bullets: [
+                    "**Company Worktree PR enforcement (`requireWorktreeForAgents: true`)**: Write calls made with a `bo_live_...` token in a Company workspace are automatically staged inside isolated Worktree drafts/PRs so humans review and merge before live units mutate.",
+                    "**Restricted document blocking (`allowAgentAccessRestricted: false`)**: Units classified as `restricted` (HR, legal, credentials, M&A) are hidden from `office_search`, `office_context_pack`, and direct reads for every AI agent token.",
+                    "**Least-privilege & audit trail**: `viewer` tokens are limited to read-only MCP tools, `compact` mode exposes only 5 discovery/invocation tools (~88% token savings), and every invocation is logged in the workspace audit trail.",
+                ],
+            },
+            {
+                id: "backup-and-roadmap",
+                heading: "SQLite WAL Backups & Cloud SaaS Roadmap",
+                paragraphs: [
+                    "Self-hosted deployments run `/data/office.sqlite` in **SQLite WAL (Write-Ahead Logging)** mode. Because live writes accumulate in `-wal`, never copy only `office.sqlite` while the server is running. Use Node 24's built-in `node:sqlite` `VACUUM INTO` command to capture an atomic, zero-downtime snapshot.",
+                ],
+                code: {
+                    title: "Zero-downtime SQLite WAL backup & restore",
+                    lang: "bash",
+                    body: `# 1) Atomic online snapshot (uses built-in Node 24 node:sqlite inside the container)
+mkdir -p ./backups
+docker compose exec -T barocss-office node --input-type=module -e "
+  import fs from 'node:fs';
+  import { DatabaseSync } from 'node:sqlite';
+  fs.rmSync('/data/office-backup.sqlite', { force: true });
+  const db = new DatabaseSync('/data/office.sqlite');
+  db.prepare('VACUUM INTO ?').run('/data/office-backup.sqlite');
+  db.close();
+"
+docker compose cp barocss-office:/data/office-backup.sqlite ./backups/office-$(date +%Y%m%d-%H%M).sqlite
+
+# 2) Restore by stopping the container and replacing office.sqlite (clearing old -wal/-shm)
+docker compose stop barocss-office
+docker compose run --rm -v "$(pwd)/backups:/backups" --entrypoint sh barocss-office -c '
+  rm -f /data/office.sqlite-wal /data/office.sqlite-shm &&
+  cp /backups/office-20261202-0900.sqlite /data/office.sqlite
+'
+docker compose start barocss-office`,
+                },
+                table: {
+                    headers: ["Stage", "Storage & Blob Stack", "Target Scale & Capabilities"],
+                    rows: [
+                        ["Phase 1 · Self-Hosted (Current)", "`OFFICE_STORAGE=sqlite` + `BLOB_STORAGE=local` (`/data`)", "Single-node Docker, zero external DB ops, SQLite WAL comfortably serves teams and tens of thousands of units"],
+                        ["Phase 2 · Multi-Replica HA", "`OFFICE_STORAGE=postgres` + `DATABASE_URL=postgresql://...`", "Horizontally scaled app nodes, read replicas, point-in-time recovery (PITR), managed RDS / Neon / Cloud SQL"],
+                        ["Phase 3 · Cloud SaaS Blobs", "`BLOB_STORAGE=s3` or `r2` (`S3_BUCKET`, `S3_ENDPOINT`)", "Offloads binary attachments, DOCX/XLSX/PPTX exports, and CRDT snapshots to AWS S3 or Cloudflare R2"],
+                    ],
+                },
+                callout: {
+                    tone: "note",
+                    title: "Clean upgrade path",
+                    body: "The `DATABASE_URL` and `BLOB_STORAGE` keys documented in `.env.example` preserve the exact same workspace IDs, RBAC policies, and `bo_live_...` MCP token contracts — allowing self-hosted instances to grow into PostgreSQL + S3/R2 Cloud SaaS deployments without reconfiguring client tooling.",
+                },
+            },
+        ],
+    },
+    {
         slug: "editors/docs",
         group: "Editors",
         badge: "Editor · Docs & Wiki",
@@ -1096,7 +1360,7 @@ const office = createOffice(ws).use(financePlugin);`,
     {
         slug: "sdk/packages",
         group: "SDK & Extensions",
-        badge: "npm · v2.0.0",
+        badge: "npm · v2.1.0",
         title: "Packages",
         description: "Layered dependency graph and responsibilities across all 7 published `@barocss/office-*` packages.",
         sections: [
@@ -1110,17 +1374,17 @@ const office = createOffice(ws).use(financePlugin);`,
             },
             {
                 id: "package-matrix",
-                heading: "Published packages (v2.0.0)",
+                heading: "Published packages (v2.1.0)",
                 table: {
                     headers: ["Package", "Version", "Scope"],
                     rows: [
-                        ["`@barocss/office-sdk`", "2.0.0", "Unified Facades (**8 Apps**: Docs, Sheets, Slides, Boards, Forms, Database, Notebook, **Spec Studio Pro**), Clarification Queue, `Flow→Board`, SDD Bundle, `office.automations`, Multi-Agent Collab, 66+ tools in 5-Tool Compact MCP CLI"],
-                        ["`@barocss/office-core`", "2.0.0", "`Workspace`, `DocUnit`, `SheetUnit`, CRDT `ProjectRecord` (Constitution & Non-Goals), 8-unit Local & HTTP/SSE sync adapters"],
-                        ["`@barocss/office-schemas`", "2.0.0", "CRDT schemas for Docs, Sheets, Slides/Boards + native `OFFICE_FORM_SCHEMA`, `OFFICE_DATABASE_SCHEMA`, `OFFICE_NOTEBOOK_SCHEMA`, `OFFICE_SPEC_SCHEMA` (incl. `ux_spec`)"],
-                        ["`@barocss/office-doc`", "2.0.0", "Block drag handles, Focus Mode, `{{` live binding picker, 2-column blocks, A4 header/footer, clipboard image paste & DOCX I/O"],
-                        ["`@barocss/office-sheet`", "2.0.0", "68-function AST engine, formula autocomplete, Format Painter, Freeze Panes, Conditional Formatting, Multi-Sheet tabs, pivot & XLSX I/O"],
-                        ["`@barocss/office-slide`", "2.0.0", "Slides (thumbnail DnD, Layers, master footer) & Boards (timer, dot voting, color cluster, Mermaid, Flow→Board) + PPTX I/O"],
-                        ["`@barocss/office-ai-harness`", "2.0.0", "AI edit proposal preview, Worktree PR Review Inbox, LLM tool loop"],
+                        ["`@barocss/office-sdk`", "2.1.0", "Unified Facades (**8 Apps**: Docs, Sheets, Slides, Boards, Forms, Database, Notebook, **Spec Studio Pro**), Clarification Queue, `Flow→Board`, SDD Bundle, `office.automations`, Multi-Agent Collab, 66+ tools in 5-Tool Compact MCP CLI"],
+                        ["`@barocss/office-core`", "2.1.0", "`Workspace`, `DocUnit`, `SheetUnit`, CRDT `ProjectRecord` (Constitution & Non-Goals), 8-unit Local & HTTP/SSE sync adapters"],
+                        ["`@barocss/office-schemas`", "2.1.0", "CRDT schemas for Docs, Sheets, Slides/Boards + native `OFFICE_FORM_SCHEMA`, `OFFICE_DATABASE_SCHEMA`, `OFFICE_NOTEBOOK_SCHEMA`, `OFFICE_SPEC_SCHEMA` (incl. `ux_spec`)"],
+                        ["`@barocss/office-doc`", "2.1.0", "Block drag handles, Focus Mode, `{{` live binding picker, 2-column blocks, A4 header/footer, clipboard image paste & DOCX I/O"],
+                        ["`@barocss/office-sheet`", "2.1.0", "68-function AST engine, formula autocomplete, Format Painter, Freeze Panes, Conditional Formatting, Multi-Sheet tabs, pivot & XLSX I/O"],
+                        ["`@barocss/office-slide`", "2.1.0", "Slides (thumbnail DnD, Layers, master footer) & Boards (timer, dot voting, color cluster, Mermaid, Flow→Board) + PPTX I/O"],
+                        ["`@barocss/office-ai-harness`", "2.1.0", "AI edit proposal preview, Worktree PR Review Inbox, LLM tool loop"],
                     ],
                 },
             },

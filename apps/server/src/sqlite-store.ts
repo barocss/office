@@ -7,10 +7,48 @@ import type {
     TeamspaceRecord,
     WorkspaceAuditEntry,
     WorkspaceMember,
+    WorkspaceMemberRole,
     WorkspacePolicy,
     WorkspaceProfile,
     WorkspaceTier,
 } from "@barocss/office-schemas";
+import type {
+    AgentTokenRecord,
+    AgentTokenRole,
+    CreateAgentTokenInput,
+    CreateInvitationInput,
+    CreateSessionInput,
+    CreateUserInput,
+    DatabaseAdapter,
+    InvitationRecord,
+    MembershipRecord,
+    SessionRecord,
+    SetUnitAclInput,
+    UnitAclPermission,
+    UnitAclRecord,
+    UpsertMembershipInput,
+    UserRecord,
+    UserWithPasswordHash,
+} from "./adapters/types.ts";
+
+export type {
+    AgentTokenRecord,
+    AgentTokenRole,
+    CreateAgentTokenInput,
+    CreateInvitationInput,
+    CreateSessionInput,
+    CreateUserInput,
+    DatabaseAdapter,
+    InvitationRecord,
+    MembershipRecord,
+    SessionRecord,
+    SetUnitAclInput,
+    UnitAclPermission,
+    UnitAclRecord,
+    UpsertMembershipInput,
+    UserRecord,
+    UserWithPasswordHash,
+} from "./adapters/types.ts";
 
 export type StorageMode = "json" | "sqlite";
 
@@ -221,11 +259,61 @@ function loadNodeSqlite(): SqliteModuleLike {
     return nodeRequire("node:sqlite") as SqliteModuleLike;
 }
 
+const AVATAR_COLOR_PALETTE = [
+    "#2563eb",
+    "#7c3aed",
+    "#059669",
+    "#d97706",
+    "#dc2626",
+    "#0891b2",
+    "#4f46e5",
+    "#db2777",
+] as const;
+
+function pickAvatarColor(seed: string): string {
+    let hash = 0;
+    for (let i = 0; i < seed.length; i++) {
+        hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+    }
+    return AVATAR_COLOR_PALETTE[hash % AVATAR_COLOR_PALETTE.length] ?? "#2563eb";
+}
+
+function normalizeMemberRole(value: unknown): WorkspaceMemberRole {
+    if (value === "owner" || value === "admin" || value === "editor" || value === "viewer") {
+        return value;
+    }
+    return "viewer";
+}
+
+function normalizeAgentTokenRole(value: unknown): AgentTokenRole {
+    if (value === "admin" || value === "editor" || value === "viewer") {
+        return value;
+    }
+    return "viewer";
+}
+
+function normalizeUnitAclPermission(value: unknown): UnitAclPermission {
+    return value === "write" ? "write" : "read";
+}
+
+function parseTeamspaceIdsJson(raw: unknown): string[] {
+    if (typeof raw !== "string" || !raw.trim()) return [];
+    try {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+            return Array.from(new Set(parsed.map(String)));
+        }
+    } catch {
+        // Fall back to empty list
+    }
+    return [];
+}
+
 /**
  * Zero-dependency SQLite persistence adapter built on Node's built-in `node:sqlite` (`DatabaseSync`).
- * Stores tenant workspaces, 3-tier governance profiles, audit logs, and namespaced JSON blobs atomically inside `office.sqlite`.
+ * Stores tenant workspaces, 3-tier governance profiles, auth/RBAC tables, audit logs, and namespaced JSON blobs atomically inside `office.sqlite`.
  */
-export class SqliteWorkspaceStore {
+export class SqliteWorkspaceStore implements DatabaseAdapter {
     readonly dbPath: string;
     private readonly db: SqliteDatabaseLike;
     private closed = false;
@@ -237,6 +325,10 @@ export class SqliteWorkspaceStore {
     private readonly stmtDeleteWorkspace: SqliteStatementLike;
     private readonly stmtDeleteWorkspaceBlobs: SqliteStatementLike;
     private readonly stmtDeleteWorkspaceAudit: SqliteStatementLike;
+    private readonly stmtDeleteWorkspaceMembers: SqliteStatementLike;
+    private readonly stmtDeleteWorkspaceInvitations: SqliteStatementLike;
+    private readonly stmtDeleteWorkspaceAgentTokens: SqliteStatementLike;
+    private readonly stmtDeleteWorkspaceUnitAcl: SqliteStatementLike;
     private readonly stmtInsertAudit: SqliteStatementLike;
     private readonly stmtListAudit: SqliteStatementLike;
     private readonly stmtGetBlob: SqliteStatementLike;
@@ -244,6 +336,34 @@ export class SqliteWorkspaceStore {
     private readonly stmtListBlobs: SqliteStatementLike;
     private readonly stmtListBlobKeys: SqliteStatementLike;
     private readonly stmtDeleteBlob: SqliteStatementLike;
+
+    private readonly stmtCountUsers: SqliteStatementLike;
+    private readonly stmtInsertUser: SqliteStatementLike;
+    private readonly stmtFindUserByEmail: SqliteStatementLike;
+    private readonly stmtFindUserById: SqliteStatementLike;
+
+    private readonly stmtInsertSession: SqliteStatementLike;
+    private readonly stmtGetSessionWithUser: SqliteStatementLike;
+    private readonly stmtDeleteSession: SqliteStatementLike;
+
+    private readonly stmtUpsertMembership: SqliteStatementLike;
+    private readonly stmtGetMembership: SqliteStatementLike;
+    private readonly stmtListMemberships: SqliteStatementLike;
+    private readonly stmtDeleteMembership: SqliteStatementLike;
+    private readonly stmtListWorkspacesForUser: SqliteStatementLike;
+
+    private readonly stmtInsertInvitation: SqliteStatementLike;
+    private readonly stmtGetInvitationByTokenHash: SqliteStatementLike;
+    private readonly stmtListInvitations: SqliteStatementLike;
+    private readonly stmtMarkInvitationAccepted: SqliteStatementLike;
+
+    private readonly stmtInsertAgentToken: SqliteStatementLike;
+    private readonly stmtListAgentTokens: SqliteStatementLike;
+    private readonly stmtVerifyAgentToken: SqliteStatementLike;
+    private readonly stmtRevokeAgentToken: SqliteStatementLike;
+
+    private readonly stmtSetUnitAcl: SqliteStatementLike;
+    private readonly stmtGetUnitAcl: SqliteStatementLike;
 
     constructor(dataDir: string | null = null, options: {filename?: string} = {}) {
         if (dataDir) {
@@ -261,6 +381,11 @@ export class SqliteWorkspaceStore {
         }
         this.db.exec("PRAGMA synchronous = NORMAL;");
         this.db.exec(`
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                applied_at TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS workspaces (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -286,6 +411,81 @@ export class SqliteWorkspaceStore {
                 outcome TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_audit_ws_ts ON audit_logs (workspace_id, timestamp DESC);
+
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                email TEXT UNIQUE NOT NULL,
+                name TEXT NOT NULL,
+                avatar_color TEXT NOT NULL,
+                password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS auth_identities (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                provider_sub TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(provider, provider_sub)
+            );
+            CREATE INDEX IF NOT EXISTS idx_auth_identities_user ON auth_identities (user_id);
+
+            CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                ip TEXT,
+                user_agent TEXT,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions (user_id);
+            CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions (expires_at);
+
+            CREATE TABLE IF NOT EXISTS workspace_members (
+                workspace_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                teamspace_ids_json TEXT NOT NULL DEFAULT '[]',
+                added_at TEXT NOT NULL,
+                PRIMARY KEY (workspace_id, user_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_workspace_members_user ON workspace_members (user_id);
+
+            CREATE TABLE IF NOT EXISTS invitations (
+                token_hash TEXT PRIMARY KEY,
+                id TEXT UNIQUE NOT NULL,
+                workspace_id TEXT NOT NULL,
+                email TEXT NOT NULL,
+                role TEXT NOT NULL,
+                invited_by TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                accepted_at TEXT,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_invitations_ws ON invitations (workspace_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS agent_tokens (
+                id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                role TEXT NOT NULL,
+                toolset TEXT,
+                token_hash TEXT UNIQUE NOT NULL,
+                created_by TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                revoked_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_agent_tokens_ws ON agent_tokens (workspace_id, created_at DESC);
+
+            CREATE TABLE IF NOT EXISTS unit_acl (
+                workspace_id TEXT NOT NULL,
+                unit_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                permission TEXT NOT NULL,
+                PRIMARY KEY (workspace_id, unit_id, user_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_unit_acl_ws_unit ON unit_acl (workspace_id, unit_id);
         `);
 
         // Migration-safe upgrade for existing SQLite databases created before v2.0 tiers
@@ -299,6 +499,14 @@ export class SqliteWorkspaceStore {
         } catch {
             // Column already exists
         }
+
+        const appliedAt = new Date().toISOString();
+        const stmtRecordMigration = this.db.prepare(
+            "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+        );
+        stmtRecordMigration.run(1, "v1_core_workspace_and_kv", appliedAt);
+        stmtRecordMigration.run(2, "v2_workspace_tiers_and_audit", appliedAt);
+        stmtRecordMigration.run(3, "v3_self_hosting_auth_memberships_acl", appliedAt);
 
         this.stmtListWorkspaces = this.db.prepare(
             "SELECT id, name, created_at, tier, profile_json FROM workspaces ORDER BY CASE WHEN id = 'default' THEN 0 ELSE 1 END, created_at ASC, id ASC",
@@ -320,6 +528,18 @@ export class SqliteWorkspaceStore {
         );
         this.stmtDeleteWorkspaceAudit = this.db.prepare(
             "DELETE FROM audit_logs WHERE workspace_id = ?",
+        );
+        this.stmtDeleteWorkspaceMembers = this.db.prepare(
+            "DELETE FROM workspace_members WHERE workspace_id = ?",
+        );
+        this.stmtDeleteWorkspaceInvitations = this.db.prepare(
+            "DELETE FROM invitations WHERE workspace_id = ?",
+        );
+        this.stmtDeleteWorkspaceAgentTokens = this.db.prepare(
+            "DELETE FROM agent_tokens WHERE workspace_id = ?",
+        );
+        this.stmtDeleteWorkspaceUnitAcl = this.db.prepare(
+            "DELETE FROM unit_acl WHERE workspace_id = ?",
         );
         this.stmtInsertAudit = this.db.prepare(`
             INSERT INTO audit_logs (id, workspace_id, timestamp, actor, actor_kind, action, target_id, detail, outcome)
@@ -350,6 +570,155 @@ export class SqliteWorkspaceStore {
         this.stmtDeleteBlob = this.db.prepare(
             "DELETE FROM kv_blobs WHERE workspace_id = ? AND namespace = ? AND key = ?",
         );
+
+        this.stmtCountUsers = this.db.prepare("SELECT COUNT(*) AS count FROM users");
+        this.stmtInsertUser = this.db.prepare(`
+            INSERT INTO users (id, email, name, avatar_color, password_hash, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        `);
+        this.stmtFindUserByEmail = this.db.prepare(`
+            SELECT id, email, name, avatar_color, password_hash, created_at
+            FROM users
+            WHERE email = ?
+        `);
+        this.stmtFindUserById = this.db.prepare(`
+            SELECT id, email, name, avatar_color, created_at
+            FROM users
+            WHERE id = ?
+        `);
+
+        this.stmtInsertSession = this.db.prepare(`
+            INSERT INTO sessions (token_hash, user_id, expires_at, ip, user_agent, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        `);
+        this.stmtGetSessionWithUser = this.db.prepare(`
+            SELECT
+                s.token_hash,
+                s.user_id,
+                s.expires_at,
+                s.ip,
+                s.user_agent,
+                s.created_at AS s_created_at,
+                u.id AS u_id,
+                u.email AS u_email,
+                u.name AS u_name,
+                u.avatar_color AS u_avatar_color,
+                u.created_at AS u_created_at
+            FROM sessions s
+            INNER JOIN users u ON u.id = s.user_id
+            WHERE s.token_hash = ?
+        `);
+        this.stmtDeleteSession = this.db.prepare("DELETE FROM sessions WHERE token_hash = ?");
+
+        this.stmtUpsertMembership = this.db.prepare(`
+            INSERT INTO workspace_members (workspace_id, user_id, role, teamspace_ids_json, added_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(workspace_id, user_id)
+            DO UPDATE SET role = excluded.role, teamspace_ids_json = excluded.teamspace_ids_json
+        `);
+        this.stmtGetMembership = this.db.prepare(`
+            SELECT
+                wm.workspace_id,
+                wm.user_id,
+                wm.role,
+                wm.teamspace_ids_json,
+                wm.added_at,
+                u.id AS u_id,
+                u.email AS u_email,
+                u.name AS u_name,
+                u.avatar_color AS u_avatar_color,
+                u.created_at AS u_created_at
+            FROM workspace_members wm
+            LEFT JOIN users u ON u.id = wm.user_id
+            WHERE wm.workspace_id = ? AND wm.user_id = ?
+        `);
+        this.stmtListMemberships = this.db.prepare(`
+            SELECT
+                wm.workspace_id,
+                wm.user_id,
+                wm.role,
+                wm.teamspace_ids_json,
+                wm.added_at,
+                u.id AS u_id,
+                u.email AS u_email,
+                u.name AS u_name,
+                u.avatar_color AS u_avatar_color,
+                u.created_at AS u_created_at
+            FROM workspace_members wm
+            LEFT JOIN users u ON u.id = wm.user_id
+            WHERE wm.workspace_id = ?
+            ORDER BY CASE wm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'editor' THEN 2 ELSE 3 END, wm.added_at ASC, wm.user_id ASC
+        `);
+        this.stmtDeleteMembership = this.db.prepare(
+            "DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?",
+        );
+        this.stmtListWorkspacesForUser = this.db.prepare(`
+            SELECT
+                w.id,
+                w.name,
+                w.created_at,
+                w.tier,
+                w.profile_json,
+                wm.role AS member_role
+            FROM workspaces w
+            INNER JOIN workspace_members wm ON wm.workspace_id = w.id
+            WHERE wm.user_id = ?
+            ORDER BY CASE WHEN w.id = 'default' THEN 0 ELSE 1 END, w.created_at ASC, w.id ASC
+        `);
+
+        this.stmtInsertInvitation = this.db.prepare(`
+            INSERT INTO invitations (token_hash, id, workspace_id, email, role, invited_by, expires_at, accepted_at, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)
+        `);
+        this.stmtGetInvitationByTokenHash = this.db.prepare(`
+            SELECT id, workspace_id, email, role, invited_by, expires_at, accepted_at, created_at
+            FROM invitations
+            WHERE token_hash = ?
+        `);
+        this.stmtListInvitations = this.db.prepare(`
+            SELECT id, workspace_id, email, role, invited_by, expires_at, accepted_at, created_at
+            FROM invitations
+            WHERE workspace_id = ?
+            ORDER BY created_at DESC, id ASC
+        `);
+        this.stmtMarkInvitationAccepted = this.db.prepare(`
+            UPDATE invitations
+            SET accepted_at = ?
+            WHERE token_hash = ? AND accepted_at IS NULL
+        `);
+
+        this.stmtInsertAgentToken = this.db.prepare(`
+            INSERT INTO agent_tokens (id, workspace_id, name, actor, role, toolset, token_hash, created_by, created_at, revoked_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+        `);
+        this.stmtListAgentTokens = this.db.prepare(`
+            SELECT id, workspace_id, name, actor, role, toolset, created_by, created_at, revoked_at
+            FROM agent_tokens
+            WHERE workspace_id = ?
+            ORDER BY created_at DESC, id ASC
+        `);
+        this.stmtVerifyAgentToken = this.db.prepare(`
+            SELECT id, workspace_id, name, actor, role, toolset, created_by, created_at, revoked_at
+            FROM agent_tokens
+            WHERE token_hash = ? AND revoked_at IS NULL
+        `);
+        this.stmtRevokeAgentToken = this.db.prepare(`
+            UPDATE agent_tokens
+            SET revoked_at = ?
+            WHERE workspace_id = ? AND id = ? AND revoked_at IS NULL
+        `);
+
+        this.stmtSetUnitAcl = this.db.prepare(`
+            INSERT INTO unit_acl (workspace_id, unit_id, user_id, permission)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(workspace_id, unit_id, user_id)
+            DO UPDATE SET permission = excluded.permission
+        `);
+        this.stmtGetUnitAcl = this.db.prepare(`
+            SELECT workspace_id, unit_id, user_id, permission
+            FROM unit_acl
+            WHERE workspace_id = ? AND unit_id = ? AND user_id = ?
+        `);
 
         this.ensureWorkspace("default", "Default Workspace");
     }
@@ -514,6 +883,10 @@ export class SqliteWorkspaceStore {
         try {
             this.stmtDeleteWorkspaceBlobs.run(id);
             this.stmtDeleteWorkspaceAudit.run(id);
+            this.stmtDeleteWorkspaceMembers.run(id);
+            this.stmtDeleteWorkspaceInvitations.run(id);
+            this.stmtDeleteWorkspaceAgentTokens.run(id);
+            this.stmtDeleteWorkspaceUnitAcl.run(id);
             const result = this.stmtDeleteWorkspace.run(id);
             this.db.exec("COMMIT");
             return Number(result.changes) > 0;
@@ -549,6 +922,354 @@ export class SqliteWorkspaceStore {
 
     deleteBlob(workspaceId: string, namespace: string, key: string): void {
         this.stmtDeleteBlob.run(workspaceId, namespace, key);
+    }
+
+    private rowToUserRecord(row: Record<string, unknown>, prefix = ""): UserRecord {
+        return {
+            id: String(row[`${prefix}id`]),
+            email: String(row[`${prefix}email`]),
+            name: String(row[`${prefix}name`]),
+            avatarColor: String(row[`${prefix}avatar_color`]),
+            createdAt: String(row[`${prefix}created_at`]),
+        };
+    }
+
+    private rowToMembershipRecord(row: Record<string, unknown>): MembershipRecord {
+        const record: MembershipRecord = {
+            workspaceId: String(row.workspace_id),
+            userId: String(row.user_id),
+            role: normalizeMemberRole(row.role),
+            teamspaceIds: parseTeamspaceIdsJson(row.teamspace_ids_json),
+            addedAt: String(row.added_at),
+        };
+        if (row.u_id !== null && row.u_id !== undefined) {
+            record.user = this.rowToUserRecord(row, "u_");
+        }
+        return record;
+    }
+
+    private rowToInvitationRecord(row: Record<string, unknown>): InvitationRecord {
+        return {
+            id: String(row.id),
+            workspaceId: String(row.workspace_id),
+            email: String(row.email),
+            role: normalizeMemberRole(row.role),
+            invitedBy: String(row.invited_by),
+            expiresAt: String(row.expires_at),
+            acceptedAt:
+                row.accepted_at !== null && row.accepted_at !== undefined
+                    ? String(row.accepted_at)
+                    : null,
+            createdAt: String(row.created_at),
+        };
+    }
+
+    private rowToAgentTokenRecord(row: Record<string, unknown>): AgentTokenRecord {
+        return {
+            id: String(row.id),
+            workspaceId: String(row.workspace_id),
+            name: String(row.name),
+            actor: String(row.actor),
+            role: normalizeAgentTokenRole(row.role),
+            ...(row.toolset !== null && row.toolset !== undefined ? {toolset: String(row.toolset)} : {}),
+            createdBy: String(row.created_by),
+            createdAt: String(row.created_at),
+            revokedAt:
+                row.revoked_at !== null && row.revoked_at !== undefined
+                    ? String(row.revoked_at)
+                    : null,
+        };
+    }
+
+    countUsers(): number {
+        const row = this.stmtCountUsers.get();
+        return Number(row?.count ?? 0);
+    }
+
+    createUser(input: CreateUserInput): UserRecord {
+        const email = input.email.trim().toLowerCase();
+        const id =
+            input.id && input.id.trim()
+                ? input.id.trim()
+                : `usr-${crypto.randomUUID().slice(0, 12)}`;
+        const name = input.name.trim() || email.split("@")[0] || "User";
+        const avatarColor =
+            input.avatarColor && input.avatarColor.trim()
+                ? input.avatarColor.trim()
+                : pickAvatarColor(id);
+        const createdAt = new Date().toISOString();
+        this.stmtInsertUser.run(id, email, name, avatarColor, input.passwordHash, createdAt);
+        return {
+            id,
+            email,
+            name,
+            avatarColor,
+            createdAt,
+        };
+    }
+
+    findUserByEmail(email: string): UserWithPasswordHash | null {
+        const normalized = email.trim().toLowerCase();
+        if (!normalized) return null;
+        const row = this.stmtFindUserByEmail.get(normalized);
+        if (!row) return null;
+        return {
+            ...this.rowToUserRecord(row),
+            passwordHash: String(row.password_hash),
+        };
+    }
+
+    findUserById(userId: string): UserRecord | null {
+        const row = this.stmtFindUserById.get(userId);
+        if (!row) return null;
+        return this.rowToUserRecord(row);
+    }
+
+    createSession(input: CreateSessionInput): SessionRecord {
+        const createdAt = new Date().toISOString();
+        const ip = input.ip !== undefined ? input.ip : null;
+        const userAgent = input.userAgent !== undefined ? input.userAgent : null;
+        this.stmtInsertSession.run(
+            input.tokenHash,
+            input.userId,
+            input.expiresAt,
+            ip,
+            userAgent,
+            createdAt,
+        );
+        return {
+            tokenHash: input.tokenHash,
+            userId: input.userId,
+            expiresAt: input.expiresAt,
+            ...(input.ip !== undefined ? {ip: input.ip} : {}),
+            ...(input.userAgent !== undefined ? {userAgent: input.userAgent} : {}),
+            createdAt,
+        };
+    }
+
+    getSessionWithUser(tokenHash: string): {session: SessionRecord; user: UserRecord} | null {
+        const row = this.stmtGetSessionWithUser.get(tokenHash);
+        if (!row) return null;
+        const expiresAt = String(row.expires_at);
+        const expiresMs = Date.parse(expiresAt);
+        if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+            this.deleteSession(tokenHash);
+            return null;
+        }
+        const session: SessionRecord = {
+            tokenHash: String(row.token_hash),
+            userId: String(row.user_id),
+            expiresAt,
+            ...(row.ip !== null && row.ip !== undefined ? {ip: String(row.ip)} : {}),
+            ...(row.user_agent !== null && row.user_agent !== undefined
+                ? {userAgent: String(row.user_agent)}
+                : {}),
+            createdAt: String(row.s_created_at),
+        };
+        const user = this.rowToUserRecord(row, "u_");
+        return {session, user};
+    }
+
+    deleteSession(tokenHash: string): void {
+        this.stmtDeleteSession.run(tokenHash);
+    }
+
+    upsertMembership(input: UpsertMembershipInput): MembershipRecord {
+        const role = normalizeMemberRole(input.role);
+        const existing = this.getMembership(input.workspaceId, input.userId);
+        const teamspaceIds =
+            input.teamspaceIds !== undefined
+                ? Array.from(new Set(input.teamspaceIds.map(String)))
+                : existing?.teamspaceIds ?? [];
+        const addedAt = existing?.addedAt ?? new Date().toISOString();
+        this.stmtUpsertMembership.run(
+            input.workspaceId,
+            input.userId,
+            role,
+            JSON.stringify(teamspaceIds),
+            addedAt,
+        );
+        return (
+            this.getMembership(input.workspaceId, input.userId) ?? {
+                workspaceId: input.workspaceId,
+                userId: input.userId,
+                role,
+                teamspaceIds,
+                addedAt,
+            }
+        );
+    }
+
+    getMembership(workspaceId: string, userId: string): MembershipRecord | null {
+        const row = this.stmtGetMembership.get(workspaceId, userId);
+        if (!row) return null;
+        return this.rowToMembershipRecord(row);
+    }
+
+    listMemberships(workspaceId: string): MembershipRecord[] {
+        const rows = this.stmtListMemberships.all(workspaceId);
+        return rows.map(row => this.rowToMembershipRecord(row));
+    }
+
+    deleteMembership(workspaceId: string, userId: string): boolean {
+        const result = this.stmtDeleteMembership.run(workspaceId, userId);
+        return Number(result.changes) > 0;
+    }
+
+    listWorkspacesForUser(userId: string): Array<WorkspaceRecord & {role: WorkspaceMemberRole}> {
+        const rows = this.stmtListWorkspacesForUser.all(userId);
+        return rows.map(row => ({
+            ...this.rowToWorkspaceRecord(row),
+            role: normalizeMemberRole(row.member_role),
+        }));
+    }
+
+    createInvitation(input: CreateInvitationInput): InvitationRecord {
+        const id =
+            input.id && input.id.trim()
+                ? input.id.trim()
+                : `inv-${crypto.randomUUID().slice(0, 12)}`;
+        const email = input.email.trim().toLowerCase();
+        const role = normalizeMemberRole(input.role);
+        const createdAt = new Date().toISOString();
+        this.stmtInsertInvitation.run(
+            input.tokenHash,
+            id,
+            input.workspaceId,
+            email,
+            role,
+            input.invitedBy,
+            input.expiresAt,
+            createdAt,
+        );
+        return {
+            id,
+            workspaceId: input.workspaceId,
+            email,
+            role,
+            invitedBy: input.invitedBy,
+            expiresAt: input.expiresAt,
+            acceptedAt: null,
+            createdAt,
+        };
+    }
+
+    listInvitations(workspaceId: string): InvitationRecord[] {
+        const rows = this.stmtListInvitations.all(workspaceId);
+        return rows.map(row => this.rowToInvitationRecord(row));
+    }
+
+    acceptInvitation(
+        tokenHash: string,
+        userId: string,
+    ): {invitation: InvitationRecord; membership: MembershipRecord} | null {
+        this.db.exec("BEGIN");
+        try {
+            const row = this.stmtGetInvitationByTokenHash.get(tokenHash);
+            if (!row) {
+                this.db.exec("ROLLBACK");
+                return null;
+            }
+            if (row.accepted_at !== null && row.accepted_at !== undefined) {
+                this.db.exec("ROLLBACK");
+                return null;
+            }
+            const expiresMs = Date.parse(String(row.expires_at));
+            if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+                this.db.exec("ROLLBACK");
+                return null;
+            }
+
+            const acceptedAt = new Date().toISOString();
+            const updateResult = this.stmtMarkInvitationAccepted.run(acceptedAt, tokenHash);
+            if (Number(updateResult.changes) === 0) {
+                this.db.exec("ROLLBACK");
+                return null;
+            }
+
+            const invitation = this.rowToInvitationRecord({...row, accepted_at: acceptedAt});
+            const membership = this.upsertMembership({
+                workspaceId: invitation.workspaceId,
+                userId,
+                role: invitation.role,
+            });
+            this.db.exec("COMMIT");
+            return {invitation, membership};
+        } catch (error) {
+            this.db.exec("ROLLBACK");
+            throw error;
+        }
+    }
+
+    createAgentToken(input: CreateAgentTokenInput): AgentTokenRecord {
+        const id =
+            input.id && input.id.trim()
+                ? input.id.trim()
+                : `tok-${crypto.randomUUID().slice(0, 12)}`;
+        const role = normalizeAgentTokenRole(input.role);
+        const toolset = input.toolset !== undefined ? input.toolset : null;
+        const createdAt = new Date().toISOString();
+        this.stmtInsertAgentToken.run(
+            id,
+            input.workspaceId,
+            input.name,
+            input.actor,
+            role,
+            toolset,
+            input.tokenHash,
+            input.createdBy,
+            createdAt,
+        );
+        return {
+            id,
+            workspaceId: input.workspaceId,
+            name: input.name,
+            actor: input.actor,
+            role,
+            ...(input.toolset !== undefined ? {toolset: input.toolset} : {}),
+            createdBy: input.createdBy,
+            createdAt,
+            revokedAt: null,
+        };
+    }
+
+    listAgentTokens(workspaceId: string): AgentTokenRecord[] {
+        const rows = this.stmtListAgentTokens.all(workspaceId);
+        return rows.map(row => this.rowToAgentTokenRecord(row));
+    }
+
+    verifyAgentToken(tokenHash: string): AgentTokenRecord | null {
+        const row = this.stmtVerifyAgentToken.get(tokenHash);
+        if (!row) return null;
+        return this.rowToAgentTokenRecord(row);
+    }
+
+    revokeAgentToken(workspaceId: string, tokenId: string): boolean {
+        const revokedAt = new Date().toISOString();
+        const result = this.stmtRevokeAgentToken.run(revokedAt, workspaceId, tokenId);
+        return Number(result.changes) > 0;
+    }
+
+    setUnitAcl(input: SetUnitAclInput): UnitAclRecord {
+        const permission = normalizeUnitAclPermission(input.permission);
+        this.stmtSetUnitAcl.run(input.workspaceId, input.unitId, input.userId, permission);
+        return {
+            workspaceId: input.workspaceId,
+            unitId: input.unitId,
+            userId: input.userId,
+            permission,
+        };
+    }
+
+    getUnitAcl(workspaceId: string, unitId: string, userId: string): UnitAclRecord | null {
+        const row = this.stmtGetUnitAcl.get(workspaceId, unitId, userId);
+        if (!row) return null;
+        return {
+            workspaceId: String(row.workspace_id),
+            unitId: String(row.unit_id),
+            userId: String(row.user_id),
+            permission: normalizeUnitAclPermission(row.permission),
+        };
     }
 
     close(): void {

@@ -1,6 +1,6 @@
 {
   "name": "@doc-office/web",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,13 +10,13 @@
   },
   "dependencies": {
     "@barocss/doc-sync": "^0.1.0",
-    "@barocss/office-ai-harness": "^2.0.0",
-    "@barocss/office-schemas": "^2.0.0",
-    "@barocss/office-sdk": "^2.0.0",
-    "@barocss/office-doc": "^2.0.0",
-    "@barocss/office-sheet": "^2.0.0",
-    "@barocss/office-slide": "^2.0.0",
-    "@barocss/office-core": "^2.0.0",
+    "@barocss/office-ai-harness": "^2.1.0",
+    "@barocss/office-schemas": "^2.1.0",
+    "@barocss/office-sdk": "^2.1.0",
+    "@barocss/office-doc": "^2.1.0",
+    "@barocss/office-sheet": "^2.1.0",
+    "@barocss/office-slide": "^2.1.0",
+    "@barocss/office-core": "^2.1.0",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

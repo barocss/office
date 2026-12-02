@@ -429,6 +429,270 @@ export function EditorSubbar({ onPublish, onToggleInspector }: Props) {
         ],
     },
     {
+        slug: "self-hosting",
+        group: "시작하기",
+        badge: "Self-Hosting · Docker + SQLite",
+        title: "셀프 호스팅 가이드",
+        description: "단일 `docker compose up -d` 명령으로 이메일 로그인·3단 워크스페이스(개인/팀/회사)·DB 발급 AI 에이전트 MCP 토큰(`bo_live_...`)·SQLite WAL 영속 저장소를 사내 서버에 즉시 배포합니다.",
+        sections: [
+            {
+                id: "docker-quickstart",
+                heading: "1-Command Docker 셀프 호스팅",
+                paragraphs: [
+                    "프로덕션 `Dockerfile`은 Node 24(`node:24-slim`) 멀티 스테이지 빌드로 모든 워크스페이스 패키지를 컴파일하고, 웹 앱을 `VITE_APP_MODE=app npm run build:web`으로 빌드해 셀프 호스팅 컨테이너가 데모 랜딩이 아닌 **완전한 인증형 멀티 워크스페이스 모드**로 즉시 기동되도록 패키징합니다.",
+                    "별도의 외부 DB 컨테이너 없이 Node 24 내장 `node:sqlite`(WAL 모드)와 명명된 도커 볼륨(`barocss_office_data:/data`)만으로 협업 데이터·계정·감사 로그를 영속 보관하며, `http://127.0.0.1:5420/api/health` 헬스체크가 기본 내장되어 있습니다.",
+                ],
+                steps: [
+                    {
+                        title: "저장소 클론 및 환경 설정 (선택)",
+                        body: "기본값이 `docker-compose.yml`에 포함되어 있어 `.env` 없이도 실행되지만, 포트·회원가입 제한·HTTPS 쿠키 옵션을 조정하려면 `.env.example`을 복사해 수정합니다.",
+                        code: {
+                            title: "Terminal",
+                            lang: "bash",
+                            body: `git clone https://github.com/barocss/office.git
+cd office
+cp .env.example .env`,
+                        },
+                    },
+                    {
+                        title: "단일 명령으로 빌드 및 백그라운드 기동",
+                        body: "`docker compose up -d` 한 줄로 웹 SPA(`STATIC_DIR=/app/apps/web/dist`), 실시간 협업 HTTP/SSE 서버, `/api/mcp` 엔드포인트가 포트 `5420`에서 함께 실행됩니다.",
+                        code: {
+                            title: "Terminal",
+                            lang: "bash",
+                            body: `docker compose up -d`,
+                        },
+                    },
+                    {
+                        title: "헬스체크 확인 및 웹 접속",
+                        body: "컨테이너 상태가 `healthy`가 되면 `http://localhost:5420`에 접속해 초기 관리자 계정을 생성합니다.",
+                        code: {
+                            title: "Terminal",
+                            lang: "bash",
+                            body: `curl -fsS http://localhost:5420/api/health
+# -> {"ok":true,...}`,
+                        },
+                    },
+                ],
+                codeTabs: [
+                    {
+                        label: "docker-compose.yml",
+                        lang: "text",
+                        body: `services:
+  barocss-office:
+    build: .
+    image: barocss/office:latest
+    ports:
+      - "\${PORT:-5420}:5420"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "5420"
+      STATIC_DIR: "/app/apps/web/dist"
+      OFFICE_STORAGE: "\${OFFICE_STORAGE:-sqlite}"
+      OFFICE_DATA_DIR: "/data"
+      OFFICE_AUTH_MODE: "\${OFFICE_AUTH_MODE:-accounts}"
+      OFFICE_ALLOW_SIGNUP: "\${OFFICE_ALLOW_SIGNUP:-1}"
+      COOKIE_SECURE: "\${COOKIE_SECURE:-0}"
+    volumes:
+      - barocss_office_data:/data
+    restart: unless-stopped
+
+volumes:
+  barocss_office_data:`,
+                    },
+                    {
+                        label: ".env (운영 권장)",
+                        lang: "bash",
+                        body: `PORT=5420
+OFFICE_STORAGE=sqlite
+OFFICE_DATA_DIR=/data
+OFFICE_AUTH_MODE=accounts
+# 초기 관리자 계정 생성 완료 후 0으로 전환해 초대 전용으로 잠금
+OFFICE_ALLOW_SIGNUP=0
+# HTTPS 리버스 프록시(Nginx/Caddy/Traefik) 뒤에서는 반드시 1 설정
+COOKIE_SECURE=1`,
+                    },
+                    {
+                        label: "Caddyfile (HTTPS)",
+                        lang: "text",
+                        body: `office.example.com {
+  reverse_proxy 127.0.0.1:5420 {
+    flush_interval -1
+  }
+}`,
+                    },
+                ],
+            },
+            {
+                id: "first-run-admin",
+                heading: "초기 관리자 설정 & 3단 워크스페이스 (개인 · 팀 · 회사)",
+                paragraphs: [
+                    "`OFFICE_AUTH_MODE=accounts`로 처음 접속하면 이메일 + 비밀번호 회원가입/로그인 화면이 표시됩니다. **가장 먼저 가입하는 계정이 자동으로 인스턴스 관리자(Admin)** 권한을 부여받으며, 세션은 HTTP-only 쿠키로 안전하게 유지됩니다.",
+                    "초기 관리자 계정과 팀원 등록이 끝나면 `.env`에서 `OFFICE_ALLOW_SIGNUP=0`으로 변경하고 `docker compose up -d`로 재적용해 외부 임의 가입을 차단할 수 있습니다. 각 사용자는 용도에 따라 3단계 워크스페이스 티어를 자유롭게 생성·전환할 수 있습니다.",
+                ],
+                cards: [
+                    {
+                        label: "TIER 1 · PERSONAL",
+                        title: "개인 워크스페이스 (Personal)",
+                        meta: "빠른 단독 작성 · 즉시 반영",
+                        body: "개인 노트·초안·리서치용 공간입니다. AI 에이전트가 Worktree 승인 절차 없이 바로 편집할 수 있으며(`requireWorktreeForAgents: false`), 외부 공유 링크가 기본 허용됩니다.",
+                    },
+                    {
+                        label: "TIER 2 · TEAM",
+                        title: "팀 워크스페이스 (Team)",
+                        meta: "팀스페이스 · 역할 기반 권한",
+                        body: "프로젝트 팀 단위로 팀스페이스와 멤버 역할(`owner`·`admin`·`editor`·`viewer`)을 분리합니다. 문서 등급(`internal` 기본)과 에이전트 편집 정책을 팀 규칙에 맞게 조정할 수 있습니다.",
+                    },
+                    {
+                        label: "TIER 3 · COMPANY",
+                        title: "회사 워크스페이스 (Company)",
+                        meta: "Worktree PR 강제 · Restricted 차단",
+                        body: "전사 보안 거버넌스가 기본 활성화됩니다. AI 에이전트 쓰기는 Worktree PR 승인을 강제(`requireWorktreeForAgents: true`)하고, `restricted` 등급 문서는 에이전트 접근을 완전 차단(`allowAgentAccessRestricted: false`)하며 `orgConstitution`과 스펙 사인오프(`enforceSpecSignoff: true`)를 강제합니다.",
+                    },
+                ],
+                callout: {
+                    tone: "tip",
+                    title: "초기 설정 완료 체크리스트",
+                    body: "1) 첫 관리자 이메일로 회원가입 → 2) 회사/팀 워크스페이스 생성 및 거버넌스 정책 확인 → 3) `.env`에서 `OFFICE_ALLOW_SIGNUP=0` 및 (HTTPS 사용 시) `COOKIE_SECURE=1`로 잠근 뒤 `docker compose up -d`로 재시작하세요.",
+                },
+            },
+            {
+                id: "env-reference",
+                heading: "환경 변수 레퍼런스",
+                paragraphs: [
+                    "셀프 호스팅 운영과 향후 클라우드 SaaS 확장을 위해 `.env.example`에 모든 핵심 환경 변수가 정리되어 있습니다.",
+                ],
+                table: {
+                    headers: ["변수명", "기본값", "허용 값 / 설명"],
+                    rows: [
+                        ["`OFFICE_STORAGE`", "`sqlite`", "`sqlite`(권장, Node 24 내장 WAL DB) 또는 `json`(로컬 경량 개발용). 향후 `postgres` 확장 예정"],
+                        ["`OFFICE_DATA_DIR`", "`/data`", "`office.sqlite`, WAL 파일 및 로컬 워크스페이스 데이터가 저장되는 영속 볼륨 경로"],
+                        ["`OFFICE_AUTH_MODE`", "`accounts`", "`accounts`(이메일+비밀번호 로그인·HTTP-only 세션·멀티 워크스페이스 RBAC) 또는 `open`(로컬 전용 무인증)"],
+                        ["`OFFICE_ALLOW_SIGNUP`", "`1`", "`1`이면 로그인 화면에서 신규 회원가입 허용(첫 가입자=Admin), `0`이면 초대 전용으로 신규 가입 차단"],
+                        ["`COOKIE_SECURE`", "`0`", "HTTPS 리버스 프록시 뒤 운영 환경에서는 반드시 `1` 설정(`Secure` 쿠키 강제). 로컬 HTTP 테스트 시에만 `0` 유지"],
+                        ["`PORT`", "`5420`", "호스트에 바인딩되는 외부 포트(`${PORT:-5420}:5420`). 컨테이너 내부 포트는 헬스체크 일관성을 위해 `5420` 고정"],
+                        ["`OFFICE_API_KEY`", "*(미설정)*", "선택 사항. CI/자동화 스크립트용 정적 Admin Bearer/`x-api-key` 시크릿. 일반 AI 에이전트는 DB 발급 `bo_live_...` 토큰 사용 권장"],
+                        ["`DATABASE_URL`", "*(로드맵)*", "향후 멀티 리플리카 Cloud SaaS 전환 시 사용할 PostgreSQL 연결 문자열(`postgresql://...`)"],
+                        ["`BLOB_STORAGE`", "`local`", "현재 `local`(`OFFICE_DATA_DIR` 하위 저장). 향후 첨부파일·스냅샷 오프로드용 `s3` / `r2` 오브젝트 스토리지 지원 예정"],
+                    ],
+                },
+                callout: {
+                    tone: "warning",
+                    title: "HTTPS 및 세션 쿠키 주의사항",
+                    body: "외부 도메인에서 HTTPS로 서비스할 때 `COOKIE_SECURE=1`을 설정하고, SSE 실시간 스트림(`/api/events`, `/api/mcp`)이 끊기지 않도록 리버스 프록시에서 버퍼링을 비활성화(`proxy_buffering off` 또는 Caddy `flush_interval -1`)하세요.",
+                },
+            },
+            {
+                id: "agent-mcp-tokens",
+                heading: "DB 발급 AI 에이전트 MCP 토큰 연결 (`bo_live_...`)",
+                paragraphs: [
+                    "정적 관리자 키를 공유하는 대신, 각 워크스페이스의 **Settings → Agent Tokens**에서 SQLite DB에 해시 저장되는 스코프 제한 토큰(`bo_live_...`)을 발급하세요. 토큰마다 대상 워크스페이스, 역할(`editor`·`viewer`), MCP 도구셋(`compact`, `sheets,collab` 등)을 지정하고 언제든 즉시 폐기할 수 있습니다.",
+                    "발급된 `bo_live_...` 토큰을 Claude Code, OpenAI Codex, Cursor에 등록하면 브라우저의 협업 세션과 실시간으로 동기화되며, 워크스페이스 티어 정책이 서버 레이어에서 강제 적용됩니다.",
+                ],
+                codeTabs: [
+                    {
+                        label: "Claude Code (.mcp.json)",
+                        lang: "json",
+                        body: `{
+  "mcpServers": {
+    "barocss-office": {
+      "type": "http",
+      "url": "http://localhost:5420/api/mcp?toolset=compact",
+      "headers": {
+        "Authorization": "Bearer bo_live_your_scoped_token_here"
+      }
+    }
+  }
+}`,
+                    },
+                    {
+                        label: "OpenAI Codex (.codex/config.toml)",
+                        lang: "text",
+                        body: `[mcp_servers.barocss-office]
+url = "http://localhost:5420/api/mcp?toolset=compact"
+bearer_token_env_var = "BAROCSS_OFFICE_TOKEN"
+
+# 터미널에서 토큰 export 후 실행:
+# export BAROCSS_OFFICE_TOKEN="bo_live_your_scoped_token_here"`,
+                    },
+                    {
+                        label: "Cursor (.cursor/mcp.json)",
+                        lang: "json",
+                        body: `{
+  "mcpServers": {
+    "barocss-office": {
+      "url": "http://localhost:5420/api/mcp?toolset=compact",
+      "headers": {
+        "Authorization": "Bearer bo_live_your_scoped_token_here"
+      }
+    }
+  }
+}`,
+                    },
+                    {
+                        label: "연결 테스트 (curl)",
+                        lang: "bash",
+                        body: `curl -fsS -X POST "http://localhost:5420/api/mcp?toolset=compact" \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer bo_live_your_scoped_token_here" \\
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'`,
+                    },
+                ],
+                bullets: [
+                    "**회사용 Worktree PR 강제 (`requireWorktreeForAgents: true`)**: 회사 워크스페이스에 바인딩된 `bo_live_...` 토큰이 본문·시트·스펙을 수정하려 하면 라이브 문서를 직접 덮어쓰지 않고 격리된 Worktree 초안(PR)으로 라우팅해 사람의 리뷰·병합 승인을 거치도록 강제합니다.",
+                    "**Restricted 문서 접근 차단 (`allowAgentAccessRestricted: false`)**: 인사·법무·보안 자격증명 등 `restricted` 등급으로 분류된 유닛은 MCP 검색(`office_search`), 컨텍스트 팩(`office_context_pack`), 직접 읽기 요청에서 모두 필터링·차단됩니다.",
+                    "**최소 권한 & 감사 로그**: `viewer` 역할 토큰은 읽기 전용 MCP 도구만 허용되며, 모든 에이전트 호출은 토큰 주체(actor)와 함께 SQLite 감사 로그에 영구 기록됩니다.",
+                ],
+            },
+            {
+                id: "backup-and-roadmap",
+                heading: "SQLite WAL 백업 & 클라우드 SaaS 확장 로드맵",
+                paragraphs: [
+                    "셀프 호스팅 서버는 `/data/office.sqlite`를 **SQLite WAL(Write-Ahead Logging)** 모드로 운영합니다. WAL 모드에서는 트랜잭션이 `-wal` 파일에 누적되므로, 실행 중인 컨테이너에서 `office.sqlite`만 단순 복사하면 일관성이 깨질 수 있습니다. Node 24 내장 `node:sqlite`의 `VACUUM INTO` 명령을 사용하면 서비스 중단 없이 단일 정합 스냅샷을 안전하게 백업할 수 있습니다.",
+                ],
+                code: {
+                    title: "SQLite WAL 무중단 백업 & 복원",
+                    lang: "bash",
+                    body: `# 1) 무중단 온라인 스냅샷 백업 (컨테이너 내부 Node 24 node:sqlite 활용)
+mkdir -p ./backups
+docker compose exec -T barocss-office node --input-type=module -e "
+  import fs from 'node:fs';
+  import { DatabaseSync } from 'node:sqlite';
+  fs.rmSync('/data/office-backup.sqlite', { force: true });
+  const db = new DatabaseSync('/data/office.sqlite');
+  db.prepare('VACUUM INTO ?').run('/data/office-backup.sqlite');
+  db.close();
+"
+docker compose cp barocss-office:/data/office-backup.sqlite ./backups/office-$(date +%Y%m%d-%H%M).sqlite
+
+# 2) 복원 시에는 컨테이너를 잠시 중지하고 백업 파일로 교체 (기존 -wal/-shm 제거)
+docker compose stop barocss-office
+docker compose run --rm -v "$(pwd)/backups:/backups" --entrypoint sh barocss-office -c '
+  rm -f /data/office.sqlite-wal /data/office.sqlite-shm &&
+  cp /backups/office-20261202-0900.sqlite /data/office.sqlite
+'
+docker compose start barocss-office`,
+                },
+                table: {
+                    headers: ["단계", "스토리지 / 블롭 구성", "적합 규모 & 특징"],
+                    rows: [
+                        ["Phase 1 · 현재 셀프 호스팅", "`OFFICE_STORAGE=sqlite` + `BLOB_STORAGE=local` (`/data`)", "단일 노드 Docker 배포, 외부 DB 운영 부담 0, SQLite WAL로 수만 개 유닛 및 팀 동시 협업 처리"],
+                        ["Phase 2 · 고가용성 멀티 노드", "`OFFICE_STORAGE=postgres` + `DATABASE_URL=postgresql://...`", "수평 확장 다중 앱 인스턴스, 읽기 복제본, PITR(시점 복구) 및 관리형 RDS/Neon/Cloud SQL 연동"],
+                        ["Phase 3 · Cloud SaaS 스토리지", "`BLOB_STORAGE=s3` 또는 `r2` (`S3_BUCKET`, `S3_ENDPOINT`)", "대용량 첨부파일·DOCX/XLSX/PPTX 내보내기·CRDT 스냅샷을 AWS S3 또는 Cloudflare R2로 오프로드"],
+                    ],
+                },
+                callout: {
+                    tone: "note",
+                    title: "무중단 마이그레이션 호환성",
+                    body: "`.env.example`에 미리 정의된 `DATABASE_URL`과 `BLOB_STORAGE` 인터페이스는 현재 SQLite 스토어와 동일한 워크스페이스 ID·권한 모델·`bo_live_...` 토큰 계약을 유지하도록 설계되어, 향후 PostgreSQL + S3/R2 클라우드 SaaS 아키텍처로 이전할 때 기존 MCP 클라이언트 설정을 그대로 유지할 수 있습니다.",
+                },
+            },
+        ],
+    },
+    {
         slug: "editors/docs",
         group: "에디터 가이드",
         badge: "Editor · Docs & Wiki",
@@ -1186,7 +1450,7 @@ const office = createOffice(ws).use(financePlugin);`,
     {
         slug: "sdk/packages",
         group: "SDK & 확장",
-        badge: "npm · v2.0.0",
+        badge: "npm · v2.1.0",
         title: "패키지 구성",
         description: "모노레포를 구성하는 7개 `@barocss/office-*` 패키지의 계층형 의존 구조와 개별 설치 기준.",
         sections: [
@@ -1200,17 +1464,17 @@ const office = createOffice(ws).use(financePlugin);`,
             },
             {
                 id: "package-matrix",
-                heading: "배포 패키지 목록 (v2.0.0)",
+                heading: "배포 패키지 목록 (v2.1.0)",
                 table: {
                     headers: ["패키지", "버전", "책임 범위"],
                     rows: [
-                        ["`@barocss/office-sdk`", "2.0.0", "통합 Facade(**8개 앱**: Docs·Sheets·Slides·Boards·Forms·Database·Notebook·**Spec Studio Pro**), 모호성 큐·`Flow→Board`·SDD 번들, `office.automations`, Multi-Agent Collab, 66+도구 5-Tool Compact MCP CLI"],
-                        ["`@barocss/office-core`", "2.0.0", "`Workspace`, `DocUnit`, `SheetUnit`, CRDT `ProjectRecord`(Constitution·Non-Goals), 8유닛 Local/HTTP/SSE 동기화 어댑터"],
-                        ["`@barocss/office-schemas`", "2.0.0", "Docs·Sheets·Slides·Boards + 네이티브 `OFFICE_FORM_SCHEMA`, `OFFICE_DATABASE_SCHEMA`, `OFFICE_NOTEBOOK_SCHEMA`, `OFFICE_SPEC_SCHEMA`(`ux_spec` 포함)"],
-                        ["`@barocss/office-doc`", "2.0.0", "문서 연산, 블록 드래그·집중 모드·`{{` 바인딩·2단 컬럼·A4 머리글/바닥글·이미지 붙여넣기·DOCX I/O"],
-                        ["`@barocss/office-sheet`", "2.0.0", "68개 AST 수식 엔진·자동완성·서식 복사·틀 고정·조건부 서식·멀티 시트 탭·피벗·XLSX I/O"],
-                        ["`@barocss/office-slide`", "2.0.0", "슬라이드(썸네일 DnD·레이어·바닥글)·보드(타이머·투표·클러스터·Mermaid·Flow→Board)·PPTX 양방향 I/O"],
-                        ["`@barocss/office-ai-harness`", "2.0.0", "AI 수정 제안 미리보기, Worktree PR 리뷰 인박스, LLM Tool Loop 실행기"],
+                        ["`@barocss/office-sdk`", "2.1.0", "통합 Facade(**8개 앱**: Docs·Sheets·Slides·Boards·Forms·Database·Notebook·**Spec Studio Pro**), 모호성 큐·`Flow→Board`·SDD 번들, `office.automations`, Multi-Agent Collab, 66+도구 5-Tool Compact MCP CLI"],
+                        ["`@barocss/office-core`", "2.1.0", "`Workspace`, `DocUnit`, `SheetUnit`, CRDT `ProjectRecord`(Constitution·Non-Goals), 8유닛 Local/HTTP/SSE 동기화 어댑터"],
+                        ["`@barocss/office-schemas`", "2.1.0", "Docs·Sheets·Slides·Boards + 네이티브 `OFFICE_FORM_SCHEMA`, `OFFICE_DATABASE_SCHEMA`, `OFFICE_NOTEBOOK_SCHEMA`, `OFFICE_SPEC_SCHEMA`(`ux_spec` 포함)"],
+                        ["`@barocss/office-doc`", "2.1.0", "문서 연산, 블록 드래그·집중 모드·`{{` 바인딩·2단 컬럼·A4 머리글/바닥글·이미지 붙여넣기·DOCX I/O"],
+                        ["`@barocss/office-sheet`", "2.1.0", "68개 AST 수식 엔진·자동완성·서식 복사·틀 고정·조건부 서식·멀티 시트 탭·피벗·XLSX I/O"],
+                        ["`@barocss/office-slide`", "2.1.0", "슬라이드(썸네일 DnD·레이어·바닥글)·보드(타이머·투표·클러스터·Mermaid·Flow→Board)·PPTX 양방향 I/O"],
+                        ["`@barocss/office-ai-harness`", "2.1.0", "AI 수정 제안 미리보기, Worktree PR 리뷰 인박스, LLM Tool Loop 실행기"],
                     ],
                 },
             },

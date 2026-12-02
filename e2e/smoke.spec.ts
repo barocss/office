@@ -14,13 +14,15 @@ test("Public site, KO/EN switcher, and interactive Multi-Agent Docs Sandbox work
     await page.getByRole("button", {name: /rogue-bot: claim/}).click();
     await expect(page.locator("body")).toContainText("409");
 
-    // Design System live docs page
+    // Design System & Self-Hosting live docs pages
     await page.goto("/docs/design-system");
     await expect(page.locator("h1")).toContainText("디자인 시스템");
+    await page.goto("/docs/self-hosting");
+    await expect(page.locator("h1")).toContainText("셀프 호스팅");
 
     // Changelog & Packages page
     await page.goto("/changelog");
-    await expect(page.locator("body")).toContainText("2.0.0");
+    await expect(page.locator("body")).toContainText("2.1.0");
 
     expect(pageErrors).toEqual([]);
 });

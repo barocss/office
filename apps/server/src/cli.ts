@@ -1,6 +1,7 @@
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {startOfficeServer} from "./server.ts";
+import type {AuthMode} from "./server.ts";
 import type {StorageMode} from "./sqlite-store.ts";
 
 export interface ParsedServerCliOptions {
@@ -9,6 +10,9 @@ export interface ParsedServerCliOptions {
     dataDir: string;
     staticDir: string | null;
     storage: StorageMode;
+    authMode: AuthMode;
+    allowSignup: boolean;
+    cookieSecure: boolean;
 }
 
 export function parseServerCliArgs(
@@ -23,6 +27,9 @@ export function parseServerCliArgs(
         : path.resolve(cwd, ".doc-office-data");
     let staticDir = env.STATIC_DIR ? path.resolve(env.STATIC_DIR) : null;
     let storageRaw: string | undefined = env.BAROCSS_STORAGE;
+    let authModeRaw: string | undefined = env.OFFICE_AUTH_MODE;
+    const allowSignup = env.OFFICE_ALLOW_SIGNUP !== "0";
+    const cookieSecure = env.COOKIE_SECURE === "1";
 
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
@@ -30,6 +37,10 @@ export function parseServerCliArgs(
             storageRaw = argv[++i];
         } else if (arg.startsWith("--storage=")) {
             storageRaw = arg.slice("--storage=".length);
+        } else if (arg === "--auth-mode" && i + 1 < argv.length) {
+            authModeRaw = argv[++i];
+        } else if (arg.startsWith("--auth-mode=")) {
+            authModeRaw = arg.slice("--auth-mode=".length);
         } else if (arg === "--port" && i + 1 < argv.length) {
             port = Number(argv[++i]);
         } else if (arg.startsWith("--port=")) {
@@ -54,12 +65,20 @@ export function parseServerCliArgs(
         throw new Error(`Invalid --storage value "${storageRaw}": expected "json" or "sqlite"`);
     }
 
+    const normalizedAuthMode = (authModeRaw ?? "auto").trim().toLowerCase();
+    if (normalizedAuthMode !== "auto" && normalizedAuthMode !== "accounts" && normalizedAuthMode !== "none") {
+        throw new Error(`Invalid --auth-mode value "${authModeRaw}": expected "auto", "accounts", or "none"`);
+    }
+
     return {
         host,
         port,
         dataDir,
         staticDir,
         storage: normalized,
+        authMode: normalizedAuthMode,
+        allowSignup,
+        cookieSecure,
     };
 }
 
@@ -71,7 +90,7 @@ export async function runServerCli(
     const opts = parseServerCliArgs(argv, env, cwd);
     const handle = await startOfficeServer(opts);
     console.log(
-        `[doc-office/server] listening on ${handle.url} (storage: ${handle.storage}, data: ${opts.dataDir}${opts.staticDir ? `, web: ${opts.staticDir}` : ""})`,
+        `[doc-office/server] listening on ${handle.url} (storage: ${handle.storage}, authMode: ${opts.authMode}, data: ${opts.dataDir}${opts.staticDir ? `, web: ${opts.staticDir}` : ""})`,
     );
 
     const shutdown = async () => {

@@ -24,6 +24,32 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "2.1.0",
+        date: "2026-12-02",
+        titleKo: "Self-Hosting 프로덕션 백엔드 — 이메일·비밀번호 인증 · 서버 강제 RBAC · 초대 링크 · DB MCP 토큰 · Docker 1줄 배포",
+        titleEn: "Production Self-Hosting Backend — Email/Password Auth · Server-Enforced RBAC · Invite Links · DB MCP Tokens · 1-Command Docker",
+        changes: [
+            {
+                tag: "Infra",
+                group: "infra",
+                ko: "**Cloud-Ready 어댑터 구조 & SQLite 정규화 (`apps/server/src/adapters/`)** — `DatabaseAdapter`·`BlobStorageAdapter` 인터페이스로 비즈니스 로직을 분리하고, Node 24 내장 `node:sqlite`에 `users`·`auth_identities`·`sessions`·`workspace_members`·`invitations`·`agent_tokens`·`unit_acl` 정규화 테이블과 `LocalBlobStorageAdapter` 바이너리 에셋 스토리지를 구축했습니다.",
+                en: "**Cloud-Ready Adapter Architecture & Normalized SQLite (`apps/server/src/adapters/`)** — clean `DatabaseAdapter` and `BlobStorageAdapter` ports with normalized `users`, `auth_identities`, `sessions`, `workspace_members`, `invitations`, `agent_tokens`, `unit_acl` tables and local binary asset storage.",
+            },
+            {
+                tag: "Feat",
+                group: "infra",
+                ko: "**실제 계정 인증 (`scrypt` + `HttpOnly` 세션 쿠키) & 서버 강제 RBAC** — `/api/auth/*`(최초 관리자 설정 · 로그인 · 로그아웃), 초대 링크(`/api/w/:id/invitations`, `/api/invitations/:token/accept`), 워크스페이스 소속/역할(`owner/admin/editor/viewer`)·`restricted` 단위 ACL 서버 검증, 인증된 바이너리 에셋 업로드(`/api/w/:id/assets`)를 구현했습니다.",
+                en: "**Real Account Auth (`scrypt` + `HttpOnly` Session Cookies) & Server-Enforced RBAC** — `/api/auth/*` first-run admin setup/login/logout, workspace invitation links, strict per-workspace membership & `restricted` unit ACL enforcement, and authenticated binary asset uploads.",
+            },
+            {
+                tag: "MCP",
+                group: "mcp",
+                ko: "**DB 발급 AI 에이전트 스코프 토큰 (`bo_live_...`) & 웹 Auth 연동** — `WorkspaceSettingsModal`에서 워크스페이스 한정 MCP 토큰 발급(1회 원문 표시 + Claude/Codex 설정 복사) 및 즉시 폐기, 웹 `AuthModal` 최초 관리자 설정/로그인/초대 수락 연동, 그리고 `docker compose up -d` 1줄 셀프호스팅 및 `/docs/self-hosting` 문서를 출시했습니다.",
+                en: "**DB-Issued Scoped AI Agent MCP Tokens (`bo_live_...`), Web `AuthModal` & 1-Command Docker** — issue/revoke tenant-scoped MCP tokens directly in `WorkspaceSettingsModal` (enforcing Worktree PR & Restricted policies), full `AuthModal` first-run/login/invite flow, `docker compose up -d` self-hosting, and `/docs/self-hosting` guide.",
+            },
+        ],
+    },
+    {
         version: "2.0.0",
         date: "2026-12-02",
         titleKo: "3단 워크스페이스 아키텍처 (개인 · 팀 · 회사) — 부서 격리 · 기밀 등급 · AI 거버넌스 · 감사 로그 · MCP 정책 강제",
