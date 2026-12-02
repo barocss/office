@@ -382,6 +382,11 @@ function coerceValueForColumn(col: DatabaseColumn | undefined, raw: unknown): un
     if (!col) return raw;
     if (col.type === "number") {
         if (raw === "") return null;
+        if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+        if (typeof raw === "string") {
+            const parsed = parseCsvNumber(raw);
+            if (parsed !== null) return parsed;
+        }
         const n = Number(raw);
         return Number.isFinite(n) ? n : raw;
     }
@@ -393,7 +398,10 @@ function coerceValueForColumn(col: DatabaseColumn | undefined, raw: unknown): un
     }
     if (col.type === "checkbox") {
         if (typeof raw === "boolean") return raw;
-        if (typeof raw === "string") return raw.toLowerCase() === "true" || raw === "1";
+        if (typeof raw === "string") {
+            const low = raw.trim().toLowerCase();
+            return low === "true" || low === "yes" || low === "1";
+        }
         return Boolean(raw);
     }
     if (col.type === "multi_select") {
@@ -428,6 +436,120 @@ function resolveColId(columns: DatabaseColumn[], colIdOrName: string): string {
     if (columns.some(c => c.id === colIdOrName)) return colIdOrName;
     const byName = columns.find(c => c.name === colIdOrName);
     return byName ? byName.id : colIdOrName;
+}
+
+const CSV_BOOL_VALUES = new Set(["true", "false", "yes", "no", "1", "0"]);
+
+function parseCsvNumber(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    // Allow optional sign and optional currency symbol before/after sign, plus thousand commas
+    const cleaned = trimmed
+        .replace(/^([+-]?)\s*[$₩€£¥]\s*/, "$1")
+        .replace(/^[$₩€£¥]\s*([+-]?)\s*/, "$1")
+        .replace(/,/g, "")
+        .trim();
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(cleaned)) return null;
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : null;
+}
+
+function isIsoDateString(raw: string): boolean {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+    if (!m) return false;
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+}
+
+function parseCsvRows(csvText: string): string[][] {
+    const text = csvText.replace(/^\uFEFF/, "");
+    if (!text.trim()) return [];
+
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let field = "";
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+            if (ch === '"') {
+                if (i + 1 < text.length && text[i + 1] === '"') {
+                    field += '"';
+                    i += 1;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                field += ch;
+            }
+        } else {
+            if (ch === '"' && field.length === 0) {
+                inQuotes = true;
+            } else if (ch === ",") {
+                row.push(field);
+                field = "";
+            } else if (ch === "\r" || ch === "\n") {
+                if (ch === "\r" && i + 1 < text.length && text[i + 1] === "\n") {
+                    i += 1;
+                }
+                row.push(field);
+                field = "";
+                if (row.some(cell => cell.trim() !== "")) {
+                    rows.push(row);
+                }
+                row = [];
+            } else {
+                field += ch;
+            }
+        }
+    }
+
+    if (field.length > 0 || row.length > 0) {
+        row.push(field);
+        if (row.some(cell => cell.trim() !== "")) {
+            rows.push(row);
+        }
+    }
+
+    return rows;
+}
+
+function inferCsvColumnDef(
+    rawValues: string[],
+    rowCount: number,
+): {type: DatabaseColumnType; options?: string[]} {
+    const nonEmpty = rawValues.map(v => v.trim()).filter(v => v.length > 0);
+    if (nonEmpty.length === 0) {
+        return {type: "text"};
+    }
+
+    if (nonEmpty.every(v => isIsoDateString(v))) {
+        return {type: "date"};
+    }
+
+    if (nonEmpty.every(v => CSV_BOOL_VALUES.has(v.toLowerCase()))) {
+        return {type: "checkbox"};
+    }
+
+    if (nonEmpty.every(v => parseCsvNumber(v) !== null)) {
+        return {type: "number"};
+    }
+
+    const distinct: string[] = [];
+    const seen = new Set<string>();
+    for (const v of nonEmpty) {
+        if (!seen.has(v)) {
+            seen.add(v);
+            distinct.push(v);
+        }
+    }
+    if (rowCount >= 3 && distinct.length <= 6) {
+        return {type: "select", options: distinct};
+    }
+
+    return {type: "text"};
 }
 
 function currentMonthPrefix(): string {
@@ -1043,6 +1165,153 @@ export class DatabaseFacade {
                 .join(","),
         );
         return [header, ...lines].join("\n");
+    }
+
+    importCsv(
+        csvText: string,
+        options?: {replace?: boolean},
+    ): {addedColumns: number; importedRecords: number; columns: DatabaseColumn[]} {
+        this.ensureInitialized();
+        const parsedRows = parseCsvRows(csvText);
+        if (parsedRows.length === 0) {
+            return {addedColumns: 0, importedRecords: 0, columns: this.getSpec().columns};
+        }
+
+        const headerRow = parsedRows[0];
+        const dataRows = parsedRows.slice(1);
+
+        const initialSpec = this.getSpec();
+        const colByLowerName = new Map<string, DatabaseColumn>();
+        for (const col of initialSpec.columns) {
+            colByLowerName.set(col.name.trim().toLowerCase(), col);
+        }
+
+        let addedColumns = 0;
+        const mappedCols: Array<{index: number; col: DatabaseColumn}> = [];
+
+        for (let i = 0; i < headerRow.length; i++) {
+            const rawHeader = (headerRow[i] ?? "").trim();
+            const colValues = dataRows.map(r => r[i] ?? "");
+            if (!rawHeader && colValues.every(v => !v.trim())) {
+                continue;
+            }
+            const headerName = rawHeader || `컬럼 ${i + 1}`;
+            const key = headerName.toLowerCase();
+            let col = colByLowerName.get(key);
+
+            if (!col) {
+                const inferred = inferCsvColumnDef(colValues, dataRows.length);
+                col = this.addColumn({
+                    name: headerName,
+                    type: inferred.type,
+                    ...(inferred.options ? {options: inferred.options} : {}),
+                });
+                colByLowerName.set(key, col);
+                addedColumns += 1;
+            } else if (col.type === "select") {
+                const existingOpts = col.options ?? [];
+                const optSet = new Set(existingOpts);
+                const newOpts: string[] = [];
+                for (const rawVal of colValues) {
+                    const trimmed = rawVal.trim();
+                    if (trimmed && !optSet.has(trimmed)) {
+                        optSet.add(trimmed);
+                        newOpts.push(trimmed);
+                    }
+                }
+                if (newOpts.length > 0) {
+                    const updatedOptions = [...existingOpts, ...newOpts];
+                    this.updateColumn(col.id, {options: updatedOptions});
+                    col = {...col, options: updatedOptions};
+                    colByLowerName.set(key, col);
+                }
+            }
+
+            mappedCols.push({index: i, col});
+        }
+
+        if (options?.replace) {
+            const children = this.unit.readModel().children ?? [];
+            const recordIndices: number[] = [];
+            for (let i = 0; i < children.length; i++) {
+                if (children[i].type === "db-record") recordIndices.push(i);
+            }
+            if (recordIndices.length > 0) {
+                // Delete from highest index down so earlier indices remain valid
+                const deleteOps = recordIndices
+                    .reverse()
+                    .map(idx => ({op: "delete" as const, at: [idx] as [number], count: 1}));
+                this.unit.client.edit(deleteOps as never);
+            }
+        }
+
+        const now = new Date().toISOString();
+        const actor = this.workspace.actor ?? "user";
+        const baseTs = Date.now().toString(36);
+        const recordNodes: NodeJSON[] = [];
+
+        for (let rIdx = 0; rIdx < dataRows.length; rIdx++) {
+            const row = dataRows[rIdx];
+            const values: Record<string, unknown> = {};
+
+            for (const {index, col} of mappedCols) {
+                if (col.type === "rollup") continue;
+                const raw = row[index] ?? "";
+                const trimmed = raw.trim();
+
+                if (col.type === "number") {
+                    values[col.id] = trimmed === "" ? null : (parseCsvNumber(trimmed) ?? coerceValueForColumn(col, trimmed));
+                } else if (col.type === "checkbox") {
+                    const low = trimmed.toLowerCase();
+                    values[col.id] = low === "true" || low === "yes" || low === "1";
+                } else if (col.type === "rating") {
+                    if (trimmed === "") {
+                        values[col.id] = 0;
+                    } else {
+                        const n = parseCsvNumber(trimmed);
+                        values[col.id] = n !== null ? Math.max(0, Math.min(5, Math.round(n))) : 0;
+                    }
+                } else if (col.type === "multi_select") {
+                    values[col.id] = trimmed
+                        ? trimmed
+                              .split(/[;,]/)
+                              .map(s => s.trim())
+                              .filter(Boolean)
+                        : [];
+                } else if (col.type === "relation") {
+                    values[col.id] = trimmed
+                        ? trimmed
+                              .split(/[;,]/)
+                              .map(s => s.trim())
+                              .filter(Boolean)
+                        : [];
+                } else if (col.type === "text") {
+                    values[col.id] = raw;
+                } else {
+                    values[col.id] = trimmed;
+                }
+            }
+
+            const record: DatabaseRecord = {
+                id: `rec-csv-${baseTs}-${rIdx}-${Math.random().toString(36).slice(2, 6)}`,
+                values,
+                createdAt: now,
+                updatedAt: now,
+                updatedBy: actor,
+            };
+            recordNodes.push(recordToNode(record));
+        }
+
+        if (recordNodes.length > 0) {
+            const children = this.unit.readModel().children ?? [];
+            this.unit.client.edit([{op: "insert", at: [children.length], content: recordNodes}] as never);
+        }
+
+        return {
+            addedColumns,
+            importedRecords: recordNodes.length,
+            columns: this.getSpec().columns,
+        };
     }
 
     seedSampleRecords(): void {

@@ -26,8 +26,10 @@ import {
     Presentation,
     RefreshCw,
     Share2,
+    SlidersHorizontal,
     Table2,
     Trash2,
+    X,
 } from "lucide-react";
 import type {DocUnit, Workspace} from "@barocss/office-core";
 import {NotebookFacade} from "@barocss/office-sdk";
@@ -38,6 +40,9 @@ import type {
     NotebookTableOutput,
 } from "@barocss/office-sdk";
 import {useLocale} from "../lib/i18n.ts";
+
+type NotebookParam = ReturnType<NotebookFacade["getParams"]>[number];
+type NotebookParamKind = NotebookParam["kind"];
 
 export interface NotebookStageProps {
     workspace: Workspace;
@@ -697,8 +702,11 @@ const JS_KEYWORDS = new Set([
 const JS_BUILTINS = new Set([
     "tables",
     "cells",
+    "params",
     "sum",
     "avg",
+    "min",
+    "max",
     "round",
     "Math",
     "Number",
@@ -710,7 +718,7 @@ const JS_BUILTINS = new Set([
 ]);
 
 const SQL_TOKEN_RE =
-    /(\/\*[\s\S]*?(?:\*\/|$)|--[^\n]*|'(?:''|[^'])*'|"(?:""|[^"])*"|`[^`]*`|(?<![\p{L}\p{N}_$\-])\d+(?:\.\d+)?(?![\p{L}\p{N}_$\-])|(?<![\p{L}\p{N}_$\-])[A-Za-z_][A-Za-z0-9_]*(?![\p{L}\p{N}_$\-]))/gu;
+    /(\/\*[\s\S]*?(?:\*\/|$)|--[^\n]*|\{\{[^}\n]*\}\}|'(?:''|[^'])*'|"(?:""|[^"])*"|`[^`]*`|(?<![\p{L}\p{N}_$\-])\d+(?:\.\d+)?(?![\p{L}\p{N}_$\-])|(?<![\p{L}\p{N}_$\-])[A-Za-z_][A-Za-z0-9_]*(?![\p{L}\p{N}_$\-]))/gu;
 
 const JS_TOKEN_RE =
     /(\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|(?<![\p{L}\p{N}_$])\d[\d_]*(?:\.[\d_]+)?(?![\p{L}\p{N}_$])|(?<![\p{L}\p{N}_$])[A-Za-z_$][A-Za-z0-9_$]*(?![\p{L}\p{N}_$]))/gu;
@@ -778,6 +786,8 @@ function highlightCodeTokens(source: string, cellType: NotebookCellType): ReactN
 
         if (tok.startsWith("/*") || tok.startsWith("--") || tok.startsWith("//")) {
             color = "#a1a1aa";
+        } else if (cellType === "sql" && tok.startsWith("{{") && tok.endsWith("}}")) {
+            color = "#0f766e";
         } else if (tok.startsWith("'") || tok.startsWith('"')) {
             color = "#059669";
         } else if (tok.startsWith("`")) {
@@ -943,12 +953,38 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
     const [exportToast, setExportToast] = useState<Record<string, {ok: boolean; text: string}>>({});
     const [editingMdIds, setEditingMdIds] = useState<Record<string, boolean>>({});
+    const [collapsedCodeIds, setCollapsedCodeIds] = useState<Record<string, boolean>>({});
+    const [paramPopoverOpen, setParamPopoverOpen] = useState(false);
+    const [paramKind, setParamKind] = useState<NotebookParamKind>("slider");
+    const [paramName, setParamName] = useState("");
+    const [paramLabel, setParamLabel] = useState("");
+    const [paramMin, setParamMin] = useState("0");
+    const [paramMax, setParamMax] = useState("100");
+    const [paramStep, setParamStep] = useState("1");
+    const [paramOptions, setParamOptions] = useState("Core, Enterprise");
+    const [paramDefault, setParamDefault] = useState("0");
+    const [paramFormError, setParamFormError] = useState<string | null>(null);
+    const paramPopoverRef = useRef<HTMLDivElement | null>(null);
     const cellRefs = useRef<Record<string, HTMLElement | null>>({});
     const autoRanAppModeRef = useRef(false);
 
     const notebook = useMemo(() => new NotebookFacade(workspace, unit), [workspace, unit]);
     const spec = useMemo(() => notebook.getSpec(), [notebook, rev]);
+    const params = spec.params ?? [];
     const dataSources = useMemo(() => notebook.listDataSources(), [notebook, rev]);
+
+    const downstreamNamesByCellId = useMemo(() => {
+        const nameById = new Map(spec.cells.map(c => [c.id, c.name || c.id]));
+        const out: Record<string, string[]> = {};
+        for (const c of spec.cells) {
+            if (c.type === "markdown") continue;
+            const depIds = notebook.getDownstreamCellIds(c.id);
+            if (depIds.length > 0) {
+                out[c.id] = depIds.map(id => nameById.get(id) ?? id);
+            }
+        }
+        return out;
+    }, [notebook, spec.cells]);
 
     const codeStats = useMemo(() => {
         const execCells = spec.cells.filter(c => c.type !== "markdown");
@@ -1067,14 +1103,367 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
         }
     };
 
+    // Close parameter popover on outside click or Escape
+    useEffect(() => {
+        if (!paramPopoverOpen) return;
+        const onMouseDown = (e: MouseEvent) => {
+            if (paramPopoverRef.current && !paramPopoverRef.current.contains(e.target as Node)) {
+                setParamPopoverOpen(false);
+            }
+        };
+        const onKeyDown = (e: globalThis.KeyboardEvent) => {
+            if (e.key === "Escape") setParamPopoverOpen(false);
+        };
+        window.addEventListener("mousedown", onMouseDown);
+        window.addEventListener("keydown", onKeyDown);
+        return () => {
+            window.removeEventListener("mousedown", onMouseDown);
+            window.removeEventListener("keydown", onKeyDown);
+        };
+    }, [paramPopoverOpen]);
+
     const handleRunAll = () => {
         notebook.runAll();
         refresh();
     };
 
     const handleRunCell = (cellId: string) => {
-        notebook.runCell(cellId);
+        notebook.runCellWithDownstream(cellId);
         refresh();
+    };
+
+    const handleParamValueChange = (param: NotebookParam, nextVal: string | number) => {
+        notebook.setParamValue(param.name, nextVal, true);
+        refresh();
+    };
+
+    const handleRemoveParam = (paramId: string) => {
+        notebook.removeParam(paramId);
+        refresh();
+    };
+
+    const handleAddMinRevenuePreset = () => {
+        notebook.upsertParam({
+            name: "min_revenue",
+            label: t("최소 매출 (원)", "Min Revenue"),
+            kind: "slider",
+            value: 30000000,
+            min: 0,
+            max: 60000000,
+            step: 5000000,
+        });
+        setParamFormError(null);
+        setParamPopoverOpen(false);
+        refresh();
+    };
+
+    const handleSubmitNewParam = () => {
+        const cleanName = paramName.trim().replace(/\s+/g, "_");
+        if (!cleanName) {
+            setParamFormError(t("파라미터 이름을 입력하세요.", "Parameter name is required."));
+            return;
+        }
+        const label = paramLabel.trim() || cleanName;
+        if (paramKind === "slider") {
+            const minNum = Number(paramMin);
+            const maxNum = Number(paramMax);
+            const stepNum = Number(paramStep);
+            const defNum = Number(paramDefault);
+            const min = Number.isFinite(minNum) ? minNum : 0;
+            const max = Number.isFinite(maxNum) ? maxNum : Math.max(min + 100, 100);
+            const step = Number.isFinite(stepNum) && stepNum > 0 ? stepNum : 1;
+            const value = Number.isFinite(defNum) ? defNum : min;
+            notebook.upsertParam({name: cleanName, label, kind: "slider", value, min, max, step});
+        } else if (paramKind === "select") {
+            const opts = paramOptions
+                .split(",")
+                .map(s => s.trim())
+                .filter(Boolean);
+            const finalOpts = opts.length > 0 ? opts : ["Option 1", "Option 2"];
+            const value = paramDefault.trim() && finalOpts.includes(paramDefault.trim())
+                ? paramDefault.trim()
+                : finalOpts[0];
+            notebook.upsertParam({name: cleanName, label, kind: "select", value, options: finalOpts});
+        } else {
+            notebook.upsertParam({name: cleanName, label, kind: "text", value: paramDefault});
+        }
+        setParamName("");
+        setParamLabel("");
+        setParamFormError(null);
+        setParamPopoverOpen(false);
+        refresh();
+    };
+
+    const renderInteractiveParamsStrip = (isAppView: boolean) => {
+        if (params.length === 0) return null;
+        return (
+            <section
+                aria-label={t("인터랙티브 파라미터", "Interactive Parameters")}
+                style={{
+                    border: "1px solid #e4e4e7",
+                    borderRadius: 10,
+                    background: "#fafafa",
+                    padding: "12px 14px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 10,
+                }}
+            >
+                <div
+                    style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                    }}
+                >
+                    <div
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                            fontSize: 10.5,
+                            fontWeight: 650,
+                            fontFamily: MONO_FONT,
+                            letterSpacing: "0.05em",
+                            textTransform: "uppercase",
+                            color: "#52525b",
+                        }}
+                    >
+                        <SlidersHorizontal size={11.5} color="#52525b" />
+                        <span>{t("인터랙티브 파라미터", "Interactive Parameters")}</span>
+                        <span
+                            style={{
+                                padding: "1px 5px",
+                                borderRadius: 4,
+                                background: "#ffffff",
+                                border: "1px solid #e4e4e7",
+                                color: "#71717a",
+                                fontSize: 10,
+                            }}
+                        >
+                            {params.length}
+                        </span>
+                    </div>
+                    {!isAppView && (
+                        <button
+                            type="button"
+                            className="nb-btn"
+                            onClick={() => setParamPopoverOpen(true)}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                height: 22,
+                                padding: "0 7px",
+                                borderRadius: 5,
+                                border: "1px solid #e4e4e7",
+                                background: "#ffffff",
+                                color: "#3f3f46",
+                                fontSize: 10.5,
+                                fontWeight: 500,
+                                cursor: "pointer",
+                            }}
+                        >
+                            <Plus size={10.5} />
+                            <span>{t("파라미터 추가", "Add Param")}</span>
+                        </button>
+                    )}
+                </div>
+
+                <div
+                    style={{
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                        gap: 10,
+                    }}
+                >
+                    {params.map(p => {
+                        const token = `{{${p.name}}}`;
+                        const tokenKey = `param-tok:${p.id}`;
+                        const tokenCopied = copiedKey === tokenKey;
+                        return (
+                            <div
+                                key={p.id}
+                                style={{
+                                    border: "1px solid #e4e4e7",
+                                    borderRadius: 8,
+                                    background: "#ffffff",
+                                    padding: "10px 12px",
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: 7,
+                                }}
+                            >
+                                <div
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        gap: 6,
+                                    }}
+                                >
+                                    <div style={{display: "flex", alignItems: "center", gap: 6, minWidth: 0}}>
+                                        <span
+                                            style={{
+                                                fontSize: 12,
+                                                fontWeight: 600,
+                                                color: "#09090b",
+                                                overflow: "hidden",
+                                                textOverflow: "ellipsis",
+                                                whiteSpace: "nowrap",
+                                            }}
+                                            title={p.label}
+                                        >
+                                            {p.label}
+                                        </span>
+                                        {!isAppView && (
+                                            <button
+                                                type="button"
+                                                onClick={() => copyText(tokenKey, token)}
+                                                title={t(
+                                                    `클릭하여 ${token} 복사 (JS: params.${p.name})`,
+                                                    `Copy ${token} (JS: params.${p.name})`,
+                                                )}
+                                                style={{
+                                                    border: "1px solid #e4e4e7",
+                                                    background: tokenCopied ? "#ecfdf5" : "#fafafa",
+                                                    color: tokenCopied ? "#059669" : "#71717a",
+                                                    borderRadius: 4,
+                                                    padding: "1px 5px",
+                                                    fontSize: 10,
+                                                    fontFamily: MONO_FONT,
+                                                    cursor: "pointer",
+                                                    flexShrink: 0,
+                                                }}
+                                            >
+                                                {tokenCopied ? "✓" : token}
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div style={{display: "flex", alignItems: "center", gap: 5, flexShrink: 0}}>
+                                        {p.kind === "slider" && (
+                                            <span
+                                                style={{
+                                                    fontFamily: MONO_FONT,
+                                                    fontSize: 11.5,
+                                                    fontWeight: 650,
+                                                    color: "#09090b",
+                                                    fontVariantNumeric: "tabular-nums",
+                                                }}
+                                            >
+                                                {formatNumberDisplay(p.value)}
+                                            </span>
+                                        )}
+                                        {!isAppView && (
+                                            <button
+                                                type="button"
+                                                className="nb-icon-btn danger"
+                                                onClick={() => handleRemoveParam(p.id)}
+                                                title={t("파라미터 삭제", "Remove parameter")}
+                                                style={{
+                                                    width: 20,
+                                                    height: 20,
+                                                    borderRadius: 4,
+                                                    border: "none",
+                                                    background: "transparent",
+                                                    color: "#a1a1aa",
+                                                    display: "inline-flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "center",
+                                                    cursor: "pointer",
+                                                }}
+                                            >
+                                                <X size={11} />
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {p.kind === "slider" && (
+                                    <div style={{display: "flex", flexDirection: "column", gap: 3}}>
+                                        <input
+                                            type="range"
+                                            aria-label={p.label}
+                                            min={p.min ?? 0}
+                                            max={p.max ?? 100}
+                                            step={p.step ?? 1}
+                                            value={Number(p.value) || 0}
+                                            onChange={e => handleParamValueChange(p, Number(e.target.value))}
+                                            style={{
+                                                width: "100%",
+                                                accentColor: "#09090b",
+                                                cursor: "pointer",
+                                                margin: "2px 0",
+                                            }}
+                                        />
+                                        <div
+                                            style={{
+                                                display: "flex",
+                                                justifyContent: "space-between",
+                                                fontSize: 10,
+                                                fontFamily: MONO_FONT,
+                                                color: "#a1a1aa",
+                                                fontVariantNumeric: "tabular-nums",
+                                            }}
+                                        >
+                                            <span>{formatNumberDisplay(p.min ?? 0)}</span>
+                                            <span>{formatNumberDisplay(p.max ?? 100)}</span>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {p.kind === "select" && (
+                                    <select
+                                        aria-label={p.label}
+                                        value={String(p.value)}
+                                        onChange={e => handleParamValueChange(p, e.target.value)}
+                                        style={{
+                                            width: "100%",
+                                            height: 28,
+                                            padding: "0 8px",
+                                            borderRadius: 6,
+                                            border: "1px solid #e4e4e7",
+                                            background: "#ffffff",
+                                            color: "#09090b",
+                                            fontSize: 12,
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        {(p.options ?? []).map(opt => (
+                                            <option key={opt} value={opt}>
+                                                {opt}
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
+
+                                {p.kind === "text" && (
+                                    <input
+                                        type="text"
+                                        aria-label={p.label}
+                                        value={String(p.value)}
+                                        onChange={e => handleParamValueChange(p, e.target.value)}
+                                        placeholder={p.label}
+                                        style={{
+                                            width: "100%",
+                                            height: 28,
+                                            padding: "0 8px",
+                                            borderRadius: 6,
+                                            border: "1px solid #e4e4e7",
+                                            background: "#ffffff",
+                                            color: "#09090b",
+                                            fontSize: 12,
+                                            boxSizing: "border-box",
+                                        }}
+                                    />
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            </section>
+        );
     };
 
     const handleAddCell = (type: NotebookCellType) => {
@@ -1327,6 +1716,8 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                 </p>
                             )}
                         </header>
+
+                        {renderInteractiveParamsStrip(true)}
 
                         {appBlocks.length === 0 ? (
                             <div
@@ -1865,6 +2256,354 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                         <span>Markdown</span>
                     </button>
 
+                    {/* + Parameter Button & Compact Monochrome Popover */}
+                    <div ref={paramPopoverRef} style={{position: "relative", display: "inline-flex"}}>
+                        <button
+                            type="button"
+                            className="nb-btn"
+                            onClick={() => {
+                                setParamFormError(null);
+                                setParamPopoverOpen(v => !v);
+                            }}
+                            title={t("인터랙티브 입력 파라미터 추가", "Add interactive input parameter")}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 4,
+                                height: 28,
+                                padding: "0 9px",
+                                borderRadius: 6,
+                                border: `1px solid ${paramPopoverOpen ? "#09090b" : "#e4e4e7"}`,
+                                background: paramPopoverOpen ? "#f4f4f5" : "#ffffff",
+                                color: "#18181b",
+                                fontSize: 11.5,
+                                fontWeight: 500,
+                                cursor: "pointer",
+                            }}
+                        >
+                            <Plus size={12} />
+                            <span>{t("파라미터", "Param")}</span>
+                            {params.length > 0 && (
+                                <span
+                                    style={{
+                                        fontFamily: MONO_FONT,
+                                        fontSize: 10,
+                                        padding: "0 4px",
+                                        borderRadius: 4,
+                                        background: "#f4f4f5",
+                                        color: "#52525b",
+                                    }}
+                                >
+                                    {params.length}
+                                </span>
+                            )}
+                        </button>
+
+                        {paramPopoverOpen && (
+                            <div
+                                role="dialog"
+                                aria-label={t("파라미터 추가", "Add Parameter")}
+                                style={{
+                                    position: "absolute",
+                                    top: 34,
+                                    right: 0,
+                                    width: 304,
+                                    background: "#ffffff",
+                                    border: "1px solid #e4e4e7",
+                                    borderRadius: 10,
+                                    boxShadow: "0 10px 28px rgba(9, 9, 11, 0.08)",
+                                    padding: 14,
+                                    zIndex: 50,
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: 10,
+                                }}
+                            >
+                                <div
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                    }}
+                                >
+                                    <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                        <SlidersHorizontal size={12.5} color="#09090b" />
+                                        <span style={{fontSize: 12, fontWeight: 650, color: "#09090b"}}>
+                                            {t("인터랙티브 파라미터 추가", "Add Input Parameter")}
+                                        </span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className="nb-icon-btn"
+                                        onClick={() => setParamPopoverOpen(false)}
+                                        style={{
+                                            width: 22,
+                                            height: 22,
+                                            borderRadius: 5,
+                                            border: "none",
+                                            background: "transparent",
+                                            color: "#71717a",
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            justifyContent: "center",
+                                            cursor: "pointer",
+                                        }}
+                                    >
+                                        <X size={12} />
+                                    </button>
+                                </div>
+
+                                {/* 1-Click Preset */}
+                                <button
+                                    type="button"
+                                    className="nb-btn"
+                                    onClick={handleAddMinRevenuePreset}
+                                    style={{
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        alignItems: "flex-start",
+                                        gap: 2,
+                                        padding: "8px 10px",
+                                        borderRadius: 7,
+                                        border: "1px dashed #d4d4d8",
+                                        background: "#fafafa",
+                                        cursor: "pointer",
+                                        textAlign: "left",
+                                    }}
+                                >
+                                    <span style={{fontSize: 11, fontWeight: 600, color: "#09090b"}}>
+                                        {t("⚡ 프리셋: min_revenue 슬라이더", "⚡ Preset: min_revenue slider")}
+                                    </span>
+                                    <span style={{fontSize: 10.5, fontFamily: MONO_FONT, color: "#71717a"}}>
+                                        0 .. 60,000,000 · SQL {"{{min_revenue}}"}
+                                    </span>
+                                </button>
+
+                                <div style={{height: 1, background: "#f4f4f5"}} />
+
+                                {/* Segmented Kind Selector */}
+                                <div
+                                    style={{
+                                        display: "grid",
+                                        gridTemplateColumns: "repeat(3, 1fr)",
+                                        gap: 4,
+                                        padding: 3,
+                                        borderRadius: 7,
+                                        background: "#f4f4f5",
+                                    }}
+                                >
+                                    {(["slider", "select", "text"] as const).map(k => {
+                                        const active = paramKind === k;
+                                        return (
+                                            <button
+                                                key={k}
+                                                type="button"
+                                                onClick={() => {
+                                                    setParamKind(k);
+                                                    setParamDefault(k === "slider" ? paramMin || "0" : "");
+                                                }}
+                                                style={{
+                                                    height: 24,
+                                                    borderRadius: 5,
+                                                    border: active ? "1px solid #e4e4e7" : "1px solid transparent",
+                                                    background: active ? "#ffffff" : "transparent",
+                                                    color: active ? "#09090b" : "#71717a",
+                                                    fontSize: 11,
+                                                    fontWeight: active ? 600 : 500,
+                                                    cursor: "pointer",
+                                                    textTransform: "capitalize",
+                                                }}
+                                            >
+                                                {k === "slider"
+                                                    ? t("슬라이더", "Slider")
+                                                    : k === "select"
+                                                      ? t("선택", "Select")
+                                                      : t("텍스트", "Text")}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+
+                                <div style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8}}>
+                                    <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                        <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>
+                                            {t("변수명", "Name")}
+                                        </span>
+                                        <input
+                                            type="text"
+                                            value={paramName}
+                                            onChange={e => setParamName(e.target.value)}
+                                            placeholder="min_revenue"
+                                            style={{
+                                                height: 28,
+                                                padding: "0 8px",
+                                                borderRadius: 6,
+                                                border: "1px solid #e4e4e7",
+                                                fontSize: 11.5,
+                                                fontFamily: MONO_FONT,
+                                                color: "#09090b",
+                                                boxSizing: "border-box",
+                                                width: "100%",
+                                            }}
+                                        />
+                                    </label>
+                                    <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                        <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>
+                                            {t("라벨", "Label")}
+                                        </span>
+                                        <input
+                                            type="text"
+                                            value={paramLabel}
+                                            onChange={e => setParamLabel(e.target.value)}
+                                            placeholder={t("최소 매출", "Min Revenue")}
+                                            style={{
+                                                height: 28,
+                                                padding: "0 8px",
+                                                borderRadius: 6,
+                                                border: "1px solid #e4e4e7",
+                                                fontSize: 11.5,
+                                                color: "#09090b",
+                                                boxSizing: "border-box",
+                                                width: "100%",
+                                            }}
+                                        />
+                                    </label>
+                                </div>
+
+                                {paramKind === "slider" && (
+                                    <div style={{display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6}}>
+                                        <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                            <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>Min</span>
+                                            <input
+                                                type="number"
+                                                value={paramMin}
+                                                onChange={e => setParamMin(e.target.value)}
+                                                style={{
+                                                    height: 28,
+                                                    padding: "0 7px",
+                                                    borderRadius: 6,
+                                                    border: "1px solid #e4e4e7",
+                                                    fontSize: 11.5,
+                                                    fontFamily: MONO_FONT,
+                                                    color: "#09090b",
+                                                    boxSizing: "border-box",
+                                                    width: "100%",
+                                                }}
+                                            />
+                                        </label>
+                                        <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                            <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>Max</span>
+                                            <input
+                                                type="number"
+                                                value={paramMax}
+                                                onChange={e => setParamMax(e.target.value)}
+                                                style={{
+                                                    height: 28,
+                                                    padding: "0 7px",
+                                                    borderRadius: 6,
+                                                    border: "1px solid #e4e4e7",
+                                                    fontSize: 11.5,
+                                                    fontFamily: MONO_FONT,
+                                                    color: "#09090b",
+                                                    boxSizing: "border-box",
+                                                    width: "100%",
+                                                }}
+                                            />
+                                        </label>
+                                        <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                            <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>Step</span>
+                                            <input
+                                                type="number"
+                                                value={paramStep}
+                                                onChange={e => setParamStep(e.target.value)}
+                                                style={{
+                                                    height: 28,
+                                                    padding: "0 7px",
+                                                    borderRadius: 6,
+                                                    border: "1px solid #e4e4e7",
+                                                    fontSize: 11.5,
+                                                    fontFamily: MONO_FONT,
+                                                    color: "#09090b",
+                                                    boxSizing: "border-box",
+                                                    width: "100%",
+                                                }}
+                                            />
+                                        </label>
+                                    </div>
+                                )}
+
+                                {paramKind === "select" && (
+                                    <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                        <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>
+                                            {t("옵션 (쉼표 구분)", "Options (comma-separated)")}
+                                        </span>
+                                        <input
+                                            type="text"
+                                            value={paramOptions}
+                                            onChange={e => setParamOptions(e.target.value)}
+                                            placeholder="Core, Enterprise"
+                                            style={{
+                                                height: 28,
+                                                padding: "0 8px",
+                                                borderRadius: 6,
+                                                border: "1px solid #e4e4e7",
+                                                fontSize: 11.5,
+                                                color: "#09090b",
+                                                boxSizing: "border-box",
+                                                width: "100%",
+                                            }}
+                                        />
+                                    </label>
+                                )}
+
+                                <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                    <span style={{fontSize: 10.5, fontWeight: 600, color: "#52525b"}}>
+                                        {t("기본값", "Default Value")}
+                                    </span>
+                                    <input
+                                        type={paramKind === "slider" ? "number" : "text"}
+                                        value={paramDefault}
+                                        onChange={e => setParamDefault(e.target.value)}
+                                        placeholder={paramKind === "slider" ? "0" : ""}
+                                        style={{
+                                            height: 28,
+                                            padding: "0 8px",
+                                            borderRadius: 6,
+                                            border: "1px solid #e4e4e7",
+                                            fontSize: 11.5,
+                                            fontFamily: paramKind === "slider" ? MONO_FONT : "inherit",
+                                            color: "#09090b",
+                                            boxSizing: "border-box",
+                                            width: "100%",
+                                        }}
+                                    />
+                                </label>
+
+                                {paramFormError && (
+                                    <div style={{fontSize: 11, color: "#dc2626"}}>{paramFormError}</div>
+                                )}
+
+                                <button
+                                    type="button"
+                                    className="nb-btn-primary"
+                                    onClick={handleSubmitNewParam}
+                                    style={{
+                                        height: 30,
+                                        borderRadius: 6,
+                                        border: "1px solid #09090b",
+                                        background: "#09090b",
+                                        color: "#ffffff",
+                                        fontSize: 11.5,
+                                        fontWeight: 600,
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    {t("파라미터 추가", "Add Parameter")}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+
                     <span style={{width: 1, height: 16, background: "#e4e4e7", margin: "0 2px"}} />
 
                     <button
@@ -2375,6 +3114,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                             </div>
                         </header>
 
+                        {/* Interactive Parameters Controls Strip */}
+                        {renderInteractiveParamsStrip(false)}
+
                         {/* Cell Stream */}
                         {spec.cells.length === 0 ? (
                             <div
@@ -2566,6 +3308,9 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                 }
 
                                 // Executable Code Cell (SQL / JS) or Active Editing Markdown Cell
+                                const isCodeCollapsed = !isMd && Boolean(collapsedCodeIds[cell.id]);
+                                const downstreamNames = !isMd ? (downstreamNamesByCellId[cell.id] ?? []) : [];
+                                const hasVisibleOutput = !isMd && cell.outputKind !== "none";
                                 return (
                                     <article
                                         key={cell.id}
@@ -2585,16 +3330,62 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                         <div
                                             style={{
                                                 height: 36,
-                                                padding: "0 10px 0 12px",
+                                                padding: "0 10px 0 8px",
                                                 background: "#fafafa",
-                                                borderBottom: "1px solid #e4e4e7",
+                                                borderBottom:
+                                                    !isCodeCollapsed || hasVisibleOutput
+                                                        ? "1px solid #e4e4e7"
+                                                        : "none",
                                                 display: "flex",
                                                 alignItems: "center",
                                                 justifyContent: "space-between",
                                                 gap: 8,
                                             }}
                                         >
-                                            <div style={{display: "flex", alignItems: "center", gap: 8, minWidth: 0}}>
+                                            <div style={{display: "flex", alignItems: "center", gap: 6, minWidth: 0}}>
+                                                {!isMd && (
+                                                    <button
+                                                        type="button"
+                                                        className="nb-icon-btn"
+                                                        aria-label={
+                                                            isCodeCollapsed
+                                                                ? t("코드 펼치기", "Expand code")
+                                                                : t("코드 접기", "Collapse code")
+                                                        }
+                                                        aria-expanded={!isCodeCollapsed}
+                                                        title={
+                                                            isCodeCollapsed
+                                                                ? t("코드 펼치기", "Expand code")
+                                                                : t("코드 접기", "Collapse code")
+                                                        }
+                                                        onClick={() =>
+                                                            setCollapsedCodeIds(prev => ({
+                                                                ...prev,
+                                                                [cell.id]: !isCodeCollapsed,
+                                                            }))
+                                                        }
+                                                        style={{
+                                                            width: 22,
+                                                            height: 22,
+                                                            borderRadius: 5,
+                                                            border: "none",
+                                                            background: "transparent",
+                                                            color: "#71717a",
+                                                            display: "inline-flex",
+                                                            alignItems: "center",
+                                                            justifyContent: "center",
+                                                            cursor: "pointer",
+                                                            flexShrink: 0,
+                                                        }}
+                                                    >
+                                                        {isCodeCollapsed ? (
+                                                            <ChevronRight size={13} />
+                                                        ) : (
+                                                            <ChevronDown size={13} />
+                                                        )}
+                                                    </button>
+                                                )}
+
                                                 <span
                                                     style={{
                                                         fontFamily: MONO_FONT,
@@ -2602,6 +3393,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                         fontWeight: 600,
                                                         color: "#a1a1aa",
                                                         width: 18,
+                                                        flexShrink: 0,
                                                     }}
                                                 >
                                                     {String(idx + 1).padStart(2, "0")}
@@ -2677,7 +3469,7 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                         }}
                                                         placeholder="cell_name"
                                                         style={{
-                                                            width: 136,
+                                                            width: 124,
                                                             height: 22,
                                                             padding: "0 6px",
                                                             borderRadius: 5,
@@ -2690,6 +3482,50 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                         }}
                                                     />
                                                 </label>
+
+                                                {/* Subtle DAG Downstream Dependency Badge */}
+                                                {downstreamNames.length > 0 && (
+                                                    <span
+                                                        title={t(
+                                                            `실행 시 자동 갱신: ${downstreamNames.join(", ")}`,
+                                                            `Auto-runs downstream: ${downstreamNames.join(", ")}`,
+                                                        )}
+                                                        style={{
+                                                            display: "inline-flex",
+                                                            alignItems: "center",
+                                                            height: 20,
+                                                            padding: "0 6px",
+                                                            borderRadius: 4,
+                                                            border: "1px solid #e4e4e7",
+                                                            background: "#ffffff",
+                                                            color: "#71717a",
+                                                            fontFamily: MONO_FONT,
+                                                            fontSize: 10,
+                                                            whiteSpace: "nowrap",
+                                                            overflow: "hidden",
+                                                            textOverflow: "ellipsis",
+                                                            maxWidth: 168,
+                                                        }}
+                                                    >
+                                                        → {downstreamNames[0]}
+                                                        {downstreamNames.length > 1
+                                                            ? ` +${downstreamNames.length - 1}`
+                                                            : ""}
+                                                    </span>
+                                                )}
+
+                                                {isCodeCollapsed && (
+                                                    <span
+                                                        style={{
+                                                            fontFamily: MONO_FONT,
+                                                            fontSize: 10,
+                                                            color: "#a1a1aa",
+                                                            whiteSpace: "nowrap",
+                                                        }}
+                                                    >
+                                                        {t(`${lines.length}줄 접힘`, `${lines.length} lines`)}
+                                                    </span>
+                                                )}
                                             </div>
 
                                             {/* Right Controls */}
@@ -2745,7 +3581,14 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                                         type="button"
                                                         className="nb-btn-primary"
                                                         onClick={() => handleRunCell(cell.id)}
-                                                        title={t("실행 (⌘Enter)", "Run cell (⌘Enter)")}
+                                                        title={
+                                                            downstreamNames.length > 0
+                                                                ? t(
+                                                                      `실행 및 하위 셀 자동 갱신: ${downstreamNames.join(", ")} (⌘Enter)`,
+                                                                      `Run cell & downstream: ${downstreamNames.join(", ")} (⌘Enter)`,
+                                                                  )
+                                                                : t("실행 (⌘Enter)", "Run cell (⌘Enter)")
+                                                        }
                                                         style={{
                                                             display: "inline-flex",
                                                             alignItems: "center",
@@ -2841,29 +3684,31 @@ export default function NotebookStage({workspace, unit, onMutated}: NotebookStag
                                         </div>
 
                                         {/* Studio Code Editor Surface with Synchronized Syntax Highlighting & Line-Number Gutter */}
-                                        <CodeCellEditor
-                                            cell={cell}
-                                            lineCount={lineCount}
-                                            editorHeight={editorHeight}
-                                            placeholder={
-                                                cell.type === "sql"
-                                                    ? "SELECT * FROM sheet-q4-rev LIMIT 10"
-                                                    : cell.type === "js"
-                                                      ? "return sum(tables['sheet-q4-rev'].map(r => r['Q4 매출 (원)']));"
-                                                      : "### Heading\nWrite Markdown notes..."
-                                            }
-                                            onChange={nextVal => {
-                                                notebook.updateCell(cell.id, {source: nextVal});
-                                                refresh();
-                                            }}
-                                            onKeyDown={e => handleEditorKeyDown(e, cell)}
-                                        />
+                                        {!isCodeCollapsed && (
+                                            <CodeCellEditor
+                                                cell={cell}
+                                                lineCount={lineCount}
+                                                editorHeight={editorHeight}
+                                                placeholder={
+                                                    cell.type === "sql"
+                                                        ? "SELECT * FROM sheet-q4-rev LIMIT 10"
+                                                        : cell.type === "js"
+                                                          ? "return sum(tables['sheet-q4-rev'].map(r => r['Q4 매출 (원)']));"
+                                                          : "### Heading\nWrite Markdown notes..."
+                                                }
+                                                onChange={nextVal => {
+                                                    notebook.updateCell(cell.id, {source: nextVal});
+                                                    refresh();
+                                                }}
+                                                onKeyDown={e => handleEditorKeyDown(e, cell)}
+                                            />
+                                        )}
 
                                         {/* Precision Output Area */}
-                                        {!isMd && cell.outputKind !== "none" && (
+                                        {hasVisibleOutput && (
                                             <div
                                                 style={{
-                                                    borderTop: "1px solid #e4e4e7",
+                                                    borderTop: isCodeCollapsed ? "none" : "1px solid #e4e4e7",
                                                     background: "#ffffff",
                                                     padding: "14px 16px 16px",
                                                 }}

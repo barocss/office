@@ -3,6 +3,7 @@ export {OFFICE_DOC_SCHEMA, OFFICE_DOC_SCHEMA_VERSION} from "./doc.js";
 export {OFFICE_FORM_SCHEMA, OFFICE_FORM_SCHEMA_VERSION} from "./form.js";
 export {OFFICE_NOTEBOOK_SCHEMA, OFFICE_NOTEBOOK_SCHEMA_VERSION} from "./notebook.js";
 export {OFFICE_SHEET_SCHEMA, OFFICE_SHEET_SCHEMA_VERSION} from "./sheet.js";
+export {OFFICE_SPEC_SCHEMA, OFFICE_SPEC_SCHEMA_VERSION} from "./spec.js";
 export {
     OFFICE_SLIDE_SCHEMA,
     OFFICE_SLIDE_SCHEMA_VERSION,
@@ -10,7 +11,7 @@ export {
     OFFICE_BOARD_SCHEMA_VERSION,
 } from "./slide.js";
 export {WORKSPACE_META_SCHEMA, WORKSPACE_META_SCHEMA_VERSION} from "./workspace.js";
-export type {OfficeUnitKind, OfficeUnitMeta} from "./workspace.js";
+export type {OfficeUnitKind, OfficeUnitMeta, ProjectRecord, ProjectStatus} from "./workspace.js";
 export {
     LEGACY_FORM_SPEC_PREFIX,
     WORKSPACE_SNAPSHOT_SCHEMA_VERSION,
@@ -33,6 +34,7 @@ import {OFFICE_DOC_SCHEMA, OFFICE_DOC_SCHEMA_VERSION} from "./doc.js";
 import {OFFICE_FORM_SCHEMA, OFFICE_FORM_SCHEMA_VERSION} from "./form.js";
 import {OFFICE_NOTEBOOK_SCHEMA, OFFICE_NOTEBOOK_SCHEMA_VERSION} from "./notebook.js";
 import {OFFICE_SHEET_SCHEMA_VERSION} from "./sheet.js";
+import {OFFICE_SPEC_SCHEMA, OFFICE_SPEC_SCHEMA_VERSION} from "./spec.js";
 import {
     OFFICE_BOARD_SCHEMA,
     OFFICE_BOARD_SCHEMA_VERSION,
@@ -47,6 +49,7 @@ export function treeSchemaForUnitKind(kind: Exclude<OfficeUnitKind, "sheet">): S
     if (kind === "form") return OFFICE_FORM_SCHEMA;
     if (kind === "database") return OFFICE_DATABASE_SCHEMA;
     if (kind === "notebook") return OFFICE_NOTEBOOK_SCHEMA;
+    if (kind === "spec") return OFFICE_SPEC_SCHEMA;
     return OFFICE_BOARD_SCHEMA;
 }
 
@@ -57,5 +60,6 @@ export function schemaVersionForUnitKind(kind: OfficeUnitKind): string {
     if (kind === "form") return OFFICE_FORM_SCHEMA_VERSION;
     if (kind === "database") return OFFICE_DATABASE_SCHEMA_VERSION;
     if (kind === "notebook") return OFFICE_NOTEBOOK_SCHEMA_VERSION;
+    if (kind === "spec") return OFFICE_SPEC_SCHEMA_VERSION;
     return OFFICE_BOARD_SCHEMA_VERSION;
 }

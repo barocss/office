@@ -5,8 +5,17 @@ import {syncCrossUnitBindings} from "./binding.js";
 import {DatabaseFacade} from "./database.js";
 import type {DatabaseColumn, DatabaseColumnType} from "./database.js";
 
-export type FormFieldType = "text" | "textarea" | "number" | "select" | "checkbox" | "date" | "rating";
+export type FormFieldType = "text" | "textarea" | "number" | "select" | "checkbox" | "date" | "rating" | "page_break";
 export type FormConditionOp = "equals" | "not_equals" | "lte" | "gte" | "contains";
+
+export const PAGE_BREAK_SENTINEL = "__BAROCSS_PAGE_BREAK__";
+
+export interface FormTemplate {
+    id: string;
+    nameKo: string;
+    nameEn: string;
+    spec: Partial<FormSpec>;
+}
 
 export interface FormField {
     id: string;
@@ -70,6 +79,241 @@ export interface FormSummaryReport {
 }
 
 export const FORM_SPEC_PREFIX = "BAROCSS_FORM_V1:";
+
+export const FORM_TEMPLATES: Array<{id: string; nameKo: string; nameEn: string; spec: Partial<FormSpec>}> = [
+    {
+        id: "nps",
+        nameKo: "NPS 고객 만족도 조사",
+        nameEn: "NPS Customer Satisfaction",
+        spec: {
+            title: "NPS 고객 만족도 조사",
+            description: "서비스 이용 경험을 2단계로 간단히 평가해 주세요. 응답은 연결된 시트/DB에 즉시 집계됩니다.",
+            submitLabel: "만족도 제출",
+            fields: [
+                {id: "f-nps-org", label: "이름 / 회사명", type: "text", required: true, placeholder: "홍길동 (BaroCSS)"},
+                {
+                    id: "f-nps-plan",
+                    label: "이용 중인 플랜",
+                    type: "select",
+                    required: true,
+                    options: ["스타터", "프로", "엔터프라이즈"],
+                },
+                {id: "f-nps-score", label: "주변에 추천할 의향 (1-5)", type: "rating", required: true},
+                {
+                    id: "pb-nps-detail",
+                    label: "상세 피드백",
+                    type: "page_break",
+                    placeholder: "만족했던 점과 개선이 필요한 부분을 알려주세요.",
+                },
+                {
+                    id: "f-nps-improve",
+                    label: "가장 아쉬웠던 점 (3점 이하일 때 표시)",
+                    type: "textarea",
+                    placeholder: "불편하셨던 워크플로우나 기능을 구체적으로 알려주세요.",
+                    conditionFieldId: "f-nps-score",
+                    conditionOp: "lte",
+                    conditionValue: "3",
+                },
+                {
+                    id: "f-nps-best",
+                    label: "가장 유용했던 기능",
+                    type: "textarea",
+                    placeholder: "팀에서 가장 자주 사용하는 기능을 적어주세요.",
+                },
+                {id: "f-nps-interview", label: "제품팀 15분 인터뷰 참여 가능", type: "checkbox"},
+            ],
+        },
+    },
+    {
+        id: "bug",
+        nameKo: "버그 리포트 / 이슈 접수",
+        nameEn: "Bug Report / Issue Intake",
+        spec: {
+            title: "버그 리포트 / 이슈 접수",
+            description: "발견된 문제의 재현 절차와 심각도를 남겨주시면 담당 엔지니어에게 자동 분류됩니다.",
+            submitLabel: "이슈 등록",
+            fields: [
+                {
+                    id: "f-bug-title",
+                    label: "이슈 제목",
+                    type: "text",
+                    required: true,
+                    placeholder: "예: 시트 필터 적용 후 셀 복사가 동작하지 않음",
+                },
+                {
+                    id: "f-bug-severity",
+                    label: "심각도",
+                    type: "select",
+                    required: true,
+                    options: ["긴급 (P0)", "높음 (P1)", "보통 (P2)", "낮음 (P3)"],
+                },
+                {
+                    id: "f-bug-area",
+                    label: "발생 영역",
+                    type: "select",
+                    required: true,
+                    options: ["Docs", "Sheets", "Slides", "Forms", "Database", "AI / MCP"],
+                },
+                {
+                    id: "f-bug-steps",
+                    label: "재현 절차 및 기대 동작",
+                    type: "textarea",
+                    required: true,
+                    placeholder: "1. ...\n2. ...\n3. 기대 결과 vs 실제 결과",
+                },
+                {
+                    id: "f-bug-email",
+                    label: "제보자 이메일",
+                    type: "text",
+                    placeholder: "engineer@company.com",
+                    pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+                },
+            ],
+        },
+    },
+    {
+        id: "hiring",
+        nameKo: "채용 지원서",
+        nameEn: "Job Application",
+        spec: {
+            title: "채용 지원서",
+            description: "기본 정보와 포트폴리오를 2단계로 작성해 주세요. 제출된 지원서는 채용 트래커에 바로 기록됩니다.",
+            submitLabel: "지원서 제출",
+            fields: [
+                {id: "f-hire-name", label: "성명", type: "text", required: true, placeholder: "김서연"},
+                {
+                    id: "f-hire-email",
+                    label: "이메일",
+                    type: "text",
+                    required: true,
+                    placeholder: "applicant@example.com",
+                    pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+                },
+                {
+                    id: "f-hire-role",
+                    label: "지원 포지션",
+                    type: "select",
+                    required: true,
+                    options: ["Frontend Engineer", "Systems / CRDT Engineer", "Product Designer", "AI Research Engineer"],
+                },
+                {id: "f-hire-years", label: "관련 경력 (년)", type: "number", required: true, placeholder: "3"},
+                {
+                    id: "pb-hire-portfolio",
+                    label: "포트폴리오 & 합류 일정",
+                    type: "page_break",
+                    placeholder: "대표 프로젝트 링크와 지원 동기를 공유해 주세요.",
+                },
+                {
+                    id: "f-hire-portfolio",
+                    label: "GitHub / 포트폴리오 URL",
+                    type: "text",
+                    required: true,
+                    placeholder: "https://github.com/username",
+                },
+                {id: "f-hire-start", label: "합류 가능일", type: "date"},
+                {
+                    id: "f-hire-motivation",
+                    label: "지원 동기 및 대표 성과",
+                    type: "textarea",
+                    required: true,
+                    placeholder: "가장 자신 있는 프로젝트와 본인의 기여를 간략히 작성해 주세요.",
+                },
+                {id: "f-hire-consent", label: "채용 심사 목적의 개인정보 수집에 동의합니다", type: "checkbox", required: true},
+            ],
+        },
+    },
+    {
+        id: "rsvp",
+        nameKo: "이벤트 / 웨비나 RSVP",
+        nameEn: "Event / Webinar RSVP",
+        spec: {
+            title: "이벤트 / 웨비나 참석 신청 (RSVP)",
+            description: "참석 형태와 사전 질문을 남겨주시면 행사 안내 및 접속 링크를 보내드립니다.",
+            submitLabel: "참석 확정",
+            fields: [
+                {id: "f-rsvp-name", label: "참석자 성함", type: "text", required: true, placeholder: "박민수"},
+                {
+                    id: "f-rsvp-email",
+                    label: "이메일",
+                    type: "text",
+                    required: true,
+                    placeholder: "attendee@company.com",
+                    pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+                },
+                {
+                    id: "f-rsvp-mode",
+                    label: "참석 형태",
+                    type: "select",
+                    required: true,
+                    options: ["오프라인 현장 참석", "온라인 라이브 시청", "녹화본만 요청"],
+                },
+                {id: "f-rsvp-guests", label: "동반 참석 인원", type: "number", placeholder: "0"},
+                {
+                    id: "f-rsvp-question",
+                    label: "사전 질문 / 관심 주제",
+                    type: "textarea",
+                    placeholder: "Q&A 세션에서 다뤄줬으면 하는 질문이 있다면 적어주세요.",
+                },
+                {id: "f-rsvp-reminder", label: "행사 시작 1시간 전 리마인더 수신 동의", type: "checkbox"},
+            ],
+        },
+    },
+];
+
+function isPageBreakSentinel(placeholder: unknown): placeholder is string {
+    return (
+        typeof placeholder === "string" &&
+        (placeholder === PAGE_BREAK_SENTINEL || placeholder.startsWith(`${PAGE_BREAK_SENTINEL}:`))
+    );
+}
+
+function decodePageBreakSubtitle(placeholder: string): string | undefined {
+    if (!placeholder.startsWith(`${PAGE_BREAK_SENTINEL}:`)) return undefined;
+    const subtitle = placeholder.slice(PAGE_BREAK_SENTINEL.length + 1);
+    return subtitle || undefined;
+}
+
+function encodeFieldForSchema(f: FormField): FormField & {type: Exclude<FormFieldType, "page_break">} {
+    if (f.type === "page_break") {
+        const subtitle = f.placeholder?.trim();
+        return {
+            ...f,
+            type: "text",
+            required: false,
+            placeholder: subtitle ? `${PAGE_BREAK_SENTINEL}:${subtitle}` : PAGE_BREAK_SENTINEL,
+            options: undefined,
+            pattern: undefined,
+            defaultValue: undefined,
+        };
+    }
+    return f as FormField & {type: Exclude<FormFieldType, "page_break">};
+}
+
+function normalizeFormField(f: FormField): FormField {
+    if (f.type === "page_break") {
+        const subtitle = isPageBreakSentinel(f.placeholder) ? decodePageBreakSubtitle(f.placeholder) : f.placeholder;
+        return {
+            ...f,
+            type: "page_break",
+            required: false,
+            ...(subtitle ? {placeholder: subtitle} : {placeholder: undefined}),
+        };
+    }
+    if (isPageBreakSentinel(f.placeholder)) {
+        const subtitle = decodePageBreakSubtitle(f.placeholder);
+        return {
+            ...f,
+            type: "page_break",
+            required: false,
+            ...(subtitle ? {placeholder: subtitle} : {placeholder: undefined}),
+        };
+    }
+    return f;
+}
+
+function dataFields(fields: FormField[]): FormField[] {
+    return fields.filter(f => f.type !== "page_break");
+}
 
 /**
  * Evaluates whether a FormField should be visible given the current answers map.
@@ -157,8 +401,12 @@ function writeRawDocText(unit: DocUnit, text: string): void {
 
 function parseFormFieldNode(node: NodeJSON, idx: number): FormField {
     const a = (node.attrs ?? {}) as Record<string, unknown>;
+    const rawPlaceholder = typeof a.placeholder === "string" ? a.placeholder : "";
+    const isPageBreak = isPageBreakSentinel(rawPlaceholder);
+    const decodedPlaceholder = isPageBreak ? decodePageBreakSubtitle(rawPlaceholder) : rawPlaceholder || undefined;
+
     let options: string[] | undefined;
-    if (typeof a.optionsJson === "string" && a.optionsJson) {
+    if (!isPageBreak && typeof a.optionsJson === "string" && a.optionsJson) {
         try {
             const parsed = JSON.parse(a.optionsJson);
             if (Array.isArray(parsed) && parsed.length > 0) options = parsed.map(String);
@@ -169,13 +417,13 @@ function parseFormFieldNode(node: NodeJSON, idx: number): FormField {
     const conditionFieldId = typeof a.conditionFieldId === "string" && a.conditionFieldId ? a.conditionFieldId : undefined;
     return {
         id: typeof a.fieldId === "string" && a.fieldId ? a.fieldId : `f-${idx + 1}`,
-        label: typeof a.label === "string" && a.label ? a.label : `질문 ${idx + 1}`,
-        type: (typeof a.fieldType === "string" ? a.fieldType : "text") as FormFieldType,
-        required: a.required === true,
-        ...(typeof a.placeholder === "string" && a.placeholder ? {placeholder: a.placeholder} : {}),
+        label: typeof a.label === "string" && a.label ? a.label : isPageBreak ? `페이지 ${idx + 1}` : `질문 ${idx + 1}`,
+        type: isPageBreak ? "page_break" : ((typeof a.fieldType === "string" ? a.fieldType : "text") as FormFieldType),
+        required: isPageBreak ? false : a.required === true,
+        ...(decodedPlaceholder ? {placeholder: decodedPlaceholder} : {}),
         ...(options ? {options} : {}),
-        ...(typeof a.pattern === "string" && a.pattern ? {pattern: a.pattern} : {}),
-        ...(typeof a.defaultValue === "string" && a.defaultValue ? {defaultValue: a.defaultValue} : {}),
+        ...(!isPageBreak && typeof a.pattern === "string" && a.pattern ? {pattern: a.pattern} : {}),
+        ...(!isPageBreak && typeof a.defaultValue === "string" && a.defaultValue ? {defaultValue: a.defaultValue} : {}),
         ...(conditionFieldId
             ? {
                   conditionFieldId,
@@ -187,20 +435,21 @@ function parseFormFieldNode(node: NodeJSON, idx: number): FormField {
 }
 
 function formFieldToNode(f: FormField): NodeJSON {
+    const encoded = encodeFieldForSchema(f);
     return {
         type: "form-field",
         attrs: {
-            fieldId: f.id,
-            label: f.label,
-            fieldType: f.type,
-            required: Boolean(f.required),
-            placeholder: f.placeholder ?? "",
-            optionsJson: JSON.stringify(f.options ?? []),
-            pattern: f.pattern ?? "",
-            defaultValue: f.defaultValue ?? "",
-            conditionFieldId: f.conditionFieldId ?? "",
-            conditionOp: f.conditionOp ?? "equals",
-            conditionValue: f.conditionValue ?? "",
+            fieldId: encoded.id,
+            label: encoded.label,
+            fieldType: encoded.type,
+            required: Boolean(encoded.required),
+            placeholder: encoded.placeholder ?? "",
+            optionsJson: JSON.stringify(encoded.options ?? []),
+            pattern: encoded.pattern ?? "",
+            defaultValue: encoded.defaultValue ?? "",
+            conditionFieldId: encoded.conditionFieldId ?? "",
+            conditionOp: encoded.conditionOp ?? "equals",
+            conditionValue: encoded.conditionValue ?? "",
         },
     };
 }
@@ -254,7 +503,11 @@ function coerceFormAnswer(field: FormField, raw: unknown): string | number | boo
 }
 
 function writeNativeFormNodes(unit: DocUnit, spec: FormSpec): void {
-    const nodes = formSpecToSchemaNodes(spec, spec.title);
+    const schemaSafeSpec = {
+        ...spec,
+        fields: spec.fields.map(encodeFieldForSchema),
+    };
+    const nodes = formSpecToSchemaNodes(schemaSafeSpec, spec.title);
     const currentLen = unit.readModel().children?.length ?? 0;
     const ops: Array<{op: "insert"; at: [number]; content: NodeJSON[]} | {op: "delete"; at: [number]; count: number}> = [
         {op: "insert", at: [0], content: nodes},
@@ -272,6 +525,7 @@ function writeNativeFormNodes(unit: DocUnit, spec: FormSpec): void {
  * - On legacy `kind: "doc"` units: seamlessly reads/writes `BAROCSS_FORM_V1:` JSON for backwards compatibility.
  */
 export class FormFacade {
+    static readonly templates: FormTemplate[] = FORM_TEMPLATES;
     readonly workspace: Workspace;
     readonly unit: DocUnit;
 
@@ -353,7 +607,7 @@ export class FormFacade {
                         targetSheetId,
                         ...(isDb ? {targetDatabaseId: explicitDb ?? targetSheetId} : {}),
                         submitLabel: typeof parsed.submitLabel === "string" && parsed.submitLabel ? parsed.submitLabel : "응답 제출",
-                        fields: parsed.fields,
+                        fields: parsed.fields.map(normalizeFormField),
                     };
                 }
             } catch {
@@ -361,6 +615,31 @@ export class FormFacade {
             }
         }
         return defaultFormSpec(this.unit.id, meta?.title);
+    }
+
+    listTemplates(): FormTemplate[] {
+        return FORM_TEMPLATES;
+    }
+
+    applyTemplate(templateId: string): FormSpec {
+        const template = FORM_TEMPLATES.find(t => t.id === templateId);
+        if (!template) {
+            throw new Error(`Unknown form template: ${templateId}`);
+        }
+        const patch: Partial<Omit<FormSpec, "version">> = {
+            ...(template.spec.title !== undefined ? {title: template.spec.title} : {}),
+            ...(template.spec.description !== undefined ? {description: template.spec.description} : {}),
+            ...(template.spec.submitLabel !== undefined ? {submitLabel: template.spec.submitLabel} : {}),
+            ...(template.spec.fields !== undefined
+                ? {
+                      fields: template.spec.fields.map(f => ({
+                          ...f,
+                          ...(f.options ? {options: [...f.options]} : {}),
+                      })),
+                  }
+                : {}),
+        };
+        return this.setSpec(patch);
     }
 
     setSpec(patch: Partial<Omit<FormSpec, "version">>): FormSpec {
@@ -382,7 +661,7 @@ export class FormFacade {
             targetSheetId: nextTarget,
             ...(nextIsDb ? {targetDatabaseId: nextTarget} : {}),
             submitLabel: patch.submitLabel !== undefined ? patch.submitLabel : current.submitLabel,
-            fields: patch.fields !== undefined ? patch.fields : current.fields,
+            fields: patch.fields !== undefined ? patch.fields.map(normalizeFormField) : current.fields,
         };
         if (this.isNativeFormSchema) {
             writeNativeFormNodes(this.unit, next);
@@ -397,16 +676,19 @@ export class FormFacade {
 
     addField(field: Omit<FormField, "id"> & {id?: string}): FormField {
         const spec = this.getSpec();
-        const id = field.id || `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+        const isPageBreak = field.type === "page_break";
+        const id =
+            field.id ||
+            `${isPageBreak ? "pb" : "f"}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
         const created: FormField = {
             id,
             label: field.label,
             type: field.type,
-            required: field.required ?? false,
+            required: isPageBreak ? false : field.required ?? false,
             placeholder: field.placeholder,
-            options: field.type === "select" ? (field.options?.length ? field.options : ["옵션 1", "옵션 2"]) : field.options,
-            pattern: field.pattern,
-            defaultValue: field.defaultValue,
+            options: field.type === "select" ? (field.options?.length ? field.options : ["옵션 1", "옵션 2"]) : undefined,
+            pattern: isPageBreak ? undefined : field.pattern,
+            defaultValue: isPageBreak ? undefined : field.defaultValue,
             conditionFieldId: field.conditionFieldId,
             conditionOp: field.conditionOp,
             conditionValue: field.conditionValue,
@@ -471,6 +753,7 @@ export class FormFacade {
 
     ensureTargetSheet(): SheetUnit {
         const spec = this.getSpec();
+        const answerFields = dataFields(spec.fields);
         const targetId = spec.targetSheetId;
         let sheet: SheetUnit;
         const existingMeta = this.workspace.getUnitMeta(targetId);
@@ -485,7 +768,7 @@ export class FormFacade {
         }
 
         sheet.setCell(0, 0, {value: "제출 시각", bold: true, fill: "#f1f5f9"});
-        spec.fields.forEach((field, idx) => {
+        answerFields.forEach((field, idx) => {
             sheet.setCell(0, idx + 1, {
                 value: field.label,
                 bold: true,
@@ -520,16 +803,23 @@ export class FormFacade {
         options: {timestamp?: string} = {},
     ): FormSubmitResult {
         const spec = this.getSpec();
+        const answerFields = dataFields(spec.fields);
         // Build normalized answers map by field id so conditional checks work consistently
         const byId: Record<string, string | number | boolean | null | undefined> = {};
-        for (const field of spec.fields) {
+        for (const field of answerFields) {
             byId[field.id] = answers[field.id] ?? answers[field.label];
         }
 
-        for (const field of spec.fields) {
+        for (const field of answerFields) {
             if (!isFieldVisible(field, byId)) continue;
             const raw = byId[field.id];
-            if (field.required && (raw === undefined || raw === null || String(raw).trim() === "")) {
+            if (
+                field.required &&
+                (raw === undefined ||
+                    raw === null ||
+                    String(raw).trim() === "" ||
+                    (field.type === "checkbox" && raw === false))
+            ) {
                 throw new Error(`필수 입력 항목이 비어 있습니다: ${field.label}`);
             }
             if (field.pattern && raw !== undefined && raw !== null && String(raw).trim() !== "") {
@@ -558,8 +848,8 @@ export class FormFacade {
             const usedColIds = new Set<string>();
             const recordValues: Record<string, unknown> = {};
 
-            for (const field of spec.fields) {
-                let col = findMatchingDbColumn(spec.fields, field, dbSpec.columns, usedColIds);
+            for (const field of answerFields) {
+                let col = findMatchingDbColumn(answerFields, field, dbSpec.columns, usedColIds);
                 if (!col) {
                     col = db.addColumn({
                         id: `col-form-${field.id}`,
@@ -597,7 +887,7 @@ export class FormFacade {
         }
 
         const sheet = this.ensureTargetSheet();
-        const existingEntries = sheet.readRange({row: 1, column: 0, rowCount: 999, columnCount: spec.fields.length + 2, limit: 10_000});
+        const existingEntries = sheet.readRange({row: 1, column: 0, rowCount: 999, columnCount: answerFields.length + 2, limit: 10_000});
         let maxRow = 0;
         for (const entry of existingEntries) {
             if (entry.cell.value !== null && entry.cell.value !== undefined && String(entry.cell.value) !== "") {
@@ -608,7 +898,7 @@ export class FormFacade {
         const provenance = `Form submission (${spec.title})`;
 
         sheet.setCell(targetRow, 0, {value: timestamp, updatedBy, provenance});
-        spec.fields.forEach((field, idx) => {
+        answerFields.forEach((field, idx) => {
             if (!isFieldVisible(field, byId)) {
                 sheet.setCell(targetRow, idx + 1, {value: null, updatedBy, provenance});
                 return;
@@ -633,6 +923,7 @@ export class FormFacade {
 
     listResponses(): FormResponseEntry[] {
         const spec = this.getSpec();
+        const answerFields = dataFields(spec.fields);
         const targetId = spec.targetDatabaseId || spec.targetSheetId;
         if (!this.workspace.getUnitMeta(targetId)) return [];
 
@@ -641,8 +932,8 @@ export class FormFacade {
             const dbSpec = new DatabaseFacade(this.workspace, dbUnit).getSpec();
             const fieldToColId = new Map<string, string>();
             const usedColIds = new Set<string>();
-            for (const field of spec.fields) {
-                const col = findMatchingDbColumn(spec.fields, field, dbSpec.columns, usedColIds);
+            for (const field of answerFields) {
+                const col = findMatchingDbColumn(answerFields, field, dbSpec.columns, usedColIds);
                 if (col) {
                     usedColIds.add(col.id);
                     fieldToColId.set(field.id, col.id);
@@ -650,7 +941,7 @@ export class FormFacade {
             }
             return dbSpec.records.map((rec, idx) => {
                 const answers: Record<string, string | number | boolean | null> = {};
-                for (const field of spec.fields) {
+                for (const field of answerFields) {
                     const colId = fieldToColId.get(field.id);
                     const raw = colId ? rec.values[colId] : null;
                     if (raw === undefined || raw === null) {
@@ -670,7 +961,7 @@ export class FormFacade {
         }
 
         const sheet = this.workspace.requireSheetUnit(spec.targetSheetId);
-        const entries = sheet.readRange({row: 1, column: 0, rowCount: 999, columnCount: spec.fields.length + 2, limit: 10_000});
+        const entries = sheet.readRange({row: 1, column: 0, rowCount: 999, columnCount: answerFields.length + 2, limit: 10_000});
         const rows = new Map<number, Map<number, string | number | boolean | null>>();
         for (const entry of entries) {
             const val = entry.cell.value;
@@ -684,7 +975,7 @@ export class FormFacade {
         for (const r of sortedRows) {
             const cols = rows.get(r)!;
             const answers: Record<string, string | number | boolean | null> = {};
-            spec.fields.forEach((field, idx) => {
+            answerFields.forEach((field, idx) => {
                 answers[field.id] = cols.get(idx + 1) ?? null;
             });
             out.push({
@@ -698,22 +989,24 @@ export class FormFacade {
 
     exportResponsesCsv(): string {
         const spec = this.getSpec();
+        const answerFields = dataFields(spec.fields);
         const responses = this.listResponses();
         const escapeCsv = (val: unknown): string => {
             const str = val === null || val === undefined ? "" : String(val);
             return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
         };
-        const header = ["제출 시각", ...spec.fields.map(f => f.label)].map(escapeCsv).join(",");
+        const header = ["제출 시각", ...answerFields.map(f => f.label)].map(escapeCsv).join(",");
         const lines = responses.map(r =>
-            [r.timestamp, ...spec.fields.map(f => r.answers[f.id])].map(escapeCsv).join(","),
+            [r.timestamp, ...answerFields.map(f => r.answers[f.id])].map(escapeCsv).join(","),
         );
         return [header, ...lines].join("\n");
     }
 
     getSummary(): FormSummaryReport {
         const spec = this.getSpec();
+        const answerFields = dataFields(spec.fields);
         const responses = this.listResponses();
-        const fieldStats: FormFieldStat[] = spec.fields.map(field => {
+        const fieldStats: FormFieldStat[] = answerFields.map(field => {
             const vals = responses
                 .map(r => r.answers[field.id])
                 .filter((v): v is string | number | boolean => v !== null && v !== undefined && v !== "");

@@ -31,10 +31,25 @@ export interface NotebookCell {
     durationMs: number;
 }
 
+export type NotebookParamKind = "slider" | "select" | "text";
+
+export interface NotebookParam {
+    id: string;
+    name: string;
+    label: string;
+    kind: NotebookParamKind;
+    value: string | number;
+    min?: number;
+    max?: number;
+    step?: number;
+    options?: string[];
+}
+
 export interface NotebookSpec {
     title: string;
     description: string;
     cells: NotebookCell[];
+    params?: NotebookParam[];
 }
 
 export interface NotebookRunResult {
@@ -59,6 +74,9 @@ export interface NotebookDataSourceInfo {
 
 const VALID_CELL_TYPES = new Set<NotebookCellType>(["markdown", "sql", "js"]);
 const VALID_OUTPUT_KINDS = new Set<NotebookOutputKind>(["none", "scalar", "table", "chart", "error"]);
+const VALID_PARAM_KINDS = new Set<NotebookParamKind>(["slider", "select", "text"]);
+const PARAMS_META_CELL_ID = "__nb_params__";
+const PARAMS_META_CELL_NAME = "__params__";
 
 const CLEAN_NUMBER_RE = /^[+-]?(?:0|[1-9]\d{0,2}(?:,\d{3})+|[1-9]\d*)(?:\.\d+)?$/;
 
@@ -182,6 +200,302 @@ function notebookCellToNode(cell: NotebookCell): NodeJSON {
     };
 }
 
+function normalizeNotebookParam(
+    raw: Partial<NotebookParam> & {name: string; kind: NotebookParamKind},
+    existing?: NotebookParam,
+): NotebookParam {
+    const cleanName = String(raw.name || existing?.name || "param").trim();
+    const kind: NotebookParamKind = VALID_PARAM_KINDS.has(raw.kind)
+        ? raw.kind
+        : existing?.kind ?? "text";
+    const slug =
+        cleanName
+            .toLowerCase()
+            .replace(/[^a-z0-9_]+/g, "-")
+            .replace(/^-+|-+$/g, "") || "param";
+    const id =
+        typeof raw.id === "string" && raw.id.trim()
+            ? raw.id.trim()
+            : existing?.id || `param-${slug}-${Math.random().toString(36).slice(2, 6)}`;
+    const label =
+        typeof raw.label === "string" && raw.label.trim()
+            ? raw.label.trim()
+            : existing?.label || cleanName;
+
+    const min =
+        typeof raw.min === "number" && Number.isFinite(raw.min)
+            ? raw.min
+            : kind === "slider"
+              ? (existing?.min ?? 0)
+              : undefined;
+    const max =
+        typeof raw.max === "number" && Number.isFinite(raw.max)
+            ? raw.max
+            : kind === "slider"
+              ? (existing?.max ?? 100)
+              : undefined;
+    const step =
+        typeof raw.step === "number" && Number.isFinite(raw.step) && raw.step > 0
+            ? raw.step
+            : kind === "slider"
+              ? (existing?.step ?? 1)
+              : undefined;
+    const options = Array.isArray(raw.options)
+        ? raw.options.map(o => String(o)).filter(o => o.length > 0)
+        : kind === "select"
+          ? (existing?.options ?? [])
+          : undefined;
+
+    let value: string | number;
+    if (kind === "slider") {
+        const candidate = raw.value !== undefined ? raw.value : existing?.value;
+        const n = typeof candidate === "number" ? candidate : Number(candidate);
+        value = Number.isFinite(n) ? n : (min ?? 0);
+    } else if (kind === "select") {
+        const candidate = raw.value !== undefined ? raw.value : existing?.value;
+        if (typeof candidate === "number" && Number.isFinite(candidate)) {
+            value = candidate;
+        } else if (candidate !== undefined && candidate !== null && String(candidate) !== "") {
+            value = String(candidate);
+        } else {
+            value = options && options.length > 0 ? options[0] : "";
+        }
+    } else {
+        const candidate = raw.value !== undefined ? raw.value : existing?.value;
+        if (typeof candidate === "number" && Number.isFinite(candidate)) {
+            value = candidate;
+        } else {
+            value = candidate !== undefined && candidate !== null ? String(candidate) : "";
+        }
+    }
+
+    return {
+        id,
+        name: cleanName,
+        label,
+        kind,
+        value,
+        ...(min !== undefined ? {min} : {}),
+        ...(max !== undefined ? {max} : {}),
+        ...(step !== undefined ? {step} : {}),
+        ...(options !== undefined ? {options} : {}),
+    };
+}
+
+function parseParamsFromNode(node: NodeJSON | undefined): NotebookParam[] {
+    if (!node || !node.attrs) return [];
+    const src = (node.attrs as Record<string, unknown>).source;
+    if (typeof src !== "string" || !src.trim()) return [];
+    try {
+        const parsed = JSON.parse(src);
+        if (!Array.isArray(parsed)) return [];
+        const out: NotebookParam[] = [];
+        for (const item of parsed) {
+            if (!item || typeof item !== "object") continue;
+            const rec = item as Record<string, unknown>;
+            if (typeof rec.name !== "string" || !rec.name.trim()) continue;
+            const kind = VALID_PARAM_KINDS.has(rec.kind as NotebookParamKind)
+                ? (rec.kind as NotebookParamKind)
+                : "text";
+            out.push(
+                normalizeNotebookParam({
+                    id: typeof rec.id === "string" ? rec.id : undefined,
+                    name: rec.name,
+                    label: typeof rec.label === "string" ? rec.label : rec.name,
+                    kind,
+                    value:
+                        typeof rec.value === "number" || typeof rec.value === "string"
+                            ? rec.value
+                            : kind === "slider"
+                              ? 0
+                              : "",
+                    min: typeof rec.min === "number" ? rec.min : undefined,
+                    max: typeof rec.max === "number" ? rec.max : undefined,
+                    step: typeof rec.step === "number" ? rec.step : undefined,
+                    options: Array.isArray(rec.options) ? rec.options.map(String) : undefined,
+                }),
+            );
+        }
+        return out;
+    } catch {
+        return [];
+    }
+}
+
+function paramsToMetaNode(params: NotebookParam[]): NodeJSON {
+    return {
+        type: "nb-cell",
+        attrs: {
+            cellId: PARAMS_META_CELL_ID,
+            name: PARAMS_META_CELL_NAME,
+            cellType: "markdown",
+            source: JSON.stringify(params),
+            outputJson: "",
+            outputKind: "none",
+            lastRunAt: "",
+            durationMs: 0,
+        },
+    };
+}
+
+function formatSqlParamLiteral(value: string | number, insideSingleQuotes: boolean): string {
+    if (insideSingleQuotes) {
+        return String(value).replace(/'/g, "''");
+    }
+    if (typeof value === "number" && Number.isFinite(value)) {
+        return String(value);
+    }
+    return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+function interpolateSqlParams(sql: string, params: NotebookParam[]): string {
+    if (!sql.includes("{{")) return sql;
+    const byName = new Map<string, NotebookParam>();
+    for (const p of params) {
+        if (p.name) byName.set(p.name, p);
+    }
+
+    let out = "";
+    let i = 0;
+    const n = sql.length;
+    let inSingle = false;
+
+    while (i < n) {
+        const ch = sql[i];
+
+        // Skip comments outside single-quoted strings
+        if (!inSingle && ch === "-" && sql[i + 1] === "-") {
+            const start = i;
+            i += 2;
+            while (i < n && sql[i] !== "\n") i++;
+            out += sql.slice(start, i);
+            continue;
+        }
+        if (!inSingle && ch === "/" && sql[i + 1] === "*") {
+            const start = i;
+            i += 2;
+            while (i < n && !(sql[i] === "*" && sql[i + 1] === "/")) i++;
+            if (i < n) i += 2;
+            out += sql.slice(start, i);
+            continue;
+        }
+
+        if (ch === "'") {
+            if (inSingle && sql[i + 1] === "'") {
+                out += "''";
+                i += 2;
+                continue;
+            }
+            inSingle = !inSingle;
+            out += ch;
+            i++;
+            continue;
+        }
+
+        if (ch === "{" && sql[i + 1] === "{") {
+            const end = sql.indexOf("}}", i + 2);
+            if (end !== -1) {
+                const rawName = sql.slice(i + 2, end).trim();
+                if (rawName && !/[\s{}]/.test(rawName)) {
+                    const param = byName.get(rawName);
+                    if (!param) {
+                        throw new Error(`Unknown notebook parameter: "${rawName}"`);
+                    }
+                    out += formatSqlParamLiteral(param.value, inSingle);
+                    i = end + 2;
+                    continue;
+                }
+            }
+        }
+
+        out += ch;
+        i++;
+    }
+
+    return out;
+}
+
+function stripJsComments(source: string): string {
+    let out = "";
+    let i = 0;
+    const n = source.length;
+    let quote: "'" | '"' | "`" | null = null;
+
+    while (i < n) {
+        const ch = source[i];
+        if (quote) {
+            out += ch;
+            if (ch === "\\" && i + 1 < n) {
+                out += source[i + 1];
+                i += 2;
+                continue;
+            }
+            if (ch === quote) quote = null;
+            i++;
+            continue;
+        }
+
+        if (ch === "'" || ch === '"' || ch === "`") {
+            quote = ch;
+            out += ch;
+            i++;
+            continue;
+        }
+
+        if (ch === "/" && source[i + 1] === "/") {
+            i += 2;
+            while (i < n && source[i] !== "\n") i++;
+            continue;
+        }
+
+        if (ch === "/" && source[i + 1] === "*") {
+            i += 2;
+            while (i < n && !(source[i] === "*" && source[i + 1] === "/")) i++;
+            if (i < n) i += 2;
+            out += " ";
+            continue;
+        }
+
+        out += ch;
+        i++;
+    }
+
+    return out;
+}
+
+function extractJsCellDependencies(source: string): string[] {
+    if (!source || !source.includes("cells")) return [];
+    const cleaned = stripJsComments(source);
+    const deps = new Set<string>();
+
+    // Dot access: cells.foo or cells?.foo
+    const dotRe = /(?<![.\w$])cells\s*\??\.\s*([A-Za-z_$\p{L}][A-Za-z0-9_$\p{L}]*)/gu;
+    let m: RegExpExecArray | null;
+    while ((m = dotRe.exec(cleaned)) !== null) {
+        if (m[1]) deps.add(m[1]);
+    }
+
+    // Bracket access: cells["foo"], cells['foo'], cells[`foo`], cells?.["foo"]
+    const bracketRe = /(?<![.\w$])cells\s*(?:\?\.)?\[\s*(['"`])([^'"`]+)\1\s*\]/g;
+    while ((m = bracketRe.exec(cleaned)) !== null) {
+        if (m[2]) deps.add(m[2]);
+    }
+
+    // Destructuring: const { foo, bar: baz } = cells
+    const destructRe = /(?:const|let|var)\s*\{([^}]+)\}\s*=\s*cells\b/g;
+    while ((m = destructRe.exec(cleaned)) !== null) {
+        const inner = m[1];
+        for (const part of inner.split(",")) {
+            const prop = part.trim().split(/[:=]/)[0]?.trim();
+            if (prop && /^[A-Za-z_$\p{L}][A-Za-z0-9_$\p{L}]*$/u.test(prop)) {
+                deps.add(prop);
+            }
+        }
+    }
+
+    return [...deps];
+}
+
 function writeNativeNotebookNodes(unit: DocUnit, spec: NotebookSpec): void {
     const title = spec.title || "새 데이터 노트북";
     const nodes: NodeJSON[] = [
@@ -193,6 +507,7 @@ function writeNativeNotebookNodes(unit: DocUnit, spec: NotebookSpec): void {
             },
             runs: [{text: title, marks: {}}],
         },
+        ...(spec.params && spec.params.length > 0 ? [paramsToMetaNode(spec.params)] : []),
         ...spec.cells.map(notebookCellToNode),
     ];
     const currentLen = unit.readModel().children?.length ?? 0;
@@ -1758,9 +2073,15 @@ function executeJsCell(
     source: string,
     workspaceTables: Map<string, ExtractedWorkspaceTable>,
     priorCells: Record<string, unknown>,
+    notebookParams: NotebookParam[] = [],
 ): {outputKind: NotebookOutputKind; output: unknown} {
     const tables = buildReadOnlyTablesProxy(workspaceTables);
     const cells = deepFreezeSnapshot(structuredClone(priorCells));
+    const paramsObj: Record<string, string | number> = {};
+    for (const p of notebookParams) {
+        if (p.name) paramsObj[p.name] = p.value;
+    }
+    const params = Object.freeze(paramsObj);
 
     const sum = (values: unknown, key?: string): number => {
         if (!Array.isArray(values)) return 0;
@@ -1788,6 +2109,28 @@ function executeJsCell(
         return count === 0 ? 0 : total / count;
     };
 
+    const min = (values: unknown, key?: string): number => {
+        if (!Array.isArray(values) || values.length === 0) return 0;
+        let best = Infinity;
+        for (const item of values) {
+            const raw = key !== undefined && item && typeof item === "object" ? (item as Record<string, unknown>)[key] : item;
+            const n = typeof raw === "number" ? raw : Number(raw);
+            if (Number.isFinite(n) && n < best) best = n;
+        }
+        return best === Infinity ? 0 : best;
+    };
+
+    const max = (values: unknown, key?: string): number => {
+        if (!Array.isArray(values) || values.length === 0) return 0;
+        let best = -Infinity;
+        for (const item of values) {
+            const raw = key !== undefined && item && typeof item === "object" ? (item as Record<string, unknown>)[key] : item;
+            const n = typeof raw === "number" ? raw : Number(raw);
+            if (Number.isFinite(n) && n > best) best = n;
+        }
+        return best === -Infinity ? 0 : best;
+    };
+
     const round = (value: number, decimals = 0): number => {
         const n = Number(value);
         if (!Number.isFinite(n)) return 0;
@@ -1795,8 +2138,8 @@ function executeJsCell(
         return Math.round(n * factor) / factor;
     };
 
-    const fn = new Function("tables", "cells", "sum", "avg", "round", '"use strict";\n' + source);
-    const result = fn(tables, cells, sum, avg, round);
+    const fn = new Function("tables", "cells", "params", "sum", "avg", "min", "max", "round", '"use strict";\n' + source);
+    const result = fn(tables, cells, params, sum, avg, min, max, round);
     return classifyJsOutput(result);
 }
 
@@ -1852,20 +2195,104 @@ export class NotebookFacade {
         const meta = this.workspace.getUnitMeta(this.unit.id);
         const children = this.unit.readModel().children ?? [];
         const headerNode = children.find(c => c.type === "nb-header");
-        const cellNodes = children.filter(c => c.type === "nb-cell");
+        const allCellNodes = children.filter(c => c.type === "nb-cell");
+        const paramsNode = allCellNodes.find(c => c.attrs?.cellId === PARAMS_META_CELL_ID);
+        const cellNodes = allCellNodes.filter(c => c.attrs?.cellId !== PARAMS_META_CELL_ID);
 
         if (this.isMaterialized() && headerNode) {
             const a = (headerNode.attrs ?? {}) as Record<string, unknown>;
             const title = typeof a.title === "string" && a.title ? a.title : meta?.title ?? "새 데이터 노트북";
             const description = typeof a.description === "string" ? a.description : "";
+            const params = parseParamsFromNode(paramsNode);
             return {
                 title,
                 description,
                 cells: cellNodes.map((n, idx) => parseCellNode(n, idx)),
+                params,
             };
         }
 
-        return defaultNotebookSpec(meta?.title);
+        return {
+            ...defaultNotebookSpec(meta?.title),
+            params: [],
+        };
+    }
+
+    getParams(): NotebookParam[] {
+        const children = this.unit.readModel().children ?? [];
+        const paramsNode = children.find(c => c.type === "nb-cell" && c.attrs?.cellId === PARAMS_META_CELL_ID);
+        return parseParamsFromNode(paramsNode);
+    }
+
+    private persistParams(params: NotebookParam[]): void {
+        this.ensureMaterialized();
+        const children = this.unit.readModel().children ?? [];
+        const nodeIdx = children.findIndex(c => c.type === "nb-cell" && c.attrs?.cellId === PARAMS_META_CELL_ID);
+        if (params.length === 0) {
+            if (nodeIdx >= 0) {
+                this.unit.client.edit([{op: "delete", at: [nodeIdx], count: 1}] as never);
+            }
+            return;
+        }
+        const metaNode = paramsToMetaNode(params);
+        if (nodeIdx >= 0) {
+            this.unit.client.edit([{op: "update", at: [nodeIdx], attrs: metaNode.attrs ?? {}}] as never);
+        } else {
+            const headerIdx = children.findIndex(c => c.type === "nb-header");
+            const insertAt = headerIdx >= 0 ? headerIdx + 1 : 0;
+            this.unit.client.edit([{op: "insert", at: [insertAt], content: [metaNode]}] as never);
+        }
+    }
+
+    upsertParam(param: Omit<NotebookParam, "id"> & {id?: string}): NotebookParam {
+        this.ensureMaterialized();
+        const cleanName = String(param.name || "").trim();
+        if (!cleanName) {
+            throw new Error("Notebook parameter name is required.");
+        }
+        const current = this.getParams();
+        const existingIdx = current.findIndex(
+            p => (param.id && p.id === param.id) || p.name === cleanName,
+        );
+        const existing = existingIdx >= 0 ? current[existingIdx] : undefined;
+        const normalized = normalizeNotebookParam({...param, name: cleanName}, existing);
+        const next = [...current];
+        if (existingIdx >= 0) {
+            next[existingIdx] = normalized;
+        } else {
+            next.push(normalized);
+        }
+        this.persistParams(next);
+        return normalized;
+    }
+
+    setParamValue(nameOrId: string, value: string | number, autoRunAll?: boolean): NotebookRunResult[] {
+        this.ensureMaterialized();
+        const current = this.getParams();
+        const idx = current.findIndex(p => p.id === nameOrId || p.name === nameOrId);
+        if (idx < 0) {
+            throw new Error(`Notebook parameter not found: ${nameOrId}`);
+        }
+        const target = current[idx];
+        let nextVal: string | number = value;
+        if (target.kind === "slider") {
+            const n = typeof value === "number" ? value : Number(value);
+            nextVal = Number.isFinite(n) ? n : (target.min ?? 0);
+        }
+        const next = current.map((p, i) => (i === idx ? {...p, value: nextVal} : p));
+        this.persistParams(next);
+        if (autoRunAll) {
+            return this.runAll();
+        }
+        return [];
+    }
+
+    removeParam(nameOrId: string): NotebookParam[] {
+        this.ensureMaterialized();
+        const current = this.getParams();
+        const next = current.filter(p => p.id !== nameOrId && p.name !== nameOrId);
+        this.persistParams(next);
+        return next;
     }
 
     setHeader(patch: {title?: string; description?: string}): NotebookSpec {
@@ -1874,6 +2301,7 @@ export class NotebookFacade {
             title: patch.title !== undefined ? patch.title : current.title,
             description: patch.description !== undefined ? patch.description : current.description,
             cells: current.cells,
+            params: current.params,
         };
         writeNativeNotebookNodes(this.unit, next);
         if (patch.title && this.workspace.getUnitMeta(this.unit.id)) {
@@ -1902,6 +2330,7 @@ export class NotebookFacade {
     }
 
     updateCell(cellId: string, patch: {name?: string; type?: NotebookCellType; source?: string}): NotebookSpec {
+        if (cellId === PARAMS_META_CELL_ID) return this.getSpec();
         this.ensureMaterialized();
         const children = this.unit.readModel().children ?? [];
         const idx = children.findIndex(c => c.type === "nb-cell" && c.attrs?.cellId === cellId);
@@ -1920,6 +2349,7 @@ export class NotebookFacade {
     }
 
     removeCell(cellId: string): NotebookSpec {
+        if (cellId === PARAMS_META_CELL_ID) return this.getSpec();
         this.ensureMaterialized();
         const children = this.unit.readModel().children ?? [];
         const idx = children.findIndex(c => c.type === "nb-cell" && c.attrs?.cellId === cellId);
@@ -1983,8 +2413,10 @@ export class NotebookFacade {
         } else {
             try {
                 const workspaceTables = collectWorkspaceTables(this.workspace);
+                const notebookParams = spec.params ?? [];
                 if (cell.type === "sql") {
-                    const res = executeSqlQuery(cell.source, workspaceTables);
+                    const resolvedSql = interpolateSqlParams(cell.source, notebookParams);
+                    const res = executeSqlQuery(resolvedSql, workspaceTables);
                     outputKind = res.outputKind;
                     output = res.output;
                     outputJson = JSON.stringify(res.output);
@@ -1999,7 +2431,7 @@ export class NotebookFacade {
                         if (other.name) priorCells[other.name] = val;
                         priorCells[other.id] = val;
                     }
-                    const res = executeJsCell(cell.source, workspaceTables, priorCells);
+                    const res = executeJsCell(cell.source, workspaceTables, priorCells, notebookParams);
                     outputKind = res.outputKind;
                     output = res.output;
                     outputJson = res.outputKind === "none" ? "" : JSON.stringify(res.output);
@@ -2041,6 +2473,101 @@ export class NotebookFacade {
             durationMs,
             ...(error ? {error} : {}),
         };
+    }
+
+    private buildDownstreamGraph(cells: NotebookCell[]): Map<string, Set<string>> {
+        const adj = new Map<string, Set<string>>();
+        for (const c of cells) adj.set(c.id, new Set<string>());
+
+        for (let j = 0; j < cells.length; j++) {
+            const target = cells[j];
+            if (target.type !== "js") continue;
+            const refs = extractJsCellDependencies(target.source);
+            if (refs.length === 0) continue;
+
+            for (const ref of refs) {
+                // Match the nearest preceding executable cell whose name or id matches `ref`
+                let matched: NotebookCell | undefined;
+                for (let i = j - 1; i >= 0; i--) {
+                    const candidate = cells[i];
+                    if (candidate.type === "markdown") continue;
+                    if ((candidate.name && candidate.name === ref) || candidate.id === ref) {
+                        matched = candidate;
+                        break;
+                    }
+                }
+                if (matched) {
+                    adj.get(matched.id)!.add(target.id);
+                }
+            }
+        }
+        return adj;
+    }
+
+    getDownstreamCellIds(cellId: string): string[] {
+        const spec = this.getSpec();
+        const startCell = spec.cells.find(c => c.id === cellId || (c.name && c.name === cellId));
+        if (!startCell) return [];
+
+        const adj = this.buildDownstreamGraph(spec.cells);
+        const indexById = new Map(spec.cells.map((c, idx) => [c.id, idx]));
+
+        // BFS to collect all direct and transitive downstream cells
+        const reachable = new Set<string>();
+        const queue: string[] = [startCell.id];
+        while (queue.length > 0) {
+            const curr = queue.shift()!;
+            for (const nxt of adj.get(curr) ?? []) {
+                if (nxt !== startCell.id && !reachable.has(nxt)) {
+                    reachable.add(nxt);
+                    queue.push(nxt);
+                }
+            }
+        }
+
+        if (reachable.size === 0) return [];
+
+        // Kahn's topological sort over the reachable subgraph, breaking ties by cell index
+        const inDegree = new Map<string, number>();
+        for (const id of reachable) inDegree.set(id, 0);
+        for (const u of reachable) {
+            for (const v of adj.get(u) ?? []) {
+                if (reachable.has(v)) {
+                    inDegree.set(v, (inDegree.get(v) ?? 0) + 1);
+                }
+            }
+        }
+
+        const ready = [...reachable]
+            .filter(id => (inDegree.get(id) ?? 0) === 0)
+            .sort((a, b) => (indexById.get(a) ?? 0) - (indexById.get(b) ?? 0));
+
+        const ordered: string[] = [];
+        while (ready.length > 0) {
+            const u = ready.shift()!;
+            ordered.push(u);
+            for (const v of adj.get(u) ?? []) {
+                if (!reachable.has(v)) continue;
+                const deg = (inDegree.get(v) ?? 0) - 1;
+                inDegree.set(v, deg);
+                if (deg === 0) {
+                    ready.push(v);
+                    ready.sort((a, b) => (indexById.get(a) ?? 0) - (indexById.get(b) ?? 0));
+                }
+            }
+        }
+
+        return ordered;
+    }
+
+    runCellWithDownstream(cellId: string): NotebookRunResult[] {
+        const first = this.runCell(cellId);
+        const downstreamIds = this.getDownstreamCellIds(first.cellId);
+        const results: NotebookRunResult[] = [first];
+        for (const depId of downstreamIds) {
+            results.push(this.runCell(depId));
+        }
+        return results;
     }
 
     runAll(): NotebookRunResult[] {

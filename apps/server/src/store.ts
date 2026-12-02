@@ -16,6 +16,8 @@ import {
     OFFICE_NOTEBOOK_SCHEMA_VERSION,
     OFFICE_SLIDE_SCHEMA,
     OFFICE_SLIDE_SCHEMA_VERSION,
+    OFFICE_SPEC_SCHEMA,
+    OFFICE_SPEC_SCHEMA_VERSION,
     WORKSPACE_META_SCHEMA,
     WORKSPACE_META_SCHEMA_VERSION,
 } from "@barocss/office-schemas";
@@ -28,6 +30,7 @@ const SCHEMA_BY_VERSION = new Map<string, Schema>([
     [OFFICE_FORM_SCHEMA_VERSION, OFFICE_FORM_SCHEMA],
     [OFFICE_DATABASE_SCHEMA_VERSION, OFFICE_DATABASE_SCHEMA],
     [OFFICE_NOTEBOOK_SCHEMA_VERSION, OFFICE_NOTEBOOK_SCHEMA],
+    [OFFICE_SPEC_SCHEMA_VERSION, OFFICE_SPEC_SCHEMA],
     [WORKSPACE_META_SCHEMA_VERSION, WORKSPACE_META_SCHEMA],
 ]);
 
@@ -41,6 +44,7 @@ export function resolveSchemaByVersion(version: string | null | undefined, docId
     if (docId.startsWith("form-")) return OFFICE_FORM_SCHEMA;
     if (docId.startsWith("db-")) return OFFICE_DATABASE_SCHEMA;
     if (docId.startsWith("nb-") || docId.startsWith("notebook-")) return OFFICE_NOTEBOOK_SCHEMA;
+    if (docId.startsWith("spec-")) return OFFICE_SPEC_SCHEMA;
     return OFFICE_DOC_SCHEMA;
 }
 

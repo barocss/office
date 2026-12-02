@@ -109,6 +109,7 @@ function inferUnitKindFromId(unitId: string): string {
     if (unitId.startsWith("form-")) return "form";
     if (unitId.startsWith("db-")) return "database";
     if (unitId.startsWith("nb-") || unitId.startsWith("notebook-")) return "notebook";
+    if (unitId.startsWith("spec-")) return "spec";
     return "doc";
 }
 

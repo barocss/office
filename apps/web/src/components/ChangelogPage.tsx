@@ -24,6 +24,38 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "1.7.0",
+        date: "2026-12-02",
+        titleKo: "제8 앱 Spec Studio(프로젝트 기획서 허브) · 7대 에디터 전면 파워유저 업그레이드",
+        titleEn: "8th App Spec Studio (Project Planning Hub) · All 7 Editors Power-User Upgrade",
+        changes: [
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**8th App: Spec Studio (`OFFICE_SPEC_SCHEMA`, `/spec/:id`)** — 프로젝트별 표준 기획서(PRD · Tech RFC · 사업 기획서 · 출시 계획서), `REQ-xxx` 요구사항+AC 체크리스트, `DEC-xx` 의사결정(ADR), 역할별 `Sign-off`(리비전 Stale 감지), **6대 앱(Sheets/DB/Notebook/Slides/Boards/Forms) 실시간 라이브 임베드**, 결정론적 **Readiness Linter(0~100%)**, `REQ→DB` 양방향 동기화 및 `Spec→Exec Deck` 1클릭 생성.",
+                en: "**8th App: Spec Studio (`OFFICE_SPEC_SCHEMA`, `/spec/:id`)** — project-scoped standardized specs (PRD, Tech RFC, Proposal, GTM), `REQ-xxx` + AC checklists, `DEC-xx` ADRs, revision-aware Sign-offs, **live 6-app embeds**, deterministic **0–100% Readiness Linter**, bidirectional `REQ→DB` sync & 1-click `Spec→Deck` synthesis.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**Notebook & Database Pro v2** — Notebook 인터랙티브 파라미터 위젯(Slider/Select/Text → SQL `{{param}}`·JS `params` 실시간 반응) + DAG 하위 셀 자동 연쇄 실행 + 코드 접기; Database **5번째 Gallery 카드 뷰** + 자동 타입 추론 **CSV 가져오기** + 테이블 `Group By` + 컬럼 너비 드래그 리사이즈.",
+                en: "**Notebook & Database Pro v2** — Notebook interactive parameter controls (`{{param}}` / `params`) with live App Mode reactivity, DAG downstream auto-run & code folding; Database **5th Gallery view**, smart type-inferring **CSV Import**, Table Group-By & column width drag-resize.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**Sheets · Docs · Boards · Forms · Slides 전면 업그레이드** — Sheets **68개 함수 100% 패리티 수식 자동완성 팝업** + 서식 복사 붓(`Format Painter`); Docs 블록 드래그 핸들(`⋮⋮`)·집중 모드·A4 머리글/바닥글·`⌘V` 이미지 붙여넣기; Boards 워크숍 타이머·스티키 도트 투표·색상 자동 클러스터·`⌘F` 검색; Forms 멀티 페이지 스텝 폼·4종 템플릿·필드 드래그·URL 사전 입력; Slides 썸네일 드래그 재정렬·레이어 패널·마스터 바닥글/번호.",
+                en: "**All 5 Core Editors Pro v2** — Sheets 68-function formula autocomplete & Format Painter; Docs block drag handles, Focus Mode, A4 header/footer & clipboard image paste; Boards workshop timer, dot voting, color auto-clustering & `⌘F` search; Forms multi-page stepper, 4 templates, field DnD & URL pre-fill; Slides thumbnail drag-reorder, Layers panel & master footer/numbers.",
+            },
+            {
+                tag: "MCP",
+                group: "mcp",
+                ko: "**Spec-Driven Development MCP 도구 10종 + 리소스** — `project_list`/`project_create`/`spec_get`/`spec_create_from_template`/`spec_upsert_requirement`/`spec_link_artifact`/`spec_lint`/`spec_signoff`/`spec_sync_to_database`/`spec_generate_deck` 및 `office://spec/<id>` 리소스 지원(총 **63+개 도구**를 5-Tool Compact 모드로 즉시 탐색).",
+                en: "**Spec-Driven Development MCP Tools (10 tools + resources)** — `project_*` & `spec_*` across Stdio and durable HTTP `/api/mcp` plus `office://spec/<id>` resources (**63+ discoverable capabilities** in 5-Tool Compact Mode).",
+            },
+        ],
+    },
+    {
         version: "1.6.0",
         date: "2026-12-02",
         titleKo: "7대 앱 프로 인터랙션 · SQL JOIN/대시보드 앱 모드 · 자동화 엔진 · SQLite 멀티 워크스페이스 서버",

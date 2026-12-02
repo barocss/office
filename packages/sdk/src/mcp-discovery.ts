@@ -24,6 +24,7 @@ export type McpToolCategory =
     | "database"
     | "notebook"
     | "automations"
+    | "spec"
     | "collab"
     | "worktree"
     | "plugins";
@@ -63,19 +64,19 @@ export const DISCOVERY_META_TOOLS: McpToolDefinition[] = [
     {
         name: "office_discover_tools",
         description:
-            "Search the full BaroCSS Office tool catalog (43+ built-in tools + plugins) by keyword or category (docs, wiki, sheets, bases, slides, boards, forms, collab, worktree, core) and return matching names, descriptions, and JSON inputSchemas. Execute any returned tool with office_invoke or office_batch.",
+            "Search the full BaroCSS Office tool catalog (50+ built-in tools + plugins) by keyword or category (docs, wiki, sheets, bases, slides, boards, forms, database, notebook, automations, spec, collab, worktree, core) and return matching names, descriptions, and JSON inputSchemas. Execute any returned tool with office_invoke or office_batch.",
         inputSchema: {
             type: "object",
             properties: {
                 query: {
                     type: "string",
                     description:
-                        "Optional search keywords (English or Korean), e.g. 'lease', 'pivot', 'mindmap', 'form', 'chart', 'wiki', 'rollback'. Leave empty to browse by category.",
+                        "Optional search keywords (English or Korean), e.g. 'lease', 'pivot', 'mindmap', 'form', 'chart', 'wiki', 'spec', 'prd', 'rollback'. Leave empty to browse by category.",
                 },
                 category: {
                     type: "string",
                     description:
-                        "Optional category filter: all | core | docs | wiki | sheets | bases | slides | boards | forms | collab | worktree | plugins",
+                        "Optional category filter: all | core | docs | wiki | sheets | bases | slides | boards | forms | database | notebook | automations | spec | collab | worktree | plugins",
                 },
                 includeSchema: {
                     type: "boolean",
@@ -153,6 +154,13 @@ const KOREAN_SYNONYMS: Record<string, string[]> = {
     자동화: ["automation", "automations", "trigger", "webhook", "rule"],
     트리거: ["automation", "trigger", "rule", "webhook"],
     웹훅: ["webhook", "automation", "trigger"],
+    기획: ["spec", "project", "prd", "rfc", "requirement", "signoff", "decision", "lint"],
+    기획서: ["spec", "project", "prd", "rfc", "requirement", "signoff", "decision", "lint"],
+    스펙: ["spec", "project", "prd", "rfc", "requirement", "signoff", "decision", "lint"],
+    요구사항: ["spec", "project", "prd", "rfc", "requirement", "signoff", "decision", "lint"],
+    의사결정: ["spec", "project", "prd", "rfc", "requirement", "signoff", "decision", "lint"],
+    승인: ["spec", "project", "prd", "rfc", "requirement", "signoff", "decision", "lint"],
+    프로젝트: ["spec", "project", "prd", "rfc", "requirement", "signoff", "decision", "lint"],
 };
 
 export function classifyMcpTool(name: string): McpToolCategory {
@@ -165,6 +173,7 @@ export function classifyMcpTool(name: string): McpToolCategory {
     if (name.startsWith("db_")) return "database";
     if (name.startsWith("notebook_")) return "notebook";
     if (name.startsWith("automation_")) return "automations";
+    if (name.startsWith("spec_") || name.startsWith("project_")) return "spec";
     if (name.startsWith("board_")) return "boards";
     if (name.startsWith("slide_")) return "slides";
     if (name.startsWith("sheet_") || name === "office_pivot") return "sheets";

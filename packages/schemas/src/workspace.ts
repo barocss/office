@@ -2,7 +2,28 @@ import {createDataSchema} from "@barocss/doc-sync/data";
 import {schemaVersion} from "@barocss/doc-sync";
 import type {Schema} from "@barocss/doc-sync";
 
-export type OfficeUnitKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook";
+export type OfficeUnitKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
+
+export type ProjectStatus = "discovery" | "planning" | "in_progress" | "launched" | "archived";
+
+export interface ProjectRecord {
+    id: string;
+    key: string;
+    name: string;
+    description: string;
+    status: ProjectStatus;
+    owner: string;
+    targetRelease: string;
+    color: string;
+    primarySpecId?: string;
+    defaultDbUnitId?: string;
+    defaultSheetUnitId?: string;
+    defaultSlideUnitId?: string;
+    defaultBoardUnitId?: string;
+    linkedUnitIds: string[];
+    createdAt: string;
+    updatedAt: string;
+}
 
 export interface OfficeUnitMeta {
     id: string;

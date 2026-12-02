@@ -7,7 +7,7 @@ import {NotebookFacade} from "./notebook.js";
 
 export interface LiveBindingEntry {
     targetUnitId: string;
-    targetKind: "doc" | "slide";
+    targetKind: "doc" | "slide" | "spec";
     location: string;
     sourceSheetId: string;
     cellRef: string;
@@ -137,7 +137,7 @@ function rewriteTextBindings(
     workspace: Workspace,
     text: string,
     targetUnitId: string,
-    targetKind: "doc" | "slide",
+    targetKind: "doc" | "slide" | "spec",
     location: string,
     entries: LiveBindingEntry[],
 ): {nextText: string; changed: boolean} {
@@ -175,14 +175,14 @@ function walkNodeTreeForBindings(
     workspace: Workspace,
     node: NodeJSON,
     targetUnitId: string,
-    targetKind: "doc" | "slide",
+    targetKind: "doc" | "slide" | "spec",
     pathLabel: string,
     entries: LiveBindingEntry[],
     mutate: boolean,
 ): boolean {
     let changed = false;
 
-    // 1. Check inline text runs (Docs paragraphs/headings/table cells + Slide text-box paragraphs)
+    // 1. Check inline text runs (Docs paragraphs/headings/table cells + Slide text-box paragraphs + Spec sections)
     //    AND native inline `binding` CRDT nodes stored inside `runs[]` (v1.4.0)
     if (Array.isArray(node.runs)) {
         for (let i = 0; i < node.runs.length; i++) {
@@ -192,7 +192,9 @@ function walkNodeTreeForBindings(
                 const attrs = run.attrs as Record<string, unknown>;
                 const sheetId = typeof attrs.unitId === "string" ? attrs.unitId : "";
                 if (sheetId) {
-                    const cellRef = String(attrs.ref ?? "A1").toUpperCase();
+                    const srcMeta = workspace.getUnitMeta(sheetId);
+                    const rawRef = String(attrs.ref ?? "A1");
+                    const cellRef = srcMeta?.kind === "notebook" ? rawRef : rawRef.toUpperCase();
                     const fmt = typeof attrs.format === "string" && attrs.format ? attrs.format : undefined;
                     const resolved = resolveSheetBinding(workspace, sheetId, cellRef, fmt);
                     const prevVal = typeof attrs.cachedValue === "string" && attrs.cachedValue ? attrs.cachedValue : null;
@@ -316,13 +318,13 @@ function walkNodeTreeForBindings(
 }
 
 /**
- * Inspects all cross-unit `{{sheetId!CellRef}}` live bindings across Docs and Slides without mutating.
+ * Inspects all cross-unit `{{sheetId!CellRef}}` live bindings across Docs, Slides, and Specs without mutating.
  */
 export function listCrossUnitBindings(workspace: Workspace, targetUnitId?: string): BindingSyncReport {
     const entries: LiveBindingEntry[] = [];
     for (const meta of workspace.listUnits()) {
         if (targetUnitId && meta.id !== targetUnitId) continue;
-        if (meta.kind !== "doc" && meta.kind !== "slide") continue;
+        if (meta.kind !== "doc" && meta.kind !== "slide" && meta.kind !== "spec") continue;
         const unit = workspace.openUnit(meta.id);
         if (!(unit instanceof DocUnit)) continue;
         const model = unit.readModel();
@@ -338,7 +340,7 @@ export function listCrossUnitBindings(workspace: Workspace, targetUnitId?: strin
 }
 
 /**
- * Synchronizes all `{{sheetId!CellRef}}` live bindings in Docs and Slides from live Sheet formula results.
+ * Synchronizes all `{{sheetId!CellRef}}` live bindings in Docs, Slides, and Specs from live Sheet/Notebook results.
  */
 export function syncCrossUnitBindings(workspace: Workspace, targetUnitId?: string): BindingSyncReport {
     const entries: LiveBindingEntry[] = [];
@@ -346,7 +348,7 @@ export function syncCrossUnitBindings(workspace: Workspace, targetUnitId?: strin
 
     for (const meta of workspace.listUnits()) {
         if (targetUnitId && meta.id !== targetUnitId) continue;
-        if (meta.kind !== "doc" && meta.kind !== "slide") continue;
+        if (meta.kind !== "doc" && meta.kind !== "slide" && meta.kind !== "spec") continue;
         const unit = workspace.openUnit(meta.id);
         if (!(unit instanceof DocUnit)) continue;
 
@@ -357,8 +359,8 @@ export function syncCrossUnitBindings(workspace: Workspace, targetUnitId?: strin
             const liveCount = unit.readModel().children?.length ?? 0;
             const nextChildren = cloned.children ?? [];
             unit.edit([
-                ...(liveCount > 0 ? [{op: "delete" as const, at: [0], count: liveCount}] : []),
                 ...(nextChildren.length > 0 ? [{op: "insert" as const, at: [0], content: nextChildren}] : []),
+                ...(liveCount > 0 ? [{op: "delete" as const, at: [nextChildren.length], count: liveCount}] : []),
             ]);
             for (let i = unitEntriesBefore; i < entries.length; i++) {
                 if (entries[i].stale) updatedCount++;

@@ -11,7 +11,9 @@ import {
     AlignStartHorizontal,
     AlignStartVertical,
     AlignVerticalDistributeCenter,
+    ArrowDown,
     ArrowRight,
+    ArrowUp,
     BarChart3,
     BringToFront,
     ChevronLeft,
@@ -35,6 +37,7 @@ import {
     Lock,
     Minus,
     Palette,
+    PanelBottom,
     Pause,
     PieChart,
     Play,
@@ -933,13 +936,87 @@ function renderObjectBody(
     );
 }
 
-function objectDisplayName(obj: SlideObjectView): string {
-    if (obj.type === "text-box") return (obj.text || "텍스트 상자").split("\n")[0].slice(0, 18);
-    if (obj.type === "image") return obj.alt || "이미지";
-    if (obj.type === "chart") return obj.chartTitle || `차트 (${obj.chartKind ?? "bar"})`;
-    if (obj.type === "table") return `표 (${obj.tableRows?.length ?? 0}×${obj.tableRows?.[0]?.length ?? 0})`;
-    if (obj.label) return obj.label.split("\n")[0].slice(0, 18);
-    return `도형 (${obj.shapeKind ?? "rect"})`;
+function objectKindMeta(obj: SlideObjectView): {kindLabel: string; preview: string} {
+    if (obj.type === "text-box") {
+        const preview = (obj.text || "텍스트 상자").split("\n")[0].trim().slice(0, 22);
+        return {kindLabel: "텍스트", preview: preview || "텍스트 상자"};
+    }
+    if (obj.type === "chart") {
+        const preview = (obj.chartTitle || `차트 (${obj.chartKind ?? "bar"})`).slice(0, 22);
+        return {kindLabel: "차트", preview};
+    }
+    if (obj.type === "table") {
+        const rows = obj.tableRows?.length ?? 0;
+        const cols = obj.tableRows?.[0]?.length ?? 0;
+        return {kindLabel: "표", preview: `표 (${rows}×${cols})`};
+    }
+    if (obj.type === "image") {
+        return {kindLabel: "이미지", preview: (obj.alt || "이미지").slice(0, 22)};
+    }
+    const shapeNames: Record<string, string> = {
+        rectangle: "사각형",
+        ellipse: "원형",
+        diamond: "마름모",
+        triangle: "삼각형",
+        arrow: "화살표",
+        line: "선",
+        frame: "프레임",
+        freehand: "자유곡선",
+        text: "텍스트 도형",
+    };
+    const labelText = obj.label ? obj.label.split("\n")[0].trim().slice(0, 22) : "";
+    return {
+        kindLabel: "도형",
+        preview: labelText || shapeNames[obj.shapeKind ?? "rectangle"] || "도형",
+    };
+}
+
+function renderObjectKindIcon(obj: SlideObjectView) {
+    if (obj.type === "text-box") return <Type size={12} />;
+    if (obj.type === "chart") {
+        if (obj.chartKind === "line") return <TrendingUp size={12} />;
+        if (obj.chartKind === "pie") return <PieChart size={12} />;
+        return <BarChart3 size={12} />;
+    }
+    if (obj.type === "table") return <Table2 size={12} />;
+    if (obj.type === "image") return <ImageIcon size={12} />;
+    if (obj.shapeKind === "ellipse") return <Circle size={12} />;
+    if (obj.shapeKind === "diamond") return <Diamond size={12} />;
+    if (obj.shapeKind === "triangle") return <Triangle size={12} />;
+    if (obj.shapeKind === "arrow") return <ArrowRight size={12} />;
+    if (obj.shapeKind === "line") return <Minus size={12} />;
+    return <Square size={12} />;
+}
+
+interface SlideMasterSettings {
+    showSlideNumbers: boolean;
+    footerText: string;
+}
+
+const SLIDE_MASTER_STORAGE_PREFIX = "doc-office:slide-master:";
+
+function loadSlideMasterSettings(unitId: string): SlideMasterSettings {
+    try {
+        if (typeof window === "undefined") return {showSlideNumbers: true, footerText: ""};
+        const raw = window.localStorage.getItem(`${SLIDE_MASTER_STORAGE_PREFIX}${unitId}`);
+        if (!raw) return {showSlideNumbers: true, footerText: ""};
+        const parsed = JSON.parse(raw) as Partial<SlideMasterSettings>;
+        return {
+            showSlideNumbers: typeof parsed.showSlideNumbers === "boolean" ? parsed.showSlideNumbers : true,
+            footerText: typeof parsed.footerText === "string" ? parsed.footerText : "",
+        };
+    } catch {
+        return {showSlideNumbers: true, footerText: ""};
+    }
+}
+
+function saveSlideMasterSettings(unitId: string, settings: SlideMasterSettings): void {
+    try {
+        if (typeof window === "undefined") return;
+        window.localStorage.setItem(`${SLIDE_MASTER_STORAGE_PREFIX}${unitId}`, JSON.stringify(settings));
+    } catch {
+        // Ignore storage quota or private mode errors
+    }
 }
 
 /**
@@ -961,11 +1038,15 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
     const [marquee, setMarquee] = useState<{x: number; y: number; w: number; h: number} | null>(null);
     const [guides, setGuides] = useState<{x: number[]; y: number[]; spacings: SpacingGuide[]}>({x: [], y: [], spacings: []});
     const [dragHud, setDragHud] = useState<{x: number; y: number; text: string} | null>(null);
-    const [openPopover, setOpenPopover] = useState<"image" | "template" | "theme" | "layout" | null>(null);
+    const [openPopover, setOpenPopover] = useState<"image" | "template" | "theme" | "layout" | "footer" | null>(null);
     const [inspectorTab, setInspectorTab] = useState<"props" | "layers">("props");
     const [spaceInspectorPinned, setSpaceInspectorPinned] = useState(false);
+    const [layersPanelOpen, setLayersPanelOpen] = useState(false);
     const [contextMenu, setContextMenu] = useState<{x: number; y: number} | null>(null);
     const [dragSlideIdx, setDragSlideIdx] = useState<number | null>(null);
+    const [dropInsertIdx, setDropInsertIdx] = useState<number | null>(null);
+    const [showSlideNumbers, setShowSlideNumbers] = useState<boolean>(() => loadSlideMasterSettings(unit.id).showSlideNumbers);
+    const [masterFooterText, setMasterFooterText] = useState<string>(() => loadSlideMasterSettings(unit.id).footerText);
     const [imageUrl, setImageUrl] = useState("");
     const [presenting, setPresenting] = useState(false);
     const [presentConsoleMode, setPresentConsoleMode] = useState(false);
@@ -1006,6 +1087,12 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
         const unsub = unit.client.subscribe({update: () => bump()});
         return () => unsub();
     }, [unit]);
+
+    useEffect(() => {
+        const saved = loadSlideMasterSettings(unit.id);
+        setShowSlideNumbers(saved.showSlideNumbers);
+        setMasterFooterText(saved.footerText);
+    }, [unit.id]);
 
     useEffect(() => {
         if (!presenting) {
@@ -1589,8 +1676,445 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
     );
     const nextSlide = deck[safeSlideIdx + 1] ?? null;
     const nextPreviewScale = nextSlide ? Math.min(310 / nextSlide.canvas.width, 174 / nextSlide.canvas.height) : 0.24;
-    const layersOrdered = [...currentSlide.objects].reverse();
-    const showInspector = look === "classic" || spaceInspectorPinned || selectedObjects.length > 0;
+    const layersOrdered = [...currentSlide.objects]
+        .map((obj, idx) => ({obj, idx}))
+        .sort((a, b) => b.obj.frame.z - a.obj.frame.z || b.idx - a.idx)
+        .map(item => item.obj);
+    const showInspector = look === "classic" || (!layersPanelOpen && (spaceInspectorPinned || selectedObjects.length > 0));
+
+    const commitSlideReorder = (fromIdx: number, insertIdx: number) => {
+        if (fromIdx < 0 || fromIdx >= deck.length) return;
+        if (insertIdx === fromIdx || insertIdx === fromIdx + 1) return;
+        const targetIdx = Math.max(0, Math.min(deck.length - 1, insertIdx > fromIdx ? insertIdx - 1 : insertIdx));
+        if (targetIdx === fromIdx) return;
+        const fromRoot = deck[fromIdx].rootIndex;
+        const toRoot = deck[targetIdx].rootIndex;
+        reorderSlide(unit, fromRoot, toRoot);
+        setActiveSlideIdx(targetIdx);
+        setSelectedIds([]);
+        setEditingObjId(null);
+        bump();
+    };
+
+    const handleStepLayerZ = (obj: SlideObjectView, direction: "forward" | "backward") => {
+        const idx = layersOrdered.findIndex(item => item.id === obj.id);
+        if (idx === -1) return;
+        const swapIdx = direction === "forward" ? idx - 1 : idx + 1;
+        if (swapIdx < 0 || swapIdx >= layersOrdered.length) return;
+        const reordered = [...layersOrdered];
+        [reordered[idx], reordered[swapIdx]] = [reordered[swapIdx], reordered[idx]];
+        const total = reordered.length;
+        const edits = reordered
+            .map((item, pos) => ({item, nextZ: total - pos}))
+            .filter(({item, nextZ}) => item.frame.z !== nextZ)
+            .map(({item, nextZ}) => ({op: "update" as const, at: item.path, attrs: {frame: {z: nextZ}}}));
+        if (edits.length > 0) {
+            unit.edit(edits);
+            bump();
+        }
+    };
+
+    const handleToggleSlideNumbers = (next: boolean) => {
+        setShowSlideNumbers(next);
+        saveSlideMasterSettings(unit.id, {showSlideNumbers: next, footerText: masterFooterText});
+        if (deck.length > 0) {
+            unit.edit(deck.map(s => ({op: "update" as const, at: [s.rootIndex], attrs: {showSlideNumber: next}})));
+            bump();
+        }
+    };
+
+    const handleChangeMasterFooter = (nextText: string) => {
+        setMasterFooterText(nextText);
+        saveSlideMasterSettings(unit.id, {showSlideNumbers, footerText: nextText});
+    };
+
+    const renderMasterSlideFooter = (slide: SlideView, totalSlides: number) => {
+        const trimmedFooter = masterFooterText.trim();
+        if (!showSlideNumbers && !trimmedFooter) return null;
+        const darkBg = isDarkHex(slide.canvas.background);
+        const textColor = darkBg ? "rgba(244, 244, 245, 0.62)" : "rgba(9, 9, 11, 0.46)";
+        const numColor = darkBg ? "rgba(244, 244, 245, 0.72)" : "rgba(9, 9, 11, 0.56)";
+        return (
+            <div
+                aria-hidden="true"
+                style={{
+                    position: "absolute",
+                    left: 36,
+                    right: 36,
+                    bottom: 18,
+                    zIndex: 9990,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 16,
+                    pointerEvents: "none",
+                    userSelect: "none",
+                    fontSize: 13,
+                    lineHeight: 1.2,
+                }}
+            >
+                <span
+                    style={{
+                        color: textColor,
+                        fontWeight: 500,
+                        letterSpacing: "0.01em",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        maxWidth: "74%",
+                    }}
+                >
+                    {trimmedFooter}
+                </span>
+                {showSlideNumbers && (
+                    <span
+                        style={{
+                            color: numColor,
+                            fontWeight: 600,
+                            fontVariantNumeric: "tabular-nums",
+                            marginLeft: "auto",
+                            flexShrink: 0,
+                        }}
+                    >
+                        {slide.slideNumber} / {totalSlides}
+                    </span>
+                )}
+            </div>
+        );
+    };
+
+    const renderFooterPopover = (extraClass = "", posStyle: React.CSSProperties = {left: 0}) => (
+        <div
+            className={`ribbon-popover ${extraClass}`}
+            style={{
+                width: 284,
+                background: "#ffffff",
+                border: "1px solid #e4e4e7",
+                borderRadius: 10,
+                boxShadow: "0 12px 32px rgba(9, 9, 11, 0.12)",
+                padding: 10,
+                ...posStyle,
+            }}
+            onClick={e => e.stopPropagation()}
+        >
+            <div
+                style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    paddingBottom: 7,
+                    marginBottom: 8,
+                    borderBottom: "1px solid #e4e4e7",
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    color: "#09090b",
+                }}
+            >
+                <span>바닥글 / 번호 (Master Footer)</span>
+                <span style={{fontSize: 10, fontWeight: 500, color: "#71717a"}}>전체 슬라이드</span>
+            </div>
+
+            <div
+                style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    padding: "7px 8px",
+                    borderRadius: 7,
+                    border: "1px solid #e4e4e7",
+                    background: "#fafafa",
+                    marginBottom: 9,
+                }}
+            >
+                <div style={{display: "flex", flexDirection: "column", gap: 1}}>
+                    <span style={{fontSize: 12, fontWeight: 600, color: "#09090b"}}>슬라이드 번호 표시</span>
+                    <span style={{fontSize: 10.5, color: "#71717a", fontVariantNumeric: "tabular-nums"}}>
+                        우측 하단 · {currentSlide.slideNumber} / {deck.length}
+                    </span>
+                </div>
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked={showSlideNumbers}
+                    aria-label="슬라이드 번호 표시"
+                    onClick={() => handleToggleSlideNumbers(!showSlideNumbers)}
+                    style={{
+                        width: 34,
+                        height: 20,
+                        borderRadius: 999,
+                        border: "1px solid #e4e4e7",
+                        background: showSlideNumbers ? "#09090b" : "#e4e4e7",
+                        padding: 2,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: showSlideNumbers ? "flex-end" : "flex-start",
+                        cursor: "pointer",
+                        flexShrink: 0,
+                    }}
+                >
+                    <span
+                        style={{
+                            width: 14,
+                            height: 14,
+                            borderRadius: "50%",
+                            background: "#ffffff",
+                            display: "block",
+                        }}
+                    />
+                </button>
+            </div>
+
+            <div style={{display: "flex", flexDirection: "column", gap: 5}}>
+                <label style={{fontSize: 11, fontWeight: 600, color: "#52525b"}}>마스터 바닥글 텍스트 (좌측 하단)</label>
+                <div style={{display: "flex", gap: 5}}>
+                    <input
+                        className="popover-input"
+                        style={{
+                            flex: 1,
+                            minWidth: 0,
+                            background: "#ffffff",
+                            border: "1px solid #e4e4e7",
+                            color: "#09090b",
+                            fontSize: 12,
+                        }}
+                        value={masterFooterText}
+                        onChange={e => handleChangeMasterFooter(e.target.value)}
+                        placeholder="BaroCSS Office · Confidential"
+                    />
+                    {masterFooterText && (
+                        <button
+                            type="button"
+                            onClick={() => handleChangeMasterFooter("")}
+                            title="바닥글 지우기"
+                            style={{
+                                border: "1px solid #e4e4e7",
+                                background: "#fafafa",
+                                color: "#52525b",
+                                borderRadius: 6,
+                                padding: "0 7px",
+                                cursor: "pointer",
+                                display: "inline-flex",
+                                alignItems: "center",
+                            }}
+                        >
+                            <X size={12} />
+                        </button>
+                    )}
+                </div>
+                <div style={{display: "flex", flexWrap: "wrap", gap: 4, marginTop: 2}}>
+                    {["BaroCSS Office · Confidential", "DocOffice Suite · 2026"].map(preset => (
+                        <button
+                            key={preset}
+                            type="button"
+                            onClick={() => handleChangeMasterFooter(preset)}
+                            style={{
+                                fontSize: 10.5,
+                                fontWeight: 500,
+                                color: "#3f3f46",
+                                background: "#fafafa",
+                                border: "1px solid #e4e4e7",
+                                borderRadius: 5,
+                                padding: "2px 6px",
+                                cursor: "pointer",
+                            }}
+                        >
+                            {preset}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            <div
+                style={{
+                    marginTop: 10,
+                    padding: "6px 8px",
+                    borderRadius: 6,
+                    border: "1px solid #e4e4e7",
+                    background: "#fafafa",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    fontSize: 10.5,
+                    color: "#71717a",
+                }}
+            >
+                <span style={{overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "70%"}}>
+                    {masterFooterText.trim() || "바닥글 없음"}
+                </span>
+                <span style={{fontWeight: 600, color: "#09090b", fontVariantNumeric: "tabular-nums"}}>
+                    {showSlideNumbers ? `${currentSlide.slideNumber} / ${deck.length}` : "번호 숨김"}
+                </span>
+            </div>
+        </div>
+    );
+
+    const renderLayersList = () => (
+        <div className="layers-list" style={{display: "flex", flexDirection: "column", gap: 4}}>
+            {layersOrdered.length === 0 ? (
+                <div
+                    style={{
+                        padding: "18px 10px",
+                        textAlign: "center",
+                        fontSize: 11.5,
+                        color: "#71717a",
+                        background: "#fafafa",
+                        border: "1px solid #e4e4e7",
+                        borderRadius: 8,
+                    }}
+                >
+                    이 슬라이드에 오브젝트가 없습니다.
+                </div>
+            ) : (
+                layersOrdered.map((obj, layerIdx) => {
+                    const isSel = selectedIds.includes(obj.id);
+                    const {kindLabel, preview} = objectKindMeta(obj);
+                    const isTop = layerIdx === 0;
+                    const isBottom = layerIdx === layersOrdered.length - 1;
+                    return (
+                        <div
+                            key={obj.id}
+                            className={`layer-row ${isSel ? "active" : ""} ${obj.hidden ? "is-hidden" : ""}`}
+                            onClick={() => setSelectedIds(expandWithGroup(obj, currentSlide))}
+                            style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: 6,
+                                padding: "6px 7px",
+                                borderRadius: 7,
+                                border: isSel ? "1px solid #09090b" : "1px solid #e4e4e7",
+                                background: isSel ? "#f4f4f5" : "#ffffff",
+                                color: "#09090b",
+                                opacity: obj.hidden ? 0.48 : 1,
+                                cursor: "pointer",
+                            }}
+                        >
+                            <span
+                                style={{
+                                    width: 22,
+                                    height: 22,
+                                    borderRadius: 5,
+                                    border: "1px solid #e4e4e7",
+                                    background: isSel ? "#09090b" : "#fafafa",
+                                    color: isSel ? "#ffffff" : "#09090b",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    flexShrink: 0,
+                                }}
+                                title={kindLabel}
+                            >
+                                {renderObjectKindIcon(obj)}
+                            </span>
+                            <div style={{flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 1}}>
+                                <span
+                                    style={{
+                                        fontSize: 11.5,
+                                        fontWeight: isSel ? 700 : 500,
+                                        color: "#09090b",
+                                        overflow: "hidden",
+                                        textOverflow: "ellipsis",
+                                        whiteSpace: "nowrap",
+                                    }}
+                                    title={preview}
+                                >
+                                    {obj.groupId ? "▣ " : ""}
+                                    {preview}
+                                </span>
+                                <span
+                                    style={{
+                                        fontSize: 10,
+                                        color: "#71717a",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: 4,
+                                        fontVariantNumeric: "tabular-nums",
+                                    }}
+                                >
+                                    <span>{kindLabel}</span>
+                                    <span>·</span>
+                                    <span>z{obj.frame.z}</span>
+                                </span>
+                            </div>
+                            <div className="layer-actions" style={{display: "inline-flex", alignItems: "center", gap: 1, flexShrink: 0}}>
+                                <button
+                                    type="button"
+                                    className="layer-icon-btn"
+                                    disabled={isTop}
+                                    title="앞으로 가져오기 (z+)"
+                                    aria-label="앞으로 가져오기"
+                                    style={{
+                                        color: isTop ? "#d4d4d8" : "#09090b",
+                                        cursor: isTop ? "default" : "pointer",
+                                        padding: 3,
+                                    }}
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        handleStepLayerZ(obj, "forward");
+                                    }}
+                                >
+                                    <ArrowUp size={11} />
+                                </button>
+                                <button
+                                    type="button"
+                                    className="layer-icon-btn"
+                                    disabled={isBottom}
+                                    title="뒤로 보내기 (z-)"
+                                    aria-label="뒤로 보내기"
+                                    style={{
+                                        color: isBottom ? "#d4d4d8" : "#09090b",
+                                        cursor: isBottom ? "default" : "pointer",
+                                        padding: 3,
+                                    }}
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        handleStepLayerZ(obj, "backward");
+                                    }}
+                                >
+                                    <ArrowDown size={11} />
+                                </button>
+                                <button
+                                    type="button"
+                                    className="layer-icon-btn"
+                                    title={obj.locked ? "잠금 해제" : "잠금"}
+                                    aria-label={obj.locked ? "잠금 해제" : "잠금"}
+                                    style={{
+                                        color: obj.locked ? "#09090b" : "#71717a",
+                                        background: obj.locked ? "#e4e4e7" : "transparent",
+                                        padding: 3,
+                                    }}
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        updateObjectMeta(unit, obj.path, {locked: !obj.locked});
+                                        bump();
+                                    }}
+                                >
+                                    {obj.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="layer-icon-btn"
+                                    title={obj.hidden ? "표시" : "숨기기"}
+                                    aria-label={obj.hidden ? "표시" : "숨기기"}
+                                    style={{
+                                        color: obj.hidden ? "#09090b" : "#71717a",
+                                        background: obj.hidden ? "#e4e4e7" : "transparent",
+                                        padding: 3,
+                                    }}
+                                    onClick={e => {
+                                        e.stopPropagation();
+                                        updateObjectMeta(unit, obj.path, {hidden: !obj.hidden});
+                                        bump();
+                                    }}
+                                >
+                                    {obj.hidden ? <EyeOff size={11} /> : <Eye size={11} />}
+                                </button>
+                            </div>
+                        </div>
+                    );
+                })
+            )}
+        </div>
+    );
 
     const renderLayoutPresetPopover = (extraClass = "", posStyle: React.CSSProperties = {left: 0}) => (
         <div
@@ -1783,6 +2307,15 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                     )}
                     <button
                         type="button"
+                        className={`tool-btn ${openPopover === "footer" ? "active" : ""}`}
+                        onClick={() => setOpenPopover(p => (p === "footer" ? null : "footer"))}
+                        title="마스터 바닥글 및 슬라이드 번호 설정"
+                    >
+                        <PanelBottom size={14} /><span>바닥글</span>
+                    </button>
+                    {openPopover === "footer" && renderFooterPopover("", {left: 148})}
+                    <button
+                        type="button"
                         className="tool-btn"
                         onClick={() => {
                             duplicateSlide(unit, currentSlide.rootIndex);
@@ -1899,6 +2432,14 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                 <div className="ribbon-group" style={{marginLeft: "auto"}}>
                     <button
                         type="button"
+                        className={`tool-btn ${layersPanelOpen ? "active" : ""}`}
+                        onClick={() => setLayersPanelOpen(o => !o)}
+                        title="레이어 패널 토글 (z-index · 잠금 · 숨기기)"
+                    >
+                        <Layers size={14} /><span>레이어</span>
+                    </button>
+                    <button
+                        type="button"
                         className="tool-btn"
                         onClick={() => pptxInputRef.current?.click()}
                         title="PowerPoint (.pptx) 파일 가져오기"
@@ -1947,68 +2488,154 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
             {/* 3-Zone Presentation Studio */}
             <div className="slide-studio">
                 {/* Left Filmstrip with Drag-and-Drop Reordering */}
-                <div className="slide-filmstrip">
-                    {deck.map((slide, idx) => (
-                        <div
-                            key={slide.rootIndex}
-                            draggable
-                            onDragStart={() => setDragSlideIdx(idx)}
-                            onDragOver={e => e.preventDefault()}
-                            onDrop={() => {
-                                if (dragSlideIdx !== null && dragSlideIdx !== idx) {
-                                    const fromRoot = deck[dragSlideIdx].rootIndex;
-                                    const toRoot = deck[idx].rootIndex;
-                                    reorderSlide(unit, fromRoot, toRoot);
-                                    setActiveSlideIdx(idx);
-                                    bump();
-                                }
-                                setDragSlideIdx(null);
-                            }}
-                            onDragEnd={() => setDragSlideIdx(null)}
-                            className={`slide-thumb-item ${idx === safeSlideIdx ? "active" : ""}`}
-                            onClick={() => { setActiveSlideIdx(idx); setSelectedIds([]); setEditingObjId(null); }}
-                            title="드래그하여 슬라이드 순서 변경"
-                        >
-                            <div className="slide-thumb-num">{slide.slideNumber}</div>
-                            <div className="slide-thumb-frame" style={{background: slide.canvas.background}}>
-                                <div className="slide-thumb-scaled">
-                                    {slide.objects.filter(o => !o.hidden).map(obj => (
-                                        <div
-                                            key={obj.id}
-                                            style={{
-                                                position: "absolute",
-                                                left: obj.frame.x,
-                                                top: obj.frame.y,
-                                                width: obj.frame.width,
-                                                height: obj.frame.height,
-                                                transform: `rotate(${obj.frame.rotation}deg)`,
-                                                zIndex: obj.frame.z,
-                                                overflow: "hidden",
+                <div
+                    className="slide-filmstrip"
+                    onDragOver={e => {
+                        if (dragSlideIdx === null) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                    }}
+                    onDragLeave={e => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                            setDropInsertIdx(null);
+                        }
+                    }}
+                    onDrop={e => {
+                        if (dragSlideIdx === null) return;
+                        e.preventDefault();
+                        if (dropInsertIdx !== null) {
+                            commitSlideReorder(dragSlideIdx, dropInsertIdx);
+                        }
+                        setDragSlideIdx(null);
+                        setDropInsertIdx(null);
+                    }}
+                >
+                    {deck.map((slide, idx) => {
+                        const showDropBefore =
+                            dragSlideIdx !== null &&
+                            dropInsertIdx === idx &&
+                            idx !== dragSlideIdx &&
+                            idx !== dragSlideIdx + 1;
+                        const showDropAfterLast =
+                            idx === deck.length - 1 &&
+                            dragSlideIdx !== null &&
+                            dropInsertIdx === deck.length &&
+                            deck.length !== dragSlideIdx + 1;
+                        return (
+                            <div key={slide.rootIndex} style={{display: "flex", flexDirection: "column"}}>
+                                {showDropBefore && (
+                                    <div
+                                        aria-hidden="true"
+                                        data-slide-drop-indicator={idx}
+                                        style={{
+                                            height: 0,
+                                            borderTop: "2px solid #09090b",
+                                            marginLeft: 22,
+                                            marginBottom: 8,
+                                            borderRadius: 1,
+                                            pointerEvents: "none",
+                                        }}
+                                    />
+                                )}
+                                <div
+                                    draggable
+                                    onDragStart={e => {
+                                        e.dataTransfer.effectAllowed = "move";
+                                        e.dataTransfer.setData("text/plain", String(idx));
+                                        setDragSlideIdx(idx);
+                                        setDropInsertIdx(null);
+                                    }}
+                                    onDragOver={e => {
+                                        e.preventDefault();
+                                        e.dataTransfer.dropEffect = "move";
+                                        if (dragSlideIdx === null) return;
+                                        const rect = e.currentTarget.getBoundingClientRect();
+                                        const nextInsert = e.clientY > rect.top + rect.height / 2 ? idx + 1 : idx;
+                                        setDropInsertIdx(prev => (prev === nextInsert ? prev : nextInsert));
+                                    }}
+                                    onDrop={e => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        const parsed = Number.parseInt(e.dataTransfer.getData("text/plain"), 10);
+                                        const fromIdx = dragSlideIdx ?? (Number.isNaN(parsed) ? -1 : parsed);
+                                        const rect = e.currentTarget.getBoundingClientRect();
+                                        const fallbackInsert = e.clientY > rect.top + rect.height / 2 ? idx + 1 : idx;
+                                        const insertIdx = dropInsertIdx ?? fallbackInsert;
+                                        if (fromIdx >= 0) {
+                                            commitSlideReorder(fromIdx, insertIdx);
+                                        }
+                                        setDragSlideIdx(null);
+                                        setDropInsertIdx(null);
+                                    }}
+                                    onDragEnd={() => {
+                                        setDragSlideIdx(null);
+                                        setDropInsertIdx(null);
+                                    }}
+                                    className={`slide-thumb-item ${idx === safeSlideIdx ? "active" : ""}`}
+                                    style={{
+                                        opacity: dragSlideIdx === idx ? 0.45 : 1,
+                                        cursor: dragSlideIdx === idx ? "grabbing" : "grab",
+                                    }}
+                                    onClick={() => { setActiveSlideIdx(idx); setSelectedIds([]); setEditingObjId(null); }}
+                                    title="드래그하여 슬라이드 순서 변경"
+                                >
+                                    <div className="slide-thumb-num">{slide.slideNumber}</div>
+                                    <div className="slide-thumb-frame" style={{background: slide.canvas.background}}>
+                                        <div className="slide-thumb-scaled">
+                                            {slide.objects.filter(o => !o.hidden).map(obj => (
+                                                <div
+                                                    key={obj.id}
+                                                    style={{
+                                                        position: "absolute",
+                                                        left: obj.frame.x,
+                                                        top: obj.frame.y,
+                                                        width: obj.frame.width,
+                                                        height: obj.frame.height,
+                                                        transform: `rotate(${obj.frame.rotation}deg)`,
+                                                        zIndex: obj.frame.z,
+                                                        overflow: "hidden",
+                                                    }}
+                                                >
+                                                    {renderObjectBody(obj, slide.canvas.background)}
+                                                </div>
+                                            ))}
+                                            {renderMasterSlideFooter(slide, deck.length)}
+                                        </div>
+                                    </div>
+                                    {deck.length > 1 && idx === safeSlideIdx && (
+                                        <button
+                                            type="button"
+                                            className="slide-thumb-del"
+                                            title="슬라이드 삭제"
+                                            onClick={e => {
+                                                e.stopPropagation();
+                                                deleteSlide(unit, slide.rootIndex);
+                                                setActiveSlideIdx(Math.max(0, idx - 1));
+                                                setSelectedIds([]);
+                                                bump();
                                             }}
                                         >
-                                            {renderObjectBody(obj, slide.canvas.background)}
-                                        </div>
-                                    ))}
+                                            <Trash2 size={11} />
+                                        </button>
+                                    )}
                                 </div>
+                                {showDropAfterLast && (
+                                    <div
+                                        aria-hidden="true"
+                                        data-slide-drop-indicator={deck.length}
+                                        style={{
+                                            height: 0,
+                                            borderTop: "2px solid #09090b",
+                                            marginLeft: 22,
+                                            marginTop: 8,
+                                            borderRadius: 1,
+                                            pointerEvents: "none",
+                                        }}
+                                    />
+                                )}
                             </div>
-                            {deck.length > 1 && idx === safeSlideIdx && (
-                                <button
-                                    type="button"
-                                    className="slide-thumb-del"
-                                    title="슬라이드 삭제"
-                                    onClick={e => {
-                                        e.stopPropagation();
-                                        deleteSlide(unit, slide.rootIndex);
-                                        setActiveSlideIdx(Math.max(0, idx - 1));
-                                        setSelectedIds([]);
-                                        bump();
-                                    }}
-                                >
-                                    <Trash2 size={11} />
-                                </button>
-                            )}
-                        </div>
-                    ))}
+                        );
+                    })}
                     <button type="button" className="slide-add-thumb-btn" onClick={() => handleAddTemplateSlide("blank")}>
                         <Plus size={14} /> 새 슬라이드
                     </button>
@@ -2284,9 +2911,79 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                         {dragHud.text}
                                     </div>
                                 )}
+                                {renderMasterSlideFooter(currentSlide, deck.length)}
                             </div>
                         </div>
                     </div>
+
+                    {/* Sleek 248px Monochrome Floating Layers Panel */}
+                    {layersPanelOpen && (
+                        <aside
+                            className="no-print"
+                            aria-label="레이어 패널"
+                            onPointerDown={e => e.stopPropagation()}
+                            onClick={e => e.stopPropagation()}
+                            style={{
+                                position: "absolute",
+                                top: 12,
+                                right: 12,
+                                bottom: look === "space" ? 102 : 52,
+                                width: 248,
+                                background: "#ffffff",
+                                border: "1px solid #e4e4e7",
+                                borderRadius: 10,
+                                boxShadow: "0 12px 32px rgba(9, 9, 11, 0.10)",
+                                zIndex: 660,
+                                display: "flex",
+                                flexDirection: "column",
+                                overflow: "hidden",
+                            }}
+                        >
+                            <div
+                                style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    padding: "9px 10px",
+                                    background: "#fafafa",
+                                    borderBottom: "1px solid #e4e4e7",
+                                    flexShrink: 0,
+                                }}
+                            >
+                                <div style={{display: "flex", alignItems: "center", gap: 6, minWidth: 0}}>
+                                    <Layers size={13} color="#09090b" />
+                                    <span style={{fontSize: 12, fontWeight: 700, color: "#09090b"}}>레이어</span>
+                                    <span
+                                        style={{
+                                            fontSize: 10.5,
+                                            fontWeight: 600,
+                                            color: "#71717a",
+                                            padding: "1px 6px",
+                                            borderRadius: 999,
+                                            background: "#ffffff",
+                                            border: "1px solid #e4e4e7",
+                                            fontVariantNumeric: "tabular-nums",
+                                        }}
+                                    >
+                                        {layersOrdered.length}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="layer-icon-btn"
+                                    onClick={() => setLayersPanelOpen(false)}
+                                    title="레이어 패널 닫기"
+                                    aria-label="레이어 패널 닫기"
+                                    style={{color: "#52525b"}}
+                                >
+                                    <X size={13} />
+                                </button>
+                            </div>
+                            <div style={{flex: 1, overflowY: "auto", padding: 8}}>
+                                {renderLayersList()}
+                            </div>
+                        </aside>
+                    )}
 
                     {/* Floating AI Space Capsule Dock */}
                     {look === "space" && (
@@ -2388,6 +3085,15 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                     ))}
                                 </div>
                             )}
+                            <button
+                                type="button"
+                                className={`space-btn ${openPopover === "footer" ? "active" : ""}`}
+                                onClick={() => setOpenPopover(p => (p === "footer" ? null : "footer"))}
+                                title="마스터 바닥글 및 슬라이드 번호 설정"
+                            >
+                                <PanelBottom size={13} /><span>바닥글</span>
+                            </button>
+                            {openPopover === "footer" && renderFooterPopover("dock-popover-up", {left: 176})}
                             <div className="space-divider" />
                             <button type="button" className="space-icon-btn" onClick={handleInsertTextBox} title="텍스트 추가"><Type size={14} /></button>
                             <button type="button" className="space-icon-btn" onClick={() => handleInsertShape("rectangle")} title="사각형 추가"><Square size={14} /></button>
@@ -2414,9 +3120,20 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                             <div className="space-divider" />
                             <button
                                 type="button"
+                                className={`space-btn ${layersPanelOpen ? "active" : ""}`}
+                                onClick={() => setLayersPanelOpen(o => !o)}
+                                title="레이어 패널 토글 (z-index · 잠금 · 숨기기)"
+                            >
+                                <Layers size={13} /><span>레이어</span>
+                            </button>
+                            <button
+                                type="button"
                                 className={`space-btn ${showInspector ? "active" : ""}`}
-                                onClick={() => setSpaceInspectorPinned(p => !p)}
-                                title="속성 · 레이어 패널 토글"
+                                onClick={() => {
+                                    setLayersPanelOpen(false);
+                                    setSpaceInspectorPinned(p => !p);
+                                }}
+                                title="속성 패널 토글"
                             >
                                 <SlidersHorizontal size={13} /><span>속성</span>
                             </button>
@@ -2503,40 +3220,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                     </div>
 
                     {inspectorTab === "layers" ? (
-                        <div className="layers-list">
-                            {layersOrdered.map(obj => {
-                                const isSel = selectedIds.includes(obj.id);
-                                return (
-                                    <div
-                                        key={obj.id}
-                                        className={`layer-row ${isSel ? "active" : ""} ${obj.hidden ? "is-hidden" : ""}`}
-                                        onClick={() => setSelectedIds(expandWithGroup(obj, currentSlide))}
-                                    >
-                                        <span className="layer-name">
-                                            {obj.groupId ? "▣ " : ""}{objectDisplayName(obj)}
-                                        </span>
-                                        <div className="layer-actions">
-                                            <button
-                                                type="button"
-                                                className="layer-icon-btn"
-                                                title={obj.locked ? "잠금 해제" : "잠금"}
-                                                onClick={e => { e.stopPropagation(); updateObjectMeta(unit, obj.path, {locked: !obj.locked}); bump(); }}
-                                            >
-                                                {obj.locked ? <Lock size={12} color="#d97706" /> : <Unlock size={12} />}
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="layer-icon-btn"
-                                                title={obj.hidden ? "표시" : "숨기기"}
-                                                onClick={e => { e.stopPropagation(); updateObjectMeta(unit, obj.path, {hidden: !obj.hidden}); bump(); }}
-                                            >
-                                                {obj.hidden ? <EyeOff size={12} color="#94a3b8" /> : <Eye size={12} />}
-                                            </button>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
+                        renderLayersList()
                     ) : selectedObjects.length > 1 ? (
                         <>
                             <div className="insp-title">
@@ -3032,6 +3716,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                             {renderObjectBody(obj, currentSlide.canvas.background)}
                                         </div>
                                     ))}
+                                    {renderMasterSlideFooter(currentSlide, deck.length)}
                                 </div>
                             </div>
                         </div>
@@ -3095,6 +3780,7 @@ export function SlideStage({unit, workspace, look = "classic", onSyncBindings, o
                                                         {renderObjectBody(obj, nextSlide.canvas.background)}
                                                     </div>
                                                 ))}
+                                                {renderMasterSlideFooter(nextSlide, deck.length)}
                                             </div>
                                         </div>
                                     ) : (

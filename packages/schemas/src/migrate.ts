@@ -4,6 +4,7 @@ import {OFFICE_FORM_SCHEMA_VERSION} from "./form.js";
 import {OFFICE_DOC_SCHEMA_VERSION} from "./doc.js";
 import {OFFICE_NOTEBOOK_SCHEMA_VERSION} from "./notebook.js";
 import {OFFICE_SHEET_SCHEMA_VERSION} from "./sheet.js";
+import {OFFICE_SPEC_SCHEMA_VERSION} from "./spec.js";
 import {OFFICE_BOARD_SCHEMA_VERSION, OFFICE_SLIDE_SCHEMA_VERSION} from "./slide.js";
 import type {OfficeUnitKind, OfficeUnitMeta} from "./workspace.js";
 
@@ -73,6 +74,7 @@ function expectedSchemaVersion(kind: OfficeUnitKind): string {
     if (kind === "form") return OFFICE_FORM_SCHEMA_VERSION;
     if (kind === "database") return OFFICE_DATABASE_SCHEMA_VERSION;
     if (kind === "notebook") return OFFICE_NOTEBOOK_SCHEMA_VERSION;
+    if (kind === "spec") return OFFICE_SPEC_SCHEMA_VERSION;
     return OFFICE_BOARD_SCHEMA_VERSION;
 }
 

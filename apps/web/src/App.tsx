@@ -4,6 +4,7 @@ import {
     Bot,
     Check,
     CheckCircle2,
+    ClipboardCheck,
     ClipboardList,
     Code2,
     Command,
@@ -53,6 +54,7 @@ const BoardStage = lazy(() => import("./components/BoardStage.tsx"));
 const FormStage = lazy(() => import("./components/FormStage.tsx"));
 const DatabaseStage = lazy(() => import("./components/DatabaseStage.tsx"));
 const NotebookStage = lazy(() => import("./components/NotebookStage.tsx"));
+const SpecStage = lazy(() => import("./components/SpecStage.tsx"));
 const WorkspaceFilesModal = lazy(() => import("./components/WorkspaceFilesModal.tsx"));
 const WorktreeReviewModal = lazy(() => import("./components/WorktreeReviewModal.tsx"));
 const MultiAgentPopover = lazy(() => import("./components/MultiAgentPopover.tsx"));
@@ -140,9 +142,10 @@ const DEFAULT_ROUTES: Record<AppKind, {unitId: string; label: string; fileName: 
     form: {unitId: "form-q4-feedback", label: "Forms", fileName: "고객 피드백 · 리드 접수", color: "#09090b"},
     database: {unitId: "db-roadmap", label: "Database", fileName: "제품 로드맵 & CRM", color: "#0284c7"},
     notebook: {unitId: "nb-q4-analysis", label: "Notebook", fileName: "Q4 매출 분석 노트북", color: "#0f766e"},
+    spec: {unitId: "spec-q4-search-prd", label: "Specs", fileName: "Q4 AI 검색 기획서 (PRD)", color: "#18181b"},
 };
 
-function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" | "form" | "database" | "notebook" {
+function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" | "form" | "database" | "notebook" | "spec" {
     if (kind === "board") return "slide";
     return kind;
 }
@@ -152,16 +155,24 @@ function classifyUnitKind(meta: OfficeUnitMeta): AppKind {
     if (meta.kind === "form") return "form";
     if (meta.kind === "database") return "database";
     if (meta.kind === "notebook") return "notebook";
+    if (meta.kind === "spec") return "spec";
     if (meta.kind === "slide") return meta.id.startsWith("board-") ? "board" : "slide";
     return meta.id.startsWith("form-") ? "form" : "doc";
 }
 
 function parseRoute(pathname: string): RouteState {
     const clean = stripBase(pathname);
-    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb)(?:\/([^/]+))?/.exec(clean);
+    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs)(?:\/([^/]+))?/.exec(clean);
     if (m) {
         const rawKind = m[1];
-        const kind: AppKind = rawKind === "db" ? "database" : rawKind === "nb" ? "notebook" : (rawKind as AppKind);
+        const kind: AppKind =
+            rawKind === "db"
+                ? "database"
+                : rawKind === "nb"
+                  ? "notebook"
+                  : rawKind === "specs"
+                    ? "spec"
+                    : (rawKind as AppKind);
         return {kind, unitId: m[2] ? decodeURIComponent(m[2]) : DEFAULT_ROUTES[kind].unitId};
     }
     return {kind: "doc", unitId: DEFAULT_ROUTES.doc.unitId};
@@ -738,6 +749,32 @@ function seedDefaultDatabaseAndNotebook(ws: Workspace): void {
             // Non-fatal during initial seed
         }
     }
+    if (!ws.getProject("proj-q4-ai-search")) {
+        ws.createProject({
+            id: "proj-q4-ai-search",
+            key: "PRJ-01",
+            name: "Q4 AI 검색 및 멀티앱 기획 허브",
+            description: "Sheets KPI · Database 로드맵 · Notebook 분석 · Slides 덱 · Boards 플로우를 하나로 연결하는 대표 프로젝트",
+            status: "in_progress",
+            owner: "김서연 (PM)",
+            targetRelease: "2026-Q4",
+            primarySpecId: "spec-q4-search-prd",
+            defaultDbUnitId: "db-roadmap",
+            defaultSheetUnitId: "sheet-q4-rev",
+            defaultSlideUnitId: "slide-exec",
+            defaultBoardUnitId: "board-strategy",
+            linkedUnitIds: ["sheet-q4-rev", "db-roadmap", "nb-q4-analysis", "slide-exec", "board-strategy", "form-q4-feedback"],
+        });
+    }
+    if (!ws.getUnitMeta("spec-q4-search-prd")) {
+        ws.createUnit({id: "spec-q4-search-prd", kind: "spec", title: "Q4 AI 검색 기획서 (PRD)", folderId: "proj-q4-ai-search"});
+        try {
+            office.spec("spec-q4-search-prd").seedSamplePrd("proj-q4-ai-search");
+            office.syncBindings("spec-q4-search-prd");
+        } catch {
+            // Non-fatal during initial seed
+        }
+    }
 }
 
 function seedOfficeSuite(ws: Workspace): void {
@@ -994,7 +1031,15 @@ export function App() {
     };
 
     const activeLint: UnitLintReport | null = useMemo(() => {
-        if (route.kind === "board" || route.kind === "form" || route.kind === "database" || route.kind === "notebook") return null;
+        if (
+            route.kind === "board" ||
+            route.kind === "form" ||
+            route.kind === "database" ||
+            route.kind === "notebook" ||
+            route.kind === "spec"
+        ) {
+            return null;
+        }
         try {
             return createOffice(runtime.ownerWs).lintUnit(route.unitId);
         } catch {
@@ -1233,7 +1278,9 @@ export function App() {
                     ? "db"
                     : kind === "notebook"
                       ? "nb"
-                      : kind;
+                      : kind === "spec"
+                        ? "spec"
+                        : kind;
         const unitId = `${prefix}-${slug || "untitled"}-${Date.now().toString(36).slice(-4)}`;
         const created = runtime.ownerWs.createUnit({
             id: unitId,
@@ -1264,6 +1311,8 @@ export function App() {
             createOffice(runtime.ownerWs).db(unitId).setHeader({title});
         } else if (kind === "notebook" && created instanceof DocUnit) {
             createOffice(runtime.ownerWs).notebook(unitId).setHeader({title});
+        } else if (kind === "spec" && created instanceof DocUnit) {
+            createOffice(runtime.ownerWs).spec(unitId).applyTemplate("prd", {title});
         }
         setNotice(t(`'${title}' 파일을 생성했습니다.`, `Created '${title}'.`));
         setFilesOpen(false);
@@ -1498,7 +1547,9 @@ export function App() {
                     ? Database
                     : route.kind === "notebook"
                       ? Code2
-                      : Presentation;
+                      : route.kind === "spec"
+                        ? ClipboardCheck
+                        : Presentation;
 
     const paletteActions = useMemo(() => {
         const items: Array<{id: string; label: string; hint: string; keywords: string; run: () => void}> = [
@@ -1742,6 +1793,7 @@ export function App() {
             {id: "nav-form", label: "Forms 열기 — 고객 피드백 · 리드 접수", hint: "/form/form-q4-feedback", keywords: "forms 폼 설문 survey response sheet", run: () => navigateTo("form", "form-q4-feedback")},
             {id: "nav-db", label: "Database 열기 — 제품 로드맵 & CRM (Table · Kanban · Timeline · Calendar)", hint: "/database/db-roadmap", keywords: "database bases db 데이터베이스 칸반 타임라인 캘린더 crm", run: () => navigateTo("database", "db-roadmap")},
             {id: "nav-nb", label: "Notebook 열기 — Q4 매출 분석 노트북 (SQL · JS Data App)", hint: "/notebook/nb-q4-analysis", keywords: "notebook sql js 노트북 데이터 분석 차트", run: () => navigateTo("notebook", "nb-q4-analysis")},
+            {id: "nav-spec", label: "Specs 열기 — Q4 AI 검색 기획서 (PRD · 프로젝트 허브)", hint: "/spec/spec-q4-search-prd", keywords: "spec prd rfc 기획서 프로젝트 요구사항 승인", run: () => navigateTo("spec", "spec-q4-search-prd")},
             {id: "look-space", label: "AI Space 룩으로 전환", hint: "?look=space", keywords: "space 미니멀 ai claude", run: () => switchLook("space")},
             {id: "look-classic", label: "Classic Office 룩으로 전환", hint: "?look=classic", keywords: "classic 전통 리본 office", run: () => switchLook("classic")},
             {id: "open-svg", label: "AI Visual Feedback — SVG 프리뷰 열기", hint: "Headless SVG", keywords: "svg preview 미리보기 visual", run: () => setPreviewOpen(true)},
@@ -1875,8 +1927,8 @@ export function App() {
                         <>
                             <div className="launcher-backdrop" onClick={() => setLauncherOpen(false)} />
                             <div className="launcher-popover" role="menu">
-                                <div className="launcher-heading">{t("7대 오피스 앱", "7 Office Apps")}</div>
-                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook"] as AppKind[]).map(k => {
+                                <div className="launcher-heading">{t("8대 오피스 앱", "8 Office Apps")}</div>
+                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"] as AppKind[]).map(k => {
                                     const item = DEFAULT_ROUTES[k];
                                     const Icon =
                                         k === "doc"
@@ -1891,7 +1943,9 @@ export function App() {
                                                     ? Database
                                                     : k === "notebook"
                                                       ? Code2
-                                                      : Presentation;
+                                                      : k === "spec"
+                                                        ? ClipboardCheck
+                                                        : Presentation;
                                     const href = `${withBase(`/${k}/${encodeURIComponent(item.unitId)}`)}?look=${look}`;
                                     return (
                                         <div key={k} className={`launcher-row ${route.kind === k ? "active" : ""}`}>
@@ -2344,7 +2398,15 @@ export function App() {
                 }
             >
             <Suspense fallback={<div className="stage-loading">에디터 모듈을 불러오는 중...</div>}>
-            {route.kind === "database" && activeUnit instanceof DocUnit ? (
+            {route.kind === "spec" && activeUnit instanceof DocUnit ? (
+                <SpecStage
+                    key={`spec-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onOpenUnit={(k, id) => navigateTo(k, id)}
+                    onMutated={bump}
+                />
+            ) : route.kind === "database" && activeUnit instanceof DocUnit ? (
                 <DatabaseStage
                     key={`db-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     workspace={runtime.ownerWs}

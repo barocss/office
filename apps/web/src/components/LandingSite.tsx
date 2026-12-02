@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import {useLocale} from "../lib/i18n.ts";
 
-type EditorKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook";
+type EditorKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
 type PreviewTab = "sync" | "doc" | "sheet" | "slide" | "board" | "form";
 
 interface LandingSiteProps {
@@ -387,6 +387,9 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                         </button>
                         <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("notebook")}>
                             {t("노트북", "Notebook")}
+                        </button>
+                        <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("spec")}>
+                            {t("기획서 (Specs)", "Specs")}
                         </button>
                     </div>
 
@@ -945,6 +948,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                         <button type="button" onClick={() => onLaunchEditor("form")}>Forms</button>
                         <button type="button" onClick={() => onLaunchEditor("database")}>Database</button>
                         <button type="button" onClick={() => onLaunchEditor("notebook")}>Notebook</button>
+                        <button type="button" onClick={() => onLaunchEditor("spec")}>Specs</button>
                         <a href="https://github.com/barocss/office" target="_blank" rel="noreferrer">GitHub</a>
                     </div>
                 </div>

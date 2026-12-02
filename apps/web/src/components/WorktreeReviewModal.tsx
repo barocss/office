@@ -37,9 +37,10 @@ export interface WorktreeReviewModalProps {
     onClose: () => void;
 }
 
-const UNIT_KIND_ORDER: OfficeUnitKind[] = ["doc", "sheet", "slide", "board", "form", "database", "notebook"];
+const UNIT_KIND_ORDER: OfficeUnitKind[] = ["spec", "doc", "sheet", "slide", "board", "form", "database", "notebook"];
 
 const UNIT_KIND_META: Record<OfficeUnitKind, {labelKo: string; labelEn: string; short: string}> = {
+    spec: {labelKo: "기획서 (Specs)", labelEn: "Specs", short: "SPEC"},
     doc: {labelKo: "문서 (Docs)", labelEn: "Docs", short: "DOC"},
     sheet: {labelKo: "시트 (Sheets)", labelEn: "Sheets", short: "SHEET"},
     slide: {labelKo: "슬라이드 (Slides)", labelEn: "Slides", short: "SLIDE"},

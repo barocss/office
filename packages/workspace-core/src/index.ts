@@ -14,4 +14,4 @@ export type {
     UnitRevisionBase,
 } from "./unit.js";
 export {Workspace} from "./workspace.js";
-export type {CreateUnitInput, WorkspaceOptions} from "./workspace.js";
+export type {CreateProjectInput, CreateUnitInput, WorkspaceOptions} from "./workspace.js";

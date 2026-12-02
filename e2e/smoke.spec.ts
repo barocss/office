@@ -16,12 +16,12 @@ test("Public site, KO/EN switcher, and interactive Multi-Agent Docs Sandbox work
 
     // Changelog & Packages page
     await page.goto("/changelog");
-    await expect(page.locator("body")).toContainText("1.6.0");
+    await expect(page.locator("body")).toContainText("1.7.0");
 
     expect(pageErrors).toEqual([]);
 });
 
-test("All 7 Editors (Docs, Sheets, Slides, Boards, Forms, Database, Notebook) + Form Submit + Read-Only Share render cleanly", async ({page}) => {
+test("All 8 Editors (Docs, Sheets, Slides, Boards, Forms, Database, Notebook, Specs) + Form Submit + Read-Only Share render cleanly", async ({page}) => {
     const pageErrors: string[] = [];
     page.on("pageerror", err => pageErrors.push(err.message));
 
@@ -62,12 +62,13 @@ test("All 7 Editors (Docs, Sheets, Slides, Boards, Forms, Database, Notebook) + 
     await page.locator("form.form-live-form button[type='submit']").click();
     await expect(page.locator(".form-submit-banner")).toBeVisible();
 
-    // 6. Database (6th App — Relational Database / Bases v2: Table, Kanban, Timeline, Calendar)
+    // 6. Database (6th App — Relational Database: Table, Kanban, Timeline, Calendar, Gallery)
     await page.goto("/database/db-roadmap");
     await expect(page.locator("body")).toContainText("제품 로드맵");
     await page.getByRole("tab", {name: /칸반|Kanban/}).click();
     await expect(page.locator("body")).toContainText("진행 중");
-    await page.getByRole("tab", {name: /캘린더|Calendar/}).click();
+    await page.getByRole("tab", {name: /갤러리|Gallery/}).click();
+    await expect(page.locator("body")).toContainText("BaroCSS v1.5 Relational Database");
     await page.getByRole("tab", {name: /표|Table/}).click();
 
     // 7. Notebook (7th App — Executable SQL + JS Data App + Dashboard App Mode)
@@ -78,7 +79,13 @@ test("All 7 Editors (Docs, Sheets, Slides, Boards, Forms, Database, Notebook) + 
     await page.goto("/notebook/nb-q4-analysis?mode=app");
     await expect(page.locator("body")).toContainText("Q4 매출 분석 노트북");
 
-    // 8. Read-only share mode (?access=view)
+    // 8. Specs (8th App — Project-Based Spec Studio with 6-App Live Embeds & Readiness Linter)
+    await page.goto("/spec/spec-q4-search-prd");
+    await expect(page.locator("body")).toContainText("PRD");
+    await expect(page.locator("body")).toContainText("REQ-001");
+    await expect(page.locator("body")).toContainText("%");
+
+    // 9. Read-only share mode (?access=view)
     await page.goto("/doc/doc-q4-plan?access=view");
     await expect(page.locator("body")).toContainText("읽기 전용 공유 모드");
 

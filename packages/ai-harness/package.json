@@ -1,6 +1,6 @@
 {
   "name": "@barocss/office-ai-harness",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "type": "module",
   "exports": {
     ".": {
@@ -15,8 +15,8 @@
   },
   "dependencies": {
     "@barocss/doc-sync": "^0.1.0",
-    "@barocss/office-schemas": "^1.6.0",
-    "@barocss/office-core": "^1.6.0"
+    "@barocss/office-schemas": "^1.7.0",
+    "@barocss/office-core": "^1.7.0"
   },
   "license": "MIT",
   "description": "Office edit proposals, bounded reads, previews, and AI tool execution.",

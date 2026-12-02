@@ -2,7 +2,21 @@ import {AI_TOOL_DEFINITIONS, ProposalManager} from "@barocss/office-ai-harness";
 import {Doc, readDocumentSlice} from "@barocss/doc-sync";
 import type {EditOp, SliceQuery, SparseCellPatch} from "@barocss/doc-sync";
 import {createOffice, createOfficeWorktree, discoverMcpTools, resolveExposedMcpTools} from "@barocss/office-sdk";
-import type {DiscoverToolsQuery, OfficeWorktree, RenderPreviewOptions, UnitVisualPreview, WorktreeDiffReport} from "@barocss/office-sdk";
+import type {
+    DiscoverToolsQuery,
+    OfficeWorktree,
+    RenderPreviewOptions,
+    SpecAcceptanceCriterion,
+    SpecEmbedTargetKind,
+    SpecEmbedViewMode,
+    SpecReqPriority,
+    SpecReqStatus,
+    SpecSignoffRole,
+    SpecSignoffStatus,
+    SpecTemplateKind,
+    UnitVisualPreview,
+    WorktreeDiffReport,
+} from "@barocss/office-sdk";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import type {OfficeUnitKind} from "@barocss/office-schemas";
 import {DurableCollabStore} from "./collab-store.ts";
@@ -612,6 +626,138 @@ const SEMANTIC_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "spec_get",
+        description: "Read a Spec Studio unit (header, sections, requirements, embeds, decisions, signoffs) along with readiness lint report and traceability graph.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_create_from_template",
+        description: "Create or initialize a Spec Studio document from a standardized template (prd, rfc, proposal, gtm, brief, postmortem, custom).",
+        inputSchema: {
+            type: "object",
+            required: ["templateKind", "title"],
+            properties: {
+                unitId: {type: "string"},
+                projectId: {type: "string"},
+                templateKind: {type: "string", enum: ["prd", "rfc", "proposal", "gtm", "brief", "postmortem", "custom"]},
+                title: {type: "string"},
+                owner: {type: "string"},
+                targetRelease: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_upsert_requirement",
+        description: "Insert or update a structured Requirement (REQ-xxx) with user story, priority, status, acceptance criteria, KPI ref, and evidence URL.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "title"],
+            properties: {
+                unitId: {type: "string"},
+                reqId: {type: "string"},
+                sectionId: {type: "string"},
+                title: {type: "string"},
+                userStory: {type: "string"},
+                priority: {type: "string", enum: ["P0", "P1", "P2"]},
+                status: {type: "string", enum: ["draft", "ready", "in_progress", "implemented", "verified", "cut"]},
+                acceptanceCriteria: {
+                    type: "array",
+                    description: "Array of {id?, text, done?} acceptance criteria items (or plain strings).",
+                },
+                linkedKpiRef: {type: "string"},
+                evidenceUrl: {type: "string"},
+                owner: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_link_artifact",
+        description: "Embed and link a companion workspace artifact (sheet, database, notebook, slide, board, form, doc) inside a Spec Studio document.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "targetKind", "targetUnitId"],
+            properties: {
+                unitId: {type: "string"},
+                sectionId: {type: "string"},
+                targetKind: {type: "string", enum: ["sheet", "database", "notebook", "slide", "board", "form", "doc"]},
+                targetUnitId: {type: "string"},
+                viewMode: {
+                    type: "string",
+                    enum: ["summary", "kpi_card", "range_table", "kanban", "table", "timeline", "chart", "strip", "svg"],
+                },
+                title: {type: "string"},
+                caption: {type: "string"},
+                config: {type: "object"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_lint",
+        description: "Run the deterministic 0-100 Spec readiness linter across Structure, Metrics, Requirements, Traceability, and Governance (including stale sign-off detection).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_signoff",
+        description: "Record or update a role-based governance sign-off (PM, Design, Eng, QA, Security, Finance, Marketing, Exec) stamped with the current CRDT revision.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "role", "status"],
+            properties: {
+                unitId: {type: "string"},
+                role: {type: "string", enum: ["PM", "Design", "Eng", "QA", "Security", "Finance", "Marketing", "Exec"]},
+                reviewer: {type: "string"},
+                status: {type: "string", enum: ["pending", "approved", "changes_requested", "waived"]},
+                required: {type: "boolean"},
+                comment: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_sync_to_database",
+        description: "Bidirectionally synchronize Spec requirements (REQ-xxx) with an execution roadmap Database unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                dbUnitId: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_generate_deck",
+        description: "Synthesize an executive Slide deck directly from a Spec Studio document (Cover, Problem & KPIs, Core Requirements, Decisions & Sign-offs).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                slideUnitId: {type: "string"},
+                replace: {type: "boolean"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
 ];
 
 /**
@@ -636,11 +782,13 @@ export class OfficeMcpBridge {
         if (rootType === "office-form") return "form";
         if (rootType === "office-database") return "database";
         if (rootType === "office-notebook") return "notebook";
+        if (rootType === "office-spec") return "spec";
         if (rootType === "office-doc") return "doc";
         if (docId.startsWith("slide-")) return "slide";
         if (docId.startsWith("form-")) return "form";
         if (docId.startsWith("db-")) return "database";
         if (docId.startsWith("nb-") || docId.startsWith("notebook-")) return "notebook";
+        if (docId.startsWith("spec-")) return "spec";
         if (docId.startsWith("board-")) return "board";
         return "doc";
     }
@@ -841,7 +989,7 @@ export class OfficeMcpBridge {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "doc-office-mcp", version: "1.6.0"},
+                    serverInfo: {name: "doc-office-mcp", version: "1.7.0"},
                     capabilities: {tools: {}},
                 },
             };
@@ -1251,6 +1399,49 @@ export class OfficeMcpBridge {
             try {
                 const sdk = createOffice(snapWs);
                 return unitId ? sdk.lintUnit(unitId) : sdk.lintAll();
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "spec_create_from_template") {
+            const title = String(args.title ?? "").trim();
+            if (!title) throw new Error("title is required");
+            const slug = title
+                .toLowerCase()
+                .replace(/[^a-z0-9가-힣]+/g, "-")
+                .replace(/^-|-$/g, "")
+                .slice(0, 32);
+            const targetUnitId =
+                typeof args.unitId === "string" && args.unitId.trim()
+                    ? args.unitId.trim()
+                    : `spec-${slug || Date.now().toString(36)}`;
+            const templateKind = (typeof args.templateKind === "string" ? args.templateKind : "prd") as SpecTemplateKind;
+            const tplOpts = {
+                projectId: typeof args.projectId === "string" ? args.projectId : undefined,
+                title,
+                owner: typeof args.owner === "string" ? args.owner : undefined,
+                targetRelease: typeof args.targetRelease === "string" ? args.targetRelease : undefined,
+            };
+            const wtIdOpt = typeof args.worktreeId === "string" && args.worktreeId ? args.worktreeId : "";
+            if (wtIdOpt) {
+                const wt = this.worktrees.get(wtIdOpt);
+                if (!wt) throw new Error(`Worktree not found: ${wtIdOpt}`);
+                const specFacade = wt.sdk.spec(targetUnitId);
+                const spec = specFacade.applyTemplate(templateKind, tplOpts);
+                return {worktreeId: wtIdOpt, unitId: targetUnitId, spec, lint: specFacade.lint(), diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-create");
+            try {
+                const specFacade = createOffice(snapWs).spec(targetUnitId);
+                const spec = specFacade.applyTemplate(templateKind, tplOpts);
+                const seq = this.commitDocChildrenToHub(
+                    targetUnitId,
+                    specFacade.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    specFacade.unit.schemaVersion,
+                );
+                return {unitId: targetUnitId, applied: true, seq, spec, lint: specFacade.lint()};
             } finally {
                 snapWs.dispose({discardHistory: true});
             }
@@ -1689,6 +1880,244 @@ export class OfficeMcpBridge {
                     nb.unit.schemaVersion,
                 );
                 return {unitId, applied: true, seq, results};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        // ── Spec Studio Tools ────────────────────────────────────────────
+        if (name === "spec_get") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const specFacade = wt.sdk.spec(unitId);
+                const spec = specFacade.getSpec();
+                const lint = specFacade.lint();
+                const graph = wt.sdk.traceabilityGraph();
+                const traceability = {
+                    outgoing: graph.edges.filter(e => e.fromUnitId === unitId),
+                    backlinks: graph.backlinksByUnitId[unitId] ?? [],
+                };
+                return {worktreeId: wtId, unitId, spec, lint, traceability};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-get");
+            try {
+                const sdk = createOffice(snapWs);
+                const specFacade = sdk.spec(unitId);
+                const spec = specFacade.getSpec();
+                const lint = specFacade.lint();
+                const graph = sdk.traceabilityGraph();
+                const traceability = {
+                    outgoing: graph.edges.filter(e => e.fromUnitId === unitId),
+                    backlinks: graph.backlinksByUnitId[unitId] ?? [],
+                };
+                return {unitId, spec, lint, traceability};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "spec_upsert_requirement") {
+            const acceptanceCriteria: SpecAcceptanceCriterion[] | undefined = Array.isArray(args.acceptanceCriteria)
+                ? args.acceptanceCriteria.map((item, idx) => {
+                      if (typeof item === "string") {
+                          return {id: `ac-${idx + 1}`, text: item, done: false};
+                      }
+                      const obj = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+                      return {
+                          id: typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `ac-${idx + 1}`,
+                          text: typeof obj.text === "string" ? obj.text : String(item ?? ""),
+                          done: Boolean(obj.done),
+                          ...(typeof obj.verifiedBy === "string" && obj.verifiedBy ? {verifiedBy: obj.verifiedBy} : {}),
+                          ...(typeof obj.verifiedAt === "string" && obj.verifiedAt ? {verifiedAt: obj.verifiedAt} : {}),
+                      };
+                  })
+                : undefined;
+            const reqInput = {
+                reqId: typeof args.reqId === "string" && args.reqId.trim() ? args.reqId.trim() : undefined,
+                sectionId: typeof args.sectionId === "string" ? args.sectionId : undefined,
+                title: typeof args.title === "string" ? args.title : undefined,
+                userStory: typeof args.userStory === "string" ? args.userStory : undefined,
+                priority: typeof args.priority === "string" ? (args.priority as SpecReqPriority) : undefined,
+                status: typeof args.status === "string" ? (args.status as SpecReqStatus) : undefined,
+                acceptanceCriteria,
+                linkedKpiRef: typeof args.linkedKpiRef === "string" ? args.linkedKpiRef : undefined,
+                evidenceUrl: typeof args.evidenceUrl === "string" ? args.evidenceUrl : undefined,
+                owner: typeof args.owner === "string" ? args.owner : undefined,
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const specFacade = wt.sdk.spec(unitId);
+                const requirement = specFacade.upsertRequirement(reqInput);
+                return {worktreeId: wtId, unitId, requirement, lint: specFacade.lint(), diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-upsert-req");
+            try {
+                const specFacade = createOffice(snapWs).spec(unitId);
+                const requirement = specFacade.upsertRequirement(reqInput);
+                const seq = this.commitDocChildrenToHub(
+                    unitId,
+                    specFacade.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    specFacade.unit.schemaVersion,
+                );
+                return {unitId, applied: true, seq, requirement, lint: specFacade.lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "spec_link_artifact") {
+            const targetUnitId = String(args.targetUnitId ?? "").trim();
+            if (!targetUnitId) throw new Error("targetUnitId is required");
+            const embedInput = {
+                sectionId: typeof args.sectionId === "string" ? args.sectionId : undefined,
+                targetKind: (typeof args.targetKind === "string" ? args.targetKind : "sheet") as SpecEmbedTargetKind,
+                targetUnitId,
+                viewMode: typeof args.viewMode === "string" ? (args.viewMode as SpecEmbedViewMode) : undefined,
+                title: typeof args.title === "string" ? args.title : undefined,
+                caption: typeof args.caption === "string" ? args.caption : undefined,
+                config:
+                    args.config && typeof args.config === "object" && !Array.isArray(args.config)
+                        ? (args.config as Record<string, unknown>)
+                        : undefined,
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const specFacade = wt.sdk.spec(unitId);
+                const embed = specFacade.addEmbed(embedInput);
+                return {worktreeId: wtId, unitId, embed, lint: specFacade.lint(), diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-link");
+            try {
+                const specFacade = createOffice(snapWs).spec(unitId);
+                const embed = specFacade.addEmbed(embedInput);
+                const seq = this.commitDocChildrenToHub(
+                    unitId,
+                    specFacade.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    specFacade.unit.schemaVersion,
+                );
+                return {unitId, applied: true, seq, embed, lint: specFacade.lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "spec_lint") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                return {worktreeId: wtId, ...wt.sdk.spec(unitId).lint()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-lint");
+            try {
+                return createOffice(snapWs).spec(unitId).lint();
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "spec_signoff") {
+            const signoffInput = {
+                role: (typeof args.role === "string" ? args.role : "PM") as SpecSignoffRole,
+                reviewer: typeof args.reviewer === "string" ? args.reviewer : undefined,
+                status: (typeof args.status === "string" ? args.status : "pending") as SpecSignoffStatus,
+                required: typeof args.required === "boolean" ? args.required : undefined,
+                comment: typeof args.comment === "string" ? args.comment : undefined,
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const specFacade = wt.sdk.spec(unitId);
+                const signoff = specFacade.setSignoff(signoffInput);
+                return {worktreeId: wtId, unitId, signoff, lint: specFacade.lint(), diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-signoff");
+            try {
+                const specFacade = createOffice(snapWs).spec(unitId);
+                const signoff = specFacade.setSignoff(signoffInput);
+                const seq = this.commitDocChildrenToHub(
+                    unitId,
+                    specFacade.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    specFacade.unit.schemaVersion,
+                );
+                return {unitId, applied: true, seq, signoff, lint: specFacade.lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "spec_sync_to_database") {
+            const dbUnitId = typeof args.dbUnitId === "string" && args.dbUnitId.trim() ? args.dbUnitId.trim() : undefined;
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const specFacade = wt.sdk.spec(unitId);
+                const result = specFacade.syncToDatabase(dbUnitId);
+                return {worktreeId: wtId, unitId, ...result, lint: specFacade.lint(), diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-sync-db");
+            try {
+                const specFacade = createOffice(snapWs).spec(unitId);
+                const result = specFacade.syncToDatabase(dbUnitId);
+                const seq = this.commitDocChildrenToHub(
+                    unitId,
+                    specFacade.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    specFacade.unit.schemaVersion,
+                );
+                const dbUnit = snapWs.openUnit(result.dbUnitId);
+                const dbSeq =
+                    dbUnit instanceof DocUnit
+                        ? this.commitDocChildrenToHub(
+                              result.dbUnitId,
+                              dbUnit.readModel().children ?? [],
+                              "antigravity-mcp",
+                              dbUnit.schemaVersion,
+                          )
+                        : undefined;
+                return {unitId, applied: true, seq, dbSeq, ...result, lint: specFacade.lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "spec_generate_deck") {
+            const slideUnitId =
+                typeof args.slideUnitId === "string" && args.slideUnitId.trim() ? args.slideUnitId.trim() : undefined;
+            const replace = Boolean(args.replace);
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const specFacade = wt.sdk.spec(unitId);
+                const result = specFacade.generateDeck(slideUnitId, {replace});
+                return {worktreeId: wtId, unitId, ...result, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-gen-deck");
+            try {
+                const specFacade = createOffice(snapWs).spec(unitId);
+                const result = specFacade.generateDeck(slideUnitId, {replace});
+                const slideUnit = snapWs.openUnit(result.slideUnitId);
+                const slideSeq =
+                    slideUnit instanceof DocUnit
+                        ? this.commitDocChildrenToHub(
+                              result.slideUnitId,
+                              slideUnit.readModel().children ?? [],
+                              "antigravity-mcp",
+                              slideUnit.schemaVersion,
+                          )
+                        : undefined;
+                const seq = this.commitDocChildrenToHub(
+                    unitId,
+                    specFacade.unit.readModel().children ?? [],
+                    "antigravity-mcp",
+                    specFacade.unit.schemaVersion,
+                );
+                return {unitId, applied: true, seq, slideSeq, ...result};
             } finally {
                 snapWs.dispose({discardHistory: true});
             }

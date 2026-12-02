@@ -41,13 +41,16 @@ import {
     ListOrdered,
     ListTodo,
     ListTree,
+    Maximize2,
     Merge,
     MessageSquarePlus,
     MessageSquareText,
+    Minimize2,
     Minus,
     Paintbrush,
     Palette,
     PanelLeft,
+    PanelTop,
     Pencil,
     Pilcrow,
     Plus,
@@ -84,6 +87,7 @@ import {
     MARGIN_PRESETS,
     NativeDocEditor,
     PAPER_SIZES,
+    buildMoveBlockEdits,
     buildPageConfig,
     computeProposalDiff,
     documentToDocxBytes,
@@ -396,10 +400,12 @@ export function DocStage({
     const [blockDrag, setBlockDrag] = useState<{
         fromIndex: number;
         targetIndex: number;
+        placement: "before" | "after";
         lineY: number;
         lineLeft: number;
         lineWidth: number;
     } | null>(null);
+    const draggedBlockIdxRef = useRef<number | null>(null);
     const blockMenuOpenRef = useRef(false);
     blockMenuOpenRef.current = blockMenu !== null;
 
@@ -513,6 +519,7 @@ export function DocStage({
             setActiveLink(null);
             setActiveSuggestion(null);
             setBlockMenu(null);
+            setOpenPopover(null);
             setBindingMenu(prev => (prev?.mode === "manual" ? null : prev));
         };
         container.addEventListener("pointerdown", onPointerDownCapture, true);
@@ -524,7 +531,7 @@ export function DocStage({
         const container = mountRef.current;
         if (!container) return;
         const onPointerMove = (ev: PointerEvent) => {
-            if (blockMenuOpenRef.current) return;
+            if (blockMenuOpenRef.current || draggedBlockIdxRef.current !== null) return;
             const target = ev.target as HTMLElement | null;
             if (target?.closest?.(".doc-block-gutter")) return;
             const blocks = Array.from(container.querySelectorAll<HTMLElement>(".doc-blk[data-block-index]"));
@@ -558,7 +565,7 @@ export function DocStage({
             });
         };
         const onScroll = () => {
-            if (!blockMenuOpenRef.current) setHoveredBlock(null);
+            if (!blockMenuOpenRef.current && draggedBlockIdxRef.current === null) setHoveredBlock(null);
         };
         window.addEventListener("pointermove", onPointerMove, {passive: true});
         window.addEventListener("scroll", onScroll, true);
@@ -568,93 +575,127 @@ export function DocStage({
         };
     }, []);
 
-    // Drag-to-reorder OR click-to-open-menu on the Block Gutter Grip Handle (⋮⋮)
-    const startBlockHandlePointerDown = (ev: React.PointerEvent<HTMLButtonElement>, blockIndex: number, blockType: string) => {
-        if (ev.button !== 0) return;
+    // HTML5 Drag-and-Drop block reordering (⋮⋮ GripVertical handle) + click-to-open-menu
+    const computeBlockDrop = (clientY: number, fromIndex: number) => {
+        const container = mountRef.current;
+        if (!container) return null;
+        const blocks = Array.from(container.querySelectorAll<HTMLElement>(".doc-blk[data-block-index]"));
+        if (blocks.length === 0) return null;
+
+        for (const blk of blocks) {
+            const idx = Number(blk.dataset.blockIndex ?? "0");
+            const r = blk.getBoundingClientRect();
+            const mid = (r.top + r.bottom) / 2;
+            if (clientY < mid) {
+                const chosenIdx = idx > fromIndex ? idx - 1 : idx;
+                return {
+                    targetIndex: Math.max(0, Math.min(blocks.length - 1, chosenIdx)),
+                    placement: "before" as const,
+                    lineY: r.top - 1,
+                    lineLeft: r.left,
+                    lineWidth: r.width,
+                };
+            }
+        }
+        const last = blocks[blocks.length - 1].getBoundingClientRect();
+        return {
+            targetIndex: blocks.length - 1,
+            placement: "after" as const,
+            lineY: last.bottom + 1,
+            lineLeft: last.left,
+            lineWidth: last.width,
+        };
+    };
+
+    const clearBlockDrag = () => {
+        draggedBlockIdxRef.current = null;
+        setBlockDrag(null);
+        mountRef.current
+            ?.querySelectorAll<HTMLElement>(".doc-blk-dragging")
+            .forEach(el => el.classList.remove("doc-blk-dragging"));
+    };
+
+    const handleBlockDragStart = (ev: React.DragEvent<HTMLButtonElement>, blockIndex: number) => {
+        if (editMode !== "editing") {
+            ev.preventDefault();
+            return;
+        }
+        draggedBlockIdxRef.current = blockIndex;
+        setBlockMenu(null);
+        ev.dataTransfer.effectAllowed = "move";
+        ev.dataTransfer.setData("text/plain", String(blockIndex));
+        ev.dataTransfer.setData("application/x-doc-block-index", String(blockIndex));
+        const draggedEl = mountRef.current?.querySelector<HTMLElement>(`.doc-blk[data-block-index="${blockIndex}"]`);
+        if (draggedEl) {
+            draggedEl.classList.add("doc-blk-dragging");
+        }
+    };
+
+    const handleStageDragOver = (ev: React.DragEvent<HTMLDivElement>) => {
+        const fromIndex = draggedBlockIdxRef.current;
+        if (fromIndex === null) return;
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = "move";
+        const drop = computeBlockDrop(ev.clientY, fromIndex);
+        if (!drop) return;
+        setBlockDrag(prev => {
+            if (
+                prev &&
+                prev.fromIndex === fromIndex &&
+                prev.targetIndex === drop.targetIndex &&
+                Math.abs(prev.lineY - drop.lineY) < 1
+            ) {
+                return prev;
+            }
+            return {
+                fromIndex,
+                targetIndex: drop.targetIndex,
+                placement: drop.placement,
+                lineY: drop.lineY,
+                lineLeft: drop.lineLeft,
+                lineWidth: drop.lineWidth,
+            };
+        });
+    };
+
+    const handleStageDrop = (ev: React.DragEvent<HTMLDivElement>) => {
+        const rawFrom = ev.dataTransfer.getData("application/x-doc-block-index");
+        const parsedFrom = rawFrom !== "" ? Number(rawFrom) : NaN;
+        const fromIndex = draggedBlockIdxRef.current ?? (Number.isInteger(parsedFrom) ? parsedFrom : null);
+        if (fromIndex === null) return;
+        ev.preventDefault();
+        const drop = computeBlockDrop(ev.clientY, fromIndex);
+        const targetIndex = drop?.targetIndex ?? blockDrag?.targetIndex;
+        clearBlockDrag();
+        setHoveredBlock(null);
+        if (targetIndex !== undefined && targetIndex !== fromIndex) {
+            if (editorRef.current) {
+                editorRef.current.moveBlock(fromIndex, targetIndex);
+            } else {
+                const edits = buildMoveBlockEdits(unit.readModel(), fromIndex, targetIndex);
+                if (edits.length > 0) unit.edit(edits);
+            }
+        }
+    };
+
+    const handleBlockDragEnd = () => {
+        clearBlockDrag();
+    };
+
+    const handleBlockGripClick = (ev: React.MouseEvent<HTMLButtonElement>, blockIndex: number, blockType: string) => {
         ev.preventDefault();
         ev.stopPropagation();
-        const startY = ev.clientY;
-        const startX = ev.clientX;
         const handleRect = ev.currentTarget.getBoundingClientRect();
-        let didDrag = false;
-        let latestTarget = blockIndex;
-
-        const computeDrop = (clientY: number) => {
-            const container = mountRef.current;
-            if (!container) return null;
-            const blocks = Array.from(container.querySelectorAll<HTMLElement>(".doc-blk[data-block-index]"));
-            if (blocks.length === 0) return null;
-            let chosenIdx = blocks.length - 1;
-            let lineY = blocks[blocks.length - 1].getBoundingClientRect().bottom + 2;
-            const firstRect = blocks[0].getBoundingClientRect();
-            let lineLeft = firstRect.left;
-            let lineWidth = firstRect.width;
-
-            for (const blk of blocks) {
-                const idx = Number(blk.dataset.blockIndex ?? "0");
-                const r = blk.getBoundingClientRect();
-                const mid = (r.top + r.bottom) / 2;
-                if (clientY < mid) {
-                    chosenIdx = idx > blockIndex ? idx - 1 : idx;
-                    lineY = r.top - 2;
-                    lineLeft = r.left;
-                    lineWidth = r.width;
-                    return {targetIndex: Math.max(0, Math.min(blocks.length - 1, chosenIdx)), lineY, lineLeft, lineWidth};
-                }
-            }
-            const last = blocks[blocks.length - 1].getBoundingClientRect();
-            return {
-                targetIndex: blocks.length - 1,
-                lineY: last.bottom + 2,
-                lineLeft: last.left,
-                lineWidth: last.width,
-            };
-        };
-
-        const onMove = (moveEv: PointerEvent) => {
-            if (!didDrag && Math.hypot(moveEv.clientY - startY, moveEv.clientX - startX) > 5) {
-                didDrag = true;
-                setBlockMenu(null);
-            }
-            if (!didDrag) return;
-            const drop = computeDrop(moveEv.clientY);
-            if (drop) {
-                latestTarget = drop.targetIndex;
-                setBlockDrag({
-                    fromIndex: blockIndex,
-                    targetIndex: drop.targetIndex,
-                    lineY: drop.lineY,
-                    lineLeft: drop.lineLeft,
-                    lineWidth: drop.lineWidth,
-                });
-            }
-        };
-
-        const onUp = () => {
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", onUp);
-            setBlockDrag(null);
-            if (didDrag) {
-                if (latestTarget !== blockIndex) {
-                    editorRef.current?.moveBlock(blockIndex, latestTarget);
-                }
-                setHoveredBlock(null);
-            } else {
-                setBlockMenu(prev =>
-                    prev && prev.index === blockIndex
-                        ? null
-                        : {
-                            index: blockIndex,
-                            type: blockType,
-                            x: Math.max(16, Math.min(window.innerWidth - 230, handleRect.right + 6)),
-                            y: Math.max(58, Math.min(window.innerHeight - 310, handleRect.top)),
-                        },
-                );
-            }
-        };
-
-        window.addEventListener("pointermove", onMove);
-        window.addEventListener("pointerup", onUp);
+        setBlockMenu(prev =>
+            prev && prev.index === blockIndex
+                ? null
+                : {
+                    index: blockIndex,
+                    type: blockType,
+                    x: Math.max(16, Math.min(window.innerWidth - 230, handleRect.right + 6)),
+                    y: Math.max(58, Math.min(window.innerHeight - 310, handleRect.top)),
+                },
+        );
     };
 
     useEffect(() => {
@@ -792,7 +833,13 @@ export function DocStage({
     const [bindingMenu, setBindingMenu] = useState<BindingMenuState | null>(null);
     const [bindingMenuIdx, setBindingMenuIdx] = useState(0);
     const bindingSearchRef = useRef<HTMLInputElement | null>(null);
-    const [openPopover, setOpenPopover] = useState<"color" | "highlight" | "link" | "image" | "insert" | "page" | "export" | null>(null);
+    const [openPopover, setOpenPopover] = useState<
+        "color" | "highlight" | "link" | "image" | "insert" | "page" | "headerFooter" | "export" | null
+    >(null);
+    const [focusMode, setFocusMode] = useState(false);
+    const [showPageNumbers, setShowPageNumbers] = useState(true);
+    const [pasteNotice, setPasteNotice] = useState<string | null>(null);
+    const pasteNoticeTimerRef = useRef<number | null>(null);
     const [linkInput, setLinkInput] = useState("https://");
     const [imageUrl, setImageUrl] = useState("");
     const [imageCaption, setImageCaption] = useState("아키텍처 다이어그램");
@@ -803,8 +850,8 @@ export function DocStage({
     const [orientation, setOrientation] = useState<"portrait" | "landscape">("portrait");
     const [marginPreset, setMarginPreset] = useState<MarginPresetKey>("normal");
     const [columns, setColumns] = useState<1 | 2 | 3>(1);
-    const [headerText, setHeaderText] = useState(`${title} · DocOffice Word Engine`);
-    const [footerText, setFooterText] = useState("AI-First Collaborative Workspace");
+    const [headerText, setHeaderText] = useState(`${title} · BaroCSS Office`);
+    const [footerText, setFooterText] = useState("Confidential · Q4 Product Strategy");
 
     useEffect(() => {
         const container = mountRef.current;
@@ -854,23 +901,37 @@ export function DocStage({
         editorRef.current?.setLayoutMode(layoutMode);
     }, [layoutMode]);
 
-    // Global Cmd/Ctrl+F shortcut inside Docs view
+    // Global Cmd/Ctrl+F & Escape (Find / Focus Mode) shortcuts inside Docs view
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
                 e.preventDefault();
                 setFindOpen(true);
                 setTimeout(() => findInputRef.current?.focus(), 0);
-            } else if (e.key === "Escape" && findOpen) {
-                setFindOpen(false);
-                setFindQuery("");
-                editorRef.current?.setFindQuery("");
-                editorRef.current?.focus();
+            } else if (e.key === "Escape") {
+                if (findOpen) {
+                    setFindOpen(false);
+                    setFindQuery("");
+                    editorRef.current?.setFindQuery("");
+                    editorRef.current?.focus();
+                } else if (openPopover) {
+                    setOpenPopover(null);
+                } else if (focusMode && !slashMenu && !wikiMenu && !bindingMenu && !blockMenu) {
+                    setFocusMode(false);
+                }
             }
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [findOpen]);
+    }, [findOpen, focusMode, openPopover, slashMenu, wikiMenu, bindingMenu, blockMenu]);
+
+    useEffect(() => {
+        return () => {
+            if (pasteNoticeTimerRef.current !== null) {
+                window.clearTimeout(pasteNoticeTimerRef.current);
+            }
+        };
+    }, []);
 
     const applyPageSetup = (next: {
         size?: PaperSizeKey;
@@ -1215,6 +1276,270 @@ export function DocStage({
         e.target.value = "";
     };
 
+    const toggleFocusMode = () => {
+        setFocusMode(prev => {
+            const next = !prev;
+            if (next) {
+                setOpenPopover(null);
+                setBlockMenu(null);
+            }
+            return next;
+        });
+    };
+
+    // Clipboard Image Paste (⌘V): intercepts image/* clipboard items and inserts a schema-valid figure block
+    const handleEditorPaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+        if (editMode === "viewing") return;
+        const target = e.target as HTMLElement | null;
+        if (
+            target &&
+            (target.tagName === "INPUT" || target.tagName === "TEXTAREA") &&
+            !target.classList.contains("doc-native-ime-input")
+        ) {
+            return;
+        }
+        const items = Array.from(e.clipboardData?.items ?? []);
+        const imageItem = items.find(item => item.type.startsWith("image/"));
+        const imageFile =
+            imageItem?.getAsFile() ??
+            Array.from(e.clipboardData?.files ?? []).find(f => f.type.startsWith("image/")) ??
+            null;
+        if (!imageFile) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        const reader = new FileReader();
+        reader.onload = () => {
+            const dataUrl = typeof reader.result === "string" ? reader.result : "";
+            if (!dataUrl) return;
+            const alt = imageFile.name && imageFile.name !== "image.png" ? imageFile.name : "Pasted image";
+            if (editorRef.current) {
+                editorRef.current.insertFigureImage(dataUrl, alt, alt, 520);
+            } else {
+                const model = unit.readModel();
+                const curIdx = stats?.cursor.blockIndex ?? Math.max(0, (model.children?.length ?? 1) - 1);
+                const insertAt = Math.min(model.children?.length ?? 0, curIdx + 1);
+                unit.edit([
+                    {
+                        op: "insert",
+                        at: [insertAt],
+                        content: [
+                            {
+                                type: "figure",
+                                attrs: {alt},
+                                children: [
+                                    {
+                                        type: "image-block",
+                                        runs: [
+                                            {
+                                                type: "inline-image",
+                                                attrs: {src: dataUrl, alt, width: 520, height: Math.round(520 * 0.56)},
+                                            },
+                                        ],
+                                    },
+                                    {
+                                        type: "caption",
+                                        runs: [{text: alt, marks: {}}],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ]);
+            }
+            setPasteNotice("클립보드 이미지가 삽입되었습니다 (⌘V)");
+            if (pasteNoticeTimerRef.current !== null) {
+                window.clearTimeout(pasteNoticeTimerRef.current);
+            }
+            pasteNoticeTimerRef.current = window.setTimeout(() => {
+                setPasteNotice(null);
+                pasteNoticeTimerRef.current = null;
+            }, 2200);
+        };
+        reader.readAsDataURL(imageFile);
+    };
+
+    const renderHeaderFooterPopover = (positionStyle: React.CSSProperties) => (
+        <div
+            className="ribbon-popover doc-hf-popover"
+            style={{
+                width: 296,
+                background: "#ffffff",
+                border: "1px solid #e4e4e7",
+                borderRadius: 10,
+                boxShadow: "0 12px 32px rgba(9, 9, 11, 0.12)",
+                padding: 12,
+                ...positionStyle,
+            }}
+            role="dialog"
+            aria-label="A4 머리글 및 바닥글 설정"
+        >
+            <div
+                style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    paddingBottom: 8,
+                    marginBottom: 10,
+                    borderBottom: "1px solid #e4e4e7",
+                }}
+            >
+                <span style={{fontSize: 12, fontWeight: 700, color: "#09090b", letterSpacing: "-0.01em"}}>
+                    머리글 / 바닥글 설정
+                </span>
+                <div style={{display: "inline-flex", alignItems: "center", gap: 4}}>
+                    <button
+                        type="button"
+                        onClick={() => setLayoutMode(layoutMode === "paged" ? "continuous" : "paged")}
+                        style={{
+                            height: 22,
+                            padding: "0 7px",
+                            fontSize: 10.5,
+                            fontWeight: 600,
+                            borderRadius: 5,
+                            border: "1px solid #e4e4e7",
+                            background: layoutMode === "paged" ? "#09090b" : "#fafafa",
+                            color: layoutMode === "paged" ? "#ffffff" : "#09090b",
+                            cursor: "pointer",
+                        }}
+                        title="A4 페이지 레이아웃과 연속 스크롤 전환"
+                    >
+                        {layoutMode === "paged" ? "A4 페이지 중" : "A4 보기로 전환"}
+                    </button>
+                    <button
+                        type="button"
+                        className="tool-btn"
+                        style={{padding: 2, color: "#71717a"}}
+                        onClick={() => setOpenPopover(null)}
+                        title="닫기"
+                    >
+                        <X size={13} />
+                    </button>
+                </div>
+            </div>
+
+            <div style={{display: "flex", flexDirection: "column", gap: 10}}>
+                <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                    <span style={{fontSize: 11, fontWeight: 600, color: "#52525b"}}>머리글 (Header)</span>
+                    <input
+                        className="popover-input"
+                        value={headerText}
+                        onChange={e => applyPageSetup({header: e.target.value})}
+                        placeholder="BaroCSS Office · Confidential"
+                        style={{
+                            width: "100%",
+                            boxSizing: "border-box",
+                            background: "#fafafa",
+                            border: "1px solid #e4e4e7",
+                            borderRadius: 6,
+                            color: "#09090b",
+                            fontSize: 12,
+                            padding: "6px 8px",
+                        }}
+                    />
+                </label>
+
+                <label style={{display: "flex", flexDirection: "column", gap: 4}}>
+                    <span style={{fontSize: 11, fontWeight: 600, color: "#52525b"}}>바닥글 (Footer)</span>
+                    <input
+                        className="popover-input"
+                        value={footerText}
+                        onChange={e => applyPageSetup({footer: e.target.value})}
+                        placeholder="Q4 Product Strategy"
+                        style={{
+                            width: "100%",
+                            boxSizing: "border-box",
+                            background: "#fafafa",
+                            border: "1px solid #e4e4e7",
+                            borderRadius: 6,
+                            color: "#09090b",
+                            fontSize: 12,
+                            padding: "6px 8px",
+                        }}
+                    />
+                </label>
+
+                <label
+                    style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        padding: "7px 9px",
+                        borderRadius: 7,
+                        background: "#fafafa",
+                        border: "1px solid #e4e4e7",
+                        cursor: "pointer",
+                        userSelect: "none",
+                    }}
+                >
+                    <span style={{fontSize: 11.5, fontWeight: 600, color: "#09090b"}}>페이지 번호 표시 (1 / N)</span>
+                    <input
+                        type="checkbox"
+                        checked={showPageNumbers}
+                        onChange={e => setShowPageNumbers(e.target.checked)}
+                        style={{accentColor: "#09090b", width: 14, height: 14, cursor: "pointer"}}
+                    />
+                </label>
+
+                {/* Swiss-minimal live A4 header/footer preview */}
+                <div
+                    style={{
+                        background: "#ffffff",
+                        border: "1px solid #e4e4e7",
+                        borderRadius: 6,
+                        padding: "8px 10px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 10,
+                    }}
+                >
+                    <div
+                        style={{
+                            fontSize: 10,
+                            color: "#71717a",
+                            borderBottom: headerText.trim() ? "1px solid #e4e4e7" : "1px dashed #e4e4e7",
+                            paddingBottom: 4,
+                            minHeight: 14,
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                        }}
+                    >
+                        {headerText.trim() || "(머리글 없음)"}
+                    </div>
+                    <div style={{display: "flex", flexDirection: "column", gap: 3, opacity: 0.35}}>
+                        <div style={{height: 3, width: "68%", background: "#09090b", borderRadius: 2}} />
+                        <div style={{height: 3, width: "92%", background: "#09090b", borderRadius: 2}} />
+                    </div>
+                    <div
+                        style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 8,
+                            fontSize: 10,
+                            color: "#71717a",
+                            borderTop: footerText.trim() || showPageNumbers ? "1px solid #e4e4e7" : "1px dashed #e4e4e7",
+                            paddingTop: 4,
+                            minHeight: 14,
+                            fontVariantNumeric: "tabular-nums",
+                        }}
+                    >
+                        <span style={{whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis"}}>
+                            {footerText.trim() || "(바닥글 없음)"}
+                        </span>
+                        {showPageNumbers && (
+                            <span style={{flexShrink: 0, fontWeight: 600, color: "#09090b"}}>
+                                Page 1 / {stats?.pages ?? 1}
+                            </span>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+
     const handleAddComment = (e: React.FormEvent) => {
         e.preventDefault();
         if (!commentDraft.trim()) return;
@@ -1255,9 +1580,41 @@ export function DocStage({
     };
 
     return (
-        <div className={`stage-column ${look === "space" ? "look-space-stage" : "look-classic-stage"}`}>
+        <div
+            className={[
+                "stage-column",
+                look === "space" ? "look-space-stage" : "look-classic-stage",
+                focusMode ? "doc-focus-mode" : "",
+                !showPageNumbers ? "doc-hide-page-numbers" : "",
+                !headerText.trim() ? "doc-empty-header" : "",
+                !footerText.trim() && !showPageNumbers ? "doc-empty-footer" : "",
+            ]
+                .filter(Boolean)
+                .join(" ")}
+        >
+            {/* Floating Exit Pill when Focus / Zen Mode is active */}
+            {focusMode && (
+                <button
+                    type="button"
+                    className="doc-focus-exit-pill no-print"
+                    onClick={() => setFocusMode(false)}
+                    title="집중 모드 종료 (Esc)"
+                >
+                    <Minimize2 size={13} />
+                    <span>집중 모드 종료 (Esc)</span>
+                </button>
+            )}
+
+            {/* Brief Monochrome Notice on Clipboard Image Paste */}
+            {pasteNotice && (
+                <div className="doc-paste-toast no-print" role="status" aria-live="polite">
+                    <ImagePlus size={13} />
+                    <span>{pasteNotice}</span>
+                </div>
+            )}
+
             {/* AI Space Minimal Co-Editing Bar vs Classic Full Word Ribbon */}
-            {look === "space" ? (
+            {!focusMode && (look === "space" ? (
                 <div className="space-toolbar no-print">
                     <div className="space-toolbar-left">
                         <button
@@ -1398,6 +1755,25 @@ export function DocStage({
                         </button>
                         <button
                             type="button"
+                            className={`space-btn ${openPopover === "headerFooter" ? "active" : ""}`}
+                            onClick={() => setOpenPopover(p => (p === "headerFooter" ? null : "headerFooter"))}
+                            title="A4 머리글/바닥글 및 페이지 번호 설정"
+                        >
+                            <PanelTop size={13} /><span>머리글/바닥글</span>
+                        </button>
+                        {openPopover === "headerFooter" && renderHeaderFooterPopover({right: 0, top: 38})}
+                        <button
+                            type="button"
+                            className={`space-btn ${focusMode ? "active" : ""}`}
+                            onClick={toggleFocusMode}
+                            title="집중 모드 (Focus / Zen Mode · Esc로 종료)"
+                            aria-pressed={focusMode}
+                        >
+                            {focusMode ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                            <span>집중 모드</span>
+                        </button>
+                        <button
+                            type="button"
                             className={`space-btn ${openPopover === "export" ? "active" : ""}`}
                             onClick={() => setOpenPopover(p => (p === "export" ? null : "export"))}
                         >
@@ -1474,6 +1850,16 @@ export function DocStage({
                     </button>
                     <button
                         type="button"
+                        className={`tool-btn ${openPopover === "headerFooter" ? "active" : ""}`}
+                        onClick={() => setOpenPopover(p => (p === "headerFooter" ? null : "headerFooter"))}
+                        title="A4 머리글/바닥글 및 페이지 번호 설정"
+                    >
+                        <PanelTop size={14} />
+                        <span>머리글/바닥글</span>
+                    </button>
+                    {openPopover === "headerFooter" && renderHeaderFooterPopover({left: 0, top: 34})}
+                    <button
+                        type="button"
                         className={`tool-btn ${openPopover === "page" ? "active" : ""}`}
                         onClick={() => setOpenPopover(p => (p === "page" ? null : "page"))}
                         title="페이지 설정 및 머리글/바닥글"
@@ -1517,11 +1903,20 @@ export function DocStage({
                                 </label>
                                 <label>
                                     <span>머리글</span>
-                                    <input className="popover-input" value={headerText} onChange={e => applyPageSetup({header: e.target.value})} />
+                                    <input className="popover-input" value={headerText} onChange={e => applyPageSetup({header: e.target.value})} placeholder="BaroCSS Office · Confidential" />
                                 </label>
                                 <label>
                                     <span>바닥글</span>
-                                    <input className="popover-input" value={footerText} onChange={e => applyPageSetup({footer: e.target.value})} />
+                                    <input className="popover-input" value={footerText} onChange={e => applyPageSetup({footer: e.target.value})} placeholder="Q4 Product Strategy" />
+                                </label>
+                                <label style={{display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gridColumn: "1 / -1"}}>
+                                    <span>페이지 번호 표시 (1 / N)</span>
+                                    <input
+                                        type="checkbox"
+                                        checked={showPageNumbers}
+                                        onChange={e => setShowPageNumbers(e.target.checked)}
+                                        style={{accentColor: "#09090b", cursor: "pointer"}}
+                                    />
                                 </label>
                             </div>
                         </div>
@@ -1880,15 +2275,25 @@ export function DocStage({
                     )}
                     <input ref={mdImportRef} type="file" accept=".md,.markdown,.txt" style={{display: "none"}} onChange={handleMdImportFile} />
                     <input ref={docxImportRef} type="file" accept=".docx" style={{display: "none"}} onChange={handleDocxImportFile} />
+                    <button
+                        type="button"
+                        className={`tool-btn ${focusMode ? "active" : ""}`}
+                        onClick={toggleFocusMode}
+                        title="집중 모드 (Focus / Zen Mode · Esc로 종료)"
+                        aria-pressed={focusMode}
+                    >
+                        {focusMode ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                        <span>집중 모드</span>
+                    </button>
                     <button type="button" className="tool-btn" onClick={() => window.print()} title="인쇄 / PDF 저장">
                         <Printer size={15} />
                     </button>
                 </div>
             </div>
-            )}
+            ))}
 
             {/* Track Changes / Viewing Mode Banner */}
-            {(editMode === "suggesting" || suggestionCount > 0 || editMode === "viewing") && (
+            {!focusMode && (editMode === "suggesting" || suggestionCount > 0 || editMode === "viewing") && (
                 <div className={`track-changes-bar no-print ${editMode === "viewing" ? "viewing" : ""}`}>
                     {editMode === "viewing" ? (
                         <>
@@ -1934,7 +2339,7 @@ export function DocStage({
             )}
 
             {/* Contextual Table Editing Bar */}
-            {activeTable && (
+            {!focusMode && activeTable && (
                 <div className="table-context-bar no-print">
                     <span className="table-ctx-badge">
                         표 편집 · 행 {activeTable.rowIndex + 1}/{activeTable.rows}, 열 {activeTable.colIndex + 1}/{activeTable.cols}
@@ -2008,7 +2413,7 @@ export function DocStage({
             )}
 
             {/* Word Horizontal Ruler */}
-            {layoutMode === "paged" && (
+            {!focusMode && layoutMode === "paged" && (
                 <div className="word-ruler-bar no-print" aria-label="Word page ruler">
                     <div className="word-ruler-track" style={{width: `${currentPageCfg.widthPx * zoom}px`}}>
                         <div className="word-ruler-margin-left" style={{width: `${currentPageCfg.marginLeftPx * zoom}px`}} />
@@ -2029,7 +2434,7 @@ export function DocStage({
 
             {/* Main Body: Outline TOC | Word Page Canvas | Optional Comments Drawer */}
             <div className="doc-workspace-body">
-                {outlineOpen && (
+                {!focusMode && outlineOpen && (
                     <aside className="doc-outline-pane no-print" aria-label={leftTab === "wiki" ? "오피스 위키" : "문서 개요"}>
                         <div className="wiki-left-tabs" role="tablist">
                             <button
@@ -2201,7 +2606,12 @@ export function DocStage({
                     </aside>
                 )}
 
-                <div className="stage-scroll">
+                <div
+                    className="stage-scroll"
+                    onDragOver={handleStageDragOver}
+                    onDrop={handleStageDrop}
+                    onPasteCapture={handleEditorPaste}
+                >
                     {pendingProposals.map(proposal => {
                         if (proposal.preview.kind !== "tree") return null;
                         const hunks = computeProposalDiff(proposal.preview.before, proposal.preview.after);
@@ -2240,7 +2650,7 @@ export function DocStage({
                 </div>
 
                 {/* Collapsible CRDT Token-Anchored Comments Drawer */}
-                {commentsOpen && (
+                {!focusMode && commentsOpen && (
                     <aside className="doc-comments-pane no-print" aria-label="문서 코멘트">
                         <div className="doc-comments-header">
                             <span>코멘트 ({unresolvedCount})</span>
@@ -2316,18 +2726,18 @@ export function DocStage({
                 )}
             </div>
 
-            {/* Notion-style Block Gutter Handle (+ insert below & ⋮⋮ drag/action menu) */}
+            {/* Notion-style Block Gutter Handle (+ insert below & ⋮⋮ HTML5 drag/action menu) */}
             {hoveredBlock && editMode === "editing" && (
                 <div
-                    className="doc-block-gutter no-print"
+                    className={`doc-block-gutter no-print ${blockDrag ? "is-dragging" : ""}`}
                     style={{left: hoveredBlock.left, top: hoveredBlock.top}}
-                    onMouseDown={e => e.preventDefault()}
                 >
                     <button
                         type="button"
                         className="doc-gutter-btn"
                         title="아래에 새 블록 추가"
                         aria-label="아래에 새 블록 추가"
+                        onMouseDown={e => e.preventDefault()}
                         onClick={() => {
                             editorRef.current?.insertBlockBelow(hoveredBlock.index);
                             setBlockMenu(null);
@@ -2338,20 +2748,28 @@ export function DocStage({
                     <button
                         type="button"
                         className="doc-gutter-btn doc-gutter-grip"
+                        draggable
                         title="드래그하여 순서 변경 · 클릭하여 블록 메뉴 열기"
-                        aria-label="블록 메뉴 및 순서 변경"
-                        onPointerDown={e => startBlockHandlePointerDown(e, hoveredBlock.index, hoveredBlock.type)}
+                        aria-label="블록 메뉴 및 드래그 순서 변경"
+                        onDragStart={e => handleBlockDragStart(e, hoveredBlock.index)}
+                        onDragEnd={handleBlockDragEnd}
+                        onClick={e => handleBlockGripClick(e, hoveredBlock.index, hoveredBlock.type)}
                     >
                         <GripVertical size={13} />
                     </button>
                 </div>
             )}
 
-            {/* Drag-to-Reorder Drop Indicator Line */}
+            {/* Drag-to-Reorder Drop Indicator Line (2px solid #09090b) */}
             {blockDrag && (
                 <div
-                    className="doc-drop-indicator no-print"
-                    style={{left: blockDrag.lineLeft, top: blockDrag.lineY, width: blockDrag.lineWidth}}
+                    className="doc-drop-indicator doc-drop-indicator-mono no-print"
+                    data-placement={blockDrag.placement}
+                    style={{
+                        left: blockDrag.lineLeft,
+                        top: blockDrag.lineY,
+                        width: blockDrag.lineWidth,
+                    }}
                 />
             )}
 
@@ -2954,7 +3372,7 @@ export function DocStage({
                 </div>
             )}
 
-            {/* Scoped Swiss-minimal multi-column layout grid guarantee */}
+            {/* Scoped Swiss-minimal styles for Docs Pro v2 (Columns, Block DnD, Focus Mode, A4 Header/Footer) */}
             <style>{`
                 .doc-columns-block {
                     display: grid !important;
@@ -2975,28 +3393,176 @@ export function DocStage({
                     border-color: #09090b;
                     background: #ffffff;
                 }
+
+                /* Notion-style monochrome Block Gutter & 2px solid #09090b Drop Indicator */
+                .doc-block-gutter {
+                    background: #ffffff !important;
+                    border: 1px solid #e4e4e7 !important;
+                    box-shadow: 0 2px 8px rgba(9, 9, 11, 0.06) !important;
+                    opacity: 0.92;
+                    transition: opacity 0.14s ease, border-color 0.14s ease;
+                }
+                .doc-block-gutter:hover {
+                    opacity: 1;
+                    border-color: #d4d4d8 !important;
+                }
+                .doc-block-gutter.is-dragging {
+                    opacity: 0.4;
+                }
+                .doc-block-gutter .doc-gutter-btn {
+                    color: #71717a;
+                }
+                .doc-block-gutter .doc-gutter-btn:hover {
+                    background: #fafafa !important;
+                    color: #09090b !important;
+                }
+                .doc-blk-dragging {
+                    opacity: 0.42;
+                }
+                .doc-drop-indicator.doc-drop-indicator-mono {
+                    height: 0 !important;
+                    border-top: 2px solid #09090b !important;
+                    background: transparent !important;
+                    box-shadow: none !important;
+                    border-radius: 0 !important;
+                    z-index: 740 !important;
+                }
+                .doc-drop-indicator.doc-drop-indicator-mono::before {
+                    top: -4px !important;
+                    left: -3px !important;
+                    width: 6px !important;
+                    height: 6px !important;
+                    background: #09090b !important;
+                }
+
+                /* Focus / Zen Mode (집중 모드) */
+                .doc-focus-mode {
+                    position: fixed !important;
+                    inset: 0 !important;
+                    z-index: 700 !important;
+                    background: #fafafa !important;
+                    display: flex !important;
+                    flex-direction: column !important;
+                }
+                .doc-focus-mode .doc-workspace-body {
+                    flex: 1 1 auto;
+                    min-height: 0;
+                    background: #fafafa;
+                }
+                .doc-focus-mode .stage-scroll {
+                    padding: 64px 32px 112px !important;
+                    background: #fafafa !important;
+                }
+                .doc-focus-mode .doc-continuous-flow {
+                    max-width: 740px !important;
+                    margin: 0 auto !important;
+                    background: #ffffff;
+                    border: 1px solid #e4e4e7;
+                    border-radius: 10px;
+                    padding: 56px 64px !important;
+                }
+                .doc-focus-mode .doc-block-gutter {
+                    z-index: 725 !important;
+                }
+                .doc-focus-mode .doc-block-menu,
+                .doc-focus-mode .doc-selection-bubble,
+                .doc-focus-mode .slash-menu,
+                .doc-focus-mode .doc-link-popover,
+                .doc-focus-mode .doc-suggestion-popover,
+                .doc-focus-mode .binding-inspector-popover {
+                    z-index: 735 !important;
+                }
+                .doc-focus-exit-pill {
+                    position: fixed;
+                    top: 18px;
+                    right: 22px;
+                    z-index: 730;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    height: 32px;
+                    padding: 0 13px;
+                    border-radius: 999px;
+                    background: #ffffff;
+                    border: 1px solid #e4e4e7;
+                    color: #09090b;
+                    font-size: 12px;
+                    font-weight: 600;
+                    letter-spacing: -0.01em;
+                    cursor: pointer;
+                    box-shadow: 0 4px 14px rgba(9, 9, 11, 0.08);
+                    transition: background 0.12s ease, border-color 0.12s ease;
+                }
+                .doc-focus-exit-pill:hover {
+                    background: #09090b;
+                    border-color: #09090b;
+                    color: #ffffff;
+                }
+
+                /* Clipboard Image Paste Feedback Toast */
+                .doc-paste-toast {
+                    position: fixed;
+                    bottom: 24px;
+                    right: 24px;
+                    z-index: 750;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 7px;
+                    padding: 8px 13px;
+                    border-radius: 8px;
+                    background: #09090b;
+                    color: #ffffff;
+                    border: 1px solid #09090b;
+                    font-size: 12px;
+                    font-weight: 600;
+                    box-shadow: 0 8px 24px rgba(9, 9, 11, 0.18);
+                    pointer-events: none;
+                }
+
+                /* A4 Header / Footer & Page Numbers Swiss-minimal styling */
+                .doc-a4-header {
+                    color: #71717a !important;
+                    border-bottom-color: #e4e4e7 !important;
+                    letter-spacing: -0.005em;
+                }
+                .doc-empty-header .doc-a4-header {
+                    border-bottom-color: transparent !important;
+                }
+                .doc-a4-footer {
+                    color: #71717a !important;
+                    border-top-color: #e4e4e7 !important;
+                    font-variant-numeric: tabular-nums;
+                }
+                .doc-empty-footer .doc-a4-footer {
+                    border-top-color: transparent !important;
+                }
+                .doc-hide-page-numbers .doc-a4-footer > span:last-child {
+                    display: none !important;
+                }
             `}</style>
 
-            <div className="status-footer no-print">
-                <span>
-                    {stats
-                        ? `블록 ${stats.blocks} · 단어 ${stats.words} · 글자 ${stats.chars} · 약 ${Math.max(1, Math.ceil(stats.words / 200))}분 읽기 · ${
-                            stats.layoutMode === "paged" ? `${paperSize.toUpperCase()} ${stats.pages}페이지` : "연속 스크롤"
-                        } · "/" 명령 · "{{" 바인딩 · "[[" 위키링크 · "# " 마크다운`
-                        : "준비 중..."}
-                </span>
-                <div style={{display: "inline-flex", alignItems: "center", gap: 6}}>
-                    <button type="button" className="tool-btn" style={{padding: "2px 4px"}} onClick={() => setZoom(z => Math.max(0.75, +(z - 0.1).toFixed(2)))} title="축소">
-                        <ZoomOut size={12} />
-                    </button>
-                    <span style={{fontWeight: 700, minWidth: 36, textAlign: "center"}}>{Math.round(zoom * 100)}%</span>
-                    <button type="button" className="tool-btn" style={{padding: "2px 4px"}} onClick={() => setZoom(z => Math.min(1.25, +(z + 0.1).toFixed(2)))} title="확대">
-                        <ZoomIn size={12} />
-                    </button>
-                    <span style={{color: "#cbd5e1"}}>|</span>
-                    <span>경로 [{(stats?.activeNodePath ?? [0]).join(", ")}]</span>
+            {!focusMode && (
+                <div className="status-footer no-print">
+                    <span>
+                        {stats
+                            ? `블록 ${stats.blocks} · 단어 ${stats.words} · 글자 ${stats.chars} · 약 ${Math.max(1, Math.ceil(stats.words / 200))}분 읽기 · ${
+                                stats.layoutMode === "paged" ? `${paperSize.toUpperCase()} ${stats.pages}페이지` : "연속 스크롤"
+                            } · "/" 명령 · "{{" 바인딩 · "[[" 위키링크 · "⌘V" 이미지`
+                            : "준비 중..."}
+                    </span>
+                    <div style={{display: "inline-flex", alignItems: "center", gap: 6}}>
+                        <button type="button" className="tool-btn" style={{padding: "2px 4px"}} onClick={() => setZoom(z => Math.max(0.75, +(z - 0.1).toFixed(2)))} title="축소">
+                            <ZoomOut size={12} />
+                        </button>
+                        <span style={{fontWeight: 700, minWidth: 36, textAlign: "center"}}>{Math.round(zoom * 100)}%</span>
+                        <button type="button" className="tool-btn" style={{padding: "2px 4px"}} onClick={() => setZoom(z => Math.min(1.25, +(z + 0.1).toFixed(2)))} title="확대">
+                            <ZoomIn size={12} />
+                        </button>
+                        <span style={{color: "#cbd5e1"}}>|</span>
+                        <span>경로 [{(stats?.activeNodePath ?? [0]).join(", ")}]</span>
+                    </div>
                 </div>
-            </div>
+            )}
         </div>
     );
 }

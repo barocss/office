@@ -27,13 +27,15 @@ export type {
     NotebookChartOutput,
     NotebookDataSourceInfo,
     NotebookOutputKind,
+    NotebookParam,
+    NotebookParamKind,
     NotebookRow,
     NotebookRunResult,
     NotebookScalarValue,
     NotebookSpec,
     NotebookTableOutput,
 } from "./notebook.js";
-export {FORM_SPEC_PREFIX, FormFacade, isFieldVisible} from "./form.js";
+export {FORM_SPEC_PREFIX, FORM_TEMPLATES, FormFacade, PAGE_BREAK_SENTINEL, isFieldVisible} from "./form.js";
 export type {
     FormConditionOp,
     FormField,
@@ -43,7 +45,40 @@ export type {
     FormSpec,
     FormSubmitResult,
     FormSummaryReport,
+    FormTemplate,
 } from "./form.js";
+export {SPEC_TEMPLATES, SpecFacade, buildTraceabilityGraph} from "./spec.js";
+export type {
+    SpecAcceptanceCriterion,
+    SpecDecision,
+    SpecDecisionStatus,
+    SpecDocument,
+    SpecEmbed,
+    SpecEmbedTargetKind,
+    SpecEmbedViewMode,
+    SpecHeader,
+    SpecLintCode,
+    SpecLintDomain,
+    SpecLintIssue,
+    SpecLintReport,
+    SpecPriority,
+    SpecReadinessBreakdown,
+    SpecReqPriority,
+    SpecReqStatus,
+    SpecRequirement,
+    SpecSection,
+    SpecSignoff,
+    SpecSignoffRole,
+    SpecSignoffStatus,
+    SpecStandardTemplateKind,
+    SpecStatus,
+    SpecTemplateBlueprint,
+    SpecTemplateKind,
+    SpecTemplateSectionBlueprint,
+    TraceabilityEdge,
+    TraceabilityGraph,
+    TraceabilityRelation,
+} from "./spec.js";
 export {LeaseConflictError, MultiAgentCoordinator, scopesOverlap} from "./multi-agent.js";
 export type {
     AgentEditRecord,

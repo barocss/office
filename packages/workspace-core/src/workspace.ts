@@ -6,7 +6,7 @@ import {
     schemaVersionForUnitKind,
     treeSchemaForUnitKind,
 } from "@barocss/office-schemas";
-import type {OfficeUnitKind, OfficeUnitMeta} from "@barocss/office-schemas";
+import type {OfficeUnitKind, OfficeUnitMeta, ProjectRecord, ProjectStatus} from "@barocss/office-schemas";
 import {CommandBus} from "./commands.js";
 import type {CommandContext} from "./commands.js";
 import {MemoryStorageAdapter} from "./storage.js";
@@ -31,6 +31,23 @@ export interface CreateUnitInput {
     kind: OfficeUnitKind;
     title: string;
     folderId?: string | null;
+}
+
+export interface CreateProjectInput {
+    id?: string;
+    key?: string;
+    name: string;
+    description?: string;
+    status?: ProjectStatus;
+    owner?: string;
+    targetRelease?: string;
+    color?: string;
+    primarySpecId?: string;
+    defaultDbUnitId?: string;
+    defaultSheetUnitId?: string;
+    defaultSlideUnitId?: string;
+    defaultBoardUnitId?: string;
+    linkedUnitIds?: string[];
 }
 
 /**
@@ -87,6 +104,16 @@ export class Workspace {
         }
         const created = this.metaClient.data.createMap();
         this.metaClient.data.root.set("units", created);
+        return created;
+    }
+
+    private projectsMap(): SharedMap {
+        const existing = this.metaClient.data.root.get("projects");
+        if (existing && typeof existing === "object" && "get" in existing && "set" in existing) {
+            return existing as SharedMap;
+        }
+        const created = this.metaClient.data.createMap();
+        this.metaClient.data.root.set("projects", created);
         return created;
     }
 
@@ -179,6 +206,104 @@ export class Workspace {
         }
         this.restoredUnitStates.delete(unitId);
         this.unitsMap().delete(unitId);
+    }
+
+    setUnitFolder(unitId: string, folderId: string | null): void {
+        const meta = this.getUnitMeta(unitId);
+        if (!meta) throw new Error(`Unknown unit: ${unitId}`);
+        const updated: OfficeUnitMeta = {
+            ...meta,
+            folderId,
+            updatedAt: new Date().toISOString(),
+        };
+        this.unitsMap().set(unitId, JSON.stringify(updated));
+    }
+
+    createProject(input: CreateProjectInput): ProjectRecord {
+        const slug = input.name
+            .toLowerCase()
+            .replace(/[^a-z0-9가-힣]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+            .slice(0, 24);
+        const id = input.id?.trim() || `proj-${slug || crypto.randomUUID().slice(0, 6)}`;
+        const existing = this.getProject(id);
+        if (existing) return existing;
+        const count = this.listProjects().length + 1;
+        const now = new Date().toISOString();
+        const record: ProjectRecord = {
+            id,
+            key: input.key?.trim() || `PRJ-${String(count).padStart(2, "0")}`,
+            name: input.name.trim() || "새 프로젝트",
+            description: input.description ?? "",
+            status: input.status ?? "planning",
+            owner: input.owner ?? "",
+            targetRelease: input.targetRelease ?? "",
+            color: input.color ?? "#18181b",
+            ...(input.primarySpecId ? {primarySpecId: input.primarySpecId} : {}),
+            ...(input.defaultDbUnitId ? {defaultDbUnitId: input.defaultDbUnitId} : {}),
+            ...(input.defaultSheetUnitId ? {defaultSheetUnitId: input.defaultSheetUnitId} : {}),
+            ...(input.defaultSlideUnitId ? {defaultSlideUnitId: input.defaultSlideUnitId} : {}),
+            ...(input.defaultBoardUnitId ? {defaultBoardUnitId: input.defaultBoardUnitId} : {}),
+            linkedUnitIds: Array.isArray(input.linkedUnitIds) ? [...new Set(input.linkedUnitIds)] : [],
+            createdAt: now,
+            updatedAt: now,
+        };
+        this.projectsMap().set(id, JSON.stringify(record));
+        return record;
+    }
+
+    getProject(projectId: string): ProjectRecord | null {
+        const raw = this.projectsMap().get(projectId);
+        if (typeof raw !== "string") return null;
+        return JSON.parse(raw) as ProjectRecord;
+    }
+
+    listProjects(status?: ProjectStatus): ProjectRecord[] {
+        const map = this.projectsMap();
+        const out: ProjectRecord[] = [];
+        for (const [, raw] of map.entries()) {
+            if (typeof raw === "string") {
+                const rec = JSON.parse(raw) as ProjectRecord;
+                if (!status || rec.status === status) out.push(rec);
+            }
+        }
+        return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    }
+
+    updateProject(projectId: string, patch: Partial<Omit<ProjectRecord, "id" | "createdAt">>): ProjectRecord {
+        const cur = this.getProject(projectId);
+        if (!cur) throw new Error(`Unknown project: ${projectId}`);
+        const updated: ProjectRecord = {
+            ...cur,
+            ...patch,
+            id: cur.id,
+            createdAt: cur.createdAt,
+            linkedUnitIds: patch.linkedUnitIds ? [...new Set(patch.linkedUnitIds)] : cur.linkedUnitIds,
+            updatedAt: new Date().toISOString(),
+        };
+        this.projectsMap().set(projectId, JSON.stringify(updated));
+        return updated;
+    }
+
+    deleteProject(projectId: string): boolean {
+        if (!this.getProject(projectId)) return false;
+        this.projectsMap().delete(projectId);
+        return true;
+    }
+
+    linkUnitToProject(projectId: string, unitId: string): ProjectRecord {
+        const cur = this.getProject(projectId);
+        if (!cur) throw new Error(`Unknown project: ${projectId}`);
+        if (cur.linkedUnitIds.includes(unitId)) return cur;
+        return this.updateProject(projectId, {linkedUnitIds: [...cur.linkedUnitIds, unitId]});
+    }
+
+    unlinkUnitFromProject(projectId: string, unitId: string): ProjectRecord {
+        const cur = this.getProject(projectId);
+        if (!cur) throw new Error(`Unknown project: ${projectId}`);
+        return this.updateProject(projectId, {
+            linkedUnitIds: cur.linkedUnitIds.filter(id => id !== unitId),
+        });
     }
 
     openUnit(unitId: string): OfficeUnit {

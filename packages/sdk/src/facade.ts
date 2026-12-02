@@ -3,6 +3,8 @@ import {DatabaseFacade} from "./database.js";
 import {FormFacade} from "./form.js";
 import {MultiAgentCoordinator} from "./multi-agent.js";
 import {NotebookFacade} from "./notebook.js";
+import {SpecFacade, buildTraceabilityGraph} from "./spec.js";
+import type {TraceabilityGraph} from "./spec.js";
 import {WorkspaceAutomationEngine, getAutomationEngine} from "./automations.js";
 import {
     documentToDocxBytes,
@@ -46,6 +48,8 @@ import {
 } from "@barocss/office-slide";
 import type {SlideChartDatum, SlideChartKind, SlideTemplateId, SlideView} from "@barocss/office-slide";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
+import type {CreateProjectInput} from "@barocss/office-core";
+import type {ProjectRecord, ProjectStatus} from "@barocss/office-schemas";
 import {listCrossUnitBindings, resolveSheetChartData, syncCrossUnitBindings} from "./binding.js";
 import type {BindingSyncReport} from "./binding.js";
 import {generateDeckFromDoc, searchWorkspace, summarizeWorkspace} from "./intelligence.js";
@@ -1462,6 +1466,29 @@ export class OfficeSDK {
             throw new Error(`Unit ${unitId} is not a Notebook DocUnit("notebook")`);
         }
         return new NotebookFacade(this.workspace, u);
+    }
+
+    spec(unitId: string): SpecFacade {
+        if (!this.workspace.getUnitMeta(unitId)) {
+            this.workspace.createUnit({id: unitId, kind: "spec", title: unitId});
+        }
+        const u = this.workspace.openUnit(unitId);
+        if (!(u instanceof DocUnit) || u.kind !== "spec") {
+            throw new Error(`Unit ${unitId} is not a Spec DocUnit("spec")`);
+        }
+        return new SpecFacade(this.workspace, u);
+    }
+
+    listProjects(status?: ProjectStatus): ProjectRecord[] {
+        return this.workspace.listProjects(status);
+    }
+
+    createProject(input: CreateProjectInput): ProjectRecord {
+        return this.workspace.createProject(input);
+    }
+
+    traceabilityGraph(): TraceabilityGraph {
+        return buildTraceabilityGraph(this.workspace);
     }
 
     get collab(): MultiAgentCoordinator {

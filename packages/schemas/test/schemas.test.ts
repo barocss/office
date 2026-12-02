@@ -17,6 +17,8 @@ import {
     OFFICE_SHEET_SCHEMA_VERSION,
     OFFICE_SLIDE_SCHEMA,
     OFFICE_SLIDE_SCHEMA_VERSION,
+    OFFICE_SPEC_SCHEMA,
+    OFFICE_SPEC_SCHEMA_VERSION,
     WORKSPACE_META_SCHEMA,
     WORKSPACE_META_SCHEMA_VERSION,
     WORKSPACE_SNAPSHOT_SCHEMA_VERSION,
@@ -33,6 +35,7 @@ test("all office schemas (including v1.4 Form, Doc binding/commentId/columns, Sh
     checkSchema(OFFICE_FORM_SCHEMA);
     checkSchema(OFFICE_DATABASE_SCHEMA);
     checkSchema(OFFICE_NOTEBOOK_SCHEMA);
+    checkSchema(OFFICE_SPEC_SCHEMA);
     checkSchema(WORKSPACE_META_SCHEMA);
 
     // Doc v1.4 additions: inline binding, columns/column, commentId mark, embed sheet kind
@@ -62,6 +65,7 @@ test("all office schemas (including v1.4 Form, Doc binding/commentId/columns, Sh
     assert.equal(schemaVersionForUnitKind("form"), OFFICE_FORM_SCHEMA_VERSION);
     assert.equal(schemaVersionForUnitKind("database"), OFFICE_DATABASE_SCHEMA_VERSION);
     assert.equal(schemaVersionForUnitKind("notebook"), OFFICE_NOTEBOOK_SCHEMA_VERSION);
+    assert.equal(schemaVersionForUnitKind("spec"), OFFICE_SPEC_SCHEMA_VERSION);
     assert.equal(typeof WORKSPACE_META_SCHEMA_VERSION, "string");
 
     assert.equal(treeSchemaForUnitKind("doc"), OFFICE_DOC_SCHEMA);
@@ -70,6 +74,7 @@ test("all office schemas (including v1.4 Form, Doc binding/commentId/columns, Sh
     assert.equal(treeSchemaForUnitKind("form"), OFFICE_FORM_SCHEMA);
     assert.equal(treeSchemaForUnitKind("database"), OFFICE_DATABASE_SCHEMA);
     assert.equal(treeSchemaForUnitKind("notebook"), OFFICE_NOTEBOOK_SCHEMA);
+    assert.equal(treeSchemaForUnitKind("spec"), OFFICE_SPEC_SCHEMA);
 });
 
 test("migrateWorkspaceSnapshot upgrades legacy BAROCSS_FORM_V1 doc into native OFFICE_FORM_SCHEMA idempotently", () => {

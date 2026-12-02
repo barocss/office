@@ -211,6 +211,25 @@ export class OfficeWorktree {
             }
         }
 
+        for (const proj of source.listProjects()) {
+            this.shadowWorkspace.createProject({
+                id: proj.id,
+                key: proj.key,
+                name: proj.name,
+                description: proj.description,
+                status: proj.status,
+                owner: proj.owner,
+                targetRelease: proj.targetRelease,
+                color: proj.color,
+                primarySpecId: proj.primarySpecId,
+                defaultDbUnitId: proj.defaultDbUnitId,
+                defaultSheetUnitId: proj.defaultSheetUnitId,
+                defaultSlideUnitId: proj.defaultSlideUnitId,
+                defaultBoardUnitId: proj.defaultBoardUnitId,
+                linkedUnitIds: [...proj.linkedUnitIds],
+            });
+        }
+
         this.sdk = new OfficeSDK(this.shadowWorkspace);
     }
 
@@ -305,7 +324,11 @@ export class OfficeWorktree {
                 }
             } else if (
                 u instanceof DocUnit &&
-                (meta.kind === "form" || meta.kind === "board" || meta.kind === "database" || meta.kind === "notebook")
+                (meta.kind === "form" ||
+                    meta.kind === "board" ||
+                    meta.kind === "database" ||
+                    meta.kind === "notebook" ||
+                    meta.kind === "spec")
             ) {
                 const before = this.baseDocModels.get(meta.id);
                 const after = u.readModel();
@@ -365,6 +388,28 @@ export class OfficeWorktree {
                             const cType = String(cell.attrs?.cellType ?? "sql");
                             const cName = String(cell.attrs?.name ?? cell.attrs?.cellId ?? "cell");
                             details.push(`[${cType}] ${cName}`);
+                        }
+                    } else if (meta.kind === "spec") {
+                        const beforeReqs = beforeChildren.filter(c => c.type === "spec-req").length;
+                        const afterSections = afterChildren.filter(c => c.type === "spec-section");
+                        const afterReqs = afterChildren.filter(c => c.type === "spec-req");
+                        const afterDecisions = afterChildren.filter(c => c.type === "spec-decision");
+                        const reqDelta = afterReqs.length - beforeReqs;
+                        summary = isNew
+                            ? `기획서 생성 (섹션 ${afterSections.length}개, 요구사항 ${afterReqs.length}건)`
+                            : reqDelta !== 0
+                              ? `기획서 수정 (요구사항 ${reqDelta > 0 ? `+${reqDelta}` : reqDelta}건 · 총 ${afterReqs.length}건)`
+                              : `기획서 수정 (섹션 ${afterSections.length}개, 요구사항 ${afterReqs.length}건)`;
+                        for (const req of afterReqs.slice(0, 4)) {
+                            const rid = String(req.attrs?.reqId ?? "REQ");
+                            const rTitle = String(req.attrs?.title ?? "");
+                            details.push(`[${rid}] ${rTitle}`);
+                        }
+                        for (const sec of afterSections.slice(0, 3)) {
+                            details.push(`[섹션] ${String(sec.attrs?.title ?? sec.attrs?.sectionKey ?? "section")}`);
+                        }
+                        for (const dec of afterDecisions.slice(0, 2)) {
+                            details.push(`[${String(dec.attrs?.decisionId ?? "DEC")}] ${String(dec.attrs?.title ?? "")}`);
                         }
                     } else {
                         const delta = afterChildren.length - beforeChildren.length;

@@ -3,10 +3,21 @@ import {dirname, resolve} from "node:path";
 import type {Readable, Writable} from "node:stream";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import {migrateWorkspaceSnapshot} from "@barocss/office-schemas";
+import type {ProjectStatus} from "@barocss/office-schemas";
 import type {NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
 import {createOffice} from "./facade.js";
 import {discoverMcpTools, resolveExposedMcpTools} from "./mcp-discovery.js";
 import type {DiscoverToolsQuery, McpToolDefinition} from "./mcp-discovery.js";
+import type {
+    SpecAcceptanceCriterion,
+    SpecEmbedTargetKind,
+    SpecEmbedViewMode,
+    SpecReqPriority,
+    SpecReqStatus,
+    SpecSignoffRole,
+    SpecSignoffStatus,
+    SpecTemplateKind,
+} from "./spec.js";
 import {createOfficeWorktree} from "./worktree.js";
 import type {OfficeWorktree} from "./worktree.js";
 
@@ -27,7 +38,13 @@ export interface StdioJsonRpcResponse {
 interface SerializedWorkspaceFile {
     version: 1 | 2;
     units: Array<
-        | {id: string; kind: "doc" | "slide" | "board" | "form" | "database" | "notebook"; title: string; schemaVersion?: string; children: NodeJSON[]}
+        | {
+              id: string;
+              kind: "doc" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
+              title: string;
+              schemaVersion?: string;
+              children: NodeJSON[];
+          }
         | {id: string; kind: "sheet"; title: string; schemaVersion?: string; cells: Array<{row: number; col: number; cell: Record<string, unknown>}>}
     >;
 }
@@ -35,18 +52,18 @@ interface SerializedWorkspaceFile {
 const LOCAL_MCP_TOOLS = [
     {
         name: "workspace_list",
-        description: "List all Docs, Sheets, Slides, Boards, Forms, Databases, and Notebooks in the workspace plus pending Worktrees.",
+        description: "List all Docs, Sheets, Slides, Boards, Forms, Databases, Notebooks, and Specs in the workspace plus pending Worktrees.",
         inputSchema: {type: "object", properties: {}},
     },
     {
         name: "unit_create",
-        description: "Create a new Doc, Sheet, Slide, Board, Form, Database, or Notebook unit in the standalone workspace.",
+        description: "Create a new Doc, Sheet, Slide, Board, Form, Database, Notebook, or Spec unit in the standalone workspace.",
         inputSchema: {
             type: "object",
             required: ["id", "kind"],
             properties: {
                 id: {type: "string"},
-                kind: {type: "string", enum: ["doc", "sheet", "slide", "board", "form", "database", "notebook"]},
+                kind: {type: "string", enum: ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"]},
                 title: {type: "string"},
             },
         },
@@ -663,6 +680,167 @@ const LOCAL_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "project_list",
+        description: "List workspace Projects (with status, owner, targetRelease, primarySpecId, and linked units).",
+        inputSchema: {
+            type: "object",
+            properties: {
+                status: {type: "string", enum: ["discovery", "planning", "in_progress", "launched", "archived"]},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "project_create",
+        description: "Create a new workspace Project to group Specs, Sheets, Databases, Notebooks, Boards, Forms, and Slides.",
+        inputSchema: {
+            type: "object",
+            required: ["name"],
+            properties: {
+                name: {type: "string"},
+                key: {type: "string"},
+                description: {type: "string"},
+                owner: {type: "string"},
+                targetRelease: {type: "string"},
+                status: {type: "string", enum: ["discovery", "planning", "in_progress", "launched", "archived"]},
+                color: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_get",
+        description: "Read a Spec Studio unit (header, sections, requirements, embeds, decisions, signoffs) along with readiness lint report and traceability graph.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_create_from_template",
+        description: "Create or initialize a Spec Studio document from a standardized template (prd, rfc, proposal, gtm, brief, postmortem, custom).",
+        inputSchema: {
+            type: "object",
+            required: ["templateKind", "title"],
+            properties: {
+                unitId: {type: "string"},
+                projectId: {type: "string"},
+                templateKind: {type: "string", enum: ["prd", "rfc", "proposal", "gtm", "brief", "postmortem", "custom"]},
+                title: {type: "string"},
+                owner: {type: "string"},
+                targetRelease: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_upsert_requirement",
+        description: "Insert or update a structured Requirement (REQ-xxx) with user story, priority, status, acceptance criteria, KPI ref, and evidence URL.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "title"],
+            properties: {
+                unitId: {type: "string"},
+                reqId: {type: "string"},
+                sectionId: {type: "string"},
+                title: {type: "string"},
+                userStory: {type: "string"},
+                priority: {type: "string", enum: ["P0", "P1", "P2"]},
+                status: {type: "string", enum: ["draft", "ready", "in_progress", "implemented", "verified", "cut"]},
+                acceptanceCriteria: {
+                    type: "array",
+                    description: "Array of {id?, text, done?} acceptance criteria items (or plain strings).",
+                },
+                linkedKpiRef: {type: "string"},
+                evidenceUrl: {type: "string"},
+                owner: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_link_artifact",
+        description: "Embed and link a companion workspace artifact (sheet, database, notebook, slide, board, form, doc) inside a Spec Studio document.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "targetKind", "targetUnitId"],
+            properties: {
+                unitId: {type: "string"},
+                sectionId: {type: "string"},
+                targetKind: {type: "string", enum: ["sheet", "database", "notebook", "slide", "board", "form", "doc"]},
+                targetUnitId: {type: "string"},
+                viewMode: {
+                    type: "string",
+                    enum: ["summary", "kpi_card", "range_table", "kanban", "table", "timeline", "chart", "strip", "svg"],
+                },
+                title: {type: "string"},
+                caption: {type: "string"},
+                config: {type: "object"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_lint",
+        description: "Run the deterministic 0-100 Spec readiness linter across Structure, Metrics, Requirements, Traceability, and Governance (including stale sign-off detection).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_signoff",
+        description: "Record or update a role-based governance sign-off (PM, Design, Eng, QA, Security, Finance, Marketing, Exec) stamped with the current CRDT revision.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "role", "status"],
+            properties: {
+                unitId: {type: "string"},
+                role: {type: "string", enum: ["PM", "Design", "Eng", "QA", "Security", "Finance", "Marketing", "Exec"]},
+                reviewer: {type: "string"},
+                status: {type: "string", enum: ["pending", "approved", "changes_requested", "waived"]},
+                required: {type: "boolean"},
+                comment: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_sync_to_database",
+        description: "Bidirectionally synchronize Spec requirements (REQ-xxx) with an execution roadmap Database unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                dbUnitId: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "spec_generate_deck",
+        description: "Synthesize an executive Slide deck directly from a Spec Studio document (Cover, Problem & KPIs, Core Requirements, Decisions & Sign-offs).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                slideUnitId: {type: "string"},
+                replace: {type: "boolean"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
 ];
 
 const LOCAL_MCP_PROMPTS: Array<{
@@ -766,7 +944,7 @@ export function saveWorkspaceToFile(ws: Workspace, filePath: string): void {
         } else if (u instanceof DocUnit) {
             out.units.push({
                 id: meta.id,
-                kind: meta.kind as "doc" | "slide" | "board" | "form" | "database" | "notebook",
+                kind: meta.kind as "doc" | "slide" | "board" | "form" | "database" | "notebook" | "spec",
                 title: meta.title,
                 schemaVersion: meta.schemaVersion,
                 children: structuredClone(u.readModel().children ?? []),
@@ -844,7 +1022,7 @@ export class OfficeStdioMcpHandler {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.6.0"},
+                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.7.0"},
                     capabilities: {tools: {}, resources: {}, prompts: {}},
                 },
             };
@@ -881,6 +1059,20 @@ export class OfficeStdioMcpHandler {
                         mimeType: "application/json",
                     });
                 }
+                if (u.kind === "spec") {
+                    resources.push({
+                        uri: `office://spec/${u.id}`,
+                        name: `${u.title || u.id} (Spec JSON + Readiness Lint)`,
+                        description: `Normalized Spec document and readiness lint report for ${u.id}`,
+                        mimeType: "application/json",
+                    });
+                    resources.push({
+                        uri: `office://spec/${u.id}/markdown`,
+                        name: `${u.title || u.id} (Spec Markdown)`,
+                        description: `Rendered Markdown export for Spec unit ${u.id}`,
+                        mimeType: "text/markdown",
+                    });
+                }
             }
             return {jsonrpc: "2.0", id, result: {resources}};
         }
@@ -914,6 +1106,50 @@ export class OfficeStdioMcpHandler {
                     id,
                     result: {
                         contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.bases(unitId), null, 2)}],
+                    },
+                };
+            }
+            if (uri.startsWith("office://spec/")) {
+                const rawTail = uri.slice("office://spec/".length);
+                if (rawTail.endsWith("/markdown")) {
+                    const unitId = decodeURIComponent(rawTail.slice(0, -"/markdown".length));
+                    const meta = ws.getUnitMeta(unitId);
+                    if (!meta || meta.kind !== "spec") {
+                        return {jsonrpc: "2.0", id, error: {code: -32602, message: `Spec unit not found: ${unitId}`}};
+                    }
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "text/markdown", text: sdk.spec(unitId).exportMarkdown()}],
+                        },
+                    };
+                }
+                const unitId = decodeURIComponent(rawTail);
+                const meta = ws.getUnitMeta(unitId);
+                if (!meta || meta.kind !== "spec") {
+                    return {jsonrpc: "2.0", id, error: {code: -32602, message: `Spec unit not found: ${unitId}`}};
+                }
+                const specFacade = sdk.spec(unitId);
+                return {
+                    jsonrpc: "2.0",
+                    id,
+                    result: {
+                        contents: [
+                            {
+                                uri,
+                                mimeType: "application/json",
+                                text: JSON.stringify(
+                                    {
+                                        unitId,
+                                        spec: specFacade.getSpec(),
+                                        lint: specFacade.lint(),
+                                    },
+                                    null,
+                                    2,
+                                ),
+                            },
+                        ],
                     },
                 };
             }
@@ -967,6 +1203,30 @@ export class OfficeStdioMcpHandler {
                         id,
                         result: {
                             contents: [{uri, mimeType: "application/json", text: JSON.stringify(sdk.form(unitId).getSpec(), null, 2)}],
+                        },
+                    };
+                }
+                if (meta.kind === "spec") {
+                    const specFacade = sdk.spec(unitId);
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [
+                                {
+                                    uri,
+                                    mimeType: "application/json",
+                                    text: JSON.stringify(
+                                        {
+                                            unitId,
+                                            spec: specFacade.getSpec(),
+                                            lint: specFacade.lint(),
+                                        },
+                                        null,
+                                        2,
+                                    ),
+                                },
+                            ],
                         },
                     };
                 }
@@ -1067,9 +1327,9 @@ export class OfficeStdioMcpHandler {
         }
         if (name === "unit_create") {
             const id = String(args.id ?? "");
-            const kind = args.kind as "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook";
-            if (!id || !["doc", "sheet", "slide", "board", "form", "database", "notebook"].includes(kind)) {
-                throw new Error("id and valid kind (doc|sheet|slide|board|form|database|notebook) are required");
+            const kind = args.kind as "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
+            if (!id || !["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"].includes(kind)) {
+                throw new Error("id and valid kind (doc|sheet|slide|board|form|database|notebook|spec) are required");
             }
             ws.createUnit({id, kind, title: typeof args.title === "string" && args.title ? args.title : id});
             this.persist();
@@ -1268,6 +1528,58 @@ export class OfficeStdioMcpHandler {
             const logs = await targetSdk.automations.emit(triggerKind, payload);
             if (!wtId) this.persist();
             return {logs};
+        }
+
+        if (name === "project_list") {
+            const validStatuses = new Set<ProjectStatus>(["discovery", "planning", "in_progress", "launched", "archived"]);
+            const status =
+                typeof args.status === "string" && validStatuses.has(args.status as ProjectStatus)
+                    ? (args.status as ProjectStatus)
+                    : undefined;
+            const projects = targetSdk.listProjects(status);
+            return {count: projects.length, projects};
+        }
+        if (name === "project_create") {
+            const projName = String(args.name ?? "").trim();
+            if (!projName) throw new Error("name is required");
+            const validStatuses = new Set<ProjectStatus>(["discovery", "planning", "in_progress", "launched", "archived"]);
+            const project = targetSdk.createProject({
+                name: projName,
+                key: typeof args.key === "string" && args.key.trim() ? args.key.trim() : undefined,
+                description: typeof args.description === "string" ? args.description : undefined,
+                owner: typeof args.owner === "string" ? args.owner : undefined,
+                targetRelease: typeof args.targetRelease === "string" ? args.targetRelease : undefined,
+                status:
+                    typeof args.status === "string" && validStatuses.has(args.status as ProjectStatus)
+                        ? (args.status as ProjectStatus)
+                        : undefined,
+                color: typeof args.color === "string" ? args.color : undefined,
+            });
+            if (!wtId) this.persist();
+            return {project, worktreeId: wtId || undefined};
+        }
+        if (name === "spec_create_from_template") {
+            const title = String(args.title ?? "").trim();
+            if (!title) throw new Error("title is required");
+            const slug = title
+                .toLowerCase()
+                .replace(/[^a-z0-9가-힣]+/g, "-")
+                .replace(/^-|-$/g, "")
+                .slice(0, 32);
+            const targetUnitId =
+                typeof args.unitId === "string" && args.unitId.trim()
+                    ? args.unitId.trim()
+                    : `spec-${slug || Date.now().toString(36)}`;
+            const templateKind = (typeof args.templateKind === "string" ? args.templateKind : "prd") as SpecTemplateKind;
+            const specFacade = targetSdk.spec(targetUnitId);
+            const spec = specFacade.applyTemplate(templateKind, {
+                projectId: typeof args.projectId === "string" ? args.projectId : undefined,
+                title,
+                owner: typeof args.owner === "string" ? args.owner : undefined,
+                targetRelease: typeof args.targetRelease === "string" ? args.targetRelease : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId: targetUnitId, worktreeId: wtId || undefined, spec, lint: specFacade.lint()};
         }
 
         // Allow invoking custom plugin tools registered via office.use() (even without unitId)
@@ -1597,6 +1909,106 @@ export class OfficeStdioMcpHandler {
             const results = typeof args.cellId === "string" && args.cellId ? [nb.runCell(args.cellId)] : nb.runAll();
             if (!wtId) this.persist();
             return {unitId, worktreeId: wtId || undefined, results};
+        }
+
+        if (name === "spec_get") {
+            const specFacade = targetSdk.spec(unitId);
+            const spec = specFacade.getSpec();
+            const lint = specFacade.lint();
+            const graph = targetSdk.traceabilityGraph();
+            const traceability = {
+                outgoing: graph.edges.filter(e => e.fromUnitId === unitId),
+                backlinks: graph.backlinksByUnitId[unitId] ?? [],
+            };
+            return {unitId, worktreeId: wtId || undefined, spec, lint, traceability};
+        }
+
+        if (name === "spec_upsert_requirement") {
+            const specFacade = targetSdk.spec(unitId);
+            const acceptanceCriteria: SpecAcceptanceCriterion[] | undefined = Array.isArray(args.acceptanceCriteria)
+                ? args.acceptanceCriteria.map((item, idx) => {
+                      if (typeof item === "string") {
+                          return {id: `ac-${idx + 1}`, text: item, done: false};
+                      }
+                      const obj = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+                      return {
+                          id: typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `ac-${idx + 1}`,
+                          text: typeof obj.text === "string" ? obj.text : String(item ?? ""),
+                          done: Boolean(obj.done),
+                          ...(typeof obj.verifiedBy === "string" && obj.verifiedBy ? {verifiedBy: obj.verifiedBy} : {}),
+                          ...(typeof obj.verifiedAt === "string" && obj.verifiedAt ? {verifiedAt: obj.verifiedAt} : {}),
+                      };
+                  })
+                : undefined;
+            const requirement = specFacade.upsertRequirement({
+                reqId: typeof args.reqId === "string" && args.reqId.trim() ? args.reqId.trim() : undefined,
+                sectionId: typeof args.sectionId === "string" ? args.sectionId : undefined,
+                title: typeof args.title === "string" ? args.title : undefined,
+                userStory: typeof args.userStory === "string" ? args.userStory : undefined,
+                priority: typeof args.priority === "string" ? (args.priority as SpecReqPriority) : undefined,
+                status: typeof args.status === "string" ? (args.status as SpecReqStatus) : undefined,
+                acceptanceCriteria,
+                linkedKpiRef: typeof args.linkedKpiRef === "string" ? args.linkedKpiRef : undefined,
+                evidenceUrl: typeof args.evidenceUrl === "string" ? args.evidenceUrl : undefined,
+                owner: typeof args.owner === "string" ? args.owner : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, requirement, lint: specFacade.lint()};
+        }
+
+        if (name === "spec_link_artifact") {
+            const targetUnitId = String(args.targetUnitId ?? "").trim();
+            if (!targetUnitId) throw new Error("targetUnitId is required");
+            const specFacade = targetSdk.spec(unitId);
+            const embed = specFacade.addEmbed({
+                sectionId: typeof args.sectionId === "string" ? args.sectionId : undefined,
+                targetKind: (typeof args.targetKind === "string" ? args.targetKind : "sheet") as SpecEmbedTargetKind,
+                targetUnitId,
+                viewMode: typeof args.viewMode === "string" ? (args.viewMode as SpecEmbedViewMode) : undefined,
+                title: typeof args.title === "string" ? args.title : undefined,
+                caption: typeof args.caption === "string" ? args.caption : undefined,
+                config:
+                    args.config && typeof args.config === "object" && !Array.isArray(args.config)
+                        ? (args.config as Record<string, unknown>)
+                        : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, embed, lint: specFacade.lint()};
+        }
+
+        if (name === "spec_lint") {
+            const lint = targetSdk.spec(unitId).lint();
+            return wtId ? {...lint, worktreeId: wtId} : lint;
+        }
+
+        if (name === "spec_signoff") {
+            const specFacade = targetSdk.spec(unitId);
+            const signoff = specFacade.setSignoff({
+                role: (typeof args.role === "string" ? args.role : "PM") as SpecSignoffRole,
+                reviewer: typeof args.reviewer === "string" ? args.reviewer : undefined,
+                status: (typeof args.status === "string" ? args.status : "pending") as SpecSignoffStatus,
+                required: typeof args.required === "boolean" ? args.required : undefined,
+                comment: typeof args.comment === "string" ? args.comment : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, signoff, lint: specFacade.lint()};
+        }
+
+        if (name === "spec_sync_to_database") {
+            const specFacade = targetSdk.spec(unitId);
+            const dbUnitId = typeof args.dbUnitId === "string" && args.dbUnitId.trim() ? args.dbUnitId.trim() : undefined;
+            const result = specFacade.syncToDatabase(dbUnitId);
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, ...result, lint: specFacade.lint()};
+        }
+
+        if (name === "spec_generate_deck") {
+            const specFacade = targetSdk.spec(unitId);
+            const slideUnitId =
+                typeof args.slideUnitId === "string" && args.slideUnitId.trim() ? args.slideUnitId.trim() : undefined;
+            const result = specFacade.generateDeck(slideUnitId, {replace: Boolean(args.replace)});
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, ...result};
         }
 
         throw new Error(`Unknown MCP tool: ${name}`);

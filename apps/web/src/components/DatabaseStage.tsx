@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState} from "react";
+import {Fragment, useEffect, useMemo, useRef, useState} from "react";
 import {
     ArrowUpDown,
     Bookmark,
@@ -13,6 +13,7 @@ import {
     ExternalLink,
     Filter,
     Kanban,
+    LayoutGrid,
     Link2,
     Plus,
     Search,
@@ -21,6 +22,7 @@ import {
     Star,
     Table2,
     Trash2,
+    Upload,
     User,
     X,
 } from "lucide-react";
@@ -42,11 +44,11 @@ export interface DatabaseStageProps {
     onMutated?: () => void;
 }
 
-type ActiveView = Extract<DatabaseViewType, "table" | "kanban" | "timeline" | "calendar">;
+type ActiveView = Extract<DatabaseViewType, "table" | "kanban" | "timeline" | "calendar" | "gallery">;
 type SummaryMetric = "count" | "sum" | "avg" | "donePct" | "none";
 type FilterOp = DatabaseWhereClause["op"];
 
-const BUILTIN_VIEW_IDS = new Set(["v-table", "v-kanban", "v-timeline", "v-calendar"]);
+const BUILTIN_VIEW_IDS = new Set(["v-table", "v-kanban", "v-timeline", "v-calendar", "v-gallery"]);
 
 const COLUMN_TYPES: Array<{type: DatabaseColumnType; labelKo: string; labelEn: string}> = [
     {type: "text", labelKo: "텍스트", labelEn: "Text"},
@@ -166,8 +168,19 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
         const now = new Date();
         return {year: now.getFullYear(), month: now.getMonth()};
     });
+    const [tableGroupByColId, setTableGroupByColId] = useState<string>("");
+    const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+    const [colResize, setColResize] = useState<{
+        colId: string;
+        startX: number;
+        startWidth: number;
+        currentWidth: number;
+    } | null>(null);
+    const [importNotice, setImportNotice] = useState<{records: number; columns: number} | null>(null);
 
     const autoSeededRef = useRef<Set<string>>(new Set());
+    const csvInputRef = useRef<HTMLInputElement | null>(null);
+    const importNoticeTimerRef = useRef<number | null>(null);
 
     const db = useMemo(() => new DatabaseFacade(workspace, unit), [workspace, unit]);
 
@@ -380,7 +393,12 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
         const saved = db.addView({
             name,
             type: activeView,
-            groupByColId: activeView === "kanban" ? selectCol?.id : undefined,
+            groupByColId:
+                activeView === "kanban"
+                    ? selectCol?.id
+                    : activeView === "table" && tableGroupByColId
+                      ? tableGroupByColId
+                      : undefined,
             dateColId: activeView === "timeline" || activeView === "calendar" ? startDateCol?.id : undefined,
             endDateColId: activeView === "timeline" || activeView === "calendar" ? endDateCol?.id : undefined,
             filters: filters.length > 0 ? filters : undefined,
@@ -394,10 +412,15 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
 
     const handleSelectSavedView = (view: DatabaseView) => {
         const nextType: ActiveView =
-            view.type === "kanban" || view.type === "timeline" || view.type === "calendar" ? view.type : "table";
+            view.type === "kanban" || view.type === "timeline" || view.type === "calendar" || view.type === "gallery"
+                ? view.type
+                : "table";
         setActiveView(nextType);
         setActiveSavedViewId(view.id);
         setFilters(view.filters ? [...view.filters] : []);
+        if (nextType === "table") {
+            setTableGroupByColId(view.groupByColId ?? "");
+        }
         if (view.sorts && view.sorts.length > 0) {
             setSortColId(view.sorts[0].colId);
             setSortDir(view.sorts[0].dir);
@@ -437,6 +460,35 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
         a.click();
         URL.revokeObjectURL(url);
     };
+
+    const handleImportCsvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (!file) return;
+        try {
+            const text = await file.text();
+            const res = db.importCsv(text);
+            refresh();
+            setImportNotice({records: res.importedRecords, columns: res.addedColumns});
+            if (importNoticeTimerRef.current !== null) {
+                window.clearTimeout(importNoticeTimerRef.current);
+            }
+            importNoticeTimerRef.current = window.setTimeout(() => {
+                setImportNotice(null);
+                importNoticeTimerRef.current = null;
+            }, 5000);
+        } catch {
+            // Ignore malformed/unreadable file silently
+        }
+    };
+
+    useEffect(() => {
+        return () => {
+            if (importNoticeTimerRef.current !== null) {
+                window.clearTimeout(importNoticeTimerRef.current);
+            }
+        };
+    }, []);
 
     const handleShiftTimeline = (rec: DatabaseRecord, deltaDays: number) => {
         if (!startDateCol) return;
@@ -535,6 +587,86 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
             window.removeEventListener("pointerup", onPointerUp);
         };
     }, [timelineDragActive, timelineRange.totalDays, startDateCol, endDateCol, db]);
+
+    const colResizeActive = colResize !== null;
+    const colResizeRef = useRef(colResize);
+    colResizeRef.current = colResize;
+
+    useEffect(() => {
+        if (!colResizeActive) return;
+        const onPointerMove = (ev: PointerEvent) => {
+            const current = colResizeRef.current;
+            if (!current) return;
+            const nextWidth = Math.max(60, Math.min(600, Math.round(current.startWidth + (ev.clientX - current.startX))));
+            if (nextWidth !== current.currentWidth) {
+                setColResize(prev => (prev ? {...prev, currentWidth: nextWidth} : null));
+            }
+        };
+        const onPointerUp = () => {
+            const current = colResizeRef.current;
+            setColResize(null);
+            if (!current || current.currentWidth === current.startWidth) return;
+            db.updateColumn(current.colId, {width: current.currentWidth});
+            refresh();
+        };
+        window.addEventListener("pointermove", onPointerMove);
+        window.addEventListener("pointerup", onPointerUp);
+        return () => {
+            window.removeEventListener("pointermove", onPointerMove);
+            window.removeEventListener("pointerup", onPointerUp);
+        };
+    }, [colResizeActive, db]);
+
+    const getColWidth = (col: DatabaseColumn): number => {
+        if (colResize && colResize.colId === col.id) return colResize.currentWidth;
+        return col.width ?? 160;
+    };
+
+    const groupableCols = useMemo(
+        () => spec.columns.filter(c => c.type === "select" || c.type === "person"),
+        [spec.columns],
+    );
+
+    const activeTableGroupCol = useMemo(
+        () => groupableCols.find(c => c.id === tableGroupByColId) ?? null,
+        [groupableCols, tableGroupByColId],
+    );
+
+    const tableGroups = useMemo(() => {
+        if (!activeTableGroupCol) return null;
+        const map = new Map<string, DatabaseRecord[]>();
+        if (activeTableGroupCol.type === "select" && activeTableGroupCol.options?.length) {
+            for (const opt of activeTableGroupCol.options) {
+                map.set(opt, []);
+            }
+        }
+        const unassigned: DatabaseRecord[] = [];
+        for (const rec of records) {
+            const raw = String(rec.values[activeTableGroupCol.id] ?? "").trim();
+            if (!raw) {
+                unassigned.push(rec);
+            } else {
+                const list = map.get(raw) ?? [];
+                list.push(rec);
+                map.set(raw, list);
+            }
+        }
+        const groups: Array<{key: string; label: string; items: DatabaseRecord[]; isUnassigned?: boolean}> = [];
+        for (const [label, items] of map.entries()) {
+            if (items.length > 0) {
+                groups.push({key: `val:${label}`, label, items});
+            }
+        }
+        if (unassigned.length > 0) {
+            groups.push({
+                key: "__unassigned__",
+                label: t("미분류", "Unassigned"),
+                items: unassigned,
+                isUnassigned: true,
+            });
+        }
+        return groups;
+    }, [activeTableGroupCol, records, t]);
 
     // Calendar grid calculation
     const calendarCells = useMemo(() => {
@@ -1101,7 +1233,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                     flexShrink: 0,
                 }}
             >
-                {/* Left: 4 View Switch Tabs + Custom Saved Views */}
+                {/* Left: 5 View Switch Tabs + Custom Saved Views */}
                 <div style={{display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap"}} role="tablist">
                     {(
                         [
@@ -1109,6 +1241,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             {id: "kanban", labelKo: "칸반", labelEn: "Kanban", Icon: Kanban},
                             {id: "timeline", labelKo: "타임라인", labelEn: "Timeline", Icon: Clock},
                             {id: "calendar", labelKo: "캘린더", labelEn: "Calendar", Icon: Calendar},
+                            {id: "gallery", labelKo: "갤러리", labelEn: "Gallery", Icon: LayoutGrid},
                         ] as const
                     ).map(({id, labelKo, labelEn, Icon}) => {
                         const active = activeView === id && !activeSavedViewId;
@@ -1321,6 +1454,45 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                         )}
                     </div>
 
+                    {/* Table Group By Dropdown */}
+                    {activeView === "table" && groupableCols.length > 0 && (
+                        <div style={{position: "relative", display: "inline-flex", alignItems: "center"}}>
+                            <select
+                                value={activeTableGroupCol ? activeTableGroupCol.id : ""}
+                                onChange={e => {
+                                    setTableGroupByColId(e.target.value);
+                                    setCollapsedGroups({});
+                                }}
+                                aria-label={t("그룹 기준", "Group by")}
+                                style={{
+                                    appearance: "none",
+                                    WebkitAppearance: "none",
+                                    height: 28,
+                                    padding: "0 24px 0 9px",
+                                    border: activeTableGroupCol ? "1px solid #09090b" : "1px solid #e4e4e7",
+                                    borderRadius: 6,
+                                    background: activeTableGroupCol ? "#f4f4f5" : "#ffffff",
+                                    color: "#09090b",
+                                    fontSize: 12,
+                                    fontWeight: activeTableGroupCol ? 600 : 400,
+                                    cursor: "pointer",
+                                }}
+                            >
+                                <option value="">{t("그룹: 없음", "Group: None")}</option>
+                                {groupableCols.map(c => (
+                                    <option key={c.id} value={c.id}>
+                                        {t(`그룹: ${c.name}`, `Group: ${c.name}`)}
+                                    </option>
+                                ))}
+                            </select>
+                            <ChevronDown
+                                size={12}
+                                color="#71717a"
+                                style={{position: "absolute", right: 7, pointerEvents: "none"}}
+                            />
+                        </div>
+                    )}
+
                     {/* Filter Toggle Button */}
                     <button
                         type="button"
@@ -1381,6 +1553,37 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                     >
                         <Download size={12} />
                         <span>CSV</span>
+                    </button>
+
+                    {/* CSV Import */}
+                    <input
+                        ref={csvInputRef}
+                        type="file"
+                        accept=".csv,text/csv"
+                        onChange={handleImportCsvFile}
+                        style={{display: "none"}}
+                    />
+                    <button
+                        type="button"
+                        onClick={() => csvInputRef.current?.click()}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            height: 28,
+                            padding: "0 10px",
+                            border: "1px solid #e4e4e7",
+                            borderRadius: 6,
+                            background: "#ffffff",
+                            color: "#09090b",
+                            fontSize: 12,
+                            fontWeight: 500,
+                            cursor: "pointer",
+                        }}
+                        title={t("CSV 파일에서 컬럼 및 레코드 가져오기", "Import columns and records from CSV")}
+                    >
+                        <Upload size={12} />
+                        <span>{t("CSV 가져오기", "Import CSV")}</span>
                     </button>
 
                     {/* + Add Column Popover Trigger */}
@@ -1923,6 +2126,56 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                 </div>
             )}
 
+            {/* CSV Import Summary Banner */}
+            {importNotice && (
+                <div
+                    role="status"
+                    style={{
+                        padding: "7px 18px",
+                        background: "#fafafa",
+                        borderBottom: "1px solid #e4e4e7",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        flexShrink: 0,
+                    }}
+                >
+                    <div style={{display: "inline-flex", alignItems: "center", gap: 8, fontSize: 12, color: "#09090b"}}>
+                        <span
+                            style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: 999,
+                                background: "#10b981",
+                                flexShrink: 0,
+                            }}
+                        />
+                        <span style={{fontWeight: 600}}>
+                            {t(
+                                `${importNotice.records}개 레코드 · ${importNotice.columns}개 컬럼 가져옴`,
+                                `Imported ${importNotice.records} records · ${importNotice.columns} columns`,
+                            )}
+                        </span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => setImportNotice(null)}
+                        style={{
+                            border: "none",
+                            background: "transparent",
+                            color: "#71717a",
+                            cursor: "pointer",
+                            padding: 2,
+                            display: "inline-flex",
+                        }}
+                        title={t("닫기", "Dismiss")}
+                    >
+                        <X size={12} />
+                    </button>
+                </div>
+            )}
+
             {/* Main Viewport + Optional Side Drawer */}
             <div style={{flex: 1, minHeight: 0, display: "flex", overflow: "hidden", background: "#ffffff"}}>
                 <div style={{flex: 1, minWidth: 0, overflow: "auto", padding: "22px 24px 40px"}}>
@@ -2045,13 +2298,77 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                     )}
 
                     {/* ── 1. TABLE VIEW ── */}
-                    {activeView === "table" && (
+                    {activeView === "table" && (() => {
+                        const renderTableRow = (rec: DatabaseRecord, rowIdx: number) => {
+                            const selected = rec.id === selectedRecordId;
+                            return (
+                                <tr
+                                    key={rec.id}
+                                    onClick={() => setSelectedRecordId(rec.id)}
+                                    style={{
+                                        borderBottom: "1px solid #e4e4e7",
+                                        background: selected ? "#f4f4f5" : "#ffffff",
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    <td
+                                        style={{
+                                            padding: "4px 6px",
+                                            textAlign: "center",
+                                            fontSize: 11,
+                                            fontFamily: MONO_FONT,
+                                            color: selected ? "#09090b" : "#a1a1aa",
+                                            borderRight: "1px solid #e4e4e7",
+                                            fontWeight: selected ? 700 : 500,
+                                        }}
+                                        title={t("클릭하여 레코드 상세 열기", "Click to open record drawer")}
+                                    >
+                                        {rowIdx + 1}
+                                    </td>
+                                    {spec.columns.map(col => (
+                                        <td
+                                            key={col.id}
+                                            style={{
+                                                padding: "4px 6px",
+                                                borderRight: "1px solid #e4e4e7",
+                                                verticalAlign: "middle",
+                                            }}
+                                        >
+                                            {renderInlineCell(rec, col)}
+                                        </td>
+                                    ))}
+                                    <td
+                                        style={{padding: "4px 6px", textAlign: "center"}}
+                                        onClick={e => e.stopPropagation()}
+                                    >
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDeleteRecord(rec.id)}
+                                            title={t("레코드 삭제", "Delete record")}
+                                            style={{
+                                                border: "none",
+                                                background: "transparent",
+                                                color: "#a1a1aa",
+                                                cursor: "pointer",
+                                                padding: 4,
+                                                display: "inline-flex",
+                                            }}
+                                        >
+                                            <Trash2 size={13} />
+                                        </button>
+                                    </td>
+                                </tr>
+                            );
+                        };
+
+                        return (
                         <div
                             style={{
                                 background: "#ffffff",
                                 border: "1px solid #e4e4e7",
                                 borderRadius: 8,
                                 overflowX: "auto",
+                                userSelect: colResize ? "none" : undefined,
                             }}
                         >
                             <table
@@ -2059,7 +2376,7 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     width: "100%",
                                     borderCollapse: "collapse",
                                     tableLayout: "fixed",
-                                    minWidth: Math.max(680, spec.columns.reduce((sum, c) => sum + (c.width ?? 160), 92)),
+                                    minWidth: Math.max(680, spec.columns.reduce((sum, c) => sum + getColWidth(c), 92)),
                                 }}
                             >
                                 <thead>
@@ -2078,45 +2395,78 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                         >
                                             #
                                         </th>
-                                        {spec.columns.map(col => (
-                                            <th
-                                                key={col.id}
-                                                style={{
-                                                    width: col.width ?? 160,
-                                                    padding: "8px 10px",
-                                                    textAlign: col.type === "number" ? "right" : "left",
-                                                    fontSize: 12,
-                                                    fontWeight: 600,
-                                                    color: "#3f3f46",
-                                                    borderRight: "1px solid #e4e4e7",
-                                                }}
-                                            >
-                                                <div
+                                        {spec.columns.map(col => {
+                                            const isResizingThis = colResize?.colId === col.id;
+                                            return (
+                                                <th
+                                                    key={col.id}
                                                     style={{
-                                                        display: "flex",
-                                                        flexDirection: col.type === "number" ? "row-reverse" : "row",
-                                                        alignItems: "center",
-                                                        justifyContent: "space-between",
-                                                        gap: 6,
+                                                        position: "relative",
+                                                        width: getColWidth(col),
+                                                        padding: "8px 10px",
+                                                        textAlign: col.type === "number" ? "right" : "left",
+                                                        fontSize: 12,
+                                                        fontWeight: 600,
+                                                        color: "#3f3f46",
+                                                        borderRight: "1px solid #e4e4e7",
                                                     }}
                                                 >
-                                                    <span style={{overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>
-                                                        {col.name}
-                                                    </span>
-                                                    <span
+                                                    <div
                                                         style={{
-                                                            fontSize: 10,
-                                                            fontFamily: MONO_FONT,
-                                                            color: "#a1a1aa",
-                                                            fontWeight: 500,
-                                                            flexShrink: 0,
+                                                            display: "flex",
+                                                            flexDirection: col.type === "number" ? "row-reverse" : "row",
+                                                            alignItems: "center",
+                                                            justifyContent: "space-between",
+                                                            gap: 6,
                                                         }}
                                                     >
-                                                        {col.type}
-                                                    </span>
-                                                </div>
-                                            </th>
-                                        ))}
+                                                        <span style={{overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>
+                                                            {col.name}
+                                                        </span>
+                                                        <span
+                                                            style={{
+                                                                fontSize: 10,
+                                                                fontFamily: MONO_FONT,
+                                                                color: "#a1a1aa",
+                                                                fontWeight: 500,
+                                                                flexShrink: 0,
+                                                            }}
+                                                        >
+                                                            {col.type}
+                                                        </span>
+                                                    </div>
+                                                    {/* 5px right-edge drag-resize handle */}
+                                                    <div
+                                                        role="separator"
+                                                        aria-orientation="vertical"
+                                                        aria-label={t(`${col.name} 컬럼 너비 조절`, `Resize ${col.name} column`)}
+                                                        onPointerDown={e => {
+                                                            e.stopPropagation();
+                                                            e.preventDefault();
+                                                            const startWidth = col.width ?? 160;
+                                                            setColResize({
+                                                                colId: col.id,
+                                                                startX: e.clientX,
+                                                                startWidth,
+                                                                currentWidth: startWidth,
+                                                            });
+                                                        }}
+                                                        style={{
+                                                            position: "absolute",
+                                                            top: 0,
+                                                            right: 0,
+                                                            bottom: 0,
+                                                            width: 5,
+                                                            cursor: "col-resize",
+                                                            userSelect: "none",
+                                                            touchAction: "none",
+                                                            background: isResizingThis ? "#09090b" : "transparent",
+                                                            transition: "background-color 0.12s ease",
+                                                        }}
+                                                    />
+                                                </th>
+                                            );
+                                        })}
                                         <th
                                             style={{
                                                 width: 48,
@@ -2129,67 +2479,123 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {records.map((rec, rowIdx) => {
-                                        const selected = rec.id === selectedRecordId;
-                                        return (
-                                            <tr
-                                                key={rec.id}
-                                                onClick={() => setSelectedRecordId(rec.id)}
-                                                style={{
-                                                    borderBottom: "1px solid #e4e4e7",
-                                                    background: selected ? "#f4f4f5" : "#ffffff",
-                                                    cursor: "pointer",
-                                                }}
-                                            >
-                                                <td
-                                                    style={{
-                                                        padding: "4px 6px",
-                                                        textAlign: "center",
-                                                        fontSize: 11,
-                                                        fontFamily: MONO_FONT,
-                                                        color: selected ? "#09090b" : "#a1a1aa",
-                                                        borderRight: "1px solid #e4e4e7",
-                                                        fontWeight: selected ? 700 : 500,
-                                                    }}
-                                                    title={t("클릭하여 레코드 상세 열기", "Click to open record drawer")}
-                                                >
-                                                    {rowIdx + 1}
-                                                </td>
-                                                {spec.columns.map(col => (
-                                                    <td
-                                                        key={col.id}
-                                                        style={{
-                                                            padding: "4px 6px",
-                                                            borderRight: "1px solid #e4e4e7",
-                                                            verticalAlign: "middle",
-                                                        }}
-                                                    >
-                                                        {renderInlineCell(rec, col)}
-                                                    </td>
-                                                ))}
-                                                <td
-                                                    style={{padding: "4px 6px", textAlign: "center"}}
-                                                    onClick={e => e.stopPropagation()}
-                                                >
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleDeleteRecord(rec.id)}
-                                                        title={t("레코드 삭제", "Delete record")}
-                                                        style={{
-                                                            border: "none",
-                                                            background: "transparent",
-                                                            color: "#a1a1aa",
-                                                            cursor: "pointer",
-                                                            padding: 4,
-                                                            display: "inline-flex",
-                                                        }}
-                                                    >
-                                                        <Trash2 size={13} />
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        );
-                                    })}
+                                    {tableGroups && activeTableGroupCol
+                                        ? tableGroups.map(group => {
+                                              const isCollapsed = Boolean(collapsedGroups[group.key]);
+                                              const pill =
+                                                  activeTableGroupCol.type === "select" && !group.isUnassigned
+                                                      ? statusPillStyle(group.label)
+                                                      : null;
+                                              return (
+                                                  <Fragment key={group.key}>
+                                                      <tr
+                                                          onClick={() =>
+                                                              setCollapsedGroups(prev => ({
+                                                                  ...prev,
+                                                                  [group.key]: !prev[group.key],
+                                                              }))
+                                                          }
+                                                          style={{
+                                                              background: "#fafafa",
+                                                              borderBottom: "1px solid #e4e4e7",
+                                                              cursor: "pointer",
+                                                              userSelect: "none",
+                                                          }}
+                                                      >
+                                                          <td colSpan={spec.columns.length + 2} style={{padding: "7px 12px"}}>
+                                                              <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                                                                  {isCollapsed ? (
+                                                                      <ChevronRight size={13} color="#52525b" />
+                                                                  ) : (
+                                                                      <ChevronDown size={13} color="#52525b" />
+                                                                  )}
+                                                                  {pill ? (
+                                                                      <span
+                                                                          style={{
+                                                                              display: "inline-flex",
+                                                                              alignItems: "center",
+                                                                              gap: 5,
+                                                                              fontSize: 11.5,
+                                                                              fontWeight: 600,
+                                                                              padding: "2px 9px",
+                                                                              borderRadius: 999,
+                                                                              border: `1px solid ${pill.borderColor}`,
+                                                                              background: pill.background,
+                                                                              color: pill.color,
+                                                                          }}
+                                                                      >
+                                                                          <span
+                                                                              style={{
+                                                                                  width: 6,
+                                                                                  height: 6,
+                                                                                  borderRadius: 999,
+                                                                                  background: pill.dot,
+                                                                              }}
+                                                                          />
+                                                                          {group.label}
+                                                                      </span>
+                                                                  ) : activeTableGroupCol.type === "person" && !group.isUnassigned ? (
+                                                                      <span
+                                                                          style={{
+                                                                              display: "inline-flex",
+                                                                              alignItems: "center",
+                                                                              gap: 6,
+                                                                              fontSize: 12,
+                                                                              fontWeight: 600,
+                                                                              color: "#09090b",
+                                                                          }}
+                                                                      >
+                                                                          <span
+                                                                              style={{
+                                                                                  width: 18,
+                                                                                  height: 18,
+                                                                                  borderRadius: 999,
+                                                                                  background: "#09090b",
+                                                                                  color: "#ffffff",
+                                                                                  fontSize: 9.5,
+                                                                                  fontWeight: 600,
+                                                                                  display: "inline-flex",
+                                                                                  alignItems: "center",
+                                                                                  justifyContent: "center",
+                                                                              }}
+                                                                          >
+                                                                              {personInitial(group.label)}
+                                                                          </span>
+                                                                          {group.label}
+                                                                      </span>
+                                                                  ) : (
+                                                                      <span
+                                                                          style={{
+                                                                              fontSize: 12,
+                                                                              fontWeight: 600,
+                                                                              color: "#71717a",
+                                                                          }}
+                                                                      >
+                                                                          {group.label}
+                                                                      </span>
+                                                                  )}
+                                                                  <span
+                                                                      style={{
+                                                                          fontSize: 11,
+                                                                          fontFamily: MONO_FONT,
+                                                                          padding: "1px 7px",
+                                                                          borderRadius: 999,
+                                                                          border: "1px solid #e4e4e7",
+                                                                          background: "#ffffff",
+                                                                          color: "#52525b",
+                                                                      }}
+                                                                  >
+                                                                      {group.items.length}
+                                                                  </span>
+                                                              </div>
+                                                          </td>
+                                                      </tr>
+                                                      {!isCollapsed &&
+                                                          group.items.map((rec, idx) => renderTableRow(rec, idx))}
+                                                  </Fragment>
+                                              );
+                                          })
+                                        : records.map((rec, rowIdx) => renderTableRow(rec, rowIdx))}
                                 </tbody>
                                 <tfoot>
                                     <tr style={{background: "#fafafa", borderTop: "1px solid #e4e4e7"}}>
@@ -2322,7 +2728,8 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                                 <span>{t("새 레코드 추가", "New record")}</span>
                             </button>
                         </div>
-                    )}
+                        );
+                    })()}
 
                     {/* ── 2. KANBAN VIEW ── */}
                     {activeView === "kanban" && (
@@ -3099,6 +3506,370 @@ export default function DatabaseStage({workspace, unit, onMutated}: DatabaseStag
                             </div>
                         </div>
                     )}
+
+                    {/* ── 5. GALLERY CARD VIEW ── */}
+                    {activeView === "gallery" && (() => {
+                        const multiSelectCols = spec.columns.filter(c => c.type === "multi_select");
+                        const relCols = spec.columns.filter(c => c.type === "relation");
+                        return (
+                            <div
+                                style={{
+                                    display: "grid",
+                                    gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))",
+                                    gap: 14,
+                                    alignItems: "stretch",
+                                }}
+                            >
+                                {records.map(rec => {
+                                    const title = titleCol ? String(rec.values[titleCol.id] ?? "") : rec.id;
+                                    const status = selectCol ? String(rec.values[selectCol.id] ?? "").trim() : "";
+                                    const pill = statusPillStyle(status);
+                                    const owner = personCol ? String(rec.values[personCol.id] ?? "").trim() : "";
+                                    const sDate = startDateCol ? String(rec.values[startDateCol.id] ?? "").trim() : "";
+                                    const eDate = endDateCol ? String(rec.values[endDateCol.id] ?? "").trim() : "";
+                                    const score = ratingCol ? Number(rec.values[ratingCol.id] ?? 0) : 0;
+                                    const rawBudget = numberCol ? rec.values[numberCol.id] : undefined;
+                                    const numBudget =
+                                        typeof rawBudget === "number"
+                                            ? rawBudget
+                                            : rawBudget !== null && rawBudget !== undefined && rawBudget !== ""
+                                              ? Number(rawBudget)
+                                              : null;
+                                    const selected = rec.id === selectedRecordId;
+
+                                    const tags: string[] = [];
+                                    for (const mcol of multiSelectCols) {
+                                        const mv = rec.values[mcol.id];
+                                        if (Array.isArray(mv)) {
+                                            for (const item of mv) {
+                                                const s = String(item).trim();
+                                                if (s) tags.push(s);
+                                            }
+                                        }
+                                    }
+
+                                    const relationChips: Array<{key: string; label: string}> = [];
+                                    for (const rcol of relCols) {
+                                        const targets = relationTargetsByColId.get(rcol.id) ?? [];
+                                        const labelMap = new Map(targets.map(item => [item.id, item.label]));
+                                        const rv = rec.values[rcol.id];
+                                        const ids = Array.isArray(rv)
+                                            ? rv.map(String).filter(Boolean)
+                                            : typeof rv === "string" && rv.trim()
+                                              ? rv
+                                                    .split(",")
+                                                    .map(s => s.trim())
+                                                    .filter(Boolean)
+                                              : [];
+                                        for (const id of ids) {
+                                            relationChips.push({
+                                                key: `${rcol.id}:${id}`,
+                                                label: labelMap.get(id) ?? id,
+                                            });
+                                        }
+                                    }
+
+                                    const dateRangeLabel =
+                                        sDate && eDate && sDate !== eDate
+                                            ? `${sDate} → ${eDate}`
+                                            : eDate || sDate || "";
+
+                                    return (
+                                        <div
+                                            key={rec.id}
+                                            role="button"
+                                            tabIndex={0}
+                                            onClick={() => setSelectedRecordId(rec.id)}
+                                            onKeyDown={e => {
+                                                if (e.key === "Enter" || e.key === " ") {
+                                                    e.preventDefault();
+                                                    setSelectedRecordId(rec.id);
+                                                }
+                                            }}
+                                            style={{
+                                                background: "#ffffff",
+                                                border: selected ? "1px solid #09090b" : "1px solid #e4e4e7",
+                                                borderRadius: 10,
+                                                overflow: "hidden",
+                                                display: "flex",
+                                                flexDirection: "column",
+                                                cursor: "pointer",
+                                                boxShadow: selected ? "0 0 0 1px #09090b" : "none",
+                                                transition: "border-color 0.12s ease",
+                                            }}
+                                        >
+                                            {/* Top Accent Strip */}
+                                            <div
+                                                style={{
+                                                    height: 3,
+                                                    background: status ? pill.dot : "#e4e4e7",
+                                                    flexShrink: 0,
+                                                }}
+                                            />
+
+                                            {/* Card Header: Status Pill + Priority Stars */}
+                                            <div
+                                                style={{
+                                                    padding: "10px 14px",
+                                                    background: "#fafafa",
+                                                    borderBottom: "1px solid #e4e4e7",
+                                                    display: "flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "space-between",
+                                                    gap: 8,
+                                                    minHeight: 38,
+                                                    boxSizing: "border-box",
+                                                }}
+                                            >
+                                                {status ? (
+                                                    <span
+                                                        style={{
+                                                            display: "inline-flex",
+                                                            alignItems: "center",
+                                                            gap: 5,
+                                                            fontSize: 11,
+                                                            fontWeight: 600,
+                                                            padding: "2px 8px",
+                                                            borderRadius: 999,
+                                                            border: `1px solid ${pill.borderColor}`,
+                                                            background: pill.background,
+                                                            color: pill.color,
+                                                        }}
+                                                    >
+                                                        <span
+                                                            style={{
+                                                                width: 6,
+                                                                height: 6,
+                                                                borderRadius: 999,
+                                                                background: pill.dot,
+                                                            }}
+                                                        />
+                                                        {status}
+                                                    </span>
+                                                ) : (
+                                                    <span
+                                                        style={{
+                                                            fontSize: 11,
+                                                            fontFamily: MONO_FONT,
+                                                            color: "#a1a1aa",
+                                                        }}
+                                                    >
+                                                        {t("상태 없음", "No status")}
+                                                    </span>
+                                                )}
+
+                                                {ratingCol && (
+                                                    <span
+                                                        style={{display: "inline-flex", alignItems: "center", gap: 2}}
+                                                        title={`${ratingCol.name}: ${score}/5`}
+                                                    >
+                                                        {[1, 2, 3, 4, 5].map(n => (
+                                                            <Star
+                                                                key={n}
+                                                                size={11}
+                                                                color={n <= score ? "#09090b" : "#d4d4d8"}
+                                                                fill={n <= score ? "#09090b" : "none"}
+                                                            />
+                                                        ))}
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            {/* Card Body */}
+                                            <div
+                                                style={{
+                                                    padding: "12px 14px 14px",
+                                                    display: "flex",
+                                                    flexDirection: "column",
+                                                    gap: 10,
+                                                    flex: 1,
+                                                }}
+                                            >
+                                                {/* Bold Title */}
+                                                <div
+                                                    style={{
+                                                        fontSize: 14,
+                                                        fontWeight: 700,
+                                                        color: "#09090b",
+                                                        lineHeight: 1.4,
+                                                        letterSpacing: "-0.01em",
+                                                        wordBreak: "break-word",
+                                                    }}
+                                                >
+                                                    {title || t("(제목 없음)", "(Untitled)")}
+                                                </div>
+
+                                                {/* Owner Avatar Pill */}
+                                                {owner && (
+                                                    <div style={{display: "flex", alignItems: "center"}}>
+                                                        <span
+                                                            style={{
+                                                                display: "inline-flex",
+                                                                alignItems: "center",
+                                                                gap: 6,
+                                                                padding: "2px 9px 2px 3px",
+                                                                borderRadius: 999,
+                                                                border: "1px solid #e4e4e7",
+                                                                background: "#fafafa",
+                                                                fontSize: 11.5,
+                                                                fontWeight: 500,
+                                                                color: "#27272a",
+                                                            }}
+                                                        >
+                                                            <span
+                                                                style={{
+                                                                    width: 18,
+                                                                    height: 18,
+                                                                    borderRadius: 999,
+                                                                    background: "#09090b",
+                                                                    color: "#ffffff",
+                                                                    fontSize: 9.5,
+                                                                    fontWeight: 600,
+                                                                    display: "inline-flex",
+                                                                    alignItems: "center",
+                                                                    justifyContent: "center",
+                                                                }}
+                                                            >
+                                                                {personInitial(owner)}
+                                                            </span>
+                                                            <span>{owner}</span>
+                                                        </span>
+                                                    </div>
+                                                )}
+
+                                                {/* Key Metadata Rows (Date Range & Budget) */}
+                                                {(dateRangeLabel || (numBudget !== null && Number.isFinite(numBudget))) && (
+                                                    <div
+                                                        style={{
+                                                            marginTop: "auto",
+                                                            paddingTop: 8,
+                                                            borderTop: "1px solid #f4f4f5",
+                                                            display: "flex",
+                                                            flexDirection: "column",
+                                                            gap: 5,
+                                                        }}
+                                                    >
+                                                        {dateRangeLabel && (
+                                                            <div
+                                                                style={{
+                                                                    display: "flex",
+                                                                    alignItems: "center",
+                                                                    justifyContent: "space-between",
+                                                                    gap: 8,
+                                                                    fontSize: 11.5,
+                                                                }}
+                                                            >
+                                                                <span style={{color: "#71717a"}}>
+                                                                    {t("일정", "Schedule")}
+                                                                </span>
+                                                                <span
+                                                                    style={{
+                                                                        fontFamily: MONO_FONT,
+                                                                        fontVariantNumeric: "tabular-nums",
+                                                                        color: "#27272a",
+                                                                    }}
+                                                                >
+                                                                    {dateRangeLabel}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                        {numBudget !== null && Number.isFinite(numBudget) && numberCol && (
+                                                            <div
+                                                                style={{
+                                                                    display: "flex",
+                                                                    alignItems: "center",
+                                                                    justifyContent: "space-between",
+                                                                    gap: 8,
+                                                                    fontSize: 11.5,
+                                                                }}
+                                                            >
+                                                                <span style={{color: "#71717a"}}>{numberCol.name}</span>
+                                                                <span
+                                                                    style={{
+                                                                        fontFamily: MONO_FONT,
+                                                                        fontWeight: 600,
+                                                                        fontVariantNumeric: "tabular-nums",
+                                                                        color: "#09090b",
+                                                                    }}
+                                                                >
+                                                                    {numBudget.toLocaleString("ko-KR")}
+                                                                </span>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+
+                                                {/* Tags & Relation Chips */}
+                                                {(tags.length > 0 || relationChips.length > 0) && (
+                                                    <div style={{display: "flex", flexWrap: "wrap", gap: 5}}>
+                                                        {tags.map(tag => (
+                                                            <span
+                                                                key={`tag:${tag}`}
+                                                                style={{
+                                                                    fontSize: 11,
+                                                                    padding: "1px 7px",
+                                                                    borderRadius: 4,
+                                                                    background: "#f4f4f5",
+                                                                    border: "1px solid #e4e4e7",
+                                                                    color: "#27272a",
+                                                                }}
+                                                            >
+                                                                {tag}
+                                                            </span>
+                                                        ))}
+                                                        {relationChips.map(chip => (
+                                                            <span
+                                                                key={chip.key}
+                                                                style={{
+                                                                    display: "inline-flex",
+                                                                    alignItems: "center",
+                                                                    gap: 4,
+                                                                    fontSize: 11,
+                                                                    padding: "1px 7px",
+                                                                    borderRadius: 4,
+                                                                    background: "#fafafa",
+                                                                    border: "1px solid #e4e4e7",
+                                                                    color: "#09090b",
+                                                                    fontWeight: 500,
+                                                                }}
+                                                            >
+                                                                <Link2 size={10} color="#52525b" />
+                                                                <span>{chip.label}</span>
+                                                            </span>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+
+                                {/* Subtle + New Card tile at the end */}
+                                <button
+                                    type="button"
+                                    onClick={() => handleAddRecord()}
+                                    style={{
+                                        minHeight: 168,
+                                        borderRadius: 10,
+                                        border: "1px dashed #d4d4d8",
+                                        background: "#fafafa",
+                                        color: "#52525b",
+                                        display: "flex",
+                                        flexDirection: "column",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        gap: 6,
+                                        fontSize: 12.5,
+                                        fontWeight: 600,
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    <Plus size={16} />
+                                    <span>{t("새 카드", "New Card")}</span>
+                                </button>
+                            </div>
+                        );
+                    })()}
                 </div>
 
                 {/* ── RECORD DETAIL SIDE DRAWER ── */}

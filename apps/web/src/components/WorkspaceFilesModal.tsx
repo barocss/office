@@ -1,6 +1,7 @@
 import {useMemo, useRef, useState} from "react";
 import {
     Check,
+    ClipboardCheck,
     ClipboardList,
     Code2,
     Copy,
@@ -29,7 +30,7 @@ import {exportWorkspaceSnapshot, importWorkspaceSnapshot} from "@barocss/office-
 import type {WorkspaceCheckpoint} from "@barocss/office-sdk";
 import {useLocale} from "../lib/i18n.ts";
 
-export type WorkspaceAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook";
+export type WorkspaceAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
 
 const CHECKPOINT_STORAGE_KEY = "barocss_office_checkpoints_v1";
 
@@ -77,6 +78,7 @@ const KIND_META: Record<WorkspaceAppKind, {labelKo: string; labelEn: string; col
     form: {labelKo: "Forms", labelEn: "Forms", color: "#09090b", ext: ".form"},
     database: {labelKo: "Database", labelEn: "Database", color: "#0284c7", ext: ".db"},
     notebook: {labelKo: "Notebook", labelEn: "Notebook", color: "#0f766e", ext: ".nb"},
+    spec: {labelKo: "Specs", labelEn: "Specs", color: "#18181b", ext: ".spec"},
 };
 
 function KindIcon({kind, size = 14}: {kind: WorkspaceAppKind; size?: number}) {
@@ -86,6 +88,7 @@ function KindIcon({kind, size = 14}: {kind: WorkspaceAppKind; size?: number}) {
     if (kind === "board") return <Workflow size={size} />;
     if (kind === "database") return <Database size={size} />;
     if (kind === "notebook") return <Code2 size={size} />;
+    if (kind === "spec") return <ClipboardCheck size={size} />;
     return <ClipboardList size={size} />;
 }
 
@@ -150,7 +153,9 @@ export default function WorkspaceFilesModal({
                         ? t("새 데이터베이스", "Untitled Database")
                         : newKind === "notebook"
                           ? t("새 노트북", "Untitled Notebook")
-                          : t("새 입력 폼", "Untitled Form");
+                          : newKind === "spec"
+                            ? t("새 기획서 (PRD)", "Untitled Spec")
+                            : t("새 입력 폼", "Untitled Form");
         onCreateUnit(newKind, newTitle.trim() || fallback);
         setNewTitle("");
     };
@@ -319,7 +324,7 @@ export default function WorkspaceFilesModal({
                                 onChange={e => setNewKind(e.target.value as WorkspaceAppKind)}
                                 aria-label={t("새 파일 종류", "New file type")}
                             >
-                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook"] as WorkspaceAppKind[]).map(k => (
+                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"] as WorkspaceAppKind[]).map(k => (
                                     <option key={k} value={k}>
                                         {locale === "en" ? KIND_META[k].labelEn : KIND_META[k].labelKo}
                                     </option>
@@ -349,7 +354,7 @@ export default function WorkspaceFilesModal({
                                 >
                                     {t("전체", "All")} ({units.length})
                                 </button>
-                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook"] as WorkspaceAppKind[]).map(k => {
+                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"] as WorkspaceAppKind[]).map(k => {
                                     const cnt = enriched.filter(i => i.appKind === k).length;
                                     return (
                                         <button

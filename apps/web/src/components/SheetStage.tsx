@@ -32,6 +32,7 @@ import {
     ListChecks,
     MessageSquarePlus,
     PaintBucket,
+    Paintbrush,
     Palette,
     PanelLeft,
     PanelTop,
@@ -113,65 +114,103 @@ const DEFAULT_ROW_H = 30;
 const FILL_SWATCHES = ["", "#f8fafc", "#eff6ff", "#ecfdf5", "#fef3c7", "#fce7f3", "#ede9fe", "#fee2e2"];
 const TEXT_SWATCHES = ["", "#0f172a", "#2563eb", "#059669", "#d97706", "#dc2626", "#7c3aed"];
 
-const SHEET_FUNCTIONS: Array<{name: string; sig: string; desc: string}> = [
-    {name: "SUM", sig: "SUM(B2:B10)", desc: "범위의 숫자 합계"},
-    {name: "AVERAGE", sig: "AVERAGE(B2:B10)", desc: "범위의 평균값"},
-    {name: "IF", sig: 'IF(B2>=40000, "달성", "미달")', desc: "조건에 따라 값 반환"},
-    {name: "IFERROR", sig: 'IFERROR(수식, "-")', desc: "수식 오류 시 대체값 반환"},
-    {name: "SUMIF", sig: 'SUMIF(B2:B10, ">=40000")', desc: "조건을 만족하는 셀 합계"},
-    {name: "SUMIFS", sig: 'SUMIFS(C2:C10, A2:A10, "APAC")', desc: "다중 조건 합계"},
-    {name: "AVERAGEIF", sig: 'AVERAGEIF(A2:A10, "Pro", B2:B10)', desc: "조건부 평균 계산"},
-    {name: "COUNTIF", sig: 'COUNTIF(B2:B10, ">=40000")', desc: "조건을 만족하는 셀 개수"},
-    {name: "VLOOKUP", sig: 'VLOOKUP("키", A2:D10, 2)', desc: "첫 열에서 키를 찾아 값 조회"},
-    {name: "INDEX", sig: "INDEX(A2:D10, 2, 3)", desc: "범위의 지정 행/열 값 반환"},
-    {name: "MATCH", sig: 'MATCH("키", A2:A10)', desc: "범위 내 일치 위치(1-based)"},
-    {name: "PMT", sig: "PMT(0.05/12, 12, 12000)", desc: "정기 상환액(금융)"},
-    {name: "NPV", sig: "NPV(0.1, B2:B5)", desc: "순현재가치(금융)"},
-    {name: "MEDIAN", sig: "MEDIAN(B2:B10)", desc: "중앙값 계산"},
-    {name: "ROUND", sig: "ROUND(B2, 0)", desc: "지정 자릿수로 반올림"},
-    {name: "MAX", sig: "MAX(B2:B10)", desc: "최댓값"},
-    {name: "MIN", sig: "MIN(B2:B10)", desc: "최솟값"},
-    {name: "COUNT", sig: "COUNT(B2:B10)", desc: "숫자 셀 개수"},
-    {name: "COUNTA", sig: "COUNTA(A2:A10)", desc: "비어있지 않은 셀 개수"},
-    {name: "CONCAT", sig: 'CONCAT(A2, " ", B2)', desc: "텍스트 연결"},
-    {name: "LEFT", sig: "LEFT(A2, 4)", desc: "왼쪽부터 N글자 추출"},
-    {name: "RIGHT", sig: "RIGHT(A2, 4)", desc: "오른쪽부터 N글자 추출"},
-    {name: "MID", sig: "MID(A2, 2, 3)", desc: "중간 부분 문자열 추출"},
-    {name: "TRIM", sig: "TRIM(A2)", desc: "앞뒤·중복 공백 제거"},
-    {name: "MOD", sig: "MOD(B2, 3)", desc: "나눗셈 나머지"},
-    {name: "UPPER", sig: "UPPER(A2)", desc: "대문자 변환"},
-    {name: "LOWER", sig: "LOWER(A2)", desc: "소문자 변환"},
-    {name: "LEN", sig: "LEN(A2)", desc: "문자열 길이"},
-    {name: "ABS", sig: "ABS(B2)", desc: "절댓값"},
-    {name: "SQRT", sig: "SQRT(B2)", desc: "제곱근"},
-    {name: "POWER", sig: "POWER(B2, 2)", desc: "거듭제곱"},
-    {name: "AND", sig: "AND(조건1, 조건2)", desc: "모두 참일 때 TRUE"},
-    {name: "OR", sig: "OR(조건1, 조건2)", desc: "하나라도 참이면 TRUE"},
-    {name: "SPARKLINE", sig: 'SPARKLINE(B2:B4, "line")', desc: "셀 내부 미니 추세선/막대 차트"},
-    {name: "XLOOKUP", sig: 'XLOOKUP("키", A2:A10, B2:B10, "-")', desc: "현대적 열/행 조회 (기본값 지원)"},
-    {name: "IFS", sig: 'IFS(B2>50, "상", B2>30, "중", TRUE, "하")', desc: "다중 조건 순차 분기"},
-    {name: "SWITCH", sig: 'SWITCH(A2, "KR", "한국", "US", "미국", "기타")', desc: "값 일치 분기"},
-    {name: "SUMPRODUCT", sig: "SUMPRODUCT(B2:B4, C2:C4)", desc: "대응 배열 원소 곱의 합계"},
-    {name: "COUNTIFS", sig: 'COUNTIFS(A2:A10, "KR", B2:B10, ">=100")', desc: "다중 조건 셀 개수"},
-    {name: "AVERAGEIFS", sig: 'AVERAGEIFS(B2:B10, A2:A10, "KR")', desc: "다중 조건 평균"},
-    {name: "COUNTBLANK", sig: "COUNTBLANK(A2:D10)", desc: "빈 셀 개수"},
-    {name: "STDEV", sig: "STDEV(B2:B10)", desc: "표본 표준편차"},
-    {name: "VAR", sig: "VAR(B2:B10)", desc: "표본 분산"},
-    {name: "ROUNDUP", sig: "ROUNDUP(B2, 1)", desc: "지정 자릿수로 올림"},
-    {name: "ROUNDDOWN", sig: "ROUNDDOWN(B2, 1)", desc: "지정 자릿수로 버림"},
-    {name: "SUBSTITUTE", sig: 'SUBSTITUTE(A2, "구", "신")', desc: "문자열 치환"},
-    {name: "TEXTJOIN", sig: 'TEXTJOIN(", ", TRUE, A2:A5)', desc: "구분자로 텍스트 결합"},
-    {name: "FIND", sig: 'FIND("키", A2)', desc: "문자열 시작 위치(1-based)"},
-    {name: "PROPER", sig: "PROPER(A2)", desc: "단어 첫 글자 대문자 변환"},
-    {name: "TODAY", sig: "TODAY()", desc: "오늘 날짜 (YYYY-MM-DD)"},
-    {name: "DATE", sig: "DATE(2026, 12, 1)", desc: "연·월·일로 날짜 생성"},
-    {name: "YEAR", sig: "YEAR(A2)", desc: "날짜에서 연도 추출"},
-    {name: "MONTH", sig: "MONTH(A2)", desc: "날짜에서 월 추출"},
-    {name: "DAY", sig: "DAY(A2)", desc: "날짜에서 일 추출"},
-    {name: "ISBLANK", sig: "ISBLANK(A2)", desc: "빈 셀 여부 (TRUE/FALSE)"},
-    {name: "ISNUMBER", sig: "ISNUMBER(B2)", desc: "숫자 여부 확인"},
-    {name: "ISERROR", sig: "ISERROR(B2)", desc: "수식 오류 여부 확인"},
+const FORMULA_CATALOG: Array<{name: string; signature: string; descKo: string; descEn: string}> = [
+    {name: "SUM", signature: "SUM(number1, [number2], ...)", descKo: "범위의 숫자 합계", descEn: "Sum of numeric values"},
+    {name: "AVERAGE", signature: "AVERAGE(number1, [number2], ...)", descKo: "범위의 산술 평균", descEn: "Arithmetic mean of numbers"},
+    {name: "COUNT", signature: "COUNT(value1, [value2], ...)", descKo: "숫자 셀 개수", descEn: "Count of numeric cells"},
+    {name: "COUNTA", signature: "COUNTA(value1, [value2], ...)", descKo: "비어있지 않은 셀 개수", descEn: "Count of non-empty cells"},
+    {name: "COUNTBLANK", signature: "COUNTBLANK(range)", descKo: "빈 셀 개수", descEn: "Count of empty cells"},
+    {name: "MIN", signature: "MIN(number1, [number2], ...)", descKo: "범위 내 최솟값", descEn: "Minimum numeric value"},
+    {name: "MAX", signature: "MAX(number1, [number2], ...)", descKo: "범위 내 최댓값", descEn: "Maximum numeric value"},
+    {name: "MEDIAN", signature: "MEDIAN(number1, [number2], ...)", descKo: "범위의 중앙값", descEn: "Median of numeric values"},
+    {name: "STDEV", signature: "STDEV(number1, [number2], ...)", descKo: "표본 표준편차", descEn: "Sample standard deviation"},
+    {name: "VAR", signature: "VAR(number1, [number2], ...)", descKo: "표본 분산", descEn: "Sample variance"},
+    {name: "IF", signature: "IF(condition, value_if_true, [value_if_false])", descKo: "조건에 따라 값 반환", descEn: "Conditional branch"},
+    {name: "IFS", signature: "IFS(cond1, val1, [cond2, val2], ...)", descKo: "다중 조건 순차 분기", descEn: "Evaluate multiple conditions"},
+    {name: "SWITCH", signature: "SWITCH(expr, val1, res1, ..., [default])", descKo: "값 일치 분기 반환", descEn: "Match value against cases"},
+    {name: "IFERROR", signature: "IFERROR(value, value_if_error)", descKo: "수식 오류 시 대체값 반환", descEn: "Fallback on formula error"},
+    {name: "AND", signature: "AND(logical1, [logical2], ...)", descKo: "모두 참일 때 TRUE", descEn: "TRUE if all arguments are true"},
+    {name: "OR", signature: "OR(logical1, [logical2], ...)", descKo: "하나라도 참이면 TRUE", descEn: "TRUE if any argument is true"},
+    {name: "NOT", signature: "NOT(logical)", descKo: "논리값 반전", descEn: "Negate a boolean value"},
+    {name: "SUMIF", signature: "SUMIF(range, criteria, [sum_range])", descKo: "조건을 만족하는 셀 합계", descEn: "Conditional sum"},
+    {name: "SUMIFS", signature: "SUMIFS(sum_range, range1, crit1, ...)", descKo: "다중 조건 합계", descEn: "Sum with multiple criteria"},
+    {name: "COUNTIF", signature: "COUNTIF(range, criteria)", descKo: "조건을 만족하는 셀 개수", descEn: "Conditional count"},
+    {name: "COUNTIFS", signature: "COUNTIFS(range1, crit1, [range2, crit2], ...)", descKo: "다중 조건 셀 개수", descEn: "Count with multiple criteria"},
+    {name: "AVERAGEIF", signature: "AVERAGEIF(range, criteria, [avg_range])", descKo: "조건부 평균 계산", descEn: "Conditional average"},
+    {name: "AVERAGEIFS", signature: "AVERAGEIFS(avg_range, range1, crit1, ...)", descKo: "다중 조건 평균", descEn: "Average with multiple criteria"},
+    {name: "SUMPRODUCT", signature: "SUMPRODUCT(array1, [array2], ...)", descKo: "대응 배열 원소 곱의 합계", descEn: "Sum of element-wise products"},
+    {name: "VLOOKUP", signature: "VLOOKUP(lookup_val, table_range, col_idx)", descKo: "첫 열에서 키를 찾아 값 조회", descEn: "Vertical table lookup"},
+    {name: "XLOOKUP", signature: "XLOOKUP(key, lookup_range, return_range, [fallback])", descKo: "현대적 범위 조회 (기본값 지원)", descEn: "Flexible lookup with fallback"},
+    {name: "INDEX", signature: "INDEX(range, row_num, [col_num])", descKo: "범위의 지정 행·열 값 반환", descEn: "Value at row and column offset"},
+    {name: "MATCH", signature: "MATCH(lookup_val, lookup_range)", descKo: "범위 내 일치 위치 (1-based)", descEn: "1-based index of match"},
+    {name: "ROUND", signature: "ROUND(number, [digits])", descKo: "지정 자릿수로 반올림", descEn: "Round to specified digits"},
+    {name: "ROUNDUP", signature: "ROUNDUP(number, [digits])", descKo: "지정 자릿수로 올림", descEn: "Round up away from zero"},
+    {name: "ROUNDDOWN", signature: "ROUNDDOWN(number, [digits])", descKo: "지정 자릿수로 버림", descEn: "Round down toward zero"},
+    {name: "FLOOR", signature: "FLOOR(number)", descKo: "내림 정수 반환", descEn: "Round down to integer"},
+    {name: "CEIL", signature: "CEIL(number)", descKo: "올림 정수 반환", descEn: "Round up to integer"},
+    {name: "CEILING", signature: "CEILING(number)", descKo: "올림 정수 반환 (CEIL 별칭)", descEn: "Round up to integer"},
+    {name: "INT", signature: "INT(number)", descKo: "소수점 버림 정수", descEn: "Truncate down to integer"},
+    {name: "ABS", signature: "ABS(number)", descKo: "절댓값 반환", descEn: "Absolute value"},
+    {name: "SIGN", signature: "SIGN(number)", descKo: "숫자의 부호 (-1, 0, 1)", descEn: "Sign of a number"},
+    {name: "SQRT", signature: "SQRT(number)", descKo: "양의 제곱근", descEn: "Square root"},
+    {name: "POWER", signature: "POWER(base, exponent)", descKo: "거듭제곱 계산", descEn: "Raise number to power"},
+    {name: "MOD", signature: "MOD(dividend, divisor)", descKo: "나눗셈 나머지", descEn: "Remainder after division"},
+    {name: "LN", signature: "LN(number)", descKo: "자연로그 (밑 e)", descEn: "Natural logarithm"},
+    {name: "LOG", signature: "LOG(number, [base])", descKo: "로그 계산 (기본 밑 10)", descEn: "Logarithm to base"},
+    {name: "PMT", signature: "PMT(rate, nper, pv)", descKo: "정기 상환액 (금융)", descEn: "Periodic loan payment"},
+    {name: "NPV", signature: "NPV(rate, value1, [value2], ...)", descKo: "순현재가치 (금융)", descEn: "Net present value"},
+    {name: "SPARKLINE", signature: 'SPARKLINE(range, ["line"|"bar"])', descKo: "셀 내부 미니 추세선/막대 차트", descEn: "Inline mini line or bar chart"},
+    {name: "CONCAT", signature: "CONCAT(text1, [text2], ...)", descKo: "텍스트 연결", descEn: "Concatenate strings"},
+    {name: "CONCATENATE", signature: "CONCATENATE(text1, [text2], ...)", descKo: "텍스트 순차 결합", descEn: "Join multiple strings"},
+    {name: "TEXTJOIN", signature: "TEXTJOIN(delimiter, ignore_empty, text1, ...)", descKo: "구분자로 텍스트 결합", descEn: "Join strings with delimiter"},
+    {name: "SUBSTITUTE", signature: "SUBSTITUTE(text, old_text, new_text)", descKo: "문자열 치환", descEn: "Replace occurrences of text"},
+    {name: "LEFT", signature: "LEFT(text, [num_chars])", descKo: "왼쪽부터 N글자 추출", descEn: "Extract characters from start"},
+    {name: "RIGHT", signature: "RIGHT(text, [num_chars])", descKo: "오른쪽부터 N글자 추출", descEn: "Extract characters from end"},
+    {name: "MID", signature: "MID(text, start_num, num_chars)", descKo: "중간 부분 문자열 추출", descEn: "Extract middle substring"},
+    {name: "FIND", signature: "FIND(find_text, within_text, [start_num])", descKo: "문자열 시작 위치 (1-based)", descEn: "Find 1-based substring index"},
+    {name: "LEN", signature: "LEN(text)", descKo: "문자열 길이", descEn: "String length"},
+    {name: "TRIM", signature: "TRIM(text)", descKo: "앞뒤·중복 공백 제거", descEn: "Remove extra whitespace"},
+    {name: "UPPER", signature: "UPPER(text)", descKo: "대문자 변환", descEn: "Convert to uppercase"},
+    {name: "LOWER", signature: "LOWER(text)", descKo: "소문자 변환", descEn: "Convert to lowercase"},
+    {name: "PROPER", signature: "PROPER(text)", descKo: "단어 첫 글자 대문자 변환", descEn: "Capitalize each word"},
+    {name: "REPT", signature: "REPT(text, number_times)", descKo: "텍스트 지정 횟수 반복", descEn: "Repeat text N times"},
+    {name: "TODAY", signature: "TODAY()", descKo: "오늘 날짜 (YYYY-MM-DD)", descEn: "Current ISO date"},
+    {name: "DATE", signature: "DATE(year, month, day)", descKo: "연·월·일로 날짜 생성", descEn: "Construct ISO date"},
+    {name: "YEAR", signature: "YEAR(date_text)", descKo: "날짜에서 연도 추출", descEn: "Extract year from date"},
+    {name: "MONTH", signature: "MONTH(date_text)", descKo: "날짜에서 월 추출", descEn: "Extract month from date"},
+    {name: "DAY", signature: "DAY(date_text)", descKo: "날짜에서 일 추출", descEn: "Extract day from date"},
+    {name: "ISBLANK", signature: "ISBLANK(value)", descKo: "빈 셀 여부 (TRUE/FALSE)", descEn: "Check if cell is empty"},
+    {name: "ISNUMBER", signature: "ISNUMBER(value)", descKo: "숫자 여부 확인", descEn: "Check if value is numeric"},
+    {name: "ISTEXT", signature: "ISTEXT(value)", descKo: "텍스트 여부 확인", descEn: "Check if value is text"},
+    {name: "ISERROR", signature: "ISERROR(value)", descKo: "수식 오류 여부 확인", descEn: "Check if value is an error"},
 ];
+
+function getFormulaAutocompleteToken(
+    text: string,
+    caret: number | null,
+): {prefix: string; start: number; end: number} | null {
+    if (!text.trimStart().startsWith("=")) return null;
+    const end = caret !== null && caret >= 0 && caret <= text.length ? caret : text.length;
+    const before = text.slice(0, end);
+    if (!before.trimStart().startsWith("=")) return null;
+    const quotes = before.match(/"/g);
+    if (quotes && quotes.length % 2 === 1) return null;
+    const m = /(?:^|[=(,+\-*/&<>^\s])([A-Za-z]+)$/.exec(before);
+    if (!m) return null;
+    const prefix = m[1];
+    return {prefix, start: end - prefix.length, end};
+}
+
+function filterFormulaCatalog(prefix: string) {
+    const upper = prefix.toUpperCase();
+    const matches = FORMULA_CATALOG.filter(f => f.name.startsWith(upper));
+    const exactIdx = matches.findIndex(f => f.name === upper);
+    if (exactIdx > 0) {
+        const [exact] = matches.splice(exactIdx, 1);
+        matches.unshift(exact);
+    }
+    return matches;
+}
 
 const CHART_PALETTE = ["#2563eb", "#059669", "#4f46e5", "#d97706", "#0891b2", "#db2777"];
 
@@ -383,6 +422,14 @@ export function SheetStage({
     } | null>(null);
     const [formulaFocused, setFormulaFocused] = useState(false);
     const [acIdx, setAcIdx] = useState(0);
+    const [acDismissed, setAcDismissed] = useState(false);
+    const [formulaCaret, setFormulaCaret] = useState<number | null>(null);
+    const [inlineCaret, setInlineCaret] = useState<number | null>(null);
+    const [formatPainter, setFormatPainter] = useState<{
+        unitId: string;
+        source: CellCoord;
+        style: SparseCellPatch;
+    } | null>(null);
     const searchInputRef = useRef<HTMLInputElement | null>(null);
     const formulaInputRef = useRef<HTMLInputElement | null>(null);
     const inlineEditorRef = useRef<HTMLInputElement | null>(null);
@@ -393,12 +440,33 @@ export function SheetStage({
 
     const dragStateRef = useRef<
         | {kind: "select"}
+        | {kind: "format-paint"; anchor: CellCoord; focus: CellCoord}
         | {kind: "fill"; base: {r0: number; r1: number; c0: number; c1: number}}
         | {kind: "formula-ref"; anchor: CellCoord; prefix: string; target: "inline" | "bar"}
         | {kind: "resize-col"; col: number; startX: number; startW: number}
         | {kind: "resize-row"; row: number; startY: number; startH: number}
         | null
     >(null);
+
+    useEffect(() => {
+        if (editing) {
+            setAcDismissed(false);
+            setAcIdx(0);
+            setInlineCaret(null);
+        }
+    }, [editing]);
+
+    useEffect(() => {
+        if (!formatPainter) return;
+        const handleEsc = (ev: KeyboardEvent) => {
+            if (ev.key === "Escape") {
+                ev.preventDefault();
+                setFormatPainter(null);
+            }
+        };
+        window.addEventListener("keydown", handleEsc);
+        return () => window.removeEventListener("keydown", handleEsc);
+    }, [formatPainter]);
 
     const [namedRanges, setNamedRanges] = useState<Record<string, string>>({Q4_REV: "B2:B4"});
     const [nameBoxOpen, setNameBoxOpen] = useState(false);
@@ -1197,6 +1265,23 @@ export function SheetStage({
         ctx.fillStyle = "#2563eb";
         ctx.fillRect(sx + sw - 5, sy + sh - 5, 7, 7);
 
+        // Format Painter armed source cell outline (monochrome dashed border)
+        if (formatPainter && formatPainter.unitId === unit.id) {
+            const fpSrc = formatPainter.source;
+            if (fpSrc.row < VISIBLE_ROWS && fpSrc.col < VISIBLE_COLS) {
+                const fpx = colOffsets[fpSrc.col];
+                const fpy = rowOffsets[fpSrc.row];
+                const fpw = colWidths[fpSrc.col];
+                const fph = rowHeights[fpSrc.row];
+                ctx.save();
+                ctx.strokeStyle = "#09090b";
+                ctx.lineWidth = 2;
+                ctx.setLineDash([4, 3]);
+                ctx.strokeRect(fpx + 1.5, fpy + 1.5, fpw - 3, fph - 3);
+                ctx.restore();
+            }
+        }
+
         // Live Multi-Agent Semantic Region Leases Overlay (e.g. range:B2:B5)
         for (const lease of activeLeases) {
             const m = /^range:([A-Za-z]+[0-9]+)(?::([A-Za-z]+[0-9]+))?$/i.exec(lease.scope.trim());
@@ -1498,7 +1583,7 @@ export function SheetStage({
         ctx.strokeRect(scrollLeft + 0.5, scrollTop + 0.5, ROW_HEADER_W, COL_HEADER_H);
 
         ctx.restore();
-    }, [unit, selection, normSel, selected, version, proposedCells, evaluator, colWidths, rowHeights, colOffsets, rowOffsets, totalWidth, totalHeight, viewportBox, findRowAt, findColAt, fillTarget, freezeTopRow, freezeFirstCol, scrollTop, scrollLeft, rowFilterText, filterOpen, columnFilters, formulaHighlights, sheetView, sheetPeers, activeLeases]);
+    }, [unit, selection, normSel, selected, version, proposedCells, evaluator, colWidths, rowHeights, colOffsets, rowOffsets, totalWidth, totalHeight, viewportBox, findRowAt, findColAt, fillTarget, formatPainter, freezeTopRow, freezeFirstCol, scrollTop, scrollLeft, rowFilterText, filterOpen, columnFilters, formulaHighlights, sheetView, sheetPeers, activeLeases]);
 
     // ── Cell Mutations & Bulk Formatting ─────────────────────────────────
     const commitCell = useCallback(
@@ -1529,6 +1614,56 @@ export function SheetStage({
             onSheetMutated();
         },
         [unit, normSel, onSheetMutated],
+    );
+
+    const handleToggleFormatPainter = useCallback(() => {
+        if (formatPainter) {
+            setFormatPainter(null);
+            return;
+        }
+        const src = unit.getCell(selected.row, selected.col);
+        const captured: SparseCellPatch = {
+            fill: typeof src.fill === "string" ? src.fill : "",
+            textColor: typeof src.textColor === "string" ? src.textColor : "",
+            bold: src.bold === true,
+            italic: src.italic === true,
+            underline: src.underline === true,
+            strike: src.strike === true,
+            align: typeof src.align === "string" ? src.align : "",
+            valign: typeof src.valign === "string" ? src.valign : "",
+            numberFormat: typeof src.numberFormat === "string" ? src.numberFormat : "",
+            border: typeof src.border === "string" ? src.border : "",
+            wrapText: src.wrapText === true,
+            fontFamily: typeof src.fontFamily === "string" ? src.fontFamily : "",
+        };
+        setFormatPainter({
+            unitId: unit.id,
+            source: {row: selected.row, col: selected.col},
+            style: captured,
+        });
+        setEditing(false);
+        setOpenPopover(null);
+        setSheetContextMenu(null);
+        viewportRef.current?.focus({preventScroll: true});
+    }, [formatPainter, unit, selected.row, selected.col]);
+
+    const applyFormatPainterToRange = useCallback(
+        (range: {r0: number; r1: number; c0: number; c1: number}) => {
+            if (!formatPainter) return;
+            for (let r = range.r0; r <= range.r1; r++) {
+                for (let c = range.c0; c <= range.c1; c++) {
+                    unit.setCell(r, c, formatPainter.style);
+                }
+            }
+            if (formatPainter.style.wrapText === true) {
+                setRowHeights(prev =>
+                    prev.map((h, idx) => (idx >= range.r0 && idx <= range.r1 && h < 48 ? 52 : h)),
+                );
+            }
+            onSheetMutated?.();
+            setFormatPainter(null);
+        },
+        [formatPainter, unit, onSheetMutated],
     );
 
     const clearSelectionValues = useCallback(() => {
@@ -1972,6 +2107,25 @@ export function SheetStage({
 
         if (x <= ROW_HEADER_W || y <= COL_HEADER_H) return;
 
+        // 2.5. Format Painter armed: click or drag target range to apply captured styles
+        if (formatPainter) {
+            const col = findColAt(x);
+            const row = findRowAt(y);
+            setEditing(false);
+            setOpenColFilter(null);
+            setDropdownCell(null);
+            if (e.shiftKey) {
+                const nextSel: SelectionRange = {anchor: selection.anchor, focus: {row, col}};
+                setSelection(nextSel);
+                applyFormatPainterToRange(normalizeRange(nextSel));
+            } else {
+                setSelection({anchor: {row, col}, focus: {row, col}});
+                dragStateRef.current = {kind: "format-paint", anchor: {row, col}, focus: {row, col}};
+                e.currentTarget.setPointerCapture(e.pointerId);
+            }
+            return;
+        }
+
         // 3. AutoFill handle hit?
         const handleX = colOffsets[normSel.c1 + 1];
         const handleY = rowOffsets[normSel.r1 + 1];
@@ -2061,7 +2215,12 @@ export function SheetStage({
                 else setFormulaInput(nextVal);
                 return;
             }
-            if (drag.kind === "select") {
+            if (drag.kind === "format-paint") {
+                drag.focus = {row, col};
+                setSelection(prev =>
+                    prev.focus.row === row && prev.focus.col === col ? prev : {anchor: drag.anchor, focus: {row, col}},
+                );
+            } else if (drag.kind === "select") {
                 setSelection(prev =>
                     prev.focus.row === row && prev.focus.col === col ? prev : {anchor: prev.anchor, focus: {row, col}},
                 );
@@ -2108,6 +2267,10 @@ export function SheetStage({
                 if (drag.target === "inline") inlineEditorRef.current?.focus();
                 else formulaInputRef.current?.focus();
             }, 0);
+            return;
+        }
+        if (drag?.kind === "format-paint") {
+            applyFormatPainterToRange(normalizeRange({anchor: drag.anchor, focus: drag.focus}));
             return;
         }
         if (drag?.kind === "fill" && fillTarget) {
@@ -2310,22 +2473,235 @@ export function SheetStage({
     const isMergedActive = (Number(selectedCell.mergeRows ?? 1) || 1) > 1 || (Number(selectedCell.mergeCols ?? 1) || 1) > 1;
     const maxChartVal = Math.max(1, ...chartData.map(d => Math.abs(d.value)));
 
-    const formulaAutocomplete = useMemo(() => {
-        if (!formulaFocused) return [];
-        const m = /^=(?:.*[^A-Za-z0-9_])?([A-Za-z]+)$/.exec(formulaInput.trim());
-        if (!m) {
-            return formulaInput.trim() === "=" ? SHEET_FUNCTIONS.slice(0, 7) : [];
-        }
-        const prefix = m[1].toUpperCase();
-        return SHEET_FUNCTIONS.filter(f => f.name.startsWith(prefix)).slice(0, 7);
-    }, [formulaInput, formulaFocused]);
+    const barAcToken = useMemo(
+        () => (formulaFocused && !acDismissed ? getFormulaAutocompleteToken(formulaInput, formulaCaret) : null),
+        [formulaFocused, acDismissed, formulaInput, formulaCaret],
+    );
 
-    const applyFormulaAutocomplete = (fnName: string) => {
-        const trimmed = formulaInput;
-        const next = trimmed.trim() === "=" ? `=${fnName}(` : trimmed.replace(/([A-Za-z]+)$/, `${fnName}(`);
-        setFormulaInput(next);
-        setAcIdx(0);
-        setTimeout(() => formulaInputRef.current?.focus(), 0);
+    const formulaAutocomplete = useMemo(
+        () => (barAcToken ? filterFormulaCatalog(barAcToken.prefix) : []),
+        [barAcToken],
+    );
+
+    const inlineAcToken = useMemo(
+        () => (editing && !acDismissed ? getFormulaAutocompleteToken(draft, inlineCaret) : null),
+        [editing, acDismissed, draft, inlineCaret],
+    );
+
+    const inlineAutocomplete = useMemo(
+        () => (inlineAcToken ? filterFormulaCatalog(inlineAcToken.prefix) : []),
+        [inlineAcToken],
+    );
+
+    const applyFormulaAutocomplete = useCallback(
+        (fnName: string) => {
+            const tok = getFormulaAutocompleteToken(formulaInput, formulaCaret);
+            if (!tok) return;
+            const next = `${formulaInput.slice(0, tok.start)}${fnName}(${formulaInput.slice(tok.end)}`;
+            const nextCaret = tok.start + fnName.length + 1;
+            formulaBlurGuardRef.current = true;
+            setFormulaInput(next);
+            setFormulaCaret(nextCaret);
+            setAcIdx(0);
+            setAcDismissed(false);
+            requestAnimationFrame(() => {
+                formulaBlurGuardRef.current = false;
+                const el = formulaInputRef.current;
+                if (el) {
+                    el.focus();
+                    el.setSelectionRange(nextCaret, nextCaret);
+                }
+            });
+        },
+        [formulaInput, formulaCaret],
+    );
+
+    const applyInlineAutocomplete = useCallback(
+        (fnName: string) => {
+            const tok = getFormulaAutocompleteToken(draft, inlineCaret);
+            if (!tok) return;
+            const next = `${draft.slice(0, tok.start)}${fnName}(${draft.slice(tok.end)}`;
+            const nextCaret = tok.start + fnName.length + 1;
+            formulaBlurGuardRef.current = true;
+            setDraft(next);
+            setInlineCaret(nextCaret);
+            setAcIdx(0);
+            setAcDismissed(false);
+            requestAnimationFrame(() => {
+                formulaBlurGuardRef.current = false;
+                const el = inlineEditorRef.current;
+                if (el) {
+                    el.focus();
+                    el.setSelectionRange(nextCaret, nextCaret);
+                }
+            });
+        },
+        [draft, inlineCaret],
+    );
+
+    const renderFormulaAutocompletePopup = (
+        matches: typeof FORMULA_CATALOG,
+        prefix: string,
+        onSelect: (fnName: string) => void,
+        posStyle: React.CSSProperties,
+    ) => {
+        if (matches.length === 0) return null;
+        const activeIndex = ((acIdx % matches.length) + matches.length) % matches.length;
+        const upperPrefix = prefix.toUpperCase();
+        return (
+            <div
+                className="no-print"
+                role="listbox"
+                aria-label="수식 함수 자동완성"
+                style={{
+                    position: "absolute",
+                    ...posStyle,
+                    width: 424,
+                    maxWidth: "min(424px, 86vw)",
+                    background: "#ffffff",
+                    border: "1px solid #e4e4e7",
+                    borderRadius: 8,
+                    boxShadow: "0 10px 28px rgba(9, 9, 11, 0.08)",
+                    zIndex: 8700,
+                    overflow: "hidden",
+                }}
+                onMouseDown={e => e.preventDefault()}
+                onPointerDown={e => e.stopPropagation()}
+            >
+                <div
+                    style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        padding: "5px 10px",
+                        background: "#fafafa",
+                        borderBottom: "1px solid #e4e4e7",
+                        fontSize: 10.5,
+                        color: "#71717a",
+                    }}
+                >
+                    <span>
+                        함수 자동완성 · <strong style={{color: "#09090b"}}>{matches.length}</strong>개{" "}
+                        <span style={{color: "#a1a1aa"}}>({FORMULA_CATALOG.length} 지원)</span>
+                    </span>
+                    <span style={{fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 10, color: "#71717a"}}>
+                        ↑↓ 선택 · Tab/↵ 삽입 · Esc
+                    </span>
+                </div>
+                <div
+                    style={{
+                        maxHeight: 256,
+                        overflowY: "auto",
+                        padding: 4,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 2,
+                    }}
+                >
+                    {matches.map((fn, idx) => {
+                        const isActive = idx === activeIndex;
+                        const matchLen = fn.name.startsWith(upperPrefix) ? upperPrefix.length : 0;
+                        return (
+                            <button
+                                key={fn.name}
+                                type="button"
+                                role="option"
+                                aria-selected={isActive}
+                                onMouseEnter={() => setAcIdx(idx)}
+                                onMouseDown={e => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    onSelect(fn.name);
+                                }}
+                                style={{
+                                    display: "flex",
+                                    flexDirection: "column",
+                                    gap: 2,
+                                    width: "100%",
+                                    textAlign: "left",
+                                    border: "none",
+                                    borderRadius: 6,
+                                    padding: "6px 8px",
+                                    cursor: "pointer",
+                                    background: isActive ? "#09090b" : "transparent",
+                                    color: isActive ? "#ffffff" : "#09090b",
+                                }}
+                            >
+                                <div
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "baseline",
+                                        justifyContent: "space-between",
+                                        gap: 10,
+                                        width: "100%",
+                                    }}
+                                >
+                                    <span
+                                        style={{
+                                            fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                                            fontSize: 12,
+                                            fontWeight: 700,
+                                            letterSpacing: "0.01em",
+                                            flexShrink: 0,
+                                        }}
+                                    >
+                                        <span style={{textDecoration: matchLen > 0 ? "underline" : "none", textUnderlineOffset: 2}}>
+                                            {fn.name.slice(0, matchLen)}
+                                        </span>
+                                        {fn.name.slice(matchLen)}
+                                    </span>
+                                    <span
+                                        style={{
+                                            fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                                            fontSize: 10.5,
+                                            color: isActive ? "#d4d4d8" : "#52525b",
+                                            overflow: "hidden",
+                                            textOverflow: "ellipsis",
+                                            whiteSpace: "nowrap",
+                                        }}
+                                    >
+                                        {fn.signature}
+                                    </span>
+                                </div>
+                                <div
+                                    style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        justifyContent: "space-between",
+                                        gap: 10,
+                                        width: "100%",
+                                        fontSize: 11,
+                                    }}
+                                >
+                                    <span
+                                        style={{
+                                            color: isActive ? "#e4e4e7" : "#3f3f46",
+                                            overflow: "hidden",
+                                            textOverflow: "ellipsis",
+                                            whiteSpace: "nowrap",
+                                        }}
+                                    >
+                                        {fn.descKo}
+                                    </span>
+                                    <span
+                                        style={{
+                                            fontSize: 10,
+                                            color: isActive ? "#a1a1aa" : "#71717a",
+                                            overflow: "hidden",
+                                            textOverflow: "ellipsis",
+                                            whiteSpace: "nowrap",
+                                            flexShrink: 1,
+                                        }}
+                                    >
+                                        {fn.descEn}
+                                    </span>
+                                </div>
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+        );
     };
 
     const searchMatches = useMemo(() => {
@@ -2954,6 +3330,30 @@ export function SheetStage({
                         <button type="button" className="space-icon-btn" onClick={() => { unit.redo(); onSheetMutated(); }} title="다시 실행 (⌘⇧Z)">
                             <Redo2 size={14} />
                         </button>
+                        <button
+                            type="button"
+                            className={formatPainter ? "space-btn active" : "space-icon-btn"}
+                            style={
+                                formatPainter
+                                    ? {
+                                          background: "#09090b",
+                                          color: "#ffffff",
+                                          border: "1px solid #09090b",
+                                          borderRadius: 999,
+                                          padding: "0 10px",
+                                          fontSize: 11.5,
+                                          fontWeight: 600,
+                                          gap: 5,
+                                      }
+                                    : undefined
+                            }
+                            onClick={handleToggleFormatPainter}
+                            aria-pressed={Boolean(formatPainter)}
+                            title="서식 복사 (Format Painter)"
+                        >
+                            <Paintbrush size={14} />
+                            {formatPainter && <span>서식 복사 중...</span>}
+                        </button>
                         <div className="space-divider" />
                         <button
                             type="button"
@@ -3230,6 +3630,30 @@ export function SheetStage({
                     </button>
                     <button type="button" className="tool-btn" onClick={() => { unit.redo(); onSheetMutated(); }} title="다시 실행 (⌘⇧Z)">
                         <Redo2 size={15} />
+                    </button>
+                    <button
+                        type="button"
+                        className={`tool-btn ${formatPainter ? "active" : ""}`}
+                        style={
+                            formatPainter
+                                ? {
+                                      background: "#09090b",
+                                      color: "#ffffff",
+                                      border: "1px solid #09090b",
+                                      borderRadius: 999,
+                                      padding: "0 10px",
+                                      fontSize: 11.5,
+                                      fontWeight: 600,
+                                      gap: 5,
+                                  }
+                                : undefined
+                        }
+                        onClick={handleToggleFormatPainter}
+                        aria-pressed={Boolean(formatPainter)}
+                        title="서식 복사 (Format Painter)"
+                    >
+                        <Paintbrush size={15} />
+                        {formatPainter && <span>서식 복사 중...</span>}
                     </button>
                 </div>
 
@@ -3718,7 +4142,11 @@ export function SheetStage({
                     ref={formulaInputRef}
                     className="formula-input"
                     value={formulaInput}
-                    onFocus={() => setFormulaFocused(true)}
+                    onFocus={e => {
+                        setFormulaFocused(true);
+                        setAcDismissed(false);
+                        setFormulaCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
+                    }}
                     onBlur={() =>
                         setTimeout(() => {
                             if (!formulaBlurGuardRef.current) setFormulaFocused(false);
@@ -3726,7 +4154,18 @@ export function SheetStage({
                     }
                     onChange={e => {
                         setFormulaInput(e.target.value);
+                        setFormulaCaret(e.target.selectionStart ?? e.target.value.length);
+                        setAcDismissed(false);
                         setAcIdx(0);
+                    }}
+                    onClick={e => {
+                        setFormulaCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
+                        setAcDismissed(false);
+                    }}
+                    onKeyUp={e => {
+                        if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Escape" && e.key !== "Enter" && e.key !== "Tab") {
+                            setFormulaCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
+                        }
                     }}
                     onKeyDown={e => {
                         if (formulaAutocomplete.length > 0) {
@@ -3740,9 +4179,14 @@ export function SheetStage({
                                 setAcIdx(i => (i - 1 + formulaAutocomplete.length) % formulaAutocomplete.length);
                                 return;
                             }
-                            if (e.key === "Tab") {
+                            if (e.key === "Tab" || e.key === "Enter") {
                                 e.preventDefault();
                                 applyFormulaAutocomplete(formulaAutocomplete[acIdx % formulaAutocomplete.length].name);
+                                return;
+                            }
+                            if (e.key === "Escape") {
+                                e.preventDefault();
+                                setAcDismissed(true);
                                 return;
                             }
                         }
@@ -3803,27 +4247,13 @@ export function SheetStage({
                     </span>
                 )}
 
-                {formulaAutocomplete.length > 0 && (
-                    <div className="formula-ac-menu no-print" role="listbox" aria-label="수식 함수 자동완성">
-                        {formulaAutocomplete.map((fn, idx) => (
-                            <button
-                                key={fn.name}
-                                type="button"
-                                role="option"
-                                aria-selected={idx === acIdx % formulaAutocomplete.length}
-                                className={`formula-ac-item ${idx === acIdx % formulaAutocomplete.length ? "active" : ""}`}
-                                onMouseDown={e => {
-                                    e.preventDefault();
-                                    applyFormulaAutocomplete(fn.name);
-                                }}
-                            >
-                                <span className="formula-ac-name">{fn.name}</span>
-                                <span className="formula-ac-sig">{fn.sig}</span>
-                                <span className="formula-ac-desc">{fn.desc}</span>
-                            </button>
-                        ))}
-                    </div>
-                )}
+                {barAcToken &&
+                    renderFormulaAutocompletePopup(
+                        formulaAutocomplete,
+                        barAcToken.prefix,
+                        applyFormulaAutocomplete,
+                        {left: 108, top: "calc(100% + 4px)"},
+                    )}
             </div>
 
             <div className="sheet-workspace-row">
@@ -4034,7 +4464,7 @@ export function SheetStage({
                     <div style={{position: "relative", width: totalWidth, height: totalHeight}}>
                     <canvas
                         ref={canvasRef}
-                        style={{position: "sticky", top: 0, left: 0, display: "block", cursor: hoverCursor}}
+                        style={{position: "sticky", top: 0, left: 0, display: "block", cursor: formatPainter ? "copy" : hoverCursor}}
                         onPointerDown={handleCanvasPointerDown}
                         onPointerMove={handleCanvasPointerMove}
                         onPointerUp={handleCanvasPointerUp}
@@ -4332,51 +4762,105 @@ export function SheetStage({
                             ))}
                         </div>
                     )}
-                    {editing && (
-                        <input
-                            ref={inlineEditorRef}
-                            autoFocus
-                            className="sheet-dom-overlay"
-                            style={{
-                                left: freezeFirstCol && selected.col === 0 ? scrollLeft + ROW_HEADER_W : colOffsets[selected.col],
-                                top: freezeTopRow && selected.row === 0 ? scrollTop + COL_HEADER_H : rowOffsets[selected.row],
-                                width: colWidths[selected.col],
-                                height: rowHeights[selected.row],
-                            }}
-                            value={draft}
-                            onFocus={() => {
-                                inlineCommittedRef.current = false;
-                            }}
-                            onChange={e => setDraft(e.target.value)}
-                            onBlur={() => {
-                                if (!formulaBlurGuardRef.current && !inlineCommittedRef.current) {
-                                    inlineCommittedRef.current = true;
-                                    commitCell(draft);
-                                }
-                            }}
-                            onKeyDown={e => {
-                                if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    inlineCommittedRef.current = true;
-                                    commitCell(draft);
-                                    const nextRow = Math.min(VISIBLE_ROWS - 1, selected.row + 1);
-                                    setSelection({anchor: {row: nextRow, col: selected.col}, focus: {row: nextRow, col: selected.col}});
-                                    viewportRef.current?.focus();
-                                } else if (e.key === "Tab") {
-                                    e.preventDefault();
-                                    inlineCommittedRef.current = true;
-                                    commitCell(draft);
-                                    const nextCol = Math.min(VISIBLE_COLS - 1, selected.col + 1);
-                                    setSelection({anchor: {row: selected.row, col: nextCol}, focus: {row: selected.row, col: nextCol}});
-                                    viewportRef.current?.focus();
-                                } else if (e.key === "Escape") {
-                                    inlineCommittedRef.current = true;
-                                    setEditing(false);
-                                    viewportRef.current?.focus();
-                                }
-                            }}
-                        />
-                    )}
+                    {editing && (() => {
+                        const inlineLeft = freezeFirstCol && selected.col === 0 ? scrollLeft + ROW_HEADER_W : colOffsets[selected.col];
+                        const inlineTop = freezeTopRow && selected.row === 0 ? scrollTop + COL_HEADER_H : rowOffsets[selected.row];
+                        const inlineH = rowHeights[selected.row];
+                        return (
+                            <>
+                                <input
+                                    ref={inlineEditorRef}
+                                    autoFocus
+                                    className="sheet-dom-overlay"
+                                    style={{
+                                        left: inlineLeft,
+                                        top: inlineTop,
+                                        width: colWidths[selected.col],
+                                        height: inlineH,
+                                    }}
+                                    value={draft}
+                                    onFocus={e => {
+                                        inlineCommittedRef.current = false;
+                                        setInlineCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
+                                    }}
+                                    onChange={e => {
+                                        setDraft(e.target.value);
+                                        setInlineCaret(e.target.selectionStart ?? e.target.value.length);
+                                        setAcDismissed(false);
+                                        setAcIdx(0);
+                                    }}
+                                    onClick={e => {
+                                        setInlineCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
+                                        setAcDismissed(false);
+                                    }}
+                                    onKeyUp={e => {
+                                        if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Escape" && e.key !== "Enter" && e.key !== "Tab") {
+                                            setInlineCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length);
+                                        }
+                                    }}
+                                    onBlur={() => {
+                                        if (!formulaBlurGuardRef.current && !inlineCommittedRef.current) {
+                                            inlineCommittedRef.current = true;
+                                            commitCell(draft);
+                                        }
+                                    }}
+                                    onKeyDown={e => {
+                                        if (inlineAutocomplete.length > 0) {
+                                            if (e.key === "ArrowDown") {
+                                                e.preventDefault();
+                                                setAcIdx(i => (i + 1) % inlineAutocomplete.length);
+                                                return;
+                                            }
+                                            if (e.key === "ArrowUp") {
+                                                e.preventDefault();
+                                                setAcIdx(i => (i - 1 + inlineAutocomplete.length) % inlineAutocomplete.length);
+                                                return;
+                                            }
+                                            if (e.key === "Tab" || e.key === "Enter") {
+                                                e.preventDefault();
+                                                applyInlineAutocomplete(inlineAutocomplete[acIdx % inlineAutocomplete.length].name);
+                                                return;
+                                            }
+                                            if (e.key === "Escape") {
+                                                e.preventDefault();
+                                                setAcDismissed(true);
+                                                return;
+                                            }
+                                        }
+                                        if (e.key === "Enter") {
+                                            e.preventDefault();
+                                            inlineCommittedRef.current = true;
+                                            commitCell(draft);
+                                            const nextRow = Math.min(VISIBLE_ROWS - 1, selected.row + 1);
+                                            setSelection({anchor: {row: nextRow, col: selected.col}, focus: {row: nextRow, col: selected.col}});
+                                            viewportRef.current?.focus();
+                                        } else if (e.key === "Tab") {
+                                            e.preventDefault();
+                                            inlineCommittedRef.current = true;
+                                            commitCell(draft);
+                                            const nextCol = Math.min(VISIBLE_COLS - 1, selected.col + 1);
+                                            setSelection({anchor: {row: selected.row, col: nextCol}, focus: {row: selected.row, col: nextCol}});
+                                            viewportRef.current?.focus();
+                                        } else if (e.key === "Escape") {
+                                            inlineCommittedRef.current = true;
+                                            setEditing(false);
+                                            viewportRef.current?.focus();
+                                        }
+                                    }}
+                                />
+                                {inlineAcToken &&
+                                    renderFormulaAutocompletePopup(
+                                        inlineAutocomplete,
+                                        inlineAcToken.prefix,
+                                        applyInlineAutocomplete,
+                                        {
+                                            left: Math.min(inlineLeft, Math.max(ROW_HEADER_W, totalWidth - 432)),
+                                            top: inlineTop + inlineH + 4,
+                                        },
+                                    )}
+                            </>
+                        );
+                    })()}
                     </div>
                 </div>
                 )}

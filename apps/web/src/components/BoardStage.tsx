@@ -3,8 +3,10 @@ import {
     AlignHorizontalJustifyStart,
     AlignVerticalJustifyStart,
     BringToFront,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
+    ChevronUp,
     Circle,
     Copy,
     Diamond,
@@ -14,18 +16,24 @@ import {
     GitFork,
     Hand,
     Image as ImageIcon,
+    LayoutGrid,
     LayoutList,
     Link2,
     Maximize2,
     Minus,
     MousePointer2,
+    Pause,
     PenTool,
     Play,
     Plus,
     Redo2,
+    RotateCcw,
+    Search,
     SendToBack,
     Square,
     StickyNote,
+    ThumbsUp,
+    Timer,
     Trash2,
     Type,
     Undo2,
@@ -89,6 +97,54 @@ const FRAME_PALETTE: Array<{name: string; fill: string; stroke: string}> = [
 ];
 
 const PEN_COLORS = ["#18181b", "#2563eb", "#059669", "#dc2626", "#d97706"];
+
+const TIMER_PRESETS: Array<{label: string; seconds: number}> = [
+    {label: "3m", seconds: 180},
+    {label: "5m", seconds: 300},
+    {label: "10m", seconds: 600},
+];
+
+function formatTimerClock(totalSeconds: number): string {
+    const safe = Math.max(0, Math.floor(totalSeconds));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function getBoardVoteStorageKey(unitId: string): string {
+    return `doc-office:board-votes:${unitId}`;
+}
+
+function loadBoardVotes(unitId: string): Record<string, number> {
+    try {
+        const raw = window.localStorage.getItem(getBoardVoteStorageKey(unitId));
+        if (!raw) return {};
+        const parsed = JSON.parse(raw) as unknown;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+        const out: Record<string, number> = {};
+        for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+            if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+                out[k] = Math.floor(v);
+            }
+        }
+        return out;
+    } catch {
+        return {};
+    }
+}
+
+function saveBoardVotes(unitId: string, votes: Record<string, number>): void {
+    try {
+        const key = getBoardVoteStorageKey(unitId);
+        if (Object.keys(votes).length === 0) {
+            window.localStorage.removeItem(key);
+        } else {
+            window.localStorage.setItem(key, JSON.stringify(votes));
+        }
+    } catch {
+        // Ignore storage errors in restricted environments
+    }
+}
 
 function isConnectorObject(obj: SlideObjectView): boolean {
     return obj.type === "shape" && (obj.shapeKind === "arrow" || obj.shapeKind === "line");
@@ -340,6 +396,22 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
     const [diagramModalOpen, setDiagramModalOpen] = useState(false);
     const [diagramInput, setDiagramInput] = useState(MERMAID_SAMPLE);
 
+    // Boards Pro v2: Workshop Countdown Timer, Dot Voting & Canvas Search
+    const [timerOpen, setTimerOpen] = useState(false);
+    const [timerPresetSec, setTimerPresetSec] = useState(300);
+    const [timerRemainingSec, setTimerRemainingSec] = useState(300);
+    const [timerRunning, setTimerRunning] = useState(false);
+    const [timerFinished, setTimerFinished] = useState(false);
+
+    const [votingMode, setVotingMode] = useState(false);
+    const [votesById, setVotesById] = useState<Record<string, number>>(() => loadBoardVotes(unit.id));
+
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [searchQuery, setSearchQuery] = useState("");
+    const [searchMatchIdx, setSearchMatchIdx] = useState(0);
+    const searchInputRef = useRef<HTMLInputElement | null>(null);
+    const cameraSmoothTimeoutRef = useRef<number | null>(null);
+
     const {peers, broadcastCursor} = useUnitPresence(unit.id);
 
     // Local smooth drag/resize preview overrides (committed to CRDT on pointerup)
@@ -465,6 +537,123 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
         setPan({x: nextPanX, y: nextPanY});
     }, [frames, cards, freehands]);
 
+    const enableCameraSmoothTemporarily = useCallback((durationMs = 460) => {
+        setCameraSmooth(true);
+        if (cameraSmoothTimeoutRef.current !== null) {
+            window.clearTimeout(cameraSmoothTimeoutRef.current);
+        }
+        cameraSmoothTimeoutRef.current = window.setTimeout(() => {
+            setCameraSmooth(false);
+            cameraSmoothTimeoutRef.current = null;
+        }, durationMs);
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            if (cameraSmoothTimeoutRef.current !== null) {
+                window.clearTimeout(cameraSmoothTimeoutRef.current);
+            }
+        };
+    }, []);
+
+    // Reload persisted votes & reset search when switching board units
+    useEffect(() => {
+        setVotesById(loadBoardVotes(unit.id));
+        setSearchOpen(false);
+        setSearchQuery("");
+        setSearchMatchIdx(0);
+    }, [unit.id]);
+
+    // Workshop Countdown Timer ticker
+    useEffect(() => {
+        if (!timerRunning) return;
+        const intervalId = window.setInterval(() => {
+            setTimerRemainingSec(prev => {
+                if (prev <= 1) {
+                    setTimerRunning(false);
+                    setTimerFinished(true);
+                    return 0;
+                }
+                return prev - 1;
+            });
+        }, 1000);
+        return () => window.clearInterval(intervalId);
+    }, [timerRunning]);
+
+    const handleSelectTimerPreset = useCallback((seconds: number) => {
+        setTimerRunning(false);
+        setTimerFinished(false);
+        setTimerPresetSec(seconds);
+        setTimerRemainingSec(seconds);
+    }, []);
+
+    const handleToggleTimerRun = useCallback(() => {
+        setTimerFinished(false);
+        if (timerRunning) {
+            setTimerRunning(false);
+            return;
+        }
+        setTimerRemainingSec(prev => (prev <= 0 ? timerPresetSec : prev));
+        setTimerRunning(true);
+    }, [timerRunning, timerPresetSec]);
+
+    const handleResetTimer = useCallback(() => {
+        setTimerRunning(false);
+        setTimerFinished(false);
+        setTimerRemainingSec(timerPresetSec);
+    }, [timerPresetSec]);
+
+    // Sticky Note Dot Voting helpers (persisted in localStorage per unit.id)
+    const updateVotes = useCallback(
+        (updater: (prev: Record<string, number>) => Record<string, number>) => {
+            setVotesById(prev => {
+                const next = updater(prev);
+                saveBoardVotes(unit.id, next);
+                return next;
+            });
+        },
+        [unit.id],
+    );
+
+    const incrementVote = useCallback(
+        (nodeId: string) => {
+            updateVotes(prev => ({...prev, [nodeId]: (prev[nodeId] ?? 0) + 1}));
+        },
+        [updateVotes],
+    );
+
+    const decrementVote = useCallback(
+        (nodeId: string) => {
+            updateVotes(prev => {
+                const cur = prev[nodeId] ?? 0;
+                if (cur <= 1) {
+                    const next = {...prev};
+                    delete next[nodeId];
+                    return next;
+                }
+                return {...prev, [nodeId]: cur - 1};
+            });
+        },
+        [updateVotes],
+    );
+
+    const resetVotes = useCallback(() => {
+        updateVotes(() => ({}));
+    }, [updateVotes]);
+
+    const {totalVotes, maxVotes} = useMemo(() => {
+        let total = 0;
+        let max = 0;
+        for (const card of cards) {
+            const count = votesById[card.id] ?? 0;
+            if (count > 0) {
+                total += count;
+                if (count > max) max = count;
+            }
+        }
+        return {totalVotes: total, maxVotes: max};
+    }, [cards, votesById]);
+
     const focusCameraOnFrame = useCallback((frameObj: SlideObjectView) => {
         const rect = viewportRef.current?.getBoundingClientRect();
         if (!rect) return;
@@ -482,6 +671,297 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
         setZoom(roundedZoom);
         setPan({x: nextPanX, y: nextPanY});
     }, []);
+
+    const focusCameraOnObject = useCallback(
+        (obj: SlideObjectView) => {
+            const rect = viewportRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            if (isFrameObject(obj)) {
+                focusCameraOnFrame(obj);
+                enableCameraSmoothTemporarily(460);
+                return;
+            }
+            const f = obj.frame;
+            const nextZoom = Math.round(Math.max(0.85, Math.min(1.25, zoom)) * 100) / 100;
+            const cx = f.x + f.width / 2;
+            const cy = f.y + f.height / 2;
+            const nextPanX = Math.round(rect.width / 2 - cx * nextZoom);
+            const nextPanY = Math.round(rect.height / 2 - cy * nextZoom);
+            enableCameraSmoothTemporarily(460);
+            setZoom(nextZoom);
+            setPan({x: nextPanX, y: nextPanY});
+        },
+        [focusCameraOnFrame, zoom, enableCameraSmoothTemporarily],
+    );
+
+    const fitToFreshSlideContent = useCallback(() => {
+        const rect = viewportRef.current?.getBoundingClientRect();
+        const latestSlide = extractSlideDeck(unit)[0];
+        if (!rect || !latestSlide) return;
+        const allItems = latestSlide.objects.filter(o => !isConnectorObject(o) && !o.hidden);
+        if (allItems.length === 0) {
+            setPan({x: 60, y: 40});
+            setZoom(0.95);
+            return;
+        }
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const c of allItems) {
+            minX = Math.min(minX, c.frame.x);
+            minY = Math.min(minY, c.frame.y);
+            maxX = Math.max(maxX, c.frame.x + c.frame.width);
+            maxY = Math.max(maxY, c.frame.y + c.frame.height);
+        }
+        const contentW = Math.max(200, maxX - minX);
+        const contentH = Math.max(160, maxY - minY);
+        const pad = 88;
+        const nextZoom = Math.min(
+            1.15,
+            Math.max(0.35, Math.min((rect.width - pad * 2) / contentW, (rect.height - pad * 2) / contentH)),
+        );
+        const roundedZoom = Math.round(nextZoom * 100) / 100;
+        const nextPanX = Math.round((rect.width - contentW * roundedZoom) / 2 - minX * roundedZoom);
+        const nextPanY = Math.round((rect.height - contentH * roundedZoom) / 2 - minY * roundedZoom + 14);
+        enableCameraSmoothTemporarily(460);
+        setZoom(roundedZoom);
+        setPan({x: nextPanX, y: nextPanY});
+    }, [unit, enableCameraSmoothTemporarily]);
+
+    // Canvas Search (⌘F / 검색)
+    const searchableObjects = useMemo(
+        () =>
+            [...frames, ...cards].sort((a, b) => {
+                if (Math.abs(a.frame.y - b.frame.y) > 40) return a.frame.y - b.frame.y;
+                return a.frame.x - b.frame.x;
+            }),
+        [frames, cards],
+    );
+
+    const searchMatches = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        if (!q) return [];
+        return searchableObjects.filter(obj => (obj.label ?? "").toLowerCase().includes(q));
+    }, [searchableObjects, searchQuery]);
+
+    const activeSearchMatch =
+        searchOpen && searchMatches.length > 0
+            ? searchMatches[Math.min(searchMatchIdx, searchMatches.length - 1)]
+            : null;
+
+    const searchMatchIdSet = useMemo(
+        () => (searchOpen && searchQuery.trim() ? new Set(searchMatches.map(m => m.id)) : new Set<string>()),
+        [searchOpen, searchQuery, searchMatches],
+    );
+
+    const openCanvasSearch = useCallback(() => {
+        setShapeMenuOpen(false);
+        setContextMenu(null);
+        setSearchOpen(true);
+        window.setTimeout(() => {
+            searchInputRef.current?.focus();
+            searchInputRef.current?.select();
+        }, 10);
+    }, []);
+
+    const closeCanvasSearch = useCallback(() => {
+        setSearchOpen(false);
+    }, []);
+
+    const focusSearchMatchAt = useCallback(
+        (idx: number, matches: SlideObjectView[]) => {
+            if (matches.length === 0) return;
+            const wrapped = ((idx % matches.length) + matches.length) % matches.length;
+            setSearchMatchIdx(wrapped);
+            const target = matches[wrapped];
+            setSelectedIds([target.id]);
+            setSelectedConnectorId(null);
+            focusCameraOnObject(target);
+        },
+        [focusCameraOnObject],
+    );
+
+    const handleSearchQueryChange = useCallback(
+        (nextQuery: string) => {
+            setSearchQuery(nextQuery);
+            const q = nextQuery.trim().toLowerCase();
+            if (!q) {
+                setSearchMatchIdx(0);
+                return;
+            }
+            const matches = searchableObjects.filter(obj => (obj.label ?? "").toLowerCase().includes(q));
+            if (matches.length > 0) {
+                setSearchMatchIdx(0);
+                setSelectedIds([matches[0].id]);
+                setSelectedConnectorId(null);
+                focusCameraOnObject(matches[0]);
+            } else {
+                setSearchMatchIdx(0);
+            }
+        },
+        [searchableObjects, focusCameraOnObject],
+    );
+
+    // Sticky Auto-Cluster (group sticky/card nodes by fill color into labeled 2-column Section Frames)
+    const handleAutoCluster = useCallback(() => {
+        const slide = extractSlideDeck(unit)[0];
+        if (!slide) return;
+        const clusterCards = slide.objects.filter(
+            o => !isConnectorObject(o) && !isFrameObject(o) && !isFreehandObject(o) && !o.hidden,
+        );
+        if (clusterCards.length === 0) return;
+
+        const groupsMap = new Map<string, {colorKey: string; items: SlideObjectView[]}>();
+        for (const card of clusterCards) {
+            const colorKey = (card.fill || "#fef08a").trim().toLowerCase();
+            const existing = groupsMap.get(colorKey);
+            if (existing) {
+                existing.items.push(card);
+            } else {
+                groupsMap.set(colorKey, {colorKey, items: [card]});
+            }
+        }
+
+        const paletteOrder = new Map(STICKY_PALETTE.map((sw, idx) => [sw.fill.toLowerCase(), idx]));
+        const groups = [...groupsMap.values()].sort((a, b) => {
+            if (b.items.length !== a.items.length) return b.items.length - a.items.length;
+            const pa = paletteOrder.get(a.colorKey) ?? 999;
+            const pb = paletteOrder.get(b.colorKey) ?? 999;
+            if (pa !== pb) return pa - pb;
+            return a.colorKey.localeCompare(b.colorKey);
+        });
+
+        for (const group of groups) {
+            group.items.sort((a, b) => {
+                if (Math.abs(a.frame.y - b.frame.y) > 40) return a.frame.y - b.frame.y;
+                return a.frame.x - b.frame.x;
+            });
+        }
+
+        const framePadX = 24;
+        const framePadTop = 52;
+        const framePadBottom = 24;
+        const gapX = 20;
+        const gapY = 20;
+        const clusterGapX = 48;
+        const clusterGapY = 48;
+        const maxClustersPerRow = 3;
+
+        const layouts = groups.map(group => {
+            const cols = Math.min(2, group.items.length);
+            const rows = Math.ceil(group.items.length / cols);
+            const colWidths = Array.from({length: cols}, () => 180);
+            const rowHeights = Array.from({length: rows}, () => 100);
+
+            group.items.forEach((item, idx) => {
+                const col = idx % cols;
+                const row = Math.floor(idx / cols);
+                colWidths[col] = Math.max(colWidths[col], item.frame.width);
+                rowHeights[row] = Math.max(rowHeights[row], item.frame.height);
+            });
+
+            const frameWidth =
+                framePadX * 2 + colWidths.reduce((s, w) => s + w, 0) + gapX * Math.max(0, cols - 1);
+            const frameHeight =
+                framePadTop + framePadBottom + rowHeights.reduce((s, h) => s + h, 0) + gapY * Math.max(0, rows - 1);
+
+            return {group, cols, colWidths, rowHeights, frameWidth, frameHeight, frameX: 0, frameY: 0};
+        });
+
+        let cursorX = 80;
+        let cursorY = 80;
+        let rowMaxH = 0;
+
+        layouts.forEach((lay, idx) => {
+            if (idx > 0 && idx % maxClustersPerRow === 0) {
+                cursorX = 80;
+                cursorY += rowMaxH + clusterGapY;
+                rowMaxH = 0;
+            }
+            lay.frameX = cursorX;
+            lay.frameY = cursorY;
+            cursorX += lay.frameWidth + clusterGapX;
+            rowMaxH = Math.max(rowMaxH, lay.frameHeight);
+        });
+
+        // 1. Reposition all sticky/card nodes inside their neat 2-column grid
+        for (const lay of layouts) {
+            lay.group.items.forEach((item, idx) => {
+                const col = idx % lay.cols;
+                const row = Math.floor(idx / lay.cols);
+                let xOffset = framePadX;
+                for (let c = 0; c < col; c++) xOffset += lay.colWidths[c] + gapX;
+                let yOffset = framePadTop;
+                for (let r = 0; r < row; r++) yOffset += lay.rowHeights[r] + gapY;
+                updateObjectFrame(unit, item.path, {
+                    x: Math.round(lay.frameX + xOffset),
+                    y: Math.round(lay.frameY + yOffset),
+                });
+            });
+        }
+
+        // 2. Create or update clean labeled Section Frames per color group
+        const freshSlide = extractSlideDeck(unit)[0];
+        if (freshSlide) {
+            const existingClusterFrames = freshSlide.objects.filter(
+                o => isFrameObject(o) && !o.hidden && /^Cluster\s+\d+/i.test((o.label ?? "").trim()),
+            );
+
+            layouts.forEach((lay, idx) => {
+                const label = `Cluster ${idx + 1} (${lay.group.items.length})`;
+                const existing = existingClusterFrames[idx];
+                if (existing) {
+                    updateObjectFrame(unit, existing.path, {
+                        x: Math.round(lay.frameX),
+                        y: Math.round(lay.frameY),
+                        width: Math.round(lay.frameWidth),
+                        height: Math.round(lay.frameHeight),
+                        z: 0,
+                    });
+                    updateShapeStyle(unit, existing.path, {
+                        label,
+                        fill: "#fafafa",
+                        stroke: "#d4d4d8",
+                    });
+                } else {
+                    addShape(unit, freshSlide.rootIndex, {
+                        kind: "frame",
+                        label,
+                        fill: "#fafafa",
+                        stroke: "#d4d4d8",
+                        strokeWidth: 1.5,
+                        dashed: true,
+                        radius: 14,
+                        shadow: false,
+                        frame: {
+                            x: Math.round(lay.frameX),
+                            y: Math.round(lay.frameY),
+                            width: Math.round(lay.frameWidth),
+                            height: Math.round(lay.frameHeight),
+                            z: 0,
+                        },
+                    });
+                }
+            });
+
+            if (existingClusterFrames.length > layouts.length) {
+                const surplus = existingClusterFrames
+                    .slice(layouts.length)
+                    .sort((a, b) => b.path[1] - a.path[1]);
+                for (const fr of surplus) {
+                    deleteSlideObject(unit, fr.path);
+                }
+            }
+        }
+
+        const finalSlide = extractSlideDeck(unit)[0];
+        if (finalSlide) syncSlideConnectors(unit, finalSlide);
+        setSelectedIds([]);
+        setSelectedConnectorId(null);
+        refresh();
+        fitToFreshSlideContent();
+    }, [unit, refresh, fitToFreshSlideContent]);
 
     const tourTotal = Math.max(1, sortedFrames.length);
     const activeTourFrame = tourOpen && sortedFrames.length > 0 ? sortedFrames[Math.min(tourIndex, sortedFrames.length - 1)] : null;
@@ -508,6 +988,7 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
         setContextMenu(null);
         setShapeMenuOpen(false);
         setDiagramModalOpen(false);
+        setSearchOpen(false);
         setTool("select");
         setTourOpen(true);
         setTourIndex(0);
@@ -1050,6 +1531,11 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                 }
                 return;
             }
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+                e.preventDefault();
+                openCanvasSearch();
+                return;
+            }
             if (editingId || connectorLabelDraft !== null) return;
             const tag = (e.target as HTMLElement | null)?.tagName;
             if (tag === "INPUT" || tag === "TEXTAREA") return;
@@ -1060,6 +1546,10 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                 return;
             }
             if (e.key === "Escape") {
+                if (searchOpen) {
+                    closeCanvasSearch();
+                    return;
+                }
                 setTool("select");
                 setConnectSourceId(null);
                 setContextMenu(null);
@@ -1169,6 +1659,9 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
         addStickyNoteAt,
         addSectionFrameAt,
         addBasicShapeAt,
+        searchOpen,
+        openCanvasSearch,
+        closeCanvasSearch,
     ]);
 
     const commitEdit = useCallback(
@@ -1268,6 +1761,12 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
 
     return (
         <main className="board-stage" onClick={() => setContextMenu(null)}>
+            <style>{`
+                @keyframes boardTimerPulse {
+                    0%, 100% { box-shadow: 0 0 0 0 rgba(9, 9, 11, 0.24), 0 8px 24px rgba(9, 9, 11, 0.08); border-color: #09090b; }
+                    50% { box-shadow: 0 0 0 6px rgba(9, 9, 11, 0.06), 0 8px 24px rgba(9, 9, 11, 0.14); border-color: #52525b; }
+                }
+            `}</style>
             {/* Floating FigJam / Miro Pro Top Toolbar (hidden during Frame Presentation Tour) */}
             {!tourOpen && (
             <div className="board-floating-bar no-print" role="toolbar" aria-label="화이트보드 도구">
@@ -1415,6 +1914,92 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                     <LayoutList size={14} />
                     <span>자동 정렬</span>
                 </button>
+                <button
+                    type="button"
+                    className="board-tool-btn"
+                    disabled={cards.length === 0}
+                    onClick={handleAutoCluster}
+                    title="스티커·카드 노드를 색상별 섹션 프레임으로 자동 클러스터링"
+                >
+                    <LayoutGrid size={13} />
+                    <span>자동 클러스터</span>
+                </button>
+                <button
+                    type="button"
+                    className="board-tool-btn"
+                    style={
+                        votingMode
+                            ? {background: "#09090b", color: "#ffffff", borderColor: "#09090b"}
+                            : undefined
+                    }
+                    onClick={() => setVotingMode(v => !v)}
+                    title="스티커 메모 도트 투표 모드 켜기/끄기"
+                >
+                    <ThumbsUp size={13} />
+                    <span>투표 모드</span>
+                    {totalVotes > 0 && (
+                        <span
+                            style={{
+                                fontVariantNumeric: "tabular-nums",
+                                fontSize: 10.5,
+                                fontWeight: 700,
+                                padding: "0 5px",
+                                borderRadius: 999,
+                                background: votingMode ? "#ffffff" : "#f4f4f5",
+                                color: "#09090b",
+                                border: votingMode ? "none" : "1px solid #e4e4e7",
+                            }}
+                        >
+                            {totalVotes}
+                        </span>
+                    )}
+                </button>
+                {totalVotes > 0 && (
+                    <button
+                        type="button"
+                        className="board-tool-btn"
+                        onClick={resetVotes}
+                        title="현재 보드의 모든 투표 수 초기화"
+                    >
+                        <RotateCcw size={12} />
+                        <span>투표 초기화</span>
+                    </button>
+                )}
+                <button
+                    type="button"
+                    className="board-tool-btn"
+                    style={
+                        timerOpen || timerRunning || timerFinished
+                            ? {
+                                  background: timerFinished || timerOpen ? "#09090b" : "#fafafa",
+                                  color: timerFinished || timerOpen ? "#ffffff" : "#09090b",
+                                  borderColor: "#09090b",
+                              }
+                            : undefined
+                    }
+                    onClick={() => setTimerOpen(o => !o)}
+                    title="워크숍 카운트다운 타이머 열기/닫기"
+                >
+                    <Timer size={13} />
+                    <span style={{fontVariantNumeric: "tabular-nums"}}>
+                        {timerRunning || timerFinished ? formatTimerClock(timerRemainingSec) : "타이머"}
+                    </span>
+                </button>
+                <button
+                    type="button"
+                    className="board-tool-btn"
+                    style={
+                        searchOpen
+                            ? {background: "#09090b", color: "#ffffff", borderColor: "#09090b"}
+                            : undefined
+                    }
+                    onClick={() => (searchOpen ? closeCanvasSearch() : openCanvasSearch())}
+                    title="캔버스 노드·프레임 검색 (⌘F)"
+                >
+                    <Search size={13} />
+                    <span>검색</span>
+                </button>
+                <span className="board-bar-sep" />
                 <button
                     type="button"
                     className={`board-tool-btn ${diagramModalOpen ? "active" : ""}`}
@@ -1689,6 +2274,8 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                         const f = getEffectiveFrame(fr);
                         const isSelected = selectedSet.has(fr.id);
                         const isTourFocus = Boolean(activeTourFrame && activeTourFrame.id === fr.id);
+                        const isActiveSearch = Boolean(activeSearchMatch && activeSearchMatch.id === fr.id);
+                        const isSearchMatch = searchMatchIdSet.has(fr.id);
                         const isEditing = editingId === fr.id;
                         return (
                             <div
@@ -1700,10 +2287,21 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                     width: f.width,
                                     height: f.height,
                                     background: fr.fill || "#f4f4f5",
-                                    borderColor: isTourFocus ? "#09090b" : isSelected ? "#4f46e5" : fr.stroke || "#a1a1aa",
-                                    borderStyle: isTourFocus ? "solid" : undefined,
-                                    borderWidth: isTourFocus ? 2 : undefined,
-                                    boxShadow: isTourFocus ? "0 12px 36px rgba(9, 9, 11, 0.10)" : undefined,
+                                    borderColor:
+                                        isTourFocus || isActiveSearch
+                                            ? "#09090b"
+                                            : isSearchMatch
+                                              ? "#52525b"
+                                              : isSelected
+                                                ? "#4f46e5"
+                                                : fr.stroke || "#a1a1aa",
+                                    borderStyle: isTourFocus || isActiveSearch ? "solid" : undefined,
+                                    borderWidth: isTourFocus || isActiveSearch ? 2 : undefined,
+                                    boxShadow: isTourFocus
+                                        ? "0 12px 36px rgba(9, 9, 11, 0.10)"
+                                        : isActiveSearch
+                                          ? "0 0 0 3px rgba(9, 9, 11, 0.18), 0 12px 32px rgba(9, 9, 11, 0.08)"
+                                          : undefined,
                                     opacity: tourOpen && activeTourFrame && !isTourFocus ? 0.42 : 1,
                                     transition: tourOpen ? "opacity 280ms ease, border-color 280ms ease" : undefined,
                                     zIndex: 1,
@@ -2071,11 +2669,16 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                         const isSingleSelected = selectedIds.length === 1 && isSelected;
                         const isConnectSrc = connectSourceId === card.id;
                         const isEditing = editingId === card.id;
+                        const isActiveSearch = Boolean(activeSearchMatch && activeSearchMatch.id === card.id);
+                        const isSearchMatch = searchMatchIdSet.has(card.id);
                         const mindmap = isMindmapObject(card);
                         const isTextOnly = card.shapeKind === "text";
                         const isEllipse = card.shapeKind === "ellipse";
                         const isDiamond = card.shapeKind === "diamond";
                         const palette = mindmap ? MINDMAP_PALETTE : STICKY_PALETTE;
+                        const voteCount = votesById[card.id] ?? 0;
+                        const isTopVoted = voteCount > 0 && voteCount === maxVotes;
+                        const showVotePill = !isEditing && (votingMode || voteCount > 0);
                         return (
                             <div
                                 key={card.id}
@@ -2087,17 +2690,27 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                     height: f.height,
                                     background: isTextOnly ? "transparent" : isDiamond ? "transparent" : card.fill || "#fef08a",
                                     borderColor: isTextOnly
-                                        ? isSelected
-                                            ? "#4f46e5"
-                                            : "transparent"
+                                        ? isActiveSearch
+                                            ? "#09090b"
+                                            : isSelected
+                                              ? "#4f46e5"
+                                              : "transparent"
                                         : isDiamond
                                           ? "transparent"
-                                          : isSelected
-                                            ? "#4f46e5"
-                                            : card.stroke || "#cbd5e1",
+                                          : isActiveSearch
+                                            ? "#09090b"
+                                            : isSelected
+                                              ? "#4f46e5"
+                                              : card.stroke || "#cbd5e1",
                                     borderRadius: isEllipse ? "9999px" : mindmap ? 24 : 12,
-                                    boxShadow: isTextOnly || isDiamond ? "none" : undefined,
-                                    zIndex: isSelected ? 50 : Math.max(4, card.frame.z),
+                                    boxShadow: isActiveSearch
+                                        ? "0 0 0 3px #09090b, 0 12px 28px rgba(9, 9, 11, 0.16)"
+                                        : isSearchMatch
+                                          ? "0 0 0 2px #52525b, 0 6px 18px rgba(9, 9, 11, 0.10)"
+                                          : isTextOnly || isDiamond
+                                            ? "none"
+                                            : undefined,
+                                    zIndex: isActiveSearch ? 60 : isSelected ? 50 : Math.max(4, card.frame.z),
                                 }}
                                 onPointerDown={e => {
                                     if (effectiveTool === "pen") return;
@@ -2225,6 +2838,87 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                     </div>
                                 )}
 
+                                {showVotePill && (
+                                    <div
+                                        className="no-print"
+                                        style={{
+                                            position: "absolute",
+                                            right: isSingleSelected ? 18 : 8,
+                                            bottom: 8,
+                                            zIndex: 12,
+                                            display: "inline-flex",
+                                            alignItems: "center",
+                                            borderRadius: 999,
+                                            overflow: "hidden",
+                                            background: isTopVoted ? "#09090b" : voteCount > 0 ? "#ffffff" : "#fafafa",
+                                            color: isTopVoted ? "#ffffff" : voteCount > 0 ? "#09090b" : "#52525b",
+                                            border: `1px solid ${isTopVoted ? "#09090b" : voteCount > 0 ? "#d4d4d8" : "#e4e4e7"}`,
+                                            boxShadow: "0 2px 8px rgba(9, 9, 11, 0.08)",
+                                            fontVariantNumeric: "tabular-nums",
+                                        }}
+                                        onPointerDown={e => e.stopPropagation()}
+                                        onClick={e => e.stopPropagation()}
+                                        onDoubleClick={e => e.stopPropagation()}
+                                        onContextMenu={e => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            decrementVote(card.id);
+                                        }}
+                                    >
+                                        <button
+                                            type="button"
+                                            onClick={() => incrementVote(card.id)}
+                                            title={
+                                                voteCount > 0
+                                                    ? `투표 +1 (현재 ${voteCount}표 · 우클릭 또는 −로 감소)`
+                                                    : "클릭해 +1 투표"
+                                            }
+                                            style={{
+                                                border: "none",
+                                                background: "transparent",
+                                                color: "inherit",
+                                                padding: "2px 7px",
+                                                height: 22,
+                                                display: "inline-flex",
+                                                alignItems: "center",
+                                                gap: 4,
+                                                fontSize: 11,
+                                                fontWeight: 700,
+                                                cursor: "pointer",
+                                                lineHeight: 1,
+                                            }}
+                                        >
+                                            <span>{voteCount > 0 ? `▲ ${voteCount}` : "+1"}</span>
+                                        </button>
+                                        {voteCount > 0 && (
+                                            <button
+                                                type="button"
+                                                aria-label="투표 감소"
+                                                title="투표 −1 감소"
+                                                onClick={() => decrementVote(card.id)}
+                                                style={{
+                                                    border: "none",
+                                                    borderLeft: `1px solid ${isTopVoted ? "rgba(255, 255, 255, 0.22)" : "#e4e4e7"}`,
+                                                    background: "transparent",
+                                                    color: "inherit",
+                                                    width: 20,
+                                                    height: 22,
+                                                    padding: 0,
+                                                    display: "inline-flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "center",
+                                                    fontSize: 12,
+                                                    fontWeight: 600,
+                                                    cursor: "pointer",
+                                                    lineHeight: 1,
+                                                }}
+                                            >
+                                                −
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
+
                                 {isSingleSelected && !isEditing && (
                                     <div
                                         className="board-resize-handle"
@@ -2271,6 +2965,319 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                         ) : null,
                     )}
                 </div>
+
+                {/* Floating Canvas Search Bar (⌘F) */}
+                {!tourOpen && searchOpen && (
+                    <div
+                        className="no-print"
+                        role="search"
+                        aria-label="캔버스 노드 및 프레임 검색"
+                        style={{
+                            position: "absolute",
+                            top: 64,
+                            left: 18,
+                            zIndex: 730,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 6,
+                            padding: "6px 8px 6px 10px",
+                            background: "#ffffff",
+                            border: "1px solid #e4e4e7",
+                            borderRadius: 10,
+                            boxShadow: "0 8px 24px rgba(9, 9, 11, 0.08)",
+                            color: "#09090b",
+                        }}
+                        onPointerDown={e => e.stopPropagation()}
+                        onClick={e => e.stopPropagation()}
+                        onDoubleClick={e => e.stopPropagation()}
+                        onWheel={e => e.stopPropagation()}
+                    >
+                        <Search size={14} color="#52525b" style={{flexShrink: 0}} />
+                        <input
+                            ref={searchInputRef}
+                            type="text"
+                            value={searchQuery}
+                            onChange={e => handleSearchQueryChange(e.target.value)}
+                            onKeyDown={e => {
+                                if (e.key === "Escape") {
+                                    e.preventDefault();
+                                    closeCanvasSearch();
+                                } else if (e.key === "ArrowDown" || (e.key === "Enter" && !e.shiftKey)) {
+                                    e.preventDefault();
+                                    focusSearchMatchAt(searchMatchIdx + 1, searchMatches);
+                                } else if (e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey)) {
+                                    e.preventDefault();
+                                    focusSearchMatchAt(searchMatchIdx - 1, searchMatches);
+                                }
+                            }}
+                            placeholder="노드·프레임 검색..."
+                            style={{
+                                width: 184,
+                                height: 26,
+                                border: "none",
+                                outline: "none",
+                                background: "transparent",
+                                color: "#09090b",
+                                fontSize: 12.5,
+                                fontWeight: 500,
+                            }}
+                        />
+                        <span
+                            style={{
+                                fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                                fontVariantNumeric: "tabular-nums",
+                                fontSize: 11,
+                                fontWeight: 600,
+                                color: searchQuery.trim() && searchMatches.length === 0 ? "#71717a" : "#09090b",
+                                background: "#fafafa",
+                                border: "1px solid #e4e4e7",
+                                borderRadius: 5,
+                                padding: "2px 6px",
+                                minWidth: 38,
+                                textAlign: "center",
+                                whiteSpace: "nowrap",
+                            }}
+                        >
+                            {searchQuery.trim()
+                                ? `${searchMatches.length > 0 ? Math.min(searchMatchIdx, searchMatches.length - 1) + 1 : 0} / ${searchMatches.length}`
+                                : "⌘F"}
+                        </span>
+                        <button
+                            type="button"
+                            disabled={searchMatches.length === 0}
+                            onClick={() => focusSearchMatchAt(searchMatchIdx - 1, searchMatches)}
+                            title="이전 결과 (↑ / Shift+Enter)"
+                            style={{
+                                width: 24,
+                                height: 24,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: "#fafafa",
+                                color: searchMatches.length === 0 ? "#a1a1aa" : "#09090b",
+                                cursor: searchMatches.length === 0 ? "not-allowed" : "pointer",
+                                padding: 0,
+                            }}
+                        >
+                            <ChevronUp size={13} />
+                        </button>
+                        <button
+                            type="button"
+                            disabled={searchMatches.length === 0}
+                            onClick={() => focusSearchMatchAt(searchMatchIdx + 1, searchMatches)}
+                            title="다음 결과 (↓ / Enter)"
+                            style={{
+                                width: 24,
+                                height: 24,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: "#fafafa",
+                                color: searchMatches.length === 0 ? "#a1a1aa" : "#09090b",
+                                cursor: searchMatches.length === 0 ? "not-allowed" : "pointer",
+                                padding: 0,
+                            }}
+                        >
+                            <ChevronDown size={13} />
+                        </button>
+                        <button
+                            type="button"
+                            onClick={closeCanvasSearch}
+                            title="검색 닫기 (Esc)"
+                            style={{
+                                width: 24,
+                                height: 24,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                borderRadius: 6,
+                                border: "1px solid #e4e4e7",
+                                background: "#ffffff",
+                                color: "#09090b",
+                                cursor: "pointer",
+                                padding: 0,
+                            }}
+                        >
+                            <X size={13} />
+                        </button>
+                    </div>
+                )}
+
+                {/* Floating Workshop Countdown Timer Widget */}
+                {!tourOpen && timerOpen && (
+                    <div
+                        className="no-print"
+                        role="region"
+                        aria-label="워크숍 카운트다운 타이머"
+                        style={{
+                            position: "absolute",
+                            top: 64,
+                            right: 18,
+                            zIndex: 720,
+                            width: 224,
+                            background: "#ffffff",
+                            border: `1px solid ${timerFinished ? "#09090b" : "#e4e4e7"}`,
+                            borderRadius: 10,
+                            boxShadow: "0 8px 24px rgba(9, 9, 11, 0.08)",
+                            overflow: "hidden",
+                            color: "#09090b",
+                            animation: timerFinished ? "boardTimerPulse 1.4s ease-in-out infinite" : undefined,
+                        }}
+                        onPointerDown={e => e.stopPropagation()}
+                        onClick={e => e.stopPropagation()}
+                        onDoubleClick={e => e.stopPropagation()}
+                        onWheel={e => e.stopPropagation()}
+                    >
+                        <div
+                            style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                padding: "8px 10px",
+                                background: "#fafafa",
+                                borderBottom: "1px solid #e4e4e7",
+                            }}
+                        >
+                            <div style={{display: "inline-flex", alignItems: "center", gap: 6}}>
+                                <Timer size={13} color="#09090b" />
+                                <span style={{fontSize: 12, fontWeight: 600, color: "#09090b"}}>타이머</span>
+                                {timerFinished && (
+                                    <span
+                                        style={{
+                                            fontSize: 10,
+                                            fontWeight: 700,
+                                            padding: "1px 5px",
+                                            borderRadius: 4,
+                                            background: "#09090b",
+                                            color: "#ffffff",
+                                        }}
+                                    >
+                                        종료
+                                    </span>
+                                )}
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setTimerOpen(false)}
+                                title="타이머 닫기"
+                                style={{
+                                    width: 22,
+                                    height: 22,
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    borderRadius: 5,
+                                    border: "1px solid #e4e4e7",
+                                    background: "#ffffff",
+                                    color: "#09090b",
+                                    cursor: "pointer",
+                                    padding: 0,
+                                }}
+                            >
+                                <X size={12} />
+                            </button>
+                        </div>
+
+                        <div style={{padding: 12, display: "flex", flexDirection: "column", gap: 10}}>
+                            <div
+                                style={{
+                                    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                                    fontVariantNumeric: "tabular-nums",
+                                    fontSize: 32,
+                                    fontWeight: 700,
+                                    letterSpacing: "-0.02em",
+                                    lineHeight: 1.15,
+                                    textAlign: "center",
+                                    padding: "10px 0",
+                                    borderRadius: 8,
+                                    background: timerFinished ? "#09090b" : "#fafafa",
+                                    color: timerFinished ? "#ffffff" : "#09090b",
+                                    border: `1px solid ${timerFinished ? "#09090b" : "#e4e4e7"}`,
+                                }}
+                            >
+                                {formatTimerClock(timerRemainingSec)}
+                            </div>
+
+                            <div style={{display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 6}}>
+                                {TIMER_PRESETS.map(preset => {
+                                    const active = timerPresetSec === preset.seconds;
+                                    return (
+                                        <button
+                                            key={preset.label}
+                                            type="button"
+                                            onClick={() => handleSelectTimerPreset(preset.seconds)}
+                                            style={{
+                                                height: 26,
+                                                borderRadius: 6,
+                                                border: `1px solid ${active ? "#09090b" : "#e4e4e7"}`,
+                                                background: active ? "#09090b" : "#fafafa",
+                                                color: active ? "#ffffff" : "#09090b",
+                                                fontSize: 11.5,
+                                                fontWeight: 600,
+                                                fontVariantNumeric: "tabular-nums",
+                                                cursor: "pointer",
+                                            }}
+                                        >
+                                            {preset.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                <button
+                                    type="button"
+                                    onClick={handleToggleTimerRun}
+                                    style={{
+                                        flex: 1,
+                                        height: 30,
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        gap: 5,
+                                        borderRadius: 6,
+                                        border: "1px solid #09090b",
+                                        background: "#09090b",
+                                        color: "#ffffff",
+                                        fontSize: 12,
+                                        fontWeight: 600,
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    {timerRunning ? <Pause size={12} /> : <Play size={12} />}
+                                    <span>{timerRunning ? "일시정지" : "시작"}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleResetTimer}
+                                    title="타이머 초기화"
+                                    style={{
+                                        height: 30,
+                                        padding: "0 10px",
+                                        display: "inline-flex",
+                                        alignItems: "center",
+                                        justifyContent: "center",
+                                        gap: 4,
+                                        borderRadius: 6,
+                                        border: "1px solid #e4e4e7",
+                                        background: "#ffffff",
+                                        color: "#09090b",
+                                        fontSize: 12,
+                                        fontWeight: 500,
+                                        cursor: "pointer",
+                                    }}
+                                >
+                                    <RotateCcw size={12} />
+                                    <span>초기화</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
 
                 {/* Compact Bottom-Right Interactive Minimap */}
                 {!tourOpen && minimap && (
@@ -2477,6 +3484,15 @@ export default function BoardStage({unit, onBoardMutated}: BoardStageProps) {
                                     }}
                                 >
                                     <LayoutList size={13} /> 마인드맵 자동 정렬
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        handleAutoCluster();
+                                        setContextMenu(null);
+                                    }}
+                                >
+                                    <LayoutGrid size={13} /> 색상별 자동 클러스터
                                 </button>
                                 <button
                                     type="button"
