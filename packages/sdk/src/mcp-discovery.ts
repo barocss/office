@@ -25,6 +25,9 @@ export type McpToolCategory =
     | "notebook"
     | "automations"
     | "spec"
+    | "workflow"
+    | "flags"
+    | "api"
     | "collab"
     | "worktree"
     | "plugins";
@@ -161,6 +164,13 @@ const KOREAN_SYNONYMS: Record<string, string[]> = {
     의사결정: ["spec", "project", "prd", "rfc", "requirement", "signoff", "decision", "lint"],
     승인: ["spec", "project", "prd", "rfc", "requirement", "signoff", "decision", "lint"],
     프로젝트: ["spec", "project", "prd", "rfc", "requirement", "signoff", "decision", "lint"],
+    워크플로우: ["workflow", "pipeline", "node", "edge", "dag", "yaml"],
+    파이프라인: ["workflow", "pipeline", "node", "edge", "dag", "yaml"],
+    노드: ["workflow", "node", "edge", "board"],
+    플래그: ["flags", "flag", "rollout", "targeting", "evaluate"],
+    롤아웃: ["flags", "flag", "rollout", "evaluate"],
+    엔드포인트: ["api", "endpoint", "openapi", "schema", "route"],
+    스웨거: ["api", "openapi", "endpoint", "schema"],
 };
 
 export function classifyMcpTool(name: string): McpToolCategory {
@@ -174,6 +184,9 @@ export function classifyMcpTool(name: string): McpToolCategory {
     if (name.startsWith("notebook_")) return "notebook";
     if (name.startsWith("automation_")) return "automations";
     if (name.startsWith("spec_") || name.startsWith("project_")) return "spec";
+    if (name.startsWith("workflow_")) return "workflow";
+    if (name.startsWith("flags_")) return "flags";
+    if (name.startsWith("api_")) return "api";
     if (name.startsWith("board_")) return "boards";
     if (name.startsWith("slide_")) return "slides";
     if (name.startsWith("sheet_") || name === "office_pivot") return "sheets";

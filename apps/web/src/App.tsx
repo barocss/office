@@ -15,6 +15,7 @@ import {
     ExternalLink,
     Eye,
     FileText,
+    Flag,
     FolderOpen,
     GitBranch,
     GitPullRequest,
@@ -103,6 +104,9 @@ const FormStage = lazy(() => import("./components/FormStage.tsx"));
 const DatabaseStage = lazy(() => import("./components/DatabaseStage.tsx"));
 const NotebookStage = lazy(() => import("./components/NotebookStage.tsx"));
 const SpecStage = lazy(() => import("./components/SpecStage.tsx"));
+const WorkflowStage = lazy(() => import("./components/WorkflowStage.tsx"));
+const FlagsStage = lazy(() => import("./components/FlagsStage.tsx"));
+const ApiSpecStage = lazy(() => import("./components/ApiSpecStage.tsx"));
 const WorkspaceFilesModal = lazy(() => import("./components/WorkspaceFilesModal.tsx"));
 const WorkspaceCreateModal = lazy(() => import("./components/WorkspaceCreateModal.tsx"));
 const WorkspaceSettingsModal = lazy(() => import("./components/WorkspaceSettingsModal.tsx"));
@@ -213,9 +217,12 @@ const DEFAULT_ROUTES: Record<AppKind, {unitId: string; label: string; fileName: 
     database: {unitId: "db-roadmap", label: "Database", fileName: "제품 로드맵 & CRM", color: "#0284c7"},
     notebook: {unitId: "nb-q4-analysis", label: "Notebook", fileName: "Q4 매출 분석 노트북", color: "#0f766e"},
     spec: {unitId: "spec-q4-search-prd", label: "Specs", fileName: "Q4 AI 검색 기획서 (PRD)", color: "#18181b"},
+    workflow: {unitId: "wf-ci-pipeline", label: "Workflow", fileName: "CI/CD 배포 파이프라인", color: "#4f46e5"},
+    flags: {unitId: "flags-release", label: "Flags", fileName: "릴리즈 Feature Flags", color: "#059669"},
+    api: {unitId: "api-gateway", label: "API Spec", fileName: "Core API 스펙 (OpenAPI 3.1)", color: "#0369a1"},
 };
 
-function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" | "form" | "database" | "notebook" | "spec" {
+function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" {
     if (kind === "board") return "slide";
     return kind;
 }
@@ -226,13 +233,16 @@ function classifyUnitKind(meta: OfficeUnitMeta): AppKind {
     if (meta.kind === "database") return "database";
     if (meta.kind === "notebook") return "notebook";
     if (meta.kind === "spec") return "spec";
+    if (meta.kind === "workflow") return "workflow";
+    if (meta.kind === "flags") return "flags";
+    if (meta.kind === "api") return "api";
     if (meta.kind === "slide") return meta.id.startsWith("board-") ? "board" : "slide";
     return meta.id.startsWith("form-") ? "form" : "doc";
 }
 
 function parseRoute(pathname: string): RouteState {
     const clean = stripBase(pathname.split(/[?#]/)[0]);
-    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs)(?:\/([^/]+))?/.exec(clean);
+    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs|workflow|wf|flags|api)(?:\/([^/]+))?/.exec(clean);
     if (m) {
         const rawKind = m[1];
         const kind: AppKind =
@@ -242,7 +252,9 @@ function parseRoute(pathname: string): RouteState {
                   ? "notebook"
                   : rawKind === "specs"
                     ? "spec"
-                    : (rawKind as AppKind);
+                    : rawKind === "wf"
+                      ? "workflow"
+                      : (rawKind as AppKind);
         return {kind, unitId: m[2] ? decodeURIComponent(m[2]) : DEFAULT_ROUTES[kind].unitId};
     }
     return {kind: "doc", unitId: DEFAULT_ROUTES.doc.unitId};
@@ -250,7 +262,7 @@ function parseRoute(pathname: string): RouteState {
 
 function parseExplicitUnitId(pathname: string): string | null {
     const clean = stripBase(pathname.split(/[?#]/)[0]);
-    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs)\/([^/]+)/.exec(clean);
+    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs|workflow|wf|flags|api)\/([^/]+)/.exec(clean);
     return m && m[2] ? decodeURIComponent(m[2]) : null;
 }
 
@@ -2993,7 +3005,9 @@ export function App() {
                       ? "nb"
                       : kind === "spec"
                         ? "spec"
-                        : kind;
+                        : kind === "workflow"
+                          ? "wf"
+                          : kind;
         const unitId = `${prefix}-${slug || "untitled"}-${Date.now().toString(36).slice(-4)}`;
         const created = runtime.ownerWs.createUnit({
             id: unitId,
@@ -3048,6 +3062,19 @@ export function App() {
             }
         } else if (kind === "spec" && created instanceof DocUnit) {
             createOffice(runtime.ownerWs).spec(unitId).applyTemplate("prd", {title});
+        } else if (kind === "workflow" && created instanceof DocUnit) {
+            const wf = createOffice(runtime.ownerWs).workflow(unitId);
+            wf.setHeader({title, triggerMode: "webhook"});
+            const t1 = wf.addNode({id: "trigger-1", type: "trigger", label: "Git Push", x: 60, y: 120});
+            const a1 = wf.addNode({id: "build-1", type: "action", label: "Build & Test", x: 320, y: 120});
+            wf.connect({fromNodeId: t1.id, toNodeId: a1.id});
+        } else if (kind === "flags" && created instanceof DocUnit) {
+            const fl = createOffice(runtime.ownerWs).flags(unitId);
+            fl.upsertFlag({key: "ai.assistant.beta", description: "AI 어시스턴트 점진적 롤아웃", enabled: true, rolloutPct: 25, owner: "@platform"});
+        } else if (kind === "api" && created instanceof DocUnit) {
+            const api = createOffice(runtime.ownerWs).api(unitId);
+            api.setHeader({title, version: "1.0.0", baseUrl: "https://api.example.com"});
+            api.upsertEndpoint({method: "GET", path: "/v1/health", summary: "서비스 헬스 체크", auth: "none"});
         }
         setNotice(t(`'${title}' 파일을 생성했습니다.`, `Created '${title}'.`));
         setFilesOpen(false);
@@ -3067,6 +3094,9 @@ export function App() {
             database: "새 데이터베이스",
             notebook: "새 노트북",
             spec: "새 기획서",
+            workflow: "새 워크플로우",
+            flags: "새 Feature Flags",
+            api: "새 API 스펙",
         };
         setWorkspaceHomeOpen(false);
         handleCreateWorkspaceFile(kind, labels[kind] ?? "새 파일");
@@ -3322,7 +3352,7 @@ export function App() {
             ? FileText
             : route.kind === "sheet"
               ? Sheet
-              : route.kind === "board"
+              : route.kind === "board" || route.kind === "workflow"
                 ? Workflow
                 : route.kind === "form"
                   ? ClipboardList
@@ -3332,7 +3362,11 @@ export function App() {
                       ? Code2
                       : route.kind === "spec"
                         ? ClipboardCheck
-                        : Presentation;
+                        : route.kind === "flags"
+                          ? Flag
+                          : route.kind === "api"
+                            ? Globe
+                            : Presentation;
 
     const paletteActions = useMemo(() => {
         const liveUnitItems = runtime.ownerWs.listUnits().map(u => {
@@ -4557,9 +4591,9 @@ export function App() {
                         <>
                             <div className="launcher-backdrop" onClick={() => setLauncherOpen(false)} />
                             <div className="launcher-popover" role="menu">
-                                <div className="launcher-heading">{t("8대 오피스 앱", "8 Office Apps")}</div>
+                                <div className="launcher-heading">{t("오피스 & 개발 협업 앱", "Office & Dev Apps")}</div>
                                 {(
-                                    ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"] as AppKind[]
+                                    ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api"] as AppKind[]
                                 ).map(k => {
                                     const item = DEFAULT_ROUTES[k];
                                     const matchedUnit = workspaceUnits.find(u => classifyUnitKind(u) === k);
@@ -4570,7 +4604,7 @@ export function App() {
                                             ? FileText
                                             : k === "sheet"
                                               ? Sheet
-                                              : k === "board"
+                                              : k === "board" || k === "workflow"
                                                 ? Workflow
                                                 : k === "form"
                                                   ? ClipboardList
@@ -4580,7 +4614,11 @@ export function App() {
                                                       ? Code2
                                                       : k === "spec"
                                                         ? ClipboardCheck
-                                                        : Presentation;
+                                                        : k === "flags"
+                                                          ? Flag
+                                                          : k === "api"
+                                                            ? Globe
+                                                            : Presentation;
                                     const href = buildUnitHref(k, targetUnitId);
                                     return (
                                         <div key={k} className={`launcher-row ${route.kind === k ? "active" : ""}`}>
@@ -5122,15 +5160,34 @@ export function App() {
                     onDeleteUnit={handleDeleteWorkspaceFile}
                     onOpenSettings={multiWorkspaceEnabled ? () => setWsSettingsOpen(true) : undefined}
                 />
+            ) : route.kind === "workflow" && activeUnit instanceof DocUnit ? (
+                <WorkflowStage
+                    key={`${activeWorkspaceId}-workflow-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onMutated={bump}
+                />
+            ) : route.kind === "flags" && activeUnit instanceof DocUnit ? (
+                <FlagsStage
+                    key={`${activeWorkspaceId}-flags-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onMutated={bump}
+                />
+            ) : route.kind === "api" && activeUnit instanceof DocUnit ? (
+                <ApiSpecStage
+                    key={`${activeWorkspaceId}-api-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onMutated={bump}
+                />
             ) : route.kind === "spec" && activeUnit instanceof DocUnit ? (
                 <SpecStage
                     key={`${activeWorkspaceId}-spec-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     workspace={runtime.ownerWs}
                     unit={activeUnit}
                     serverConnected={runtime.serverConnected}
-                    onOpenUnit={(k, id) =>
-                        navigateTo(k === "workflow" || k === "flags" || k === "api" ? "doc" : k, id)
-                    }
+                    onOpenUnit={(k, id) => navigateTo(k, id)}
                     onMutated={bump}
                 />
             ) : route.kind === "database" && activeUnit instanceof DocUnit ? (

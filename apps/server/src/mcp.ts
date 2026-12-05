@@ -913,6 +913,129 @@ const SEMANTIC_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "workflow_get",
+        description: "Read a collaborative Node Workflow / Pipeline unit (header, DAG nodes, edges, topological order, lint report, and pipeline YAML).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "workflow_add_node",
+        description: "Add or update a node in a collaborative Workflow / Pipeline DAG unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "type", "label"],
+            properties: {
+                unitId: {type: "string"},
+                id: {type: "string"},
+                type: {type: "string", enum: ["trigger", "action", "condition", "transform", "ai_agent", "deploy"]},
+                label: {type: "string"},
+                x: {type: "number"},
+                y: {type: "number"},
+                config: {type: "object"},
+                secretRef: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "workflow_connect",
+        description: "Connect two nodes in a collaborative Workflow / Pipeline DAG unit with an edge.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "fromNodeId", "toNodeId"],
+            properties: {
+                unitId: {type: "string"},
+                id: {type: "string"},
+                fromNodeId: {type: "string"},
+                toNodeId: {type: "string"},
+                fromPort: {type: "string"},
+                toPort: {type: "string"},
+                conditionLabel: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "flags_get",
+        description: "Read a collaborative Feature Flags unit (environments, flag entries, rollout percentages, targeting rules, and lint report).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "flags_upsert",
+        description: "Create or update a Feature Flag entry (enabled, rolloutPct, targeting rules, per-environment overrides, owner).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "key"],
+            properties: {
+                unitId: {type: "string"},
+                id: {type: "string"},
+                key: {type: "string"},
+                description: {type: "string"},
+                enabled: {type: "boolean"},
+                rolloutPct: {type: "number"},
+                targeting: {type: "array"},
+                envOverrides: {type: "object"},
+                owner: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "flags_evaluate",
+        description: "Deterministically evaluate a Feature Flag for a given environment, userId, and attributes using FNV-1a bucket hashing.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "key"],
+            properties: {
+                unitId: {type: "string"},
+                key: {type: "string"},
+                env: {type: "string"},
+                userId: {type: "string"},
+                attributes: {type: "object"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "api_get",
+        description: "Read a collaborative OpenAPI 3.1 API Spec unit (header, endpoints, component schemas, lint report, and OpenAPI 3.1.0 JSON).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "api_upsert_endpoint",
+        description: "Create or update an HTTP API endpoint (method, path, summary, auth scheme, request/response schemas) in an API Spec unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "method", "path"],
+            properties: {
+                unitId: {type: "string"},
+                id: {type: "string"},
+                method: {type: "string", enum: ["GET", "POST", "PUT", "PATCH", "DELETE"]},
+                path: {type: "string"},
+                summary: {type: "string"},
+                auth: {type: "string", enum: ["none", "bearer", "apiKey", "oauth2"]},
+                requestSchema: {type: "object"},
+                responseSchema: {type: "object"},
+                deprecated: {type: "boolean"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "api_upsert_schema",
+        description: "Create or update a reusable component schema in an OpenAPI 3.1 API Spec unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "name", "fields"],
+            properties: {
+                unitId: {type: "string"},
+                id: {type: "string"},
+                name: {type: "string"},
+                fields: {type: "array"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
 ];
 
 /**
@@ -1578,6 +1701,36 @@ export class OfficeMcpBridge {
                                         ),
                                     },
                                 ],
+                            },
+                        };
+                    }
+                    if (meta.kind === "workflow") {
+                        const wf = sdk.workflow(unitId);
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: wf.getSpec(), topology: wf.topologicalOrder(), lint: wf.lint()}, null, 2)}],
+                            },
+                        };
+                    }
+                    if (meta.kind === "flags") {
+                        const fl = sdk.flags(unitId);
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: fl.getSpec(), lint: fl.lint()}, null, 2)}],
+                            },
+                        };
+                    }
+                    if (meta.kind === "api") {
+                        const api = sdk.api(unitId);
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: api.getSpec(), openapi: api.exportOpenApi(), lint: api.lint()}, null, 2)}],
                             },
                         };
                     }
@@ -3191,6 +3344,166 @@ export class OfficeMcpBridge {
                 epoch: hub.epoch,
                 summary: typeof args.summary === "string" ? args.summary : "Applied MCP edit",
             };
+        }
+
+        // ── Non-Doc Domains: Workflow, Feature Flags, OpenAPI 3.1 ────────
+        if (name === "workflow_get") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const wf = wt.sdk.workflow(unitId);
+                return {worktreeId: wtId, unitId, spec: wf.getSpec(), topology: wf.topologicalOrder(), lint: wf.lint(), yaml: wf.exportPipelineYaml()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-wf-get");
+            try {
+                const wf = createOffice(snapWs).workflow(unitId);
+                return {unitId, spec: wf.getSpec(), topology: wf.topologicalOrder(), lint: wf.lint(), yaml: wf.exportPipelineYaml()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "workflow_add_node" || name === "workflow_connect") {
+            const applyWf = (sdk: ReturnType<typeof createOffice>) => {
+                const wf = sdk.workflow(unitId);
+                if (name === "workflow_add_node") {
+                    const node = wf.addNode({
+                        id: typeof args.id === "string" ? args.id : undefined,
+                        type: (typeof args.type === "string" ? args.type : "action") as never,
+                        label: String(args.label ?? "Step"),
+                        x: typeof args.x === "number" ? args.x : undefined,
+                        y: typeof args.y === "number" ? args.y : undefined,
+                        config: args.config && typeof args.config === "object" && !Array.isArray(args.config) ? (args.config as Record<string, unknown>) : undefined,
+                        secretRef: typeof args.secretRef === "string" ? args.secretRef : undefined,
+                    });
+                    return {wf, out: {node, lint: wf.lint()}};
+                }
+                const edge = wf.connect({
+                    id: typeof args.id === "string" ? args.id : undefined,
+                    fromNodeId: String(args.fromNodeId ?? ""),
+                    toNodeId: String(args.toNodeId ?? ""),
+                    fromPort: typeof args.fromPort === "string" ? args.fromPort : undefined,
+                    toPort: typeof args.toPort === "string" ? args.toPort : undefined,
+                    conditionLabel: typeof args.conditionLabel === "string" ? args.conditionLabel : undefined,
+                });
+                return {wf, out: {edge, topology: wf.topologicalOrder(), lint: wf.lint()}};
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const {out} = applyWf(wt.sdk);
+                return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-wf-edit");
+            try {
+                const {wf, out} = applyWf(createOffice(snapWs));
+                const seq = this.commitDocChildrenToHub(unitId, wf.unit.readModel().children ?? [], "antigravity-mcp", wf.unit.schemaVersion);
+                return {unitId, applied: true, seq, ...out};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "flags_get" || name === "flags_evaluate") {
+            const runRead = (sdk: ReturnType<typeof createOffice>) => {
+                const fl = sdk.flags(unitId);
+                if (name === "flags_get") return {spec: fl.getSpec(), lint: fl.lint()};
+                return fl.evaluate(String(args.key ?? ""), {
+                    env: typeof args.env === "string" ? args.env : undefined,
+                    userId: typeof args.userId === "string" ? args.userId : undefined,
+                    attributes: args.attributes && typeof args.attributes === "object" ? (args.attributes as Record<string, string | number | boolean>) : undefined,
+                });
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                return {worktreeId: wtId, unitId, ...runRead(wt.sdk)};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-flags-read");
+            try {
+                return {unitId, ...runRead(createOffice(snapWs))};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "flags_upsert") {
+            const input = {
+                id: typeof args.id === "string" ? args.id : undefined,
+                key: String(args.key ?? ""),
+                description: typeof args.description === "string" ? args.description : undefined,
+                enabled: typeof args.enabled === "boolean" ? args.enabled : undefined,
+                rolloutPct: typeof args.rolloutPct === "number" ? args.rolloutPct : undefined,
+                targeting: Array.isArray(args.targeting) ? (args.targeting as never) : undefined,
+                envOverrides: args.envOverrides && typeof args.envOverrides === "object" ? (args.envOverrides as never) : undefined,
+                owner: typeof args.owner === "string" ? args.owner : undefined,
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const fl = wt.sdk.flags(unitId);
+                const flag = fl.upsertFlag(input);
+                return {worktreeId: wtId, unitId, flag, lint: fl.lint(), diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-flags-edit");
+            try {
+                const fl = createOffice(snapWs).flags(unitId);
+                const flag = fl.upsertFlag(input);
+                const seq = this.commitDocChildrenToHub(unitId, fl.unit.readModel().children ?? [], "antigravity-mcp", fl.unit.schemaVersion);
+                return {unitId, applied: true, seq, flag, lint: fl.lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "api_get") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const api = wt.sdk.api(unitId);
+                return {worktreeId: wtId, unitId, spec: api.getSpec(), lint: api.lint(), openapi: api.exportOpenApi()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-api-get");
+            try {
+                const api = createOffice(snapWs).api(unitId);
+                return {unitId, spec: api.getSpec(), lint: api.lint(), openapi: api.exportOpenApi()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "api_upsert_endpoint" || name === "api_upsert_schema") {
+            const applyApi = (sdk: ReturnType<typeof createOffice>) => {
+                const api = sdk.api(unitId);
+                if (name === "api_upsert_endpoint") {
+                    const endpoint = api.upsertEndpoint({
+                        id: typeof args.id === "string" ? args.id : undefined,
+                        method: (typeof args.method === "string" ? args.method : "GET") as never,
+                        path: String(args.path ?? "/"),
+                        summary: typeof args.summary === "string" ? args.summary : undefined,
+                        auth: typeof args.auth === "string" ? (args.auth as never) : undefined,
+                        requestSchema: args.requestSchema && typeof args.requestSchema === "object" ? (args.requestSchema as Record<string, unknown>) : undefined,
+                        responseSchema: args.responseSchema && typeof args.responseSchema === "object" ? (args.responseSchema as Record<string, unknown>) : undefined,
+                        deprecated: typeof args.deprecated === "boolean" ? args.deprecated : undefined,
+                    });
+                    return {api, out: {endpoint, lint: api.lint()}};
+                }
+                const schema = api.upsertSchema({
+                    id: typeof args.id === "string" ? args.id : undefined,
+                    name: String(args.name ?? "Model"),
+                    fields: Array.isArray(args.fields) ? (args.fields as never) : [],
+                });
+                return {api, out: {schema, lint: api.lint()}};
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const {out} = applyApi(wt.sdk);
+                return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-api-edit");
+            try {
+                const {api, out} = applyApi(createOffice(snapWs));
+                const seq = this.commitDocChildrenToHub(unitId, api.unit.readModel().children ?? [], "antigravity-mcp", api.unit.schemaVersion);
+                return {unitId, applied: true, seq, ...out};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
         }
 
         throw new Error(`Unknown or unauthorized tool: ${name}`);
