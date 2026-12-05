@@ -960,3 +960,154 @@ test("ServerAuthGuard blocks viewer rollback/write bypasses and allows aligned r
         fs.rmSync(dataDir, {recursive: true, force: true});
     }
 });
+
+test("POST /api/w/:wsId/import-snapshot claims guest snapshots with rename, idempotency, and RBAC enforcement", async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "doc-office-import-snap-"));
+    const srv = await startOfficeServer({
+        port: 0,
+        storage: "sqlite",
+        dataDir,
+        apiKey: "admin-key",
+        agentTokens: [{token: "viewer-key", actor: "auditor", role: "viewer"}],
+    });
+
+    const adminHeaders = {"content-type": "application/json", authorization: "Bearer admin-key"};
+    const viewerHeaders = {"content-type": "application/json", authorization: "Bearer viewer-key"};
+
+    try {
+        // Create tenant workspace "personal-1"
+        const createWs = await fetch(`${srv.url}/api/workspaces`, {
+            method: "POST",
+            headers: adminHeaders,
+            body: JSON.stringify({id: "personal-1", name: "Alice Personal", tier: "personal"}),
+        });
+        assert.equal(createWs.status, 201);
+
+        // Seed an existing doc with id "doc-main" to test rename conflict handling
+        const seedDoc = await fetch(`${srv.url}/api/w/personal-1/mcp`, {
+            method: "POST",
+            headers: adminHeaders,
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "tools/call",
+                params: {
+                    name: "wiki_create_page",
+                    arguments: {unitId: "doc-main", title: "Existing Cloud Doc", body: "Already in cloud"},
+                },
+            }),
+        });
+        assert.equal(seedDoc.status, 200);
+
+        const guestSnapshot = {
+            version: 2,
+            units: [
+                {
+                    id: "doc-main",
+                    kind: "doc",
+                    title: "Guest Draft",
+                    children: [{type: "paragraph", runs: [{text: "Migrated from Guest IndexedDB", marks: {}}]}],
+                },
+                {
+                    id: "sheet-guest",
+                    kind: "sheet",
+                    title: "Guest Budget",
+                    cells: [
+                        {row: 0, col: 0, cell: {value: "Item", bold: true}},
+                        {row: 0, col: 1, cell: {value: 99000}},
+                    ],
+                },
+            ],
+        };
+
+        // Viewer cannot import snapshot (403)
+        const viewerRes = await fetch(`${srv.url}/api/w/personal-1/import-snapshot`, {
+            method: "POST",
+            headers: viewerHeaders,
+            body: JSON.stringify({idempotencyKey: "claim-1", snapshot: guestSnapshot}),
+        });
+        assert.equal(viewerRes.status, 403);
+
+        // First import succeeds: doc-main renamed to doc-main-2, sheet-guest imported as-is
+        const importRes1 = await fetch(`${srv.url}/api/w/personal-1/import-snapshot`, {
+            method: "POST",
+            headers: adminHeaders,
+            body: JSON.stringify({
+                idempotencyKey: "claim-1",
+                conflictStrategy: "rename",
+                snapshot: guestSnapshot,
+            }),
+        });
+        assert.equal(importRes1.status, 200);
+        const body1 = (await importRes1.json()) as {
+            ok: boolean;
+            workspaceId: string;
+            deduplicated: boolean;
+            importedCount: number;
+            importedUnits: Array<{oldId: string; newId: string; status: string}>;
+        };
+        assert.equal(body1.ok, true);
+        assert.equal(body1.workspaceId, "personal-1");
+        assert.equal(body1.deduplicated, false);
+        assert.equal(body1.importedCount, 2);
+        assert.deepEqual(
+            body1.importedUnits.map(u => ({oldId: u.oldId, newId: u.newId, status: u.status})),
+            [
+                {oldId: "doc-main", newId: "doc-main-2", status: "renamed"},
+                {oldId: "sheet-guest", newId: "sheet-guest", status: "imported"},
+            ],
+        );
+
+        // Retry with same idempotencyKey returns cached result without creating doc-main-3
+        const importRes2 = await fetch(`${srv.url}/api/w/personal-1/import-snapshot`, {
+            method: "POST",
+            headers: adminHeaders,
+            body: JSON.stringify({
+                idempotencyKey: "claim-1",
+                conflictStrategy: "rename",
+                snapshot: guestSnapshot,
+            }),
+        });
+        assert.equal(importRes2.status, 200);
+        const body2 = (await importRes2.json()) as {deduplicated: boolean; importedUnits: Array<{newId: string}>};
+        assert.equal(body2.deduplicated, true);
+        assert.deepEqual(body2.importedUnits.map(u => u.newId), ["doc-main-2", "sheet-guest"]);
+
+        // Verify units exist and contents persisted in personal-1
+        const unitsRes = await fetch(`${srv.url}/api/w/personal-1/units`, {headers: adminHeaders});
+        const unitsJson = (await unitsRes.json()) as {docs: string[]; sheets: string[]};
+        assert.ok(unitsJson.docs.includes("doc-main"));
+        assert.ok(unitsJson.docs.includes("doc-main-2"));
+        assert.ok(!unitsJson.docs.includes("doc-main-3"));
+        assert.ok(unitsJson.sheets.includes("sheet-guest"));
+
+        const readDoc = await fetch(`${srv.url}/api/w/personal-1/mcp`, {
+            method: "POST",
+            headers: adminHeaders,
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 2,
+                method: "tools/call",
+                params: {name: "unit_read_slice", arguments: {unitId: "doc-main-2"}},
+            }),
+        });
+        const readDocText = await readDoc.text();
+        assert.ok(readDocText.includes("Migrated from Guest IndexedDB"));
+
+        const readSheet = await fetch(`${srv.url}/api/w/personal-1/mcp`, {
+            method: "POST",
+            headers: adminHeaders,
+            body: JSON.stringify({
+                jsonrpc: "2.0",
+                id: 3,
+                method: "tools/call",
+                params: {name: "unit_read_slice", arguments: {unitId: "sheet-guest"}},
+            }),
+        });
+        const readSheetText = await readSheet.text();
+        assert.ok(readSheetText.includes("99000"));
+    } finally {
+        await srv.close();
+        fs.rmSync(dataDir, {recursive: true, force: true});
+    }
+});
