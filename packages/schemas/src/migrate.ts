@@ -8,7 +8,10 @@ import {OFFICE_NOTEBOOK_SCHEMA_VERSION} from "./notebook.js";
 import {OFFICE_SHEET_SCHEMA_VERSION} from "./sheet.js";
 import {OFFICE_SPEC_SCHEMA_VERSION} from "./spec.js";
 import {OFFICE_DASHBOARD_SCHEMA_VERSION} from "./dashboard.js";
+import {OFFICE_DESIGN_SCHEMA_VERSION} from "./design.js";
 import {OFFICE_DIAGRAM_SCHEMA_VERSION} from "./diagram.js";
+import {OFFICE_ISSUE_SCHEMA_VERSION} from "./issue.js";
+import {OFFICE_SCHEDULE_SCHEMA_VERSION} from "./schedule.js";
 import {OFFICE_TIMELINE_SCHEMA_VERSION} from "./timeline.js";
 import {OFFICE_WORKFLOW_SCHEMA_VERSION} from "./workflow.js";
 import {OFFICE_BOARD_SCHEMA_VERSION, OFFICE_SLIDE_SCHEMA_VERSION} from "./slide.js";
@@ -87,6 +90,9 @@ function expectedSchemaVersion(kind: OfficeUnitKind): string {
     if (kind === "timeline") return OFFICE_TIMELINE_SCHEMA_VERSION;
     if (kind === "diagram") return OFFICE_DIAGRAM_SCHEMA_VERSION;
     if (kind === "dashboard") return OFFICE_DASHBOARD_SCHEMA_VERSION;
+    if (kind === "design") return OFFICE_DESIGN_SCHEMA_VERSION;
+    if (kind === "issue") return OFFICE_ISSUE_SCHEMA_VERSION;
+    if (kind === "schedule") return OFFICE_SCHEDULE_SCHEMA_VERSION;
     return OFFICE_BOARD_SCHEMA_VERSION;
 }
 

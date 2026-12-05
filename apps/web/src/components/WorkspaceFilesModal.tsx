@@ -2,6 +2,7 @@ import {useMemo, useRef, useState} from "react";
 import {
     BarChart3,
     Building2,
+    CalendarRange,
     Check,
     ClipboardCheck,
     ClipboardList,
@@ -16,6 +17,8 @@ import {
     Flag,
     FolderOpen,
     Globe,
+    KanbanSquare,
+    Layers,
     Network,
     History,
     Link2,
@@ -43,7 +46,7 @@ import {useLocale} from "../lib/i18n.ts";
 import {Badge, Button, IconButton, Input, SegmentedControl, Select} from "../ui/index.tsx";
 import type {BadgeTone, SelectOption} from "../ui/index.tsx";
 
-export type WorkspaceAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard";
+export type WorkspaceAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard" | "design" | "issue" | "schedule";
 
 const CHECKPOINT_STORAGE_KEY = "barocss_office_checkpoints_v1";
 
@@ -121,6 +124,9 @@ const KIND_META: Record<WorkspaceAppKind, {labelKo: string; labelEn: string; col
     timeline: {labelKo: "Timeline", labelEn: "Timeline", color: "#be185d", ext: ".tl"},
     diagram: {labelKo: "Diagram", labelEn: "Diagram", color: "#6d28d9", ext: ".diag"},
     dashboard: {labelKo: "Dashboard", labelEn: "Dashboard", color: "#0f766e", ext: ".dash"},
+    design: {labelKo: "Design", labelEn: "Design", color: "#db2777", ext: ".des"},
+    issue: {labelKo: "Issues", labelEn: "Issues", color: "#d97706", ext: ".iss"},
+    schedule: {labelKo: "Schedule", labelEn: "Schedule", color: "#2563eb", ext: ".sch"},
 };
 
 function KindIcon({kind, size = 14}: {kind: WorkspaceAppKind; size?: number}) {
@@ -136,6 +142,9 @@ function KindIcon({kind, size = 14}: {kind: WorkspaceAppKind; size?: number}) {
     if (kind === "timeline") return <Film size={size} />;
     if (kind === "diagram") return <Network size={size} />;
     if (kind === "dashboard") return <BarChart3 size={size} />;
+    if (kind === "design") return <Layers size={size} />;
+    if (kind === "issue") return <KanbanSquare size={size} />;
+    if (kind === "schedule") return <CalendarRange size={size} />;
     return <ClipboardList size={size} />;
 }
 
@@ -442,7 +451,7 @@ export default function WorkspaceFilesModal({
                                 value={newKind}
                                 onChange={setNewKind}
                                 ariaLabel={t("새 파일 종류", "New file type")}
-                                options={(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard"] as WorkspaceAppKind[]).map(k => ({
+                                options={(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard", "design", "issue", "schedule"] as WorkspaceAppKind[]).map(k => ({
                                     value: k,
                                     label: locale === "en" ? KIND_META[k].labelEn : KIND_META[k].labelKo,
                                 }))}
@@ -536,7 +545,7 @@ export default function WorkspaceFilesModal({
                                 >
                                     {t("전체", "All")} ({units.length})
                                 </Button>
-                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard"] as WorkspaceAppKind[]).map(k => {
+                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard", "design", "issue", "schedule"] as WorkspaceAppKind[]).map(k => {
                                     const cnt = enriched.filter(i => i.appKind === k).length;
                                     return (
                                         <Button

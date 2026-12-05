@@ -214,3 +214,31 @@ export type {
     DashboardWidgetKind,
     DashboardWidgetRecord,
 } from "./dashboard.js";
+export {DesignFacade} from "./design.js";
+export type {
+    DesignFrameRecord,
+    DesignHeader,
+    DesignLayerKind,
+    DesignLayerRecord,
+    DesignSpec,
+    DesignTokenCategory,
+    DesignTokenRecord,
+    DesignViewport,
+} from "./design.js";
+export {IssueTrackerFacade} from "./issue.js";
+export type {
+    IssueItemRecord,
+    IssuePriority,
+    IssueSprintRecord,
+    IssueStatus,
+    IssueTrackerHeader,
+    IssueTrackerSpec,
+    SprintStatus,
+} from "./issue.js";
+export {ScheduleFacade} from "./schedule.js";
+export type {
+    ScheduleHeader,
+    ScheduleItemKind,
+    ScheduleItemRecord,
+    ScheduleSpec,
+} from "./schedule.js";

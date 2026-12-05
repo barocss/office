@@ -16,7 +16,10 @@ export type OfficeUnitKind =
     | "api"
     | "timeline"
     | "diagram"
-    | "dashboard";
+    | "dashboard"
+    | "design"
+    | "issue"
+    | "schedule";
 
 export type WorkspaceTier = "personal" | "team" | "company";
 
