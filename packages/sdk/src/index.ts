@@ -155,3 +155,32 @@ export type {
     AutomationRunLog,
     AutomationTriggerKind,
 } from "./automations.js";
+export {WorkflowFacade} from "./workflow.js";
+export type {
+    WorkflowEdgeRecord,
+    WorkflowHeader,
+    WorkflowNodeRecord,
+    WorkflowNodeType,
+    WorkflowSpec,
+    WorkflowTopologyResult,
+    WorkflowTriggerMode,
+} from "./workflow.js";
+export {FlagsFacade} from "./flags.js";
+export type {
+    FlagEntryRecord,
+    FlagEnvOverride,
+    FlagEvaluationContext,
+    FlagEvaluationResult,
+    FlagTargetingRule,
+    FlagsSpec,
+} from "./flags.js";
+export {ApiSpecFacade} from "./api-spec.js";
+export type {
+    ApiAuthScheme,
+    ApiComponentSchemaRecord,
+    ApiEndpointRecord,
+    ApiHttpMethod,
+    ApiSchemaField,
+    ApiSpecDocument,
+    ApiSpecHeader,
+} from "./api-spec.js";

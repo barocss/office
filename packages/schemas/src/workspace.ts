@@ -2,7 +2,18 @@ import {createDataSchema} from "@barocss/doc-sync/data";
 import {schemaVersion} from "@barocss/doc-sync";
 import type {Schema} from "@barocss/doc-sync";
 
-export type OfficeUnitKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
+export type OfficeUnitKind =
+    | "doc"
+    | "sheet"
+    | "slide"
+    | "board"
+    | "form"
+    | "database"
+    | "notebook"
+    | "spec"
+    | "workflow"
+    | "flags"
+    | "api";
 
 export type WorkspaceTier = "personal" | "team" | "company";
 

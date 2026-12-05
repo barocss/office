@@ -1,10 +1,13 @@
 import type {NodeJSON} from "@barocss/doc-sync";
+import {OFFICE_API_SPEC_SCHEMA_VERSION} from "./api-spec.js";
 import {OFFICE_DATABASE_SCHEMA_VERSION} from "./database.js";
+import {OFFICE_FLAGS_SCHEMA_VERSION} from "./flags.js";
 import {OFFICE_FORM_SCHEMA_VERSION} from "./form.js";
 import {OFFICE_DOC_SCHEMA_VERSION} from "./doc.js";
 import {OFFICE_NOTEBOOK_SCHEMA_VERSION} from "./notebook.js";
 import {OFFICE_SHEET_SCHEMA_VERSION} from "./sheet.js";
 import {OFFICE_SPEC_SCHEMA_VERSION} from "./spec.js";
+import {OFFICE_WORKFLOW_SCHEMA_VERSION} from "./workflow.js";
 import {OFFICE_BOARD_SCHEMA_VERSION, OFFICE_SLIDE_SCHEMA_VERSION} from "./slide.js";
 import type {OfficeUnitKind, OfficeUnitMeta} from "./workspace.js";
 
@@ -75,6 +78,9 @@ function expectedSchemaVersion(kind: OfficeUnitKind): string {
     if (kind === "database") return OFFICE_DATABASE_SCHEMA_VERSION;
     if (kind === "notebook") return OFFICE_NOTEBOOK_SCHEMA_VERSION;
     if (kind === "spec") return OFFICE_SPEC_SCHEMA_VERSION;
+    if (kind === "workflow") return OFFICE_WORKFLOW_SCHEMA_VERSION;
+    if (kind === "flags") return OFFICE_FLAGS_SCHEMA_VERSION;
+    if (kind === "api") return OFFICE_API_SPEC_SCHEMA_VERSION;
     return OFFICE_BOARD_SCHEMA_VERSION;
 }
 

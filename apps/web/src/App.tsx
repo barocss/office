@@ -5128,7 +5128,9 @@ export function App() {
                     workspace={runtime.ownerWs}
                     unit={activeUnit}
                     serverConnected={runtime.serverConnected}
-                    onOpenUnit={(k, id) => navigateTo(k, id)}
+                    onOpenUnit={(k, id) =>
+                        navigateTo(k === "workflow" || k === "flags" || k === "api" ? "doc" : k, id)
+                    }
                     onMutated={bump}
                 />
             ) : route.kind === "database" && activeUnit instanceof DocUnit ? (

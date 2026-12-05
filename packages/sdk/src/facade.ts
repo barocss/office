@@ -1,9 +1,12 @@
 import type {EditOp, NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
+import {ApiSpecFacade} from "./api-spec.js";
 import {DatabaseFacade} from "./database.js";
+import {FlagsFacade} from "./flags.js";
 import {FormFacade} from "./form.js";
 import {MultiAgentCoordinator} from "./multi-agent.js";
 import {NotebookFacade} from "./notebook.js";
 import {SpecFacade, buildTraceabilityGraph} from "./spec.js";
+import {WorkflowFacade} from "./workflow.js";
 import type {TraceabilityGraph} from "./spec.js";
 import {WorkspaceAutomationEngine, getAutomationEngine} from "./automations.js";
 import {
@@ -1479,6 +1482,18 @@ export class OfficeSDK {
         return new SpecFacade(this.workspace, u);
     }
 
+    workflow(unitId: string): WorkflowFacade {
+        return new WorkflowFacade(this.workspace, unitId);
+    }
+
+    flags(unitId: string): FlagsFacade {
+        return new FlagsFacade(this.workspace, unitId);
+    }
+
+    api(unitId: string): ApiSpecFacade {
+        return new ApiSpecFacade(this.workspace, unitId);
+    }
+
     listProjects(status?: ProjectStatus): ProjectRecord[] {
         return this.workspace.listProjects(status);
     }
@@ -1509,7 +1524,13 @@ export class OfficeSDK {
                   })
                 : u.kind === "slide"
                   ? lintSlideUnit(u)
-                  : lintDocUnit(u);
+                  : u.kind === "workflow"
+                    ? this.workflow(unitId).lint()
+                    : u.kind === "flags"
+                      ? this.flags(unitId).lint()
+                      : u.kind === "api"
+                        ? this.api(unitId).lint()
+                        : lintDocUnit(u);
 
         if (this.pluginLintRules.length === 0) return base;
         const extraIssues: LintIssue[] = [];
