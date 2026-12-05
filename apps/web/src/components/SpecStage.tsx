@@ -107,10 +107,7 @@ export interface SpecStageProps {
     workspace: Workspace;
     unit: DocUnit;
     serverConnected?: boolean;
-    onOpenUnit?: (
-        kind: "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec",
-        unitId: string,
-    ) => void;
+    onOpenUnit?: (kind: OfficeUnitKind, unitId: string) => void;
     onMutated?: () => void;
 }
 
