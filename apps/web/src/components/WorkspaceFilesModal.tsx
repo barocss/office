@@ -11,7 +11,9 @@ import {
     ExternalLink,
     FileSpreadsheet,
     FileText,
+    Flag,
     FolderOpen,
+    Globe,
     History,
     Link2,
     Pencil,
@@ -38,7 +40,7 @@ import {useLocale} from "../lib/i18n.ts";
 import {Badge, Button, IconButton, Input, SegmentedControl, Select} from "../ui/index.tsx";
 import type {BadgeTone, SelectOption} from "../ui/index.tsx";
 
-export type WorkspaceAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
+export type WorkspaceAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api";
 
 const CHECKPOINT_STORAGE_KEY = "barocss_office_checkpoints_v1";
 
@@ -110,16 +112,21 @@ const KIND_META: Record<WorkspaceAppKind, {labelKo: string; labelEn: string; col
     database: {labelKo: "Database", labelEn: "Database", color: "#0284c7", ext: ".db"},
     notebook: {labelKo: "Notebook", labelEn: "Notebook", color: "#0f766e", ext: ".nb"},
     spec: {labelKo: "Specs", labelEn: "Specs", color: "#18181b", ext: ".spec"},
+    workflow: {labelKo: "Workflow", labelEn: "Workflow", color: "#4f46e5", ext: ".wf"},
+    flags: {labelKo: "Flags", labelEn: "Flags", color: "#059669", ext: ".flags"},
+    api: {labelKo: "API Spec", labelEn: "API Spec", color: "#0369a1", ext: ".api"},
 };
 
 function KindIcon({kind, size = 14}: {kind: WorkspaceAppKind; size?: number}) {
     if (kind === "doc") return <FileText size={size} />;
     if (kind === "sheet") return <FileSpreadsheet size={size} />;
     if (kind === "slide") return <Presentation size={size} />;
-    if (kind === "board") return <Workflow size={size} />;
+    if (kind === "board" || kind === "workflow") return <Workflow size={size} />;
     if (kind === "database") return <Database size={size} />;
     if (kind === "notebook") return <Code2 size={size} />;
     if (kind === "spec") return <ClipboardCheck size={size} />;
+    if (kind === "flags") return <Flag size={size} />;
+    if (kind === "api") return <Globe size={size} />;
     return <ClipboardList size={size} />;
 }
 
@@ -426,7 +433,7 @@ export default function WorkspaceFilesModal({
                                 value={newKind}
                                 onChange={setNewKind}
                                 ariaLabel={t("새 파일 종류", "New file type")}
-                                options={(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"] as WorkspaceAppKind[]).map(k => ({
+                                options={(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api"] as WorkspaceAppKind[]).map(k => ({
                                     value: k,
                                     label: locale === "en" ? KIND_META[k].labelEn : KIND_META[k].labelKo,
                                 }))}
@@ -520,7 +527,7 @@ export default function WorkspaceFilesModal({
                                 >
                                     {t("전체", "All")} ({units.length})
                                 </Button>
-                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"] as WorkspaceAppKind[]).map(k => {
+                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api"] as WorkspaceAppKind[]).map(k => {
                                     const cnt = enriched.filter(i => i.appKind === k).length;
                                     return (
                                         <Button

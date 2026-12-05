@@ -9,6 +9,8 @@ import {
     Code2,
     Database,
     FileText,
+    Flag,
+    Globe,
     Home,
     Lock,
     LogOut,
@@ -26,7 +28,7 @@ import type {OfficeUnitMeta, ProjectRecord, WorkspaceProfile, WorkspaceTier} fro
 import {useLocale} from "../lib/i18n.ts";
 import {Button, IconButton} from "../ui/index.tsx";
 
-export type SidebarAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
+export type SidebarAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api";
 
 export interface WorkspaceSidebarProps {
     open: boolean;
@@ -72,6 +74,9 @@ const CREATE_APP_OPTIONS: Array<{kind: SidebarAppKind; labelKo: string; labelEn:
     {kind: "database", labelKo: "데이터베이스", labelEn: "Database"},
     {kind: "notebook", labelKo: "노트북", labelEn: "Notebook"},
     {kind: "spec", labelKo: "기획서", labelEn: "Spec"},
+    {kind: "workflow", labelKo: "워크플로우", labelEn: "Workflow"},
+    {kind: "flags", labelKo: "Feature Flags", labelEn: "Flags"},
+    {kind: "api", labelKo: "API 스펙", labelEn: "API Spec"},
 ];
 
 const TIER_SECTIONS: Array<{tier: WorkspaceTier; label: string}> = [
@@ -104,6 +109,12 @@ function AppKindIcon({kind, size = 13}: {kind: SidebarAppKind; size?: number}) {
             return <Code2 size={size} />;
         case "spec":
             return <ClipboardCheck size={size} />;
+        case "workflow":
+            return <Workflow size={size} />;
+        case "flags":
+            return <Flag size={size} />;
+        case "api":
+            return <Globe size={size} />;
     }
 }
 
@@ -256,6 +267,11 @@ export function WorkspaceSidebar({
                 id: "personal:visual",
                 label: t("슬라이드 · 보드", "Slides & Boards"),
                 items: classifiedUnits.filter(e => e.kind === "slide" || e.kind === "board"),
+            },
+            {
+                id: "personal:dev",
+                label: t("워크플로우 · 플래그 · API", "Workflows, Flags & APIs"),
+                items: classifiedUnits.filter(e => e.kind === "workflow" || e.kind === "flags" || e.kind === "api"),
             },
         ];
         return personalGroups.filter(g => g.items.length > 0);

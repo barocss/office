@@ -41,7 +41,7 @@ interface SerializedWorkspaceFile {
     units: Array<
         | {
               id: string;
-              kind: "doc" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
+              kind: "doc" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api";
               title: string;
               schemaVersion?: string;
               children: NodeJSON[];
@@ -53,18 +53,21 @@ interface SerializedWorkspaceFile {
 const LOCAL_MCP_TOOLS = [
     {
         name: "workspace_list",
-        description: "List all Docs, Sheets, Slides, Boards, Forms, Databases, Notebooks, and Specs in the workspace plus pending Worktrees.",
+        description: "List all Docs, Sheets, Slides, Boards, Forms, Databases, Notebooks, Specs, Workflows, Flags, and API Specs in the workspace plus pending Worktrees.",
         inputSchema: {type: "object", properties: {}},
     },
     {
         name: "unit_create",
-        description: "Create a new Doc, Sheet, Slide, Board, Form, Database, Notebook, or Spec unit in the standalone workspace.",
+        description: "Create a new Doc, Sheet, Slide, Board, Form, Database, Notebook, Spec, Workflow, Flags, or API Spec unit in the standalone workspace.",
         inputSchema: {
             type: "object",
             required: ["id", "kind"],
             properties: {
                 id: {type: "string"},
-                kind: {type: "string", enum: ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"]},
+                kind: {
+                    type: "string",
+                    enum: ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api"],
+                },
                 title: {type: "string"},
             },
         },
@@ -897,6 +900,150 @@ const LOCAL_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "workflow_get",
+        description: "Read a collaborative Node Workflow / Pipeline unit (header, DAG nodes, edges, topological order, lint report, and pipeline YAML).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "workflow_add_node",
+        description: "Add or update a node in a collaborative Workflow / Pipeline DAG unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "type", "label"],
+            properties: {
+                unitId: {type: "string"},
+                id: {type: "string"},
+                type: {type: "string", enum: ["trigger", "action", "condition", "transform", "ai_agent", "deploy"]},
+                label: {type: "string"},
+                x: {type: "number"},
+                y: {type: "number"},
+                config: {type: "object"},
+                secretRef: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "workflow_connect",
+        description: "Connect two nodes in a collaborative Workflow / Pipeline DAG unit with an edge.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "fromNodeId", "toNodeId"],
+            properties: {
+                unitId: {type: "string"},
+                id: {type: "string"},
+                fromNodeId: {type: "string"},
+                toNodeId: {type: "string"},
+                fromPort: {type: "string"},
+                toPort: {type: "string"},
+                conditionLabel: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "flags_get",
+        description: "Read a collaborative Feature Flags unit (environments, flag entries, rollout percentages, targeting rules, and lint report).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "flags_upsert",
+        description: "Create or update a Feature Flag entry (enabled, rolloutPct, targeting rules, per-environment overrides, owner).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "key"],
+            properties: {
+                unitId: {type: "string"},
+                id: {type: "string"},
+                key: {type: "string"},
+                description: {type: "string"},
+                enabled: {type: "boolean"},
+                rolloutPct: {type: "number"},
+                targeting: {type: "array"},
+                envOverrides: {type: "object"},
+                owner: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "flags_evaluate",
+        description: "Deterministically evaluate a Feature Flag for a given environment, userId, and attributes using FNV-1a bucket hashing.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "key"],
+            properties: {
+                unitId: {type: "string"},
+                key: {type: "string"},
+                env: {type: "string"},
+                userId: {type: "string"},
+                attributes: {type: "object"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "api_get",
+        description: "Read a collaborative OpenAPI 3.1 API Spec unit (header, endpoints, component schemas, lint report, and OpenAPI 3.1.0 JSON).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "api_upsert_endpoint",
+        description: "Create or update an HTTP API endpoint (method, path, summary, auth scheme, request/response schemas) in an API Spec unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "method", "path"],
+            properties: {
+                unitId: {type: "string"},
+                id: {type: "string"},
+                method: {type: "string", enum: ["GET", "POST", "PUT", "PATCH", "DELETE"]},
+                path: {type: "string"},
+                summary: {type: "string"},
+                auth: {type: "string", enum: ["none", "bearer", "apiKey", "oauth2"]},
+                requestSchema: {type: "object"},
+                responseSchema: {type: "object"},
+                deprecated: {type: "boolean"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "api_upsert_schema",
+        description: "Create or update a reusable component schema in an OpenAPI 3.1 API Spec unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "name", "fields"],
+            properties: {
+                unitId: {type: "string"},
+                id: {type: "string"},
+                name: {type: "string"},
+                fields: {type: "array"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
 ];
 
 const LOCAL_MCP_PROMPTS: Array<{
@@ -1000,7 +1147,7 @@ export function saveWorkspaceToFile(ws: Workspace, filePath: string): void {
         } else if (u instanceof DocUnit) {
             out.units.push({
                 id: meta.id,
-                kind: meta.kind as "doc" | "slide" | "board" | "form" | "database" | "notebook" | "spec",
+                kind: meta.kind as "doc" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api",
                 title: meta.title,
                 schemaVersion: meta.schemaVersion,
                 children: structuredClone(u.readModel().children ?? []),
@@ -1326,6 +1473,36 @@ export class OfficeStdioMcpHandler {
                         },
                     };
                 }
+                if (meta.kind === "workflow") {
+                    const wf = sdk.workflow(unitId);
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: wf.getSpec(), topology: wf.topologicalOrder(), lint: wf.lint()}, null, 2)}],
+                        },
+                    };
+                }
+                if (meta.kind === "flags") {
+                    const fl = sdk.flags(unitId);
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: fl.getSpec(), lint: fl.lint()}, null, 2)}],
+                        },
+                    };
+                }
+                if (meta.kind === "api") {
+                    const api = sdk.api(unitId);
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: api.getSpec(), openapi: api.exportOpenApi(), lint: api.lint()}, null, 2)}],
+                        },
+                    };
+                }
                 return {
                     jsonrpc: "2.0",
                     id,
@@ -1423,9 +1600,9 @@ export class OfficeStdioMcpHandler {
         }
         if (name === "unit_create") {
             const id = String(args.id ?? "");
-            const kind = args.kind as "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
-            if (!id || !["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec"].includes(kind)) {
-                throw new Error("id and valid kind (doc|sheet|slide|board|form|database|notebook|spec) are required");
+            const kind = args.kind as "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api";
+            if (!id || !["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api"].includes(kind)) {
+                throw new Error("id and valid kind (doc|sheet|slide|board|form|database|notebook|spec|workflow|flags|api) are required");
             }
             ws.createUnit({id, kind, title: typeof args.title === "string" && args.title ? args.title : id});
             this.persist();
@@ -2181,6 +2358,108 @@ export class OfficeStdioMcpHandler {
                 embedId: result.embedId,
                 svgLength: result.svg.length,
             };
+        }
+
+        if (name === "workflow_get") {
+            const wf = targetSdk.workflow(unitId);
+            return {
+                unitId,
+                worktreeId: wtId || undefined,
+                spec: wf.getSpec(),
+                topology: wf.topologicalOrder(),
+                lint: wf.lint(),
+                yaml: wf.exportPipelineYaml(),
+            };
+        }
+        if (name === "workflow_add_node") {
+            const wf = targetSdk.workflow(unitId);
+            const node = wf.addNode({
+                id: typeof args.id === "string" ? args.id : undefined,
+                type: (typeof args.type === "string" ? args.type : "action") as never,
+                label: String(args.label ?? "Step"),
+                x: typeof args.x === "number" ? args.x : undefined,
+                y: typeof args.y === "number" ? args.y : undefined,
+                config: args.config && typeof args.config === "object" && !Array.isArray(args.config) ? (args.config as Record<string, unknown>) : undefined,
+                secretRef: typeof args.secretRef === "string" ? args.secretRef : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, node, lint: wf.lint()};
+        }
+        if (name === "workflow_connect") {
+            const wf = targetSdk.workflow(unitId);
+            const edge = wf.connect({
+                id: typeof args.id === "string" ? args.id : undefined,
+                fromNodeId: String(args.fromNodeId ?? ""),
+                toNodeId: String(args.toNodeId ?? ""),
+                fromPort: typeof args.fromPort === "string" ? args.fromPort : undefined,
+                toPort: typeof args.toPort === "string" ? args.toPort : undefined,
+                conditionLabel: typeof args.conditionLabel === "string" ? args.conditionLabel : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, edge, topology: wf.topologicalOrder(), lint: wf.lint()};
+        }
+        if (name === "flags_get") {
+            const fl = targetSdk.flags(unitId);
+            return {unitId, worktreeId: wtId || undefined, spec: fl.getSpec(), lint: fl.lint()};
+        }
+        if (name === "flags_upsert") {
+            const fl = targetSdk.flags(unitId);
+            const flag = fl.upsertFlag({
+                id: typeof args.id === "string" ? args.id : undefined,
+                key: String(args.key ?? ""),
+                description: typeof args.description === "string" ? args.description : undefined,
+                enabled: typeof args.enabled === "boolean" ? args.enabled : undefined,
+                rolloutPct: typeof args.rolloutPct === "number" ? args.rolloutPct : undefined,
+                targeting: Array.isArray(args.targeting) ? (args.targeting as never) : undefined,
+                envOverrides: args.envOverrides && typeof args.envOverrides === "object" ? (args.envOverrides as never) : undefined,
+                owner: typeof args.owner === "string" ? args.owner : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, flag, lint: fl.lint()};
+        }
+        if (name === "flags_evaluate") {
+            const fl = targetSdk.flags(unitId);
+            const result = fl.evaluate(String(args.key ?? ""), {
+                env: typeof args.env === "string" ? args.env : undefined,
+                userId: typeof args.userId === "string" ? args.userId : undefined,
+                attributes: args.attributes && typeof args.attributes === "object" ? (args.attributes as Record<string, string | number | boolean>) : undefined,
+            });
+            return {unitId, worktreeId: wtId || undefined, ...result};
+        }
+        if (name === "api_get") {
+            const api = targetSdk.api(unitId);
+            return {
+                unitId,
+                worktreeId: wtId || undefined,
+                spec: api.getSpec(),
+                lint: api.lint(),
+                openapi: api.exportOpenApi(),
+            };
+        }
+        if (name === "api_upsert_endpoint") {
+            const api = targetSdk.api(unitId);
+            const endpoint = api.upsertEndpoint({
+                id: typeof args.id === "string" ? args.id : undefined,
+                method: (typeof args.method === "string" ? args.method : "GET") as never,
+                path: String(args.path ?? "/"),
+                summary: typeof args.summary === "string" ? args.summary : undefined,
+                auth: typeof args.auth === "string" ? (args.auth as never) : undefined,
+                requestSchema: args.requestSchema && typeof args.requestSchema === "object" ? (args.requestSchema as Record<string, unknown>) : undefined,
+                responseSchema: args.responseSchema && typeof args.responseSchema === "object" ? (args.responseSchema as Record<string, unknown>) : undefined,
+                deprecated: typeof args.deprecated === "boolean" ? args.deprecated : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, endpoint, lint: api.lint()};
+        }
+        if (name === "api_upsert_schema") {
+            const api = targetSdk.api(unitId);
+            const schema = api.upsertSchema({
+                id: typeof args.id === "string" ? args.id : undefined,
+                name: String(args.name ?? "Model"),
+                fields: Array.isArray(args.fields) ? (args.fields as never) : [],
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, schema, lint: api.lint()};
         }
 
         throw new Error(`Unknown MCP tool: ${name}`);

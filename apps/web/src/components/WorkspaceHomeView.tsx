@@ -11,7 +11,9 @@ import {
     Database,
     FileSpreadsheet,
     FileText,
+    Flag,
     FolderKanban,
+    Globe,
     LayoutGrid,
     List,
     Pencil,
@@ -34,7 +36,7 @@ import type {
 import {Badge, Button, IconButton, Input, SegmentedControl} from "../ui/index.tsx";
 import type {BadgeTone, SegmentedOption} from "../ui/index.tsx";
 
-export type HomeAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
+export type HomeAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api";
 
 export interface WorkspaceHomeViewProps {
     profile: WorkspaceProfile;
@@ -66,6 +68,9 @@ const APP_KINDS: AppKindMeta[] = [
     {kind: "database", label: "DB", enLabel: "Database", ext: ".db"},
     {kind: "notebook", label: "노트북", enLabel: "Notebook", ext: ".nb"},
     {kind: "spec", label: "기획서", enLabel: "Specs", ext: ".spec"},
+    {kind: "workflow", label: "워크플로우", enLabel: "Workflow", ext: ".wf"},
+    {kind: "flags", label: "플래그", enLabel: "Flags", ext: ".flags"},
+    {kind: "api", label: "API 스펙", enLabel: "API Spec", ext: ".api"},
 ];
 
 const APP_KIND_MAP: Record<HomeAppKind, AppKindMeta> = {
@@ -77,16 +82,21 @@ const APP_KIND_MAP: Record<HomeAppKind, AppKindMeta> = {
     database: APP_KINDS[5],
     notebook: APP_KINDS[6],
     spec: APP_KINDS[7],
+    workflow: APP_KINDS[8],
+    flags: APP_KINDS[9],
+    api: APP_KINDS[10],
 };
 
 function KindIcon({kind, size = 14}: {kind: HomeAppKind; size?: number}) {
     if (kind === "doc") return <FileText size={size} />;
     if (kind === "sheet") return <FileSpreadsheet size={size} />;
     if (kind === "slide") return <Presentation size={size} />;
-    if (kind === "board") return <Workflow size={size} />;
+    if (kind === "board" || kind === "workflow") return <Workflow size={size} />;
     if (kind === "form") return <ClipboardList size={size} />;
     if (kind === "database") return <Database size={size} />;
     if (kind === "notebook") return <Code2 size={size} />;
+    if (kind === "flags") return <Flag size={size} />;
+    if (kind === "api") return <Globe size={size} />;
     return <ClipboardCheck size={size} />;
 }
 
@@ -204,6 +214,9 @@ export function WorkspaceHomeView({
             database: 0,
             notebook: 0,
             spec: 0,
+            workflow: 0,
+            flags: 0,
+            api: 0,
         };
         for (const item of enrichedUnits) {
             if (
