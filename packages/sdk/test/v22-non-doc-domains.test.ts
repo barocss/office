@@ -312,4 +312,14 @@ test("v2.2 Stdio MCP & Progressive Disclosure: Korean/English discovery, unit_cr
         const contents = (res?.result as {contents: Array<{text: string}>}).contents;
         assert.ok(contents[0]?.text.length > 10, `Expected non-empty resource content for ${kind}`);
     }
+
+    // 4. Verify Headless SVG visual preview renders cleanly for all 9 non-doc domains
+    const office = createOffice(ws);
+    for (const kind of kinds) {
+        const preview = office.renderPreview(`${kind}-mcp-1`, {showLintOverlay: true});
+        assert.equal(preview.kind, kind);
+        assert.ok(preview.svg.includes("<svg "), `Expected valid SVG for ${kind}`);
+        assert.ok(preview.svg.includes("</svg>"), `Expected closing </svg> for ${kind}`);
+        assert.ok(preview.width >= 900 && preview.height >= 340, `Expected non-trivial SVG dimensions for ${kind}`);
+    }
 });

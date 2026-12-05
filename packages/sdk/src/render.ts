@@ -9,6 +9,7 @@ import type {Workspace} from "@barocss/office-core";
 import {formatBindingDisplay} from "./binding.js";
 import {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
 import type {UnitLintReport} from "./lint.js";
+import {renderNonDocUnitSvg} from "./render-non-doc.js";
 
 export interface RenderPreviewOptions {
     /** 0-based slide index for Slides units (defaults to 0). */
@@ -23,7 +24,19 @@ export interface RenderPreviewOptions {
 
 export interface UnitVisualPreview {
     unitId: string;
-    kind: "doc" | "sheet" | "slide";
+    kind:
+        | "doc"
+        | "sheet"
+        | "slide"
+        | "workflow"
+        | "flags"
+        | "api"
+        | "timeline"
+        | "diagram"
+        | "dashboard"
+        | "design"
+        | "issue"
+        | "schedule";
     width: number;
     height: number;
     svg: string;
@@ -819,6 +832,10 @@ export function renderUnitPreview(
     }
     if (meta.kind === "slide" && unit instanceof DocUnit) {
         return renderSlideUnitSvg(unit, options);
+    }
+    const nonDocPreview = renderNonDocUnitSvg(workspace, meta.kind, unitId, options);
+    if (nonDocPreview) {
+        return nonDocPreview;
     }
     if (unit instanceof DocUnit) {
         return renderDocUnitSvg(unit, options);
