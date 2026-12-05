@@ -850,11 +850,19 @@ test("mergeWorktree clears deleted sheet cells and preserves disjoint live edits
         assert.equal(seedRes.status, 200);
 
         // 2. Branch a Worktree
-        const wt = await callMcp<{worktreeId: string}>(1, "worktree_create", {
+        const wt = await callMcp<{worktreeId: string; reviewUrl?: string}>(1, "worktree_create", {
             title: "Delete B1 in worktree",
             author: "agent-wt",
         });
         assert.ok(wt.worktreeId);
+        assert.equal(wt.reviewUrl, `/?worktree=${encodeURIComponent(wt.worktreeId)}`);
+
+        const listedWt = await callMcp<{worktrees: Array<{worktreeId: string; reviewUrl?: string}>}>(
+            10,
+            "worktree_list",
+            {},
+        );
+        assert.equal(listedWt.worktrees[0]?.reviewUrl, wt.reviewUrl);
 
         // 3. Concurrently edit disjoint cell C1 on the live sheet
         await callMcp(2, "sheet_set_range", {

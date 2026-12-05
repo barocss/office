@@ -23,12 +23,15 @@ import {
     OfficeStdioMcpHandler,
     attachStdioMcpTransport,
     loadWorkspaceFromFile,
+    resolveRemoteMcpEndpoint,
     saveWorkspaceToFile,
 } from "./mcp-stdio.js";
 import {COMPACT_CORE_TOOL_NAMES} from "./mcp-discovery.js";
 
 interface CliFlags {
     server?: string;
+    remote?: string;
+    token?: string;
     file?: string;
     toolset?: string;
     worktree?: string;
@@ -45,6 +48,8 @@ interface CliFlags {
 
 function parseArgs(argv: string[]): CliFlags {
     let server: string | undefined = process.env.DOC_OFFICE_SERVER;
+    let remote: string | undefined;
+    let token: string | undefined = process.env.OFFICE_MCP_TOKEN || process.env.OFFICE_API_KEY;
     let file: string | undefined;
     let toolset: string | undefined = process.env.OFFICE_MCP_TOOLSET;
     let worktree: string | undefined;
@@ -61,6 +66,10 @@ function parseArgs(argv: string[]): CliFlags {
         const arg = argv[i];
         if (arg === "--server" && argv[i + 1]) {
             server = argv[++i];
+        } else if (arg === "--remote" && argv[i + 1]) {
+            remote = argv[++i];
+        } else if (arg === "--token" && argv[i + 1]) {
+            token = argv[++i];
         } else if (arg === "--file" && argv[i + 1]) {
             file = argv[++i];
         } else if (arg === "--toolset" && argv[i + 1]) {
@@ -89,6 +98,8 @@ function parseArgs(argv: string[]): CliFlags {
     }
     return {
         server: server?.replace(/\/$/, ""),
+        remote: remote?.replace(/\/$/, ""),
+        token: token?.trim() || undefined,
         file,
         toolset,
         worktree,
@@ -104,10 +115,18 @@ function parseArgs(argv: string[]): CliFlags {
     };
 }
 
-async function callMcpTool(server: string, name: string, args: Record<string, unknown>): Promise<unknown> {
-    const res = await fetch(`${server}/api/mcp`, {
+async function callMcpTool(
+    server: string,
+    name: string,
+    args: Record<string, unknown>,
+    token?: string,
+): Promise<unknown> {
+    const endpoint = resolveRemoteMcpEndpoint(server);
+    const headers: Record<string, string> = {"content-type": "application/json"};
+    if (token) headers.authorization = `Bearer ${token}`;
+    const res = await fetch(endpoint, {
         method: "POST",
-        headers: {"content-type": "application/json"},
+        headers,
         body: JSON.stringify({
             jsonrpc: "2.0",
             id: Date.now(),
@@ -173,9 +192,10 @@ async function main(): Promise<void> {
 
     if (cmd === "mcp-stdio") {
         const toolset = flags.toolset ?? "compact";
+        const remoteTarget = flags.remote ?? server;
         const handler = flags.file
             ? new OfficeStdioMcpHandler({filePath: flags.file, toolset})
-            : new OfficeStdioMcpHandler({serverUrl: server, toolset});
+            : new OfficeStdioMcpHandler({serverUrl: remoteTarget, token: flags.token, toolset});
         attachStdioMcpTransport(handler, process.stdin, process.stdout);
         return;
     }
@@ -333,26 +353,38 @@ async function main(): Promise<void> {
 
     if (cmd === "setup") {
         const clientKey = (flags.client ?? arg1 ?? "claude").toLowerCase();
-        const wsFile = flags.file ?? "./workspace.json";
         const toolset = flags.toolset ?? "compact";
-        const mcpArgs = ["-y", "@barocss/office-sdk", "mcp", "--file", wsFile, "--toolset", toolset];
+        const isRemote = Boolean(flags.remote);
+        const remoteUrl = flags.remote ? resolveRemoteMcpEndpoint(flags.remote) : undefined;
+        const wsFile = flags.file ?? "./workspace.json";
+        const mcpArgs = isRemote
+            ? ["-y", "@barocss/office-sdk", "mcp", "--remote", remoteUrl!, "--toolset", toolset]
+            : ["-y", "@barocss/office-sdk", "mcp", "--file", wsFile, "--toolset", toolset];
+        const envBlock = isRemote && flags.token ? {OFFICE_MCP_TOKEN: flags.token} : undefined;
         const jsonConfig = {
             mcpServers: {
                 "barocss-office": {
                     command: "npx",
                     args: mcpArgs,
+                    ...(envBlock ? {env: envBlock} : {}),
                 },
             },
         };
-        const tomlConfig = [
+        const tomlLines = [
             "[mcp_servers.barocss_office]",
             'command = "npx"',
             `args = [${mcpArgs.map(a => JSON.stringify(a)).join(", ")}]`,
-        ].join("\n");
+        ];
+        if (envBlock) {
+            tomlLines.push("", "[mcp_servers.barocss_office.env]", `OFFICE_MCP_TOKEN = ${JSON.stringify(envBlock.OFFICE_MCP_TOKEN)}`);
+        }
+        const tomlConfig = tomlLines.join("\n");
 
         const result: Record<string, unknown> = {
             client: clientKey,
-            workspaceFile: wsFile,
+            mode: isRemote ? "remote" : "local",
+            ...(isRemote ? {remoteUrl} : {workspaceFile: wsFile}),
+            ...(envBlock ? {tokenConfigured: true} : {}),
             toolset,
             exposedToolsCount: toolset === "compact" ? COMPACT_CORE_TOOL_NAMES.length : LOCAL_MCP_TOOL_COUNT + 2,
             totalCatalogTools: LOCAL_MCP_TOOL_COUNT,
@@ -398,8 +430,10 @@ async function main(): Promise<void> {
 
     if (cmd === "mcp") {
         if (!arg1) {
+            const remoteTarget = flags.remote ?? flags.server;
             const handler = new OfficeStdioMcpHandler({
-                serverUrl: flags.file ? undefined : flags.server,
+                serverUrl: flags.file ? undefined : remoteTarget,
+                token: flags.token,
                 filePath: flags.file,
                 toolset: flags.toolset ?? "compact",
             });
@@ -407,7 +441,7 @@ async function main(): Promise<void> {
             return;
         }
         const parsed = arg2 ? (JSON.parse(arg2) as Record<string, unknown>) : {};
-        const out = await callMcpTool(server, arg1, parsed);
+        const out = await callMcpTool(flags.remote ?? server, arg1, parsed, flags.token);
         console.log(JSON.stringify(out, null, 2));
         return;
     }

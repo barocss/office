@@ -1166,8 +1166,21 @@ export class OfficeMcpBridge {
         }
     }
 
-    listWorktrees(): WorktreeDiffReport[] {
-        return [...this.worktrees.values()].map(wt => wt.diff());
+    buildWorktreeReviewUrl(worktreeId: string): string {
+        const wsId = this.governance?.workspaceId;
+        const params = new URLSearchParams();
+        if (wsId && wsId !== "default") params.set("ws", wsId);
+        params.set("worktree", worktreeId);
+        const rel = `/?${params.toString()}`;
+        const publicOrigin = process.env.OFFICE_PUBLIC_URL?.trim().replace(/\/+$/, "");
+        return publicOrigin ? `${publicOrigin}${rel}` : rel;
+    }
+
+    listWorktrees(): Array<WorktreeDiffReport & {reviewUrl: string}> {
+        return [...this.worktrees.values()].map(wt => ({
+            ...wt.diff(),
+            reviewUrl: this.buildWorktreeReviewUrl(wt.id),
+        }));
     }
 
     renderPreview(
@@ -1841,7 +1854,13 @@ export class OfficeMcpBridge {
             try {
                 const wt = createOfficeWorktree(snapWs, {title, author});
                 this.worktrees.set(wt.id, wt);
-                return {worktreeId: wt.id, title: wt.title, author: wt.author, units: wt.sdk.listUnits()};
+                return {
+                    worktreeId: wt.id,
+                    title: wt.title,
+                    author: wt.author,
+                    reviewUrl: this.buildWorktreeReviewUrl(wt.id),
+                    units: wt.sdk.listUnits(),
+                };
             } finally {
                 snapWs.dispose({discardHistory: true});
             }
