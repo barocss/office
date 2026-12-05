@@ -1,9 +1,12 @@
+export {OFFICE_API_SPEC_SCHEMA, OFFICE_API_SPEC_SCHEMA_VERSION} from "./api-spec.js";
 export {OFFICE_DATABASE_SCHEMA, OFFICE_DATABASE_SCHEMA_VERSION} from "./database.js";
 export {OFFICE_DOC_SCHEMA, OFFICE_DOC_SCHEMA_VERSION} from "./doc.js";
+export {OFFICE_FLAGS_SCHEMA, OFFICE_FLAGS_SCHEMA_VERSION} from "./flags.js";
 export {OFFICE_FORM_SCHEMA, OFFICE_FORM_SCHEMA_VERSION} from "./form.js";
 export {OFFICE_NOTEBOOK_SCHEMA, OFFICE_NOTEBOOK_SCHEMA_VERSION} from "./notebook.js";
 export {OFFICE_SHEET_SCHEMA, OFFICE_SHEET_SCHEMA_VERSION} from "./sheet.js";
 export {OFFICE_SPEC_SCHEMA, OFFICE_SPEC_SCHEMA_VERSION} from "./spec.js";
+export {OFFICE_WORKFLOW_SCHEMA, OFFICE_WORKFLOW_SCHEMA_VERSION} from "./workflow.js";
 export {
     OFFICE_SLIDE_SCHEMA,
     OFFICE_SLIDE_SCHEMA_VERSION,
@@ -43,12 +46,15 @@ export type {
 } from "./migrate.js";
 
 import type {Schema} from "@barocss/doc-sync";
+import {OFFICE_API_SPEC_SCHEMA, OFFICE_API_SPEC_SCHEMA_VERSION} from "./api-spec.js";
 import {OFFICE_DATABASE_SCHEMA, OFFICE_DATABASE_SCHEMA_VERSION} from "./database.js";
 import {OFFICE_DOC_SCHEMA, OFFICE_DOC_SCHEMA_VERSION} from "./doc.js";
+import {OFFICE_FLAGS_SCHEMA, OFFICE_FLAGS_SCHEMA_VERSION} from "./flags.js";
 import {OFFICE_FORM_SCHEMA, OFFICE_FORM_SCHEMA_VERSION} from "./form.js";
 import {OFFICE_NOTEBOOK_SCHEMA, OFFICE_NOTEBOOK_SCHEMA_VERSION} from "./notebook.js";
 import {OFFICE_SHEET_SCHEMA_VERSION} from "./sheet.js";
 import {OFFICE_SPEC_SCHEMA, OFFICE_SPEC_SCHEMA_VERSION} from "./spec.js";
+import {OFFICE_WORKFLOW_SCHEMA, OFFICE_WORKFLOW_SCHEMA_VERSION} from "./workflow.js";
 import {
     OFFICE_BOARD_SCHEMA,
     OFFICE_BOARD_SCHEMA_VERSION,
@@ -64,6 +70,9 @@ export function treeSchemaForUnitKind(kind: Exclude<OfficeUnitKind, "sheet">): S
     if (kind === "database") return OFFICE_DATABASE_SCHEMA;
     if (kind === "notebook") return OFFICE_NOTEBOOK_SCHEMA;
     if (kind === "spec") return OFFICE_SPEC_SCHEMA;
+    if (kind === "workflow") return OFFICE_WORKFLOW_SCHEMA;
+    if (kind === "flags") return OFFICE_FLAGS_SCHEMA;
+    if (kind === "api") return OFFICE_API_SPEC_SCHEMA;
     return OFFICE_BOARD_SCHEMA;
 }
 
@@ -75,5 +84,8 @@ export function schemaVersionForUnitKind(kind: OfficeUnitKind): string {
     if (kind === "database") return OFFICE_DATABASE_SCHEMA_VERSION;
     if (kind === "notebook") return OFFICE_NOTEBOOK_SCHEMA_VERSION;
     if (kind === "spec") return OFFICE_SPEC_SCHEMA_VERSION;
+    if (kind === "workflow") return OFFICE_WORKFLOW_SCHEMA_VERSION;
+    if (kind === "flags") return OFFICE_FLAGS_SCHEMA_VERSION;
+    if (kind === "api") return OFFICE_API_SPEC_SCHEMA_VERSION;
     return OFFICE_BOARD_SCHEMA_VERSION;
 }

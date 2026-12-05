@@ -945,12 +945,18 @@ export class OfficeMcpBridge {
         if (rootType === "office-database") return "database";
         if (rootType === "office-notebook") return "notebook";
         if (rootType === "office-spec") return "spec";
+        if (rootType === "office-workflow") return "workflow";
+        if (rootType === "office-flags") return "flags";
+        if (rootType === "office-api-spec") return "api";
         if (rootType === "office-doc") return "doc";
         if (docId.startsWith("slide-")) return "slide";
         if (docId.startsWith("form-")) return "form";
         if (docId.startsWith("db-")) return "database";
         if (docId.startsWith("nb-") || docId.startsWith("notebook-")) return "notebook";
         if (docId.startsWith("spec-")) return "spec";
+        if (docId.startsWith("wf-") || docId.startsWith("workflow-")) return "workflow";
+        if (docId.startsWith("flags-") || docId.startsWith("flag-")) return "flags";
+        if (docId.startsWith("api-")) return "api";
         if (docId.startsWith("board-")) return "board";
         return "doc";
     }

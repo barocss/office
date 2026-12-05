@@ -38,7 +38,19 @@ export interface WorktreeReviewModalProps {
     onClose: () => void;
 }
 
-const UNIT_KIND_ORDER: OfficeUnitKind[] = ["spec", "doc", "sheet", "slide", "board", "form", "database", "notebook"];
+const UNIT_KIND_ORDER: OfficeUnitKind[] = [
+    "spec",
+    "doc",
+    "sheet",
+    "slide",
+    "board",
+    "form",
+    "database",
+    "notebook",
+    "workflow",
+    "flags",
+    "api",
+];
 
 const UNIT_KIND_META: Record<OfficeUnitKind, {labelKo: string; labelEn: string; short: string}> = {
     spec: {labelKo: "기획서 (Specs)", labelEn: "Specs", short: "SPEC"},
@@ -49,6 +61,9 @@ const UNIT_KIND_META: Record<OfficeUnitKind, {labelKo: string; labelEn: string; 
     form: {labelKo: "폼 (Forms)", labelEn: "Forms", short: "FORM"},
     database: {labelKo: "데이터베이스 (Database)", labelEn: "Database", short: "DB"},
     notebook: {labelKo: "노트북 (Notebook)", labelEn: "Notebook", short: "NB"},
+    workflow: {labelKo: "워크플로우 (Workflow)", labelEn: "Workflow", short: "WF"},
+    flags: {labelKo: "피처 플래그 (Flags)", labelEn: "Feature Flags", short: "FLAG"},
+    api: {labelKo: "API 스펙 (OpenAPI)", labelEn: "API Spec", short: "API"},
 };
 
 function UnitKindIcon({kind, size = 13}: {kind: OfficeUnitKind; size?: number}) {
