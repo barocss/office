@@ -1,0 +1,48 @@
+{
+  "name": "@barocss/office-viewer",
+  "version": "2.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "prepack": "node ../../scripts/build-packages.mjs viewer"
+  },
+  "dependencies": {
+    "@barocss/office-core": "^2.1.0",
+    "@barocss/office-schemas": "^2.1.0",
+    "@barocss/office-sdk": "^2.1.0"
+  },
+  "license": "MIT",
+  "description": "Lightweight zero-framework HTML/SVG viewer and preview server for BaroCSS Office workspaces.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/barocss/office.git",
+    "directory": "packages/viewer"
+  },
+  "homepage": "https://github.com/barocss/office#readme",
+  "bugs": {
+    "url": "https://github.com/barocss/office/issues"
+  },
+  "bin": {
+    "office-viewer": "./dist/cli.js"
+  }
+}
