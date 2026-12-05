@@ -1,5 +1,6 @@
 import {useMemo, useRef, useState} from "react";
 import {
+    BarChart3,
     Building2,
     Check,
     ClipboardCheck,
@@ -11,9 +12,11 @@ import {
     ExternalLink,
     FileSpreadsheet,
     FileText,
+    Film,
     Flag,
     FolderOpen,
     Globe,
+    Network,
     History,
     Link2,
     Pencil,
@@ -40,7 +43,7 @@ import {useLocale} from "../lib/i18n.ts";
 import {Badge, Button, IconButton, Input, SegmentedControl, Select} from "../ui/index.tsx";
 import type {BadgeTone, SelectOption} from "../ui/index.tsx";
 
-export type WorkspaceAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api";
+export type WorkspaceAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard";
 
 const CHECKPOINT_STORAGE_KEY = "barocss_office_checkpoints_v1";
 
@@ -115,6 +118,9 @@ const KIND_META: Record<WorkspaceAppKind, {labelKo: string; labelEn: string; col
     workflow: {labelKo: "Workflow", labelEn: "Workflow", color: "#4f46e5", ext: ".wf"},
     flags: {labelKo: "Flags", labelEn: "Flags", color: "#059669", ext: ".flags"},
     api: {labelKo: "API Spec", labelEn: "API Spec", color: "#0369a1", ext: ".api"},
+    timeline: {labelKo: "Timeline", labelEn: "Timeline", color: "#be185d", ext: ".tl"},
+    diagram: {labelKo: "Diagram", labelEn: "Diagram", color: "#6d28d9", ext: ".diag"},
+    dashboard: {labelKo: "Dashboard", labelEn: "Dashboard", color: "#0f766e", ext: ".dash"},
 };
 
 function KindIcon({kind, size = 14}: {kind: WorkspaceAppKind; size?: number}) {
@@ -127,6 +133,9 @@ function KindIcon({kind, size = 14}: {kind: WorkspaceAppKind; size?: number}) {
     if (kind === "spec") return <ClipboardCheck size={size} />;
     if (kind === "flags") return <Flag size={size} />;
     if (kind === "api") return <Globe size={size} />;
+    if (kind === "timeline") return <Film size={size} />;
+    if (kind === "diagram") return <Network size={size} />;
+    if (kind === "dashboard") return <BarChart3 size={size} />;
     return <ClipboardList size={size} />;
 }
 
@@ -433,7 +442,7 @@ export default function WorkspaceFilesModal({
                                 value={newKind}
                                 onChange={setNewKind}
                                 ariaLabel={t("새 파일 종류", "New file type")}
-                                options={(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api"] as WorkspaceAppKind[]).map(k => ({
+                                options={(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard"] as WorkspaceAppKind[]).map(k => ({
                                     value: k,
                                     label: locale === "en" ? KIND_META[k].labelEn : KIND_META[k].labelKo,
                                 }))}
@@ -527,7 +536,7 @@ export default function WorkspaceFilesModal({
                                 >
                                     {t("전체", "All")} ({units.length})
                                 </Button>
-                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api"] as WorkspaceAppKind[]).map(k => {
+                                {(["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard"] as WorkspaceAppKind[]).map(k => {
                                     const cnt = enriched.filter(i => i.appKind === k).length;
                                     return (
                                         <Button

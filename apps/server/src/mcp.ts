@@ -1036,6 +1036,83 @@ const SEMANTIC_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "timeline_get",
+        description: "Read a collaborative multi-track Video/Audio/Subtitle Timeline unit (tracks, clips, markers, totalDurationMs, lint, and SRT subtitles).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "timeline_add_clip",
+        description: "Add or update a clip on a collaborative Timeline track.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "trackId", "label", "startMs", "durationMs"],
+            properties: {
+                unitId: {type: "string"},
+                id: {type: "string"},
+                trackId: {type: "string"},
+                trackKind: {type: "string", enum: ["video", "audio", "subtitle", "overlay"]},
+                label: {type: "string"},
+                startMs: {type: "number"},
+                durationMs: {type: "number"},
+                text: {type: "string"},
+                sourceUrl: {type: "string"},
+                color: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "timeline_add_marker",
+        description: "Add or update a playhead marker/annotation on a collaborative Timeline unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "timeMs", "label"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, timeMs: {type: "number"}, label: {type: "string"}, note: {type: "string"}, color: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "diagram_get",
+        description: "Read a collaborative Diagram unit (architecture/flowchart/sequence/erd nodes, edges, lint, and Mermaid syntax).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "diagram_add_node",
+        description: "Add or update a node in a collaborative Diagram unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "label"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, label: {type: "string"}, shape: {type: "string", enum: ["box", "rounded", "diamond", "cylinder", "actor", "service"]}, group: {type: "string"}, x: {type: "number"}, y: {type: "number"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "diagram_connect",
+        description: "Connect two nodes in a collaborative Diagram unit and return updated Mermaid syntax.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "fromNodeId", "toNodeId"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, fromNodeId: {type: "string"}, toNodeId: {type: "string"}, label: {type: "string"}, style: {type: "string", enum: ["solid", "dashed", "bidirectional"]}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "dashboard_get",
+        description: "Read a collaborative Real-Time KPI/Analytics Dashboard unit with live Sheet binding resolution and lint report.",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "dashboard_upsert_widget",
+        description: "Create or update a KPI, bar_chart, line_chart, table, or status widget on a collaborative Dashboard unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "kind", "title"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, kind: {type: "string", enum: ["kpi", "bar_chart", "line_chart", "table", "status"]}, title: {type: "string"}, colSpan: {type: "number"}, value: {type: "string"}, delta: {type: "string"}, sourceUnitId: {type: "string"}, sourceRef: {type: "string"}, data: {type: "array"}, statusTone: {type: "string", enum: ["ok", "warn", "danger", "neutral"]}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "dashboard_remove_widget",
+        description: "Remove a widget by widgetId from a collaborative Dashboard unit.",
+        inputSchema: {type: "object", required: ["unitId", "widgetId"], properties: {unitId: {type: "string"}, widgetId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
 ];
 
 /**
@@ -1071,6 +1148,9 @@ export class OfficeMcpBridge {
         if (rootType === "office-workflow") return "workflow";
         if (rootType === "office-flags") return "flags";
         if (rootType === "office-api-spec") return "api";
+        if (rootType === "office-timeline") return "timeline";
+        if (rootType === "office-diagram") return "diagram";
+        if (rootType === "office-dashboard") return "dashboard";
         if (rootType === "office-doc") return "doc";
         if (docId.startsWith("slide-")) return "slide";
         if (docId.startsWith("form-")) return "form";
@@ -1080,6 +1160,9 @@ export class OfficeMcpBridge {
         if (docId.startsWith("wf-") || docId.startsWith("workflow-")) return "workflow";
         if (docId.startsWith("flags-") || docId.startsWith("flag-")) return "flags";
         if (docId.startsWith("api-")) return "api";
+        if (docId.startsWith("tl-") || docId.startsWith("timeline-")) return "timeline";
+        if (docId.startsWith("diag-") || docId.startsWith("diagram-")) return "diagram";
+        if (docId.startsWith("dash-") || docId.startsWith("dashboard-")) return "dashboard";
         if (docId.startsWith("board-")) return "board";
         return "doc";
     }
@@ -1731,6 +1814,36 @@ export class OfficeMcpBridge {
                             id,
                             result: {
                                 contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: api.getSpec(), openapi: api.exportOpenApi(), lint: api.lint()}, null, 2)}],
+                            },
+                        };
+                    }
+                    if (meta.kind === "timeline") {
+                        const tl = sdk.timeline(unitId);
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: tl.getSpec(), srt: tl.exportSrt(), lint: tl.lint()}, null, 2)}],
+                            },
+                        };
+                    }
+                    if (meta.kind === "diagram") {
+                        const diag = sdk.diagram(unitId);
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: diag.getSpec(), mermaid: diag.exportMermaid(), lint: diag.lint()}, null, 2)}],
+                            },
+                        };
+                    }
+                    if (meta.kind === "dashboard") {
+                        const dash = sdk.dashboard(unitId);
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, header: dash.getSpec().header, widgets: dash.resolveWidgets(), lint: dash.lint()}, null, 2)}],
                             },
                         };
                     }
@@ -3500,6 +3613,171 @@ export class OfficeMcpBridge {
             try {
                 const {api, out} = applyApi(createOffice(snapWs));
                 const seq = this.commitDocChildrenToHub(unitId, api.unit.readModel().children ?? [], "antigravity-mcp", api.unit.schemaVersion);
+                return {unitId, applied: true, seq, ...out};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        // ── Non-Doc Domains Part 2: Timeline, Diagram, Dashboard ─────────
+        if (name === "timeline_get") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const tl = wt.sdk.timeline(unitId);
+                return {worktreeId: wtId, unitId, spec: tl.getSpec(), srt: tl.exportSrt(), lint: tl.lint()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-tl-get");
+            try {
+                const tl = createOffice(snapWs).timeline(unitId);
+                return {unitId, spec: tl.getSpec(), srt: tl.exportSrt(), lint: tl.lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "timeline_add_clip" || name === "timeline_add_marker") {
+            const applyTl = (sdk: ReturnType<typeof createOffice>) => {
+                const tl = sdk.timeline(unitId);
+                if (name === "timeline_add_clip") {
+                    const trackId = String(args.trackId ?? "track-video-1");
+                    if (!tl.getSpec().tracks.some(t => t.id === trackId)) {
+                        tl.addTrack({id: trackId, kind: (typeof args.trackKind === "string" ? args.trackKind : "video") as never, name: trackId});
+                    }
+                    const clip = tl.addClip({
+                        id: typeof args.id === "string" ? args.id : undefined,
+                        trackId,
+                        label: String(args.label ?? "Clip"),
+                        startMs: Number(args.startMs ?? 0),
+                        durationMs: Number(args.durationMs ?? 3000),
+                        text: typeof args.text === "string" ? args.text : undefined,
+                        sourceUrl: typeof args.sourceUrl === "string" ? args.sourceUrl : undefined,
+                        color: typeof args.color === "string" ? args.color : undefined,
+                    });
+                    return {tl, out: {clip, lint: tl.lint()}};
+                }
+                const marker = tl.addMarker({
+                    id: typeof args.id === "string" ? args.id : undefined,
+                    timeMs: Number(args.timeMs ?? 0),
+                    label: String(args.label ?? "Marker"),
+                    note: typeof args.note === "string" ? args.note : undefined,
+                    color: typeof args.color === "string" ? args.color : undefined,
+                });
+                return {tl, out: {marker, lint: tl.lint()}};
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const {out} = applyTl(wt.sdk);
+                return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-tl-edit");
+            try {
+                const {tl, out} = applyTl(createOffice(snapWs));
+                const seq = this.commitDocChildrenToHub(unitId, tl.unit.readModel().children ?? [], "antigravity-mcp", tl.unit.schemaVersion);
+                return {unitId, applied: true, seq, ...out};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "diagram_get") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const diag = wt.sdk.diagram(unitId);
+                return {worktreeId: wtId, unitId, spec: diag.getSpec(), mermaid: diag.exportMermaid(), lint: diag.lint()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-diag-get");
+            try {
+                const diag = createOffice(snapWs).diagram(unitId);
+                return {unitId, spec: diag.getSpec(), mermaid: diag.exportMermaid(), lint: diag.lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "diagram_add_node" || name === "diagram_connect") {
+            const applyDiag = (sdk: ReturnType<typeof createOffice>) => {
+                const diag = sdk.diagram(unitId);
+                if (name === "diagram_add_node") {
+                    const node = diag.addNode({
+                        id: typeof args.id === "string" ? args.id : undefined,
+                        label: String(args.label ?? "Node"),
+                        shape: typeof args.shape === "string" ? (args.shape as never) : undefined,
+                        group: typeof args.group === "string" ? args.group : undefined,
+                        x: typeof args.x === "number" ? args.x : undefined,
+                        y: typeof args.y === "number" ? args.y : undefined,
+                    });
+                    return {diag, out: {node, mermaid: diag.exportMermaid(), lint: diag.lint()}};
+                }
+                const edge = diag.connect({
+                    id: typeof args.id === "string" ? args.id : undefined,
+                    fromNodeId: String(args.fromNodeId ?? ""),
+                    toNodeId: String(args.toNodeId ?? ""),
+                    label: typeof args.label === "string" ? args.label : undefined,
+                    style: typeof args.style === "string" ? (args.style as never) : undefined,
+                });
+                return {diag, out: {edge, mermaid: diag.exportMermaid(), lint: diag.lint()}};
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const {out} = applyDiag(wt.sdk);
+                return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-diag-edit");
+            try {
+                const {diag, out} = applyDiag(createOffice(snapWs));
+                const seq = this.commitDocChildrenToHub(unitId, diag.unit.readModel().children ?? [], "antigravity-mcp", diag.unit.schemaVersion);
+                return {unitId, applied: true, seq, ...out};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "dashboard_get") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const dash = wt.sdk.dashboard(unitId);
+                return {worktreeId: wtId, unitId, header: dash.getSpec().header, widgets: dash.resolveWidgets(), lint: dash.lint()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-dash-get");
+            try {
+                const dash = createOffice(snapWs).dashboard(unitId);
+                return {unitId, header: dash.getSpec().header, widgets: dash.resolveWidgets(), lint: dash.lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "dashboard_upsert_widget" || name === "dashboard_remove_widget") {
+            const applyDash = (sdk: ReturnType<typeof createOffice>) => {
+                const dash = sdk.dashboard(unitId);
+                if (name === "dashboard_upsert_widget") {
+                    const widget = dash.upsertWidget({
+                        id: typeof args.id === "string" ? args.id : undefined,
+                        kind: (typeof args.kind === "string" ? args.kind : "kpi") as never,
+                        title: String(args.title ?? "Metric"),
+                        colSpan: typeof args.colSpan === "number" ? args.colSpan : undefined,
+                        value: typeof args.value === "string" ? args.value : undefined,
+                        delta: typeof args.delta === "string" ? args.delta : undefined,
+                        sourceUnitId: typeof args.sourceUnitId === "string" ? args.sourceUnitId : undefined,
+                        sourceRef: typeof args.sourceRef === "string" ? args.sourceRef : undefined,
+                        data: Array.isArray(args.data) ? (args.data as never) : undefined,
+                        statusTone: typeof args.statusTone === "string" ? (args.statusTone as never) : undefined,
+                    });
+                    return {dash, out: {widget, widgets: dash.resolveWidgets(), lint: dash.lint()}};
+                }
+                const removed = dash.removeWidget(String(args.widgetId ?? ""));
+                return {dash, out: {removed, lint: dash.lint()}};
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const {out} = applyDash(wt.sdk);
+                return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-dash-edit");
+            try {
+                const {dash, out} = applyDash(createOffice(snapWs));
+                const seq = this.commitDocChildrenToHub(unitId, dash.unit.readModel().children ?? [], "antigravity-mcp", dash.unit.schemaVersion);
                 return {unitId, applied: true, seq, ...out};
             } finally {
                 snapWs.dispose({discardHistory: true});

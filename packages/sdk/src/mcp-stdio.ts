@@ -41,7 +41,20 @@ interface SerializedWorkspaceFile {
     units: Array<
         | {
               id: string;
-              kind: "doc" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api";
+              kind:
+                  | "doc"
+                  | "slide"
+                  | "board"
+                  | "form"
+                  | "database"
+                  | "notebook"
+                  | "spec"
+                  | "workflow"
+                  | "flags"
+                  | "api"
+                  | "timeline"
+                  | "diagram"
+                  | "dashboard";
               title: string;
               schemaVersion?: string;
               children: NodeJSON[];
@@ -53,12 +66,12 @@ interface SerializedWorkspaceFile {
 const LOCAL_MCP_TOOLS = [
     {
         name: "workspace_list",
-        description: "List all Docs, Sheets, Slides, Boards, Forms, Databases, Notebooks, Specs, Workflows, Flags, and API Specs in the workspace plus pending Worktrees.",
+        description: "List all collaborative units (Docs, Sheets, Slides, Boards, Forms, Databases, Notebooks, Specs, Workflows, Flags, API Specs, Timelines, Diagrams, Dashboards) plus pending Worktrees.",
         inputSchema: {type: "object", properties: {}},
     },
     {
         name: "unit_create",
-        description: "Create a new Doc, Sheet, Slide, Board, Form, Database, Notebook, Spec, Workflow, Flags, or API Spec unit in the standalone workspace.",
+        description: "Create a new collaborative unit in the standalone workspace.",
         inputSchema: {
             type: "object",
             required: ["id", "kind"],
@@ -66,7 +79,7 @@ const LOCAL_MCP_TOOLS = [
                 id: {type: "string"},
                 kind: {
                     type: "string",
-                    enum: ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api"],
+                    enum: ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard"],
                 },
                 title: {type: "string"},
             },
@@ -1044,6 +1057,83 @@ const LOCAL_MCP_TOOLS = [
             },
         },
     },
+    {
+        name: "timeline_get",
+        description: "Read a collaborative multi-track Video/Audio/Subtitle Timeline unit (tracks, clips, markers, totalDurationMs, lint, and SRT subtitles).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "timeline_add_clip",
+        description: "Add or update a clip on a collaborative Timeline track.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "trackId", "label", "startMs", "durationMs"],
+            properties: {
+                unitId: {type: "string"},
+                id: {type: "string"},
+                trackId: {type: "string"},
+                trackKind: {type: "string", enum: ["video", "audio", "subtitle", "overlay"]},
+                label: {type: "string"},
+                startMs: {type: "number"},
+                durationMs: {type: "number"},
+                text: {type: "string"},
+                sourceUrl: {type: "string"},
+                color: {type: "string"},
+                worktreeId: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "timeline_add_marker",
+        description: "Add or update a playhead marker/annotation on a collaborative Timeline unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "timeMs", "label"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, timeMs: {type: "number"}, label: {type: "string"}, note: {type: "string"}, color: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "diagram_get",
+        description: "Read a collaborative Diagram unit (architecture/flowchart/sequence/erd nodes, edges, lint, and Mermaid syntax).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "diagram_add_node",
+        description: "Add or update a node in a collaborative Diagram unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "label"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, label: {type: "string"}, shape: {type: "string", enum: ["box", "rounded", "diamond", "cylinder", "actor", "service"]}, group: {type: "string"}, x: {type: "number"}, y: {type: "number"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "diagram_connect",
+        description: "Connect two nodes in a collaborative Diagram unit and return updated Mermaid syntax.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "fromNodeId", "toNodeId"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, fromNodeId: {type: "string"}, toNodeId: {type: "string"}, label: {type: "string"}, style: {type: "string", enum: ["solid", "dashed", "bidirectional"]}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "dashboard_get",
+        description: "Read a collaborative Real-Time KPI/Analytics Dashboard unit with live Sheet binding resolution and lint report.",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "dashboard_upsert_widget",
+        description: "Create or update a KPI, bar_chart, line_chart, table, or status widget on a collaborative Dashboard unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "kind", "title"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, kind: {type: "string", enum: ["kpi", "bar_chart", "line_chart", "table", "status"]}, title: {type: "string"}, colSpan: {type: "number"}, value: {type: "string"}, delta: {type: "string"}, sourceUnitId: {type: "string"}, sourceRef: {type: "string"}, data: {type: "array"}, statusTone: {type: "string", enum: ["ok", "warn", "danger", "neutral"]}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "dashboard_remove_widget",
+        description: "Remove a widget by widgetId from a collaborative Dashboard unit.",
+        inputSchema: {type: "object", required: ["unitId", "widgetId"], properties: {unitId: {type: "string"}, widgetId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
 ];
 
 const LOCAL_MCP_PROMPTS: Array<{
@@ -1147,7 +1237,7 @@ export function saveWorkspaceToFile(ws: Workspace, filePath: string): void {
         } else if (u instanceof DocUnit) {
             out.units.push({
                 id: meta.id,
-                kind: meta.kind as "doc" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api",
+                kind: meta.kind as "doc" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard",
                 title: meta.title,
                 schemaVersion: meta.schemaVersion,
                 children: structuredClone(u.readModel().children ?? []),
@@ -1503,6 +1593,36 @@ export class OfficeStdioMcpHandler {
                         },
                     };
                 }
+                if (meta.kind === "timeline") {
+                    const tl = sdk.timeline(unitId);
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: tl.getSpec(), srt: tl.exportSrt(), lint: tl.lint()}, null, 2)}],
+                        },
+                    };
+                }
+                if (meta.kind === "diagram") {
+                    const diag = sdk.diagram(unitId);
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: diag.getSpec(), mermaid: diag.exportMermaid(), lint: diag.lint()}, null, 2)}],
+                        },
+                    };
+                }
+                if (meta.kind === "dashboard") {
+                    const dash = sdk.dashboard(unitId);
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, header: dash.getSpec().header, widgets: dash.resolveWidgets(), lint: dash.lint()}, null, 2)}],
+                        },
+                    };
+                }
                 return {
                     jsonrpc: "2.0",
                     id,
@@ -1600,9 +1720,9 @@ export class OfficeStdioMcpHandler {
         }
         if (name === "unit_create") {
             const id = String(args.id ?? "");
-            const kind = args.kind as "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api";
-            if (!id || !["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api"].includes(kind)) {
-                throw new Error("id and valid kind (doc|sheet|slide|board|form|database|notebook|spec|workflow|flags|api) are required");
+            const kind = args.kind as "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard";
+            if (!id || !["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard"].includes(kind)) {
+                throw new Error("id and valid kind are required");
             }
             ws.createUnit({id, kind, title: typeof args.title === "string" && args.title ? args.title : id});
             this.persist();
@@ -2460,6 +2580,98 @@ export class OfficeStdioMcpHandler {
             });
             if (!wtId) this.persist();
             return {unitId, worktreeId: wtId || undefined, schema, lint: api.lint()};
+        }
+
+        if (name === "timeline_get") {
+            const tl = targetSdk.timeline(unitId);
+            return {unitId, worktreeId: wtId || undefined, spec: tl.getSpec(), srt: tl.exportSrt(), lint: tl.lint()};
+        }
+        if (name === "timeline_add_clip") {
+            const tl = targetSdk.timeline(unitId);
+            const trackId = String(args.trackId ?? "track-video-1");
+            if (!tl.getSpec().tracks.some(t => t.id === trackId)) {
+                tl.addTrack({id: trackId, kind: (typeof args.trackKind === "string" ? args.trackKind : "video") as never, name: trackId});
+            }
+            const clip = tl.addClip({
+                id: typeof args.id === "string" ? args.id : undefined,
+                trackId,
+                label: String(args.label ?? "Clip"),
+                startMs: Number(args.startMs ?? 0),
+                durationMs: Number(args.durationMs ?? 3000),
+                text: typeof args.text === "string" ? args.text : undefined,
+                sourceUrl: typeof args.sourceUrl === "string" ? args.sourceUrl : undefined,
+                color: typeof args.color === "string" ? args.color : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, clip, lint: tl.lint()};
+        }
+        if (name === "timeline_add_marker") {
+            const tl = targetSdk.timeline(unitId);
+            const marker = tl.addMarker({
+                id: typeof args.id === "string" ? args.id : undefined,
+                timeMs: Number(args.timeMs ?? 0),
+                label: String(args.label ?? "Marker"),
+                note: typeof args.note === "string" ? args.note : undefined,
+                color: typeof args.color === "string" ? args.color : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, marker, lint: tl.lint()};
+        }
+        if (name === "diagram_get") {
+            const diag = targetSdk.diagram(unitId);
+            return {unitId, worktreeId: wtId || undefined, spec: diag.getSpec(), mermaid: diag.exportMermaid(), lint: diag.lint()};
+        }
+        if (name === "diagram_add_node") {
+            const diag = targetSdk.diagram(unitId);
+            const node = diag.addNode({
+                id: typeof args.id === "string" ? args.id : undefined,
+                label: String(args.label ?? "Node"),
+                shape: typeof args.shape === "string" ? (args.shape as never) : undefined,
+                group: typeof args.group === "string" ? args.group : undefined,
+                x: typeof args.x === "number" ? args.x : undefined,
+                y: typeof args.y === "number" ? args.y : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, node, mermaid: diag.exportMermaid(), lint: diag.lint()};
+        }
+        if (name === "diagram_connect") {
+            const diag = targetSdk.diagram(unitId);
+            const edge = diag.connect({
+                id: typeof args.id === "string" ? args.id : undefined,
+                fromNodeId: String(args.fromNodeId ?? ""),
+                toNodeId: String(args.toNodeId ?? ""),
+                label: typeof args.label === "string" ? args.label : undefined,
+                style: typeof args.style === "string" ? (args.style as never) : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, edge, mermaid: diag.exportMermaid(), lint: diag.lint()};
+        }
+        if (name === "dashboard_get") {
+            const dash = targetSdk.dashboard(unitId);
+            return {unitId, worktreeId: wtId || undefined, header: dash.getSpec().header, widgets: dash.resolveWidgets(), lint: dash.lint()};
+        }
+        if (name === "dashboard_upsert_widget") {
+            const dash = targetSdk.dashboard(unitId);
+            const widget = dash.upsertWidget({
+                id: typeof args.id === "string" ? args.id : undefined,
+                kind: (typeof args.kind === "string" ? args.kind : "kpi") as never,
+                title: String(args.title ?? "Metric"),
+                colSpan: typeof args.colSpan === "number" ? args.colSpan : undefined,
+                value: typeof args.value === "string" ? args.value : undefined,
+                delta: typeof args.delta === "string" ? args.delta : undefined,
+                sourceUnitId: typeof args.sourceUnitId === "string" ? args.sourceUnitId : undefined,
+                sourceRef: typeof args.sourceRef === "string" ? args.sourceRef : undefined,
+                data: Array.isArray(args.data) ? (args.data as never) : undefined,
+                statusTone: typeof args.statusTone === "string" ? (args.statusTone as never) : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, widget, widgets: dash.resolveWidgets(), lint: dash.lint()};
+        }
+        if (name === "dashboard_remove_widget") {
+            const dash = targetSdk.dashboard(unitId);
+            const removed = dash.removeWidget(String(args.widgetId ?? ""));
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, removed, lint: dash.lint()};
         }
 
         throw new Error(`Unknown MCP tool: ${name}`);
