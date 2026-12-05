@@ -266,6 +266,7 @@ export default function DesignStage({workspace, unit, onMutated}: DesignStagePro
                         />
                         <button
                             type="button"
+                            aria-label="프레임 추가"
                             onClick={handleAddFrame}
                             style={{padding: "6px 10px", borderRadius: 6, border: "none", background: "var(--ds-primary)", color: "var(--ds-primary-fg)", fontWeight: 600, cursor: "pointer"}}
                         >
