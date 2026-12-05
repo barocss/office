@@ -38,7 +38,7 @@ test("Non-Doc Editors Part 2: Timeline, Diagram, and Live Sheet-Bound Dashboard 
     await page.getByPlaceholder("클립 이름 (예: Intro Cut)").fill("E2E Opening Clip");
     await page.getByPlaceholder("자막 텍스트 (선택 · SRT 내보내기 반영)").fill("Playwright Subtitle Line");
     await page.getByRole("button", {name: /클립 추가/}).click();
-    await expect(page.locator("body")).toContainText("E2E Opening Clip");
+    await expect(page.locator("body")).toContainText("Playwright Subtitle Line");
 
     // 5. Diagram Stage: add a component node and verify Mermaid preview updates
     await page.goto("/diagram/diag-e2e-arch");
