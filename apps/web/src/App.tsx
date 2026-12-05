@@ -81,6 +81,7 @@ import type {WorkspaceAppKind} from "./components/WorkspaceFilesModal.tsx";
 import {WorkspaceSidebar} from "./components/WorkspaceSidebar.tsx";
 import {useUnitPresence} from "./lib/presence.ts";
 import {useLocale} from "./lib/i18n.ts";
+import {seedNonDocStarter} from "./lib/non-doc-seed.ts";
 import {
     claimGuestSnapshotToWorkspace,
     createGuestStorageAdapter,
@@ -968,6 +969,23 @@ function launchOrSeedTemplate(ws: Workspace, templateId: TemplateId): {kind: App
             });
         }
         return {kind: "slide", unitId: id};
+    }
+
+    const nonDocTemplates: Partial<Record<TemplateId, {kind: AppKind; unitId: string; title: string}>> = {
+        "tpl-cicd-workflow": {kind: "workflow", unitId: "wf-ci-pipeline", title: "CI/CD 카나리 배포 파이프라인"},
+        "tpl-feature-flags": {kind: "flags", unitId: "flags-release", title: "릴리즈 Feature Flags"},
+        "tpl-openapi-gateway": {kind: "api", unitId: "api-gateway", title: "Core API 스펙 (OpenAPI 3.1)"},
+        "tpl-live-dashboard": {kind: "dashboard", unitId: "dash-exec-kpi", title: "실시간 KPI 대시보드"},
+        "tpl-system-diagram": {kind: "diagram", unitId: "diag-system-arch", title: "시스템 아키텍처 다이어그램"},
+        "tpl-sprint-issues": {kind: "issue", unitId: "issue-sprint-q4", title: "Q4 스프린트 이슈 트래커"},
+    };
+    const nonDocTpl = nonDocTemplates[templateId];
+    if (nonDocTpl) {
+        if (!ws.getUnitMeta(nonDocTpl.unitId)) {
+            ws.createUnit({id: nonDocTpl.unitId, kind: unitKindForApp(nonDocTpl.kind), title: nonDocTpl.title});
+            seedNonDocStarter(ws, nonDocTpl.kind, nonDocTpl.unitId, nonDocTpl.title);
+        }
+        return {kind: nonDocTpl.kind, unitId: nonDocTpl.unitId};
     }
 
     // tpl-product-roadmap
@@ -3380,6 +3398,8 @@ export function App() {
             });
             if (route.kind === "board" && created instanceof DocUnit) {
                 seedBoardContent(created);
+            } else if (created instanceof DocUnit && route.unitId === DEFAULT_ROUTES[route.kind].unitId) {
+                seedNonDocStarter(runtime.ownerWs, route.kind, route.unitId, DEFAULT_ROUTES[route.kind].fileName);
             }
             return created;
         }
@@ -3756,6 +3776,15 @@ export function App() {
             {id: "nav-db", label: "Database 열기 — 제품 로드맵 & CRM (Table · Kanban · Timeline · Calendar)", hint: "/database/db-roadmap", keywords: "database bases db 데이터베이스 칸반 타임라인 캘린더 crm", run: () => navigateTo("database", "db-roadmap")},
             {id: "nav-nb", label: "Notebook 열기 — Q4 매출 분석 노트북 (SQL · JS Data App)", hint: "/notebook/nb-q4-analysis", keywords: "notebook sql js 노트북 데이터 분석 차트", run: () => navigateTo("notebook", "nb-q4-analysis")},
             {id: "nav-spec", label: "Specs 열기 — Q4 AI 검색 기획서 (PRD · 프로젝트 허브)", hint: "/spec/spec-q4-search-prd", keywords: "spec prd rfc 기획서 프로젝트 요구사항 승인", run: () => navigateTo("spec", "spec-q4-search-prd")},
+            {id: "nav-workflow", label: "Workflow 열기 — CI/CD 배포 파이프라인 (DAG · YAML)", hint: "/workflow/wf-ci-pipeline", keywords: "workflow dag pipeline ci cd 워크플로우 파이프라인", run: () => navigateTo("workflow", "wf-ci-pipeline")},
+            {id: "nav-flags", label: "Feature Flags 열기 — 릴리즈 플래그 · 롤아웃", hint: "/flags/flags-release", keywords: "flags feature rollout env 플래그 롤아웃", run: () => navigateTo("flags", "flags-release")},
+            {id: "nav-api", label: "API Spec 열기 — Core API 스펙 (OpenAPI 3.1)", hint: "/api/api-gateway", keywords: "api openapi swagger rest 엔드포인트 스펙", run: () => navigateTo("api", "api-gateway")},
+            {id: "nav-timeline", label: "Timeline 열기 — 제품 런칭 영상 타임라인 (SRT)", hint: "/timeline/tl-product-launch", keywords: "timeline video audio srt 영상 타임라인 자막", run: () => navigateTo("timeline", "tl-product-launch")},
+            {id: "nav-diagram", label: "Diagram 열기 — 시스템 아키텍처 다이어그램 (Mermaid)", hint: "/diagram/diag-system-arch", keywords: "diagram mermaid architecture flowchart 다이어그램", run: () => navigateTo("diagram", "diag-system-arch")},
+            {id: "nav-dashboard", label: "Dashboard 열기 — 실시간 KPI 대시보드 (Live Sheet)", hint: "/dashboard/dash-exec-kpi", keywords: "dashboard kpi chart analytics 대시보드 지표", run: () => navigateTo("dashboard", "dash-exec-kpi")},
+            {id: "nav-design", label: "Design 열기 — UI 디자인 시스템 캔버스 (CSS Tokens)", hint: "/design/design-ui-kit", keywords: "design ui frame token figma 디자인 캔버스 토큰", run: () => navigateTo("design", "design-ui-kit")},
+            {id: "nav-issue", label: "Issues 열기 — Q4 스프린트 이슈 트래커 (Kanban)", hint: "/issue/issue-sprint-q4", keywords: "issue kanban sprint linear jira 이슈 트래커 칸반", run: () => navigateTo("issue", "issue-sprint-q4")},
+            {id: "nav-schedule", label: "Schedule 열기 — 릴리즈 마스터 일정표 (Gantt · .ics)", hint: "/schedule/schedule-release", keywords: "schedule gantt calendar ics 일정표 간트 마일스톤", run: () => navigateTo("schedule", "schedule-release")},
             {id: "look-space", label: "AI Space 룩으로 전환", hint: "?look=space", keywords: "space 미니멀 ai claude", run: () => switchLook("space")},
             {id: "look-classic", label: "Classic Office 룩으로 전환", hint: "?look=classic", keywords: "classic 전통 리본 office", run: () => switchLook("classic")},
             {

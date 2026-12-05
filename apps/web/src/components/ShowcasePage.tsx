@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {ArrowRight, ArrowUpRight, ClipboardList, FileSpreadsheet, FileText, Globe, Presentation, Workflow} from "lucide-react";
+import {ArrowRight, ArrowUpRight, BarChart3, ClipboardList, Code2, FileSpreadsheet, FileText, Globe, Presentation, Workflow} from "lucide-react";
 import {renderRichText} from "./DocsVisuals.tsx";
 import {useLocale} from "../lib/i18n.ts";
 
@@ -10,9 +10,15 @@ export type TemplateId =
     | "tpl-meeting-notes"
     | "tpl-pitch-deck"
     | "tpl-product-roadmap"
-    | "tpl-customer-form";
+    | "tpl-customer-form"
+    | "tpl-cicd-workflow"
+    | "tpl-feature-flags"
+    | "tpl-openapi-gateway"
+    | "tpl-live-dashboard"
+    | "tpl-system-diagram"
+    | "tpl-sprint-issues";
 
-type TemplateCategory = "all" | "doc" | "sheet" | "slide" | "board" | "form";
+type TemplateCategory = "all" | "doc" | "sheet" | "slide" | "board" | "form" | "dev" | "analytics";
 
 export interface ShowcaseTemplate {
     id: TemplateId;
@@ -103,6 +109,72 @@ export const SHOWCASE_TEMPLATES: ShowcaseTemplate[] = [
         summaryKo: "분기별 목표를 무한 캔버스 트리로 배치하고 자동 정렬·하위 분기로 확장하는 전략 보드.",
         summaryEn: "Map quarterly initiatives on an infinite canvas with section frames and one-click Auto-Layout.",
         tags: ["Auto-Layout", "Section Frames", "SVG / PNG"],
+    },
+    {
+        id: "tpl-cicd-workflow",
+        kind: "dev",
+        categoryKo: "개발",
+        categoryEn: "Development",
+        titleKo: "CI/CD 카나리 배포 파이프라인",
+        titleEn: "CI/CD Canary Deployment Pipeline",
+        summaryKo: "빌드, 테스트, 카나리 검증과 프로덕션 배포를 연결한 워크플로우.",
+        summaryEn: "Connect build, test, canary validation, and production deployment in a workflow.",
+        tags: ["DAG", "CI/CD", "YAML"],
+    },
+    {
+        id: "tpl-feature-flags",
+        kind: "dev",
+        categoryKo: "개발",
+        categoryEn: "Development",
+        titleKo: "릴리즈 Feature Flags",
+        titleEn: "Release Feature Flags",
+        summaryKo: "기능별 활성화 상태와 롤아웃 비율을 관리하는 릴리즈 플래그.",
+        summaryEn: "Manage feature activation and rollout percentages for your releases.",
+        tags: ["Flags", "Rollout", "Environments"],
+    },
+    {
+        id: "tpl-openapi-gateway",
+        kind: "dev",
+        categoryKo: "개발",
+        categoryEn: "Development",
+        titleKo: "Core API 스펙 (OpenAPI 3.1)",
+        titleEn: "Core API Specification (OpenAPI 3.1)",
+        summaryKo: "인증과 엔드포인트를 정의한 API 게이트웨이 스펙.",
+        summaryEn: "Define gateway endpoints and authentication in an API specification.",
+        tags: ["OpenAPI 3.1", "REST", "Auth"],
+    },
+    {
+        id: "tpl-live-dashboard",
+        kind: "analytics",
+        categoryKo: "분석",
+        categoryEn: "Analytics",
+        titleKo: "실시간 KPI 대시보드",
+        titleEn: "Live KPI Dashboard",
+        summaryKo: "시트에 연결된 매출 지표와 성장 추이를 한눈에 확인하는 대시보드.",
+        summaryEn: "Track sheet-linked revenue metrics and growth trends in one dashboard.",
+        tags: ["Live Sheet", "KPI", "Charts"],
+    },
+    {
+        id: "tpl-system-diagram",
+        kind: "dev",
+        categoryKo: "개발",
+        categoryEn: "Development",
+        titleKo: "시스템 아키텍처 다이어그램",
+        titleEn: "System Architecture Diagram",
+        summaryKo: "웹 앱, 동기화 허브와 저장소의 연결을 표현하는 아키텍처 다이어그램.",
+        summaryEn: "Map connections between the web app, sync hub, and storage.",
+        tags: ["Architecture", "Mermaid", "Diagram"],
+    },
+    {
+        id: "tpl-sprint-issues",
+        kind: "dev",
+        categoryKo: "개발",
+        categoryEn: "Development",
+        titleKo: "Q4 스프린트 이슈 트래커",
+        titleEn: "Q4 Sprint Issue Tracker",
+        summaryKo: "스프린트 목표와 이슈 상태, 우선순위를 관리하는 칸반 트래커.",
+        summaryEn: "Track sprint goals, issue status, and priorities on a Kanban board.",
+        tags: ["Sprint", "Kanban", "Issues"],
     },
 ];
 
@@ -241,6 +313,77 @@ function TemplateWireframe({id}: {id: TemplateId}) {
                     ))}
                 </svg>
             )}
+            {id === "tpl-cicd-workflow" && (
+                <svg viewBox="0 0 300 96" width="100%" height="96">
+                    <path d="M75 48H98 M158 48H181 M241 48H260" stroke="#71717a" strokeWidth="1.5" />
+                    {["Push", "Build", "Canary", "Deploy"].map((label, i) => (
+                        <g key={label}>
+                            <rect x={15 + i * 70} y="35" width="60" height="26" rx="4" fill={i === 3 ? "#18181b" : "#ffffff"} stroke="#18181b" />
+                            <text x={45 + i * 70} y="51" textAnchor="middle" fontSize="8" fill={i === 3 ? "#ffffff" : "#18181b"}>{label}</text>
+                        </g>
+                    ))}
+                </svg>
+            )}
+            {id === "tpl-feature-flags" && (
+                <svg viewBox="0 0 300 96" width="100%" height="96">
+                    <rect x="20" y="8" width="260" height="80" rx="5" fill="#ffffff" stroke="#e4e4e7" />
+                    {["ai.search.v2", "sync.crdt.edge", "billing.usage.alerts"].map((label, i) => (
+                        <g key={label}>
+                            <text x="32" y={28 + i * 22} fontSize="8" fill="#18181b" fontFamily="ui-monospace, monospace">{label}</text>
+                            <rect x="222" y={17 + i * 22} width="38" height="14" rx="7" fill={i === 2 ? "#d4d4d8" : "#059669"} />
+                            <circle cx={i === 2 ? 229 : 253} cy={24 + i * 22} r="5" fill="#ffffff" />
+                        </g>
+                    ))}
+                </svg>
+            )}
+            {id === "tpl-openapi-gateway" && (
+                <svg viewBox="0 0 300 96" width="100%" height="96">
+                    <rect x="20" y="8" width="260" height="80" rx="5" fill="#ffffff" stroke="#e4e4e7" />
+                    {["/v1/health", "/v1/workspaces", "/v1/mcp/tools/call"].map((path, i) => (
+                        <g key={path}>
+                            <rect x="30" y={16 + i * 23} width="36" height="16" rx="3" fill={i === 2 ? "#eff6ff" : "#ecfdf5"} />
+                            <text x="48" y={27 + i * 23} textAnchor="middle" fontSize="7" fontWeight="700" fill={i === 2 ? "#2563eb" : "#059669"}>{i === 2 ? "POST" : "GET"}</text>
+                            <text x="76" y={27 + i * 23} fontSize="8" fill="#18181b" fontFamily="ui-monospace, monospace">{path}</text>
+                        </g>
+                    ))}
+                </svg>
+            )}
+            {id === "tpl-live-dashboard" && (
+                <svg viewBox="0 0 300 96" width="100%" height="96">
+                    <rect x="12" y="8" width="84" height="80" rx="5" fill="#ffffff" stroke="#e4e4e7" />
+                    <text x="22" y="28" fontSize="8" fill="#71717a">Revenue</text>
+                    <text x="22" y="48" fontSize="12" fontWeight="700" fill="#18181b">₩145M</text>
+                    <text x="22" y="64" fontSize="8" fill="#059669">+42% YoY</text>
+                    <rect x="104" y="8" width="184" height="80" rx="5" fill="#ffffff" stroke="#e4e4e7" />
+                    {[24, 34, 46, 60].map((height, i) => (
+                        <rect key={height} x={124 + i * 37} y={78 - height} width="22" height={height} rx="2" fill={i === 3 ? "#059669" : "#d4d4d8"} />
+                    ))}
+                </svg>
+            )}
+            {id === "tpl-system-diagram" && (
+                <svg viewBox="0 0 300 96" width="100%" height="96">
+                    <path d="M90 48H115 M185 48H210" stroke="#71717a" strokeWidth="1.5" />
+                    {["Web SPA", "Sync Hub", "Store"].map((label, i) => (
+                        <g key={label}>
+                            <rect x={20 + i * 95} y="32" width="70" height="32" rx="5" fill="#ffffff" stroke="#18181b" />
+                            <text x={55 + i * 95} y="51" textAnchor="middle" fontSize="8" fill="#18181b">{label}</text>
+                        </g>
+                    ))}
+                </svg>
+            )}
+            {id === "tpl-sprint-issues" && (
+                <svg viewBox="0 0 300 96" width="100%" height="96">
+                    {["TODO", "IN PROGRESS", "DONE"].map((label, i) => (
+                        <g key={label}>
+                            <rect x={8 + i * 98} y="8" width="88" height="80" rx="5" fill="#f4f4f5" stroke="#e4e4e7" />
+                            <text x={16 + i * 98} y="22" fontSize="7" fontWeight="700" fill="#52525b">{label}</text>
+                            <rect x={14 + i * 98} y="30" width="76" height="24" rx="3" fill="#ffffff" stroke="#d4d4d8" />
+                            <rect x={20 + i * 98} y="37" width="52" height="4" rx="2" fill="#18181b" />
+                            <rect x={20 + i * 98} y="45" width="30" height="3" rx="1.5" fill="#a1a1aa" />
+                        </g>
+                    ))}
+                </svg>
+            )}
         </div>
     );
 }
@@ -273,6 +416,8 @@ const CATEGORIES: Array<{id: TemplateCategory; ko: string; en: string}> = [
     {id: "slide", ko: "프레젠테이션", en: "Slides"},
     {id: "board", ko: "화이트보드", en: "Boards"},
     {id: "form", ko: "입력 폼", en: "Forms"},
+    {id: "dev", ko: "개발", en: "Development"},
+    {id: "analytics", ko: "분석", en: "Analytics"},
 ];
 
 export default function ShowcasePage({
@@ -332,7 +477,7 @@ export default function ShowcasePage({
                     <p>
                         {t(
                             "클릭 즉시 실제 수식·바인딩·레이아웃이 채워진 워크스페이스 유닛을 브라우저에서 엽니다.",
-                            "Open pre-wired Docs, Sheets, Slides, Boards, and Forms directly in your browser workspace.",
+                            "Open pre-wired documents, development tools, and dashboards directly in your browser workspace.",
                         )}
                     </p>
                 </section>
@@ -363,6 +508,10 @@ export default function ShowcasePage({
                                     ? Presentation
                                     : tpl.kind === "form"
                                       ? ClipboardList
+                                      : tpl.kind === "dev"
+                                        ? Code2
+                                        : tpl.kind === "analytics"
+                                          ? BarChart3
                                       : Workflow;
                         return (
                             <article key={tpl.id} className="site-editor-cell showcase-card">
