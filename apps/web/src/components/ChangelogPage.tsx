@@ -24,6 +24,38 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "2.2.0",
+        date: "2026-12-06",
+        titleKo: "9개 비문서 협업 CRDT 도메인 확장 — Workflow · Feature Flags · OpenAPI 3.1 · Timeline · Diagram · Live Dashboard · Design · Issue Tracker · Schedule",
+        titleEn: "9 Non-Document Collaborative CRDT Domains — Workflow · Feature Flags · OpenAPI 3.1 · Timeline · Diagram · Live Dashboard · Design · Issue Tracker · Schedule",
+        changes: [
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**개발·운영 3대 에디터 (`Workflow` · `Feature Flags` · `OpenAPI 3.1`)** — 위상 정렬·사이클 감지·Pipeline YAML 내보내기를 지원하는 `WorkflowStage`, 환경별 오버라이드와 결정론적 해시 버킷 시뮬레이터가 내장된 `FlagsStage`, 그리고 중복 라우트 검증 및 OpenAPI 3.1.0 JSON을 즉시 생성하는 `ApiSpecStage`를 출시했습니다.",
+                en: "**3 Dev & Ops Collaborative Editors (`Workflow`, `Feature Flags`, `OpenAPI 3.1`)** — DAG pipelines with cycle linting & YAML export (`WorkflowStage`), deterministic hash-bucket flag evaluator with per-env overrides (`FlagsStage`), and OpenAPI 3.1.0 endpoint designer with auth/duplicate-route linting (`ApiSpecStage`).",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**미디어·아키텍처·분석 3대 에디터 (`Timeline` · `Diagram` · `Live Dashboard`)** — 멀티트랙 영상/자막 편집 및 SRT 내보내기(`TimelineStage`), SVG 다이어그램↔Mermaid 실시간 동기화(`DiagramStage`), 그리고 `sheet-q4-rev!B5` 등 라이브 시트 셀 바인딩 12컬럼 대시보드(`DashboardStage`)를 추가했습니다.",
+                en: "**3 Media, Architecture & Analytics Editors (`Timeline`, `Diagram`, `Live Dashboard`)** — multi-track video/subtitle timeline with SRT export (`TimelineStage`), SVG-to-Mermaid architecture diagrams (`DiagramStage`), and 12-column dashboards bound to live Sheet cells (`DashboardStage`).",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**디자인·이슈·일정 3대 에디터 (`Design` · `Issue Tracker` · `Schedule`) + 6종 스타터 템플릿** — 프레임·레이어·CSS 토큰 캔버스(`DesignStage`), 5컬럼 스프린트 칸반(`IssueTrackerStage`), 간트·마일스톤·`.ics` 내보내기 일정표(`ScheduleStage`), 그리고 `/showcase` 6종 스타터 템플릿과 `⌘K` 빠른 이동을 통합했습니다.",
+                en: "**3 Design, Issue & Schedule Editors (`Design`, `Issue Tracker`, `Schedule`) + 6 Starter Templates** — frames/layers/CSS tokens canvas (`DesignStage`), 5-column sprint Kanban (`IssueTrackerStage`), Gantt/milestone/ICS schedule (`ScheduleStage`), plus 6 new `/showcase` templates and `⌘K` quick navigation.",
+            },
+            {
+                tag: "MCP",
+                group: "mcp",
+                ko: "**9개 도메인 통합 MCP·서버 영속화·Playwright E2E** — Stdio/HTTP MCP 전용 도구·`office://` 리소스·한국어/영어 Progressive Disclosure 라우팅, `DurableHubStore` 9종 스키마 정식 등록, SQLite Company Worktree PR 정책 검증, 그리고 9개 비문서 에디터 전체 Playwright E2E CI 파이프라인을 완성했습니다.",
+                en: "**Full MCP Parity, Server Persistence & Playwright E2E** — dedicated Stdio/HTTP MCP tools, `office://` resources, EN/KO Progressive Disclosure discovery, all 9 CRDT schemas registered in `DurableHubStore`, SQLite Worktree PR policy enforcement, and full Playwright E2E coverage across all 9 editors.",
+            },
+        ],
+    },
+    {
         version: "2.1.0",
         date: "2026-12-02",
         titleKo: "Self-Hosting 프로덕션 백엔드 — 이메일·비밀번호 인증 · 서버 강제 RBAC · 초대 링크 · DB MCP 토큰 · Docker 1줄 배포",
