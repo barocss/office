@@ -1,6 +1,6 @@
 # BaroCSS Office (`barocss/office`)
 
-**Open-Source Collaborative Office Suite & Multi-Agent AI Harness** — edit **Docs & Wiki**, **Sheets & Bases**, **Slides**, **Boards**, **Forms**, **Relational Database**, **Executable SQL/JS Notebook**, and **Spec Studio Pro (PRD / UX Spec / RFC / SDD Hub)** across **1-Command Docker Self-Hosting (`Personal · Team · Company` 3-Tier Workspaces with Auth, RBAC & DB MCP Tokens)** or directly from **Claude Code, OpenAI Codex, and Cursor** over standard MCP (`v2.1.0`).
+**Open-Source Collaborative Office Suite & Multi-Agent AI Harness (`v2.2.0`)** — edit **8 Core Office Apps** (**Docs & Wiki**, **Sheets & Bases**, **Slides**, **Boards**, **Forms**, **Relational Database**, **Executable SQL/JS Notebook**, **Spec Studio Pro**) plus **9 Non-Document Collaborative CRDT Apps** (**Workflow DAG**, **Feature Flags**, **OpenAPI 3.1**, **Timeline**, **Diagram**, **Live Dashboard**, **Design Canvas**, **Issue Tracker**, **Schedule**) across **1-Command Docker Self-Hosting (`Personal · Team · Company` 3-Tier Workspaces)** or directly from **Claude Code, OpenAI Codex, and Cursor** over standard MCP.
 
 - **Live Demo & Docs:** [https://barocss.github.io/office/](https://barocss.github.io/office/)
 - **Interactive SDK Playground:** [https://barocss.github.io/office/playground](https://barocss.github.io/office/playground)
@@ -29,8 +29,8 @@ npx @barocss/office-sdk mcp --file ./workspace.json
 ```
 
 **Built-in MCP Surface (Progressive Disclosure — 5 Tools by Default):**
-- **Compact 5-Tool Default (`--toolset compact`, ~90% fewer prompt tokens):** Exposes only `office_discover_tools`, `office_invoke`, `office_batch`, `workspace_list`, and `office_context_pack` in `tools/list`, letting agents search & invoke all **50+ built-in capabilities + `office.use()` plugin tools** on demand. Also supports `--toolset full` or role-scoped `--toolset sheets,collab`.
-- **50+ Discoverable Capabilities:** Docs, Wiki Graph (`wiki_graph`, `wiki_create_page`), Sheets & Bases (`bases_list_records`, `bases_update_record`, 64 formulas, Pivot), Slides (tables, live Sheet-bound charts, themes, auto-fix layout), Boards (sticky notes, mindmap branching, auto-layout), Forms (`form_get`, `form_configure`, `form_submit_response`), **Relational Database (`db_get`, `db_add_column`, `db_upsert_record`, `db_query`)**, **Executable Notebook (`notebook_get`, `notebook_add_cell`, `notebook_run`)**, **Multi-Agent Collab (`collab_claim_lease`, `collab_release_lease`, `collab_list_leases`, `collab_add_comment`, `collab_list_comments`, `collab_resolve_comment`, `collab_audit_log`)**, Worktree isolation (`worktree_create` / `worktree_merge`), Live Bindings (`{{sheet!A1}}` & `{{nb!cell}}`), Linter, and headless SVG Visual Preview.
+- **Compact 5-Tool Default (`--toolset compact`, ~90% fewer prompt tokens):** Exposes only `office_discover_tools`, `office_invoke`, `office_batch`, `workspace_list`, and `office_context_pack` in `tools/list`, letting agents search & invoke all **70+ built-in capabilities + `office.use()` plugin tools** on demand (with EN/KO discovery). Also supports `--toolset full` or role-scoped `--toolset sheets,collab`.
+- **70+ Discoverable Capabilities:** Docs, Wiki Graph, Sheets & Bases (68 formulas, Pivot), Slides, Boards, Forms, Relational Database, Executable Notebook, Spec Studio Pro, **9 Non-Document Domains** (`workflow_*`, `flags_*`, `api_*`, `timeline_*`, `diagram_*`, `dashboard_*`, `design_*`, `issue_*`, `schedule_*`), Multi-Agent Collab (`collab_*`), Worktree isolation (`worktree_create` / `worktree_merge`), Live Bindings (`{{sheet!A1}}` & `{{nb!cell}}`), Linter, and headless SVG Visual Preview.
 - **MCP Resources (`@mention` in chat):** `office://workspace/context`, `office://wiki/graph`, `office://bases/<sheetId>`, `office://unit/<unitId>`
 - **5 Built-in Slash Prompts:** `office-weekly-report`, `office-audit-sheet`, `office-sprint-plan`, `office-wiki-organize`, `office-mindmap-roadmap`
 - **Portable Agent Skill (`SKILL.md`):** `npx @barocss/office-sdk skill install --target claude|codex|cursor|antigravity`
@@ -49,6 +49,20 @@ npx @barocss/office-sdk mcp --file ./workspace.json
 | **Database (Bases v2)** | Native `OFFICE_DATABASE_SCHEMA` typed relational tables (9+ column types, Relations & Rollups), **5 interactive views (`Table · Kanban · Timeline · Calendar · Gallery`)**, Table Group-By, CSV Import/Export, visual filter builder & saved views | Native CRDT `.db` + CSV |
 | **Notebook (SQL + JS)** | Native `OFFICE_NOTEBOOK_SCHEMA` executable data app: zero-dependency **SQL-over-Sheets/Database** (`INNER`/`LEFT JOIN`) + sandboxed **JS** + Markdown cells, Reactive Params & DAG auto-run, KPI/table/SVG/Pie chart outputs, `?mode=app` dashboard mode, and live **`{{nb-id!cellName}}`** bindings | Native CRDT `.nb` + Live Bindings |
 | **Spec Studio Pro** | Native `OFFICE_SPEC_SCHEMA` Project Planning Hub: **Project Constitution & Non-Goals**, **5 templates (`PRD · UX Spec · RFC · Proposal · GTM`)**, **0–100% Readiness & Ambiguity Linter** + interactive **Clarification Queue**, `Given/When/Then` Acceptance Criteria, **live 6-App Embeds & Bidirectional Backlinks**, `REQ↔DB` sync, `Spec→Deck`, `Flow→Board`, **`?mode=review`** executive Sign-off mode, and 1-click **AI Coding Agent SDD Prompt Bundle** | Native CRDT `.spec` + Markdown SDD Bundle |
+
+### Nine Non-Document Collaborative CRDT Apps (`v2.2.0`)
+
+| App | Route | Key Capabilities & Exports |
+| --- | --- | --- |
+| **Workflow** | `/workflow/:id` | Interactive SVG DAG canvas, topological execution order, cycle/secret lint, **Pipeline YAML** export |
+| **Feature Flags** | `/flags/:id` | Multi-env (`dev`/`staging`/`prod`) overrides, deterministic hash-bucket rollout evaluator, owner lint |
+| **API Spec** | `/api/:id` | REST endpoint & auth scheme editor, duplicate-route lint, **OpenAPI 3.1.0 JSON** export |
+| **Timeline** | `/timeline/:id` | Multi-track video/audio/subtitle scrubber, markers, overlap lint, **SRT** subtitle export |
+| **Diagram** | `/diagram/:id` | Architecture / flowchart / sequence / ERD canvas with live **Mermaid** code sync |
+| **Dashboard** | `/dashboard/:id` | 12-column KPI, status & chart grid with **live Sheet cell bindings** (`sheet-q4-rev!B5`) |
+| **Design** | `/design/:id` | Artboard frames, UI layers, and **CSS custom property tokens** export |
+| **Issue Tracker** | `/issue/:id` | 5-column sprint Kanban (`Backlog` → `Done`), priorities, assignees & story-point rollup |
+| **Schedule** | `/schedule/:id` | Gantt bars, milestones, dependency checks, and **`.ics` iCalendar** export |
 
 - **Multi-Agent Collaborative Editing (`office.collab` + `/api/collab/*` SSE):** Multiple AI agents edit one document or sheet concurrently without semantic trampling using TTL **2D Region Leases** (`range:B2:B5`, `block:1-3`), **`@agent` Handoff Comment Threads**, **Per-Agent Selective Rollback (`rollbackEdit`)**, **Cell-Level 3-Way Sheet Worktree Auto-Merge**, and live colored lease frames rendered right on the Sheets Canvas.
 - **Cross-Unit Live Data Bindings:** Reference live sheet cells inside Docs and Slides with `{{sheet-q4-rev!B5:currency}}` — when numbers change in Sheets or new Form responses arrive, reports and slides update in 1 click without manual copy-paste.
@@ -106,7 +120,7 @@ if (report.lint.ok) draft.merge();
 
 ---
 
-## Published npm Packages (`v2.1.0`)
+## Published npm Packages (`v2.2.0`)
 
 | Package | Role |
 | --- | --- |
