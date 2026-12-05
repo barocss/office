@@ -5,7 +5,7 @@ import {fileURLToPath} from "node:url";
 import {build} from "esbuild";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const packages = ["schemas", "workspace-core", "ai-harness", "view-doc", "view-sheet", "view-slide", "sdk"];
+const packages = ["schemas", "workspace-core", "ai-harness", "view-doc", "view-sheet", "view-slide", "sdk", "viewer"];
 
 const args = process.argv.slice(2);
 const requested = args;

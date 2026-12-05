@@ -35,6 +35,8 @@ interface CliFlags {
     file?: string;
     toolset?: string;
     worktree?: string;
+    unit?: string;
+    port?: number;
     slide?: number;
     lintOverlay: boolean;
     dryRun: boolean;
@@ -53,6 +55,8 @@ function parseArgs(argv: string[]): CliFlags {
     let file: string | undefined;
     let toolset: string | undefined = process.env.OFFICE_MCP_TOOLSET;
     let worktree: string | undefined;
+    let unit: string | undefined;
+    let port: number | undefined;
     let slide: number | undefined;
     let lintOverlay = false;
     let dryRun = false;
@@ -76,6 +80,10 @@ function parseArgs(argv: string[]): CliFlags {
             toolset = argv[++i];
         } else if (arg === "--worktree" && argv[i + 1]) {
             worktree = argv[++i];
+        } else if (arg === "--unit" && argv[i + 1]) {
+            unit = argv[++i];
+        } else if (arg === "--port" && argv[i + 1]) {
+            port = Number.parseInt(argv[++i], 10) || 4175;
         } else if (arg === "--slide" && argv[i + 1]) {
             slide = Number.parseInt(argv[++i], 10) || 0;
         } else if (arg === "--lint-overlay") {
@@ -103,6 +111,8 @@ function parseArgs(argv: string[]): CliFlags {
         file,
         toolset,
         worktree,
+        unit,
+        port,
         slide,
         lintOverlay,
         dryRun,
@@ -187,6 +197,45 @@ async function main(): Promise<void> {
         saveWorkspaceToFile(ws, target);
         ws.dispose({discardHistory: true});
         console.log(JSON.stringify({initialized: true, file: resolve(target)}, null, 2));
+        return;
+    }
+
+    if (cmd === "view") {
+        const targetFile = flags.file ?? arg1 ?? "workspace.json";
+        const absFile = resolve(targetFile);
+        const viewerPkg = "@barocss/office-viewer";
+        const viewer = (await import(viewerPkg)) as {
+            renderSnapshotViewerHtml: (
+                snapshot: unknown,
+                opts?: {initialUnitId?: string; slideIndex?: number; showLintOverlay?: boolean},
+            ) => string;
+            startOfficeViewerServer: (opts: {
+                filePath: string;
+                port?: number;
+                initialUnitId?: string;
+                showLintOverlay?: boolean;
+            }) => Promise<{url: string}>;
+        };
+        if (flags.out) {
+            const snapshot = JSON.parse(readFileSync(absFile, "utf8")) as unknown;
+            const html = viewer.renderSnapshotViewerHtml(snapshot, {
+                initialUnitId: flags.unit,
+                slideIndex: flags.slide ?? 0,
+                showLintOverlay: flags.lintOverlay,
+            });
+            const absOut = resolve(flags.out);
+            mkdirSync(dirname(absOut), {recursive: true});
+            writeFileSync(absOut, html, "utf8");
+            console.log(JSON.stringify({exported: true, file: absFile, outPath: absOut}, null, 2));
+            return;
+        }
+        const handle = await viewer.startOfficeViewerServer({
+            filePath: absFile,
+            port: flags.port ?? 4175,
+            initialUnitId: flags.unit,
+            showLintOverlay: flags.lintOverlay,
+        });
+        console.log(JSON.stringify({viewerUrl: handle.url, file: absFile}, null, 2));
         return;
     }
 
