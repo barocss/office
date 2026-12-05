@@ -1,6 +1,7 @@
 import {Suspense, lazy, useEffect, useMemo, useRef, useState} from "react";
 import {
     AlertTriangle,
+    BarChart3,
     Bot,
     Building2,
     Check,
@@ -15,8 +16,10 @@ import {
     ExternalLink,
     Eye,
     FileText,
+    Film,
     Flag,
     FolderOpen,
+    Network,
     GitBranch,
     GitPullRequest,
     Globe,
@@ -107,6 +110,9 @@ const SpecStage = lazy(() => import("./components/SpecStage.tsx"));
 const WorkflowStage = lazy(() => import("./components/WorkflowStage.tsx"));
 const FlagsStage = lazy(() => import("./components/FlagsStage.tsx"));
 const ApiSpecStage = lazy(() => import("./components/ApiSpecStage.tsx"));
+const TimelineStage = lazy(() => import("./components/TimelineStage.tsx"));
+const DiagramStage = lazy(() => import("./components/DiagramStage.tsx"));
+const DashboardStage = lazy(() => import("./components/DashboardStage.tsx"));
 const WorkspaceFilesModal = lazy(() => import("./components/WorkspaceFilesModal.tsx"));
 const WorkspaceCreateModal = lazy(() => import("./components/WorkspaceCreateModal.tsx"));
 const WorkspaceSettingsModal = lazy(() => import("./components/WorkspaceSettingsModal.tsx"));
@@ -220,9 +226,12 @@ const DEFAULT_ROUTES: Record<AppKind, {unitId: string; label: string; fileName: 
     workflow: {unitId: "wf-ci-pipeline", label: "Workflow", fileName: "CI/CD 배포 파이프라인", color: "#4f46e5"},
     flags: {unitId: "flags-release", label: "Flags", fileName: "릴리즈 Feature Flags", color: "#059669"},
     api: {unitId: "api-gateway", label: "API Spec", fileName: "Core API 스펙 (OpenAPI 3.1)", color: "#0369a1"},
+    timeline: {unitId: "tl-product-launch", label: "Timeline", fileName: "제품 런칭 영상 타임라인", color: "#be185d"},
+    diagram: {unitId: "diag-system-arch", label: "Diagram", fileName: "시스템 아키텍처 다이어그램", color: "#6d28d9"},
+    dashboard: {unitId: "dash-exec-kpi", label: "Dashboard", fileName: "실시간 KPI 대시보드", color: "#0f766e"},
 };
 
-function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" {
+function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard" {
     if (kind === "board") return "slide";
     return kind;
 }
@@ -236,13 +245,16 @@ function classifyUnitKind(meta: OfficeUnitMeta): AppKind {
     if (meta.kind === "workflow") return "workflow";
     if (meta.kind === "flags") return "flags";
     if (meta.kind === "api") return "api";
+    if (meta.kind === "timeline") return "timeline";
+    if (meta.kind === "diagram") return "diagram";
+    if (meta.kind === "dashboard") return "dashboard";
     if (meta.kind === "slide") return meta.id.startsWith("board-") ? "board" : "slide";
     return meta.id.startsWith("form-") ? "form" : "doc";
 }
 
 function parseRoute(pathname: string): RouteState {
     const clean = stripBase(pathname.split(/[?#]/)[0]);
-    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs|workflow|wf|flags|api)(?:\/([^/]+))?/.exec(clean);
+    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs|workflow|wf|flags|api|timeline|tl|diagram|diag|dashboard|dash)(?:\/([^/]+))?/.exec(clean);
     if (m) {
         const rawKind = m[1];
         const kind: AppKind =
@@ -254,7 +266,13 @@ function parseRoute(pathname: string): RouteState {
                     ? "spec"
                     : rawKind === "wf"
                       ? "workflow"
-                      : (rawKind as AppKind);
+                      : rawKind === "tl"
+                        ? "timeline"
+                        : rawKind === "diag"
+                          ? "diagram"
+                          : rawKind === "dash"
+                            ? "dashboard"
+                            : (rawKind as AppKind);
         return {kind, unitId: m[2] ? decodeURIComponent(m[2]) : DEFAULT_ROUTES[kind].unitId};
     }
     return {kind: "doc", unitId: DEFAULT_ROUTES.doc.unitId};
@@ -262,7 +280,7 @@ function parseRoute(pathname: string): RouteState {
 
 function parseExplicitUnitId(pathname: string): string | null {
     const clean = stripBase(pathname.split(/[?#]/)[0]);
-    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs|workflow|wf|flags|api)\/([^/]+)/.exec(clean);
+    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs|workflow|wf|flags|api|timeline|tl|diagram|diag|dashboard|dash)\/([^/]+)/.exec(clean);
     return m && m[2] ? decodeURIComponent(m[2]) : null;
 }
 
@@ -3075,6 +3093,25 @@ export function App() {
             const api = createOffice(runtime.ownerWs).api(unitId);
             api.setHeader({title, version: "1.0.0", baseUrl: "https://api.example.com"});
             api.upsertEndpoint({method: "GET", path: "/v1/health", summary: "서비스 헬스 체크", auth: "none"});
+        } else if (kind === "timeline" && created instanceof DocUnit) {
+            const tl = createOffice(runtime.ownerWs).timeline(unitId);
+            tl.setHeader({title, fps: 30, resolution: "1920x1080"});
+            const v1 = tl.addTrack({id: "track-v1", kind: "video", name: "Video 1", order: 0});
+            const s1 = tl.addTrack({id: "track-s1", kind: "subtitle", name: "Subtitles", order: 1});
+            tl.addClip({trackId: v1.id, label: "Opening Scene", startMs: 0, durationMs: 5000, color: "#2563eb"});
+            tl.addClip({trackId: s1.id, label: "Intro Caption", startMs: 500, durationMs: 3500, text: "Welcome to BaroCSS Office", color: "#d97706"});
+        } else if (kind === "diagram" && created instanceof DocUnit) {
+            const diag = createOffice(runtime.ownerWs).diagram(unitId);
+            diag.setHeader({title, diagramType: "architecture", direction: "LR"});
+            const gw = diag.addNode({id: "gw", label: "API Gateway", shape: "service", x: 60, y: 120});
+            const db = diag.addNode({id: "db", label: "CRDT Store", shape: "cylinder", x: 340, y: 120});
+            diag.connect({fromNodeId: gw.id, toNodeId: db.id, label: "sync"});
+        } else if (kind === "dashboard" && created instanceof DocUnit) {
+            const dash = createOffice(runtime.ownerWs).dashboard(unitId);
+            dash.setHeader({title});
+            dash.upsertWidget({kind: "kpi", title: "Q4 총 매출", colSpan: 4, value: "₩145,000,000", delta: "+42% YoY", sourceUnitId: "sheet-q4-rev", sourceRef: "B5"});
+            dash.upsertWidget({kind: "status", title: "CRDT Sync", colSpan: 4, value: "Healthy", statusTone: "ok"});
+            dash.upsertWidget({kind: "bar_chart", title: "분기별 성장", colSpan: 6, data: [{label: "Q1", value: 42}, {label: "Q2", value: 58}, {label: "Q3", value: 71}, {label: "Q4", value: 94}]});
         }
         setNotice(t(`'${title}' 파일을 생성했습니다.`, `Created '${title}'.`));
         setFilesOpen(false);
@@ -3097,6 +3134,9 @@ export function App() {
             workflow: "새 워크플로우",
             flags: "새 Feature Flags",
             api: "새 API 스펙",
+            timeline: "새 영상 타임라인",
+            diagram: "새 다이어그램",
+            dashboard: "새 대시보드",
         };
         setWorkspaceHomeOpen(false);
         handleCreateWorkspaceFile(kind, labels[kind] ?? "새 파일");
@@ -3366,7 +3406,13 @@ export function App() {
                           ? Flag
                           : route.kind === "api"
                             ? Globe
-                            : Presentation;
+                            : route.kind === "timeline"
+                              ? Film
+                              : route.kind === "diagram"
+                                ? Network
+                                : route.kind === "dashboard"
+                                  ? BarChart3
+                                  : Presentation;
 
     const paletteActions = useMemo(() => {
         const liveUnitItems = runtime.ownerWs.listUnits().map(u => {
@@ -4593,7 +4639,7 @@ export function App() {
                             <div className="launcher-popover" role="menu">
                                 <div className="launcher-heading">{t("오피스 & 개발 협업 앱", "Office & Dev Apps")}</div>
                                 {(
-                                    ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api"] as AppKind[]
+                                    ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard"] as AppKind[]
                                 ).map(k => {
                                     const item = DEFAULT_ROUTES[k];
                                     const matchedUnit = workspaceUnits.find(u => classifyUnitKind(u) === k);
@@ -4618,7 +4664,13 @@ export function App() {
                                                           ? Flag
                                                           : k === "api"
                                                             ? Globe
-                                                            : Presentation;
+                                                            : k === "timeline"
+                                                              ? Film
+                                                              : k === "diagram"
+                                                                ? Network
+                                                                : k === "dashboard"
+                                                                  ? BarChart3
+                                                                  : Presentation;
                                     const href = buildUnitHref(k, targetUnitId);
                                     return (
                                         <div key={k} className={`launcher-row ${route.kind === k ? "active" : ""}`}>
@@ -5177,6 +5229,27 @@ export function App() {
             ) : route.kind === "api" && activeUnit instanceof DocUnit ? (
                 <ApiSpecStage
                     key={`${activeWorkspaceId}-api-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onMutated={bump}
+                />
+            ) : route.kind === "timeline" && activeUnit instanceof DocUnit ? (
+                <TimelineStage
+                    key={`${activeWorkspaceId}-timeline-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onMutated={bump}
+                />
+            ) : route.kind === "diagram" && activeUnit instanceof DocUnit ? (
+                <DiagramStage
+                    key={`${activeWorkspaceId}-diagram-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onMutated={bump}
+                />
+            ) : route.kind === "dashboard" && activeUnit instanceof DocUnit ? (
+                <DashboardStage
+                    key={`${activeWorkspaceId}-dashboard-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     workspace={runtime.ownerWs}
                     unit={activeUnit}
                     onMutated={bump}

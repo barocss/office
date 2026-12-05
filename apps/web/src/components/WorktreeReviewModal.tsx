@@ -64,6 +64,9 @@ const UNIT_KIND_META: Record<OfficeUnitKind, {labelKo: string; labelEn: string; 
     workflow: {labelKo: "워크플로우 (Workflow)", labelEn: "Workflow", short: "WF"},
     flags: {labelKo: "피처 플래그 (Flags)", labelEn: "Feature Flags", short: "FLAG"},
     api: {labelKo: "API 스펙 (OpenAPI)", labelEn: "API Spec", short: "API"},
+    timeline: {labelKo: "영상 타임라인 (Timeline)", labelEn: "Timeline", short: "TL"},
+    diagram: {labelKo: "다이어그램 (Diagram)", labelEn: "Diagram", short: "DIAG"},
+    dashboard: {labelKo: "대시보드 (Dashboard)", labelEn: "Dashboard", short: "DASH"},
 };
 
 function UnitKindIcon({kind, size = 13}: {kind: OfficeUnitKind; size?: number}) {

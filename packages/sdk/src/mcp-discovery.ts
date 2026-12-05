@@ -28,6 +28,9 @@ export type McpToolCategory =
     | "workflow"
     | "flags"
     | "api"
+    | "timeline"
+    | "diagram"
+    | "dashboard"
     | "collab"
     | "worktree"
     | "plugins";
@@ -171,6 +174,13 @@ const KOREAN_SYNONYMS: Record<string, string[]> = {
     롤아웃: ["flags", "flag", "rollout", "evaluate"],
     엔드포인트: ["api", "endpoint", "openapi", "schema", "route"],
     스웨거: ["api", "openapi", "endpoint", "schema"],
+    타임라인: ["timeline", "clip", "track", "marker", "srt", "video"],
+    영상: ["timeline", "clip", "track", "marker", "srt", "video"],
+    자막: ["timeline", "srt", "clip", "subtitle"],
+    다이어그램: ["diagram", "mermaid", "architecture", "sequence", "erd"],
+    아키텍처: ["diagram", "mermaid", "architecture"],
+    대시보드: ["dashboard", "widget", "kpi", "chart", "metric"],
+    위젯: ["dashboard", "widget", "kpi", "chart"],
 };
 
 export function classifyMcpTool(name: string): McpToolCategory {
@@ -187,6 +197,9 @@ export function classifyMcpTool(name: string): McpToolCategory {
     if (name.startsWith("workflow_")) return "workflow";
     if (name.startsWith("flags_")) return "flags";
     if (name.startsWith("api_")) return "api";
+    if (name.startsWith("timeline_")) return "timeline";
+    if (name.startsWith("diagram_")) return "diagram";
+    if (name.startsWith("dashboard_")) return "dashboard";
     if (name.startsWith("board_")) return "boards";
     if (name.startsWith("slide_")) return "slides";
     if (name.startsWith("sheet_") || name === "office_pivot") return "sheets";

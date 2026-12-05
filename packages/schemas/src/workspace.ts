@@ -13,7 +13,10 @@ export type OfficeUnitKind =
     | "spec"
     | "workflow"
     | "flags"
-    | "api";
+    | "api"
+    | "timeline"
+    | "diagram"
+    | "dashboard";
 
 export type WorkspaceTier = "personal" | "team" | "company";
 

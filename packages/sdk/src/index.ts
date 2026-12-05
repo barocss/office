@@ -184,3 +184,33 @@ export type {
     ApiSpecDocument,
     ApiSpecHeader,
 } from "./api-spec.js";
+export {TimelineFacade} from "./timeline.js";
+export type {
+    TimelineClipRecord,
+    TimelineHeader,
+    TimelineMarkerRecord,
+    TimelineSpec,
+    TimelineTrackKind,
+    TimelineTrackRecord,
+} from "./timeline.js";
+export {DiagramFacade} from "./diagram.js";
+export type {
+    DiagramDirection,
+    DiagramEdgeRecord,
+    DiagramEdgeStyle,
+    DiagramHeader,
+    DiagramNodeRecord,
+    DiagramNodeShape,
+    DiagramSpec,
+    DiagramType,
+} from "./diagram.js";
+export {DashboardFacade} from "./dashboard.js";
+export type {
+    DashboardChartPoint,
+    DashboardHeader,
+    DashboardResolvedWidget,
+    DashboardSpec,
+    DashboardStatusTone,
+    DashboardWidgetKind,
+    DashboardWidgetRecord,
+} from "./dashboard.js";

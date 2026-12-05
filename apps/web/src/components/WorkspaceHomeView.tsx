@@ -2,6 +2,7 @@ import {useMemo, useState} from "react";
 import type {MouseEvent} from "react";
 import {
     ArrowUpRight,
+    BarChart3,
     Building2,
     Check,
     ClipboardCheck,
@@ -11,9 +12,11 @@ import {
     Database,
     FileSpreadsheet,
     FileText,
+    Film,
     Flag,
     FolderKanban,
     Globe,
+    Network,
     LayoutGrid,
     List,
     Pencil,
@@ -36,7 +39,7 @@ import type {
 import {Badge, Button, IconButton, Input, SegmentedControl} from "../ui/index.tsx";
 import type {BadgeTone, SegmentedOption} from "../ui/index.tsx";
 
-export type HomeAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api";
+export type HomeAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard";
 
 export interface WorkspaceHomeViewProps {
     profile: WorkspaceProfile;
@@ -71,6 +74,9 @@ const APP_KINDS: AppKindMeta[] = [
     {kind: "workflow", label: "워크플로우", enLabel: "Workflow", ext: ".wf"},
     {kind: "flags", label: "플래그", enLabel: "Flags", ext: ".flags"},
     {kind: "api", label: "API 스펙", enLabel: "API Spec", ext: ".api"},
+    {kind: "timeline", label: "타임라인", enLabel: "Timeline", ext: ".tl"},
+    {kind: "diagram", label: "다이어그램", enLabel: "Diagram", ext: ".diag"},
+    {kind: "dashboard", label: "대시보드", enLabel: "Dashboard", ext: ".dash"},
 ];
 
 const APP_KIND_MAP: Record<HomeAppKind, AppKindMeta> = {
@@ -85,6 +91,9 @@ const APP_KIND_MAP: Record<HomeAppKind, AppKindMeta> = {
     workflow: APP_KINDS[8],
     flags: APP_KINDS[9],
     api: APP_KINDS[10],
+    timeline: APP_KINDS[11],
+    diagram: APP_KINDS[12],
+    dashboard: APP_KINDS[13],
 };
 
 function KindIcon({kind, size = 14}: {kind: HomeAppKind; size?: number}) {
@@ -97,6 +106,9 @@ function KindIcon({kind, size = 14}: {kind: HomeAppKind; size?: number}) {
     if (kind === "notebook") return <Code2 size={size} />;
     if (kind === "flags") return <Flag size={size} />;
     if (kind === "api") return <Globe size={size} />;
+    if (kind === "timeline") return <Film size={size} />;
+    if (kind === "diagram") return <Network size={size} />;
+    if (kind === "dashboard") return <BarChart3 size={size} />;
     return <ClipboardCheck size={size} />;
 }
 
@@ -217,6 +229,9 @@ export function WorkspaceHomeView({
             workflow: 0,
             flags: 0,
             api: 0,
+            timeline: 0,
+            diagram: 0,
+            dashboard: 0,
         };
         for (const item of enrichedUnits) {
             if (
