@@ -35,6 +35,7 @@ import type {
     WorkspaceAuditEntry,
     WorkspacePolicy,
 } from "@barocss/office-schemas";
+import {isReadOnlyMcpToolCall} from "./auth.ts";
 import {DurableCollabStore} from "./collab-store.ts";
 import type {DurableHubStore} from "./store.ts";
 import type {DurableSheetStore} from "./sheet-store.ts";
@@ -74,50 +75,8 @@ class McpPolicyError extends Error {
     }
 }
 
-const READ_ONLY_MCP_TOOLS = new Set([
-    "office_discover_tools",
-    "workspace_list",
-    "unit_read_slice",
-    "unit_preview_edits",
-    "office_lint",
-    "office_render_preview",
-    "office_list_plugins",
-    "office_search",
-    "office_context_pack",
-    "office_pivot",
-    "wiki_graph",
-    "bases_list_records",
-    "form_get",
-    "collab_list_leases",
-    "collab_list_comments",
-    "db_get",
-    "db_query",
-    "notebook_get",
-    "project_list",
-    "spec_get",
-    "spec_lint",
-    "spec_agent_bundle",
-    "worktree_list",
-    "doc_read",
-    "sheet_read_range",
-]);
-
-function isReadOnlyToolCall(name: string, args: Record<string, unknown>): boolean {
-    if (READ_ONLY_MCP_TOOLS.has(name)) return true;
-    if (name === "collab_audit_log") {
-        return !(typeof args.rollbackEditId === "string" && args.rollbackEditId.trim().length > 0);
-    }
-    if (name === "spec_clarify") {
-        return !(typeof args.answer === "string" && args.answer.trim().length > 0);
-    }
-    if (name === "office_sync_bindings") {
-        return Boolean(args.dryRun);
-    }
-    return false;
-}
-
 function isExemptFromWorktreeRequirement(name: string, args: Record<string, unknown>): boolean {
-    if (isReadOnlyToolCall(name, args)) return true;
+    if (isReadOnlyMcpToolCall(name, args)) return true;
     if (name.startsWith("worktree_")) return true;
     if (name === "collab_add_comment" || name.startsWith("collab_list_")) return true;
     if (typeof args.worktreeId === "string" && args.worktreeId.trim().length > 0) return true;
@@ -1232,44 +1191,78 @@ export class OfficeMcpBridge {
         const wt = this.worktrees.get(worktreeId);
         if (!wt) throw new Error(`Worktree not found: ${worktreeId}`);
 
+        const emptyCellClearPatch: SparseCellPatch = {
+            value: null,
+            formula: "",
+            bold: false,
+            italic: false,
+            fill: "",
+            textColor: "",
+            numberFormat: "",
+            align: "",
+            condFormat: "",
+            note: "",
+            mergeRows: 1,
+            mergeCols: 1,
+            mergedBy: "",
+        };
+
+        const isCellEmpty = (cell: Record<string, unknown>): boolean => {
+            const hasFormula = typeof cell.formula === "string" && cell.formula.trim().length > 0;
+            const hasValue = cell.value !== null && cell.value !== undefined && cell.value !== "";
+            const hasStyle =
+                Boolean(cell.bold) ||
+                Boolean(cell.italic) ||
+                Boolean(cell.fill) ||
+                Boolean(cell.textColor) ||
+                Boolean(cell.numberFormat) ||
+                Boolean(cell.condFormat) ||
+                Boolean(cell.note);
+            return !hasFormula && !hasValue && !hasStyle;
+        };
+
         const liveSnap = this.snapshotServerWorkspace("merge-check");
         try {
-            const conflicts = wt.detectConflicts(liveSnap);
-            if (conflicts.length > 0 && !options.force) {
-                throw new Error(
-                    `Worktree conflict detected on ${conflicts.map(c => c.unitId).join(", ")} (pass force=true to override)`,
-                );
+            const {mergedUnits} = wt.mergeInto(liveSnap, {force: options.force});
+
+            for (const unitId of mergedUnits) {
+                const mergedUnit = liveSnap.openUnit(unitId);
+                if (mergedUnit instanceof SheetUnit) {
+                    const room = this.sheets.getOrCreate(unitId);
+                    const rowCount = Math.max(200, mergedUnit.rows, room.sheet.rows);
+                    const columnCount = Math.max(52, mergedUnit.columns, room.sheet.columns);
+                    const liveEntries = room.sheet.getRange({row: 0, column: 0, rowCount, columnCount, limit: 50_000});
+                    const mergedEntries = mergedUnit.readRange({row: 0, column: 0, rowCount, columnCount, limit: 50_000});
+                    const mergedKeys = new Set<string>();
+                    const ops = [];
+                    for (const e of mergedEntries) {
+                        if (isCellEmpty(e.cell)) continue;
+                        mergedKeys.add(`${e.row}:${e.column}`);
+                        ops.push(
+                            ...room.sheet.setCell(e.row, e.column, {
+                                value: null,
+                                formula: "",
+                                ...e.cell,
+                            } as SparseCellPatch),
+                        );
+                    }
+                    for (const e of liveEntries) {
+                        if (!mergedKeys.has(`${e.row}:${e.column}`)) {
+                            ops.push(...room.sheet.setCell(e.row, e.column, {...emptyCellClearPatch}));
+                        }
+                    }
+                    if (ops.length > 0) this.sheets.submitOps(unitId, ops);
+                } else if (mergedUnit instanceof DocUnit) {
+                    const children = mergedUnit.readModel().children ?? [];
+                    this.commitDocChildrenToHub(unitId, children, wt.author, mergedUnit.schemaVersion);
+                }
             }
+
+            this.worktrees.delete(worktreeId);
+            return {worktreeId, mergedUnits};
         } finally {
             liveSnap.dispose({discardHistory: true});
         }
-
-        const report = wt.diff();
-        const mergedUnits: string[] = [];
-
-        for (const uDiff of report.unitDiffs) {
-            const shadowUnit = wt.shadowWorkspace.openUnit(uDiff.unitId);
-            if (shadowUnit instanceof SheetUnit) {
-                const room = this.sheets.getOrCreate(uDiff.unitId);
-                const rowCount = Math.max(200, shadowUnit.rows);
-                const columnCount = Math.max(52, shadowUnit.columns);
-                const entries = shadowUnit.readRange({row: 0, column: 0, rowCount, columnCount, limit: 50_000});
-                const ops = [];
-                for (const e of entries) {
-                    ops.push(...room.sheet.setCell(e.row, e.column, {...e.cell}));
-                }
-                if (ops.length > 0) this.sheets.submitOps(uDiff.unitId, ops);
-                mergedUnits.push(uDiff.unitId);
-            } else if (shadowUnit instanceof DocUnit) {
-                const children = shadowUnit.readModel().children ?? [];
-                this.commitDocChildrenToHub(uDiff.unitId, children, wt.author, shadowUnit.schemaVersion);
-                mergedUnits.push(uDiff.unitId);
-            }
-        }
-
-        wt.discard();
-        this.worktrees.delete(worktreeId);
-        return {worktreeId, mergedUnits};
     }
 
     discardWorktree(worktreeId: string): {discarded: boolean; worktreeId: string} {
@@ -1292,7 +1285,7 @@ export class OfficeMcpBridge {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "doc-office-mcp", version: "1.8.0"},
+                    serverInfo: {name: "doc-office-mcp", version: "2.1.0"},
                     capabilities: {tools: {}, resources: {}},
                 },
             };
@@ -1644,7 +1637,7 @@ export class OfficeMcpBridge {
     ): {isMutating: boolean; targetUnitId?: string} {
         const targetUnitIds = extractTargetUnitIds(args);
         const primaryUnitId = targetUnitIds[0];
-        const isMutating = !isReadOnlyToolCall(toolName, args);
+        const isMutating = !isReadOnlyMcpToolCall(toolName, args);
 
         if (!this.governance) {
             return {isMutating, targetUnitId: primaryUnitId};

@@ -34,7 +34,7 @@ test("v1.8.0 Spec Studio Pro MCP: serverInfo v1.8.0, tool schemas, project const
     // 1. initialize reports version 1.8.0
     const init = await mcp.handle({jsonrpc: "2.0", id: 1, method: "initialize"});
     const initResult = init?.result as {serverInfo: {name: string; version: string}; capabilities: Record<string, unknown>};
-    assert.equal(initResult.serverInfo.version, "1.8.0");
+    assert.equal(initResult.serverInfo.version, "2.1.0");
     assert.ok(initResult.capabilities.tools && initResult.capabilities.resources);
 
     // 2. tools/list exposes new v1.8 tools and updated schemas
