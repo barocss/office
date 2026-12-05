@@ -1,0 +1,15 @@
+[package]
+name = "barocss-office-desktop"
+version = "2.1.0"
+description = "BaroCSS Office Desktop Shell (Tauri 2.0)"
+authors = ["BaroCSS"]
+license = "MIT"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
