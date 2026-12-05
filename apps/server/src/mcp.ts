@@ -1113,6 +1113,71 @@ const SEMANTIC_MCP_TOOLS = [
         description: "Remove a widget by widgetId from a collaborative Dashboard unit.",
         inputSchema: {type: "object", required: ["unitId", "widgetId"], properties: {unitId: {type: "string"}, widgetId: {type: "string"}, worktreeId: {type: "string"}}},
     },
+    {
+        name: "design_get",
+        description: "Read a collaborative UI Design Canvas unit (frames, layers, design tokens, CSS tokens, SVG, and lint report).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "design_add_frame",
+        description: "Add or update an artboard frame on a collaborative Design Canvas unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "name"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, name: {type: "string"}, x: {type: "number"}, y: {type: "number"}, width: {type: "number"}, height: {type: "number"}, background: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "design_add_layer",
+        description: "Add or update a UI layer (rect, text, button, image, card, input) inside a frame on a collaborative Design Canvas unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "frameId", "name"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, frameId: {type: "string"}, kind: {type: "string", enum: ["rect", "text", "button", "image", "card", "input"]}, name: {type: "string"}, x: {type: "number"}, y: {type: "number"}, width: {type: "number"}, height: {type: "number"}, fill: {type: "string"}, text: {type: "string"}, radius: {type: "number"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "issue_get",
+        description: "Read a collaborative Issue Tracker unit (sprints, Kanban issues, lint report, and Markdown table).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "issue_upsert",
+        description: "Create or update an Issue item (title, status, priority, assignee, sprintId, labels, points, blockedBy) in an Issue Tracker unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "title"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, key: {type: "string"}, title: {type: "string"}, status: {type: "string", enum: ["backlog", "todo", "in_progress", "in_review", "done"]}, priority: {type: "string", enum: ["urgent", "high", "medium", "low"]}, assignee: {type: "string"}, sprintId: {type: "string"}, labels: {type: "array", items: {type: "string"}}, points: {type: "number"}, blockedBy: {type: "string"}, description: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "issue_move_status",
+        description: "Move an Issue item to a new Kanban status (backlog, todo, in_progress, in_review, done).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "issueId", "status"],
+            properties: {unitId: {type: "string"}, issueId: {type: "string"}, status: {type: "string", enum: ["backlog", "todo", "in_progress", "in_review", "done"]}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "schedule_get",
+        description: "Read a collaborative Schedule unit (calendar events, Gantt tasks, milestones, ICS export, and lint report).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "schedule_upsert_item",
+        description: "Create or update a Calendar Event, Gantt Task, or Milestone on a collaborative Schedule unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "title", "startDate"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, title: {type: "string"}, kind: {type: "string", enum: ["event", "task", "milestone"]}, startDate: {type: "string"}, endDate: {type: "string"}, owner: {type: "string"}, track: {type: "string"}, color: {type: "string"}, progress: {type: "number"}, dependsOn: {type: "string"}, notes: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "schedule_remove_item",
+        description: "Remove a schedule item by itemId from a collaborative Schedule unit.",
+        inputSchema: {type: "object", required: ["unitId", "itemId"], properties: {unitId: {type: "string"}, itemId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
 ];
 
 /**
@@ -1151,6 +1216,9 @@ export class OfficeMcpBridge {
         if (rootType === "office-timeline") return "timeline";
         if (rootType === "office-diagram") return "diagram";
         if (rootType === "office-dashboard") return "dashboard";
+        if (rootType === "office-design") return "design";
+        if (rootType === "office-issue") return "issue";
+        if (rootType === "office-schedule") return "schedule";
         if (rootType === "office-doc") return "doc";
         if (docId.startsWith("slide-")) return "slide";
         if (docId.startsWith("form-")) return "form";
@@ -1163,6 +1231,9 @@ export class OfficeMcpBridge {
         if (docId.startsWith("tl-") || docId.startsWith("timeline-")) return "timeline";
         if (docId.startsWith("diag-") || docId.startsWith("diagram-")) return "diagram";
         if (docId.startsWith("dash-") || docId.startsWith("dashboard-")) return "dashboard";
+        if (docId.startsWith("des-") || docId.startsWith("design-")) return "design";
+        if (docId.startsWith("iss-") || docId.startsWith("issue-")) return "issue";
+        if (docId.startsWith("sch-") || docId.startsWith("schedule-")) return "schedule";
         if (docId.startsWith("board-")) return "board";
         return "doc";
     }
@@ -1844,6 +1915,36 @@ export class OfficeMcpBridge {
                             id,
                             result: {
                                 contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, header: dash.getSpec().header, widgets: dash.resolveWidgets(), lint: dash.lint()}, null, 2)}],
+                            },
+                        };
+                    }
+                    if (meta.kind === "design") {
+                        const des = sdk.design(unitId);
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: des.getSpec(), cssTokens: des.exportCssTokens(), lint: des.lint()}, null, 2)}],
+                            },
+                        };
+                    }
+                    if (meta.kind === "issue") {
+                        const iss = sdk.issue(unitId);
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: iss.getSpec(), markdown: iss.exportMarkdown(), lint: iss.lint()}, null, 2)}],
+                            },
+                        };
+                    }
+                    if (meta.kind === "schedule") {
+                        const sch = sdk.schedule(unitId);
+                        return {
+                            jsonrpc: "2.0",
+                            id,
+                            result: {
+                                contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: sch.getSpec(), ics: sch.exportIcs(), lint: sch.lint()}, null, 2)}],
                             },
                         };
                     }
@@ -3778,6 +3879,172 @@ export class OfficeMcpBridge {
             try {
                 const {dash, out} = applyDash(createOffice(snapWs));
                 const seq = this.commitDocChildrenToHub(unitId, dash.unit.readModel().children ?? [], "antigravity-mcp", dash.unit.schemaVersion);
+                return {unitId, applied: true, seq, ...out};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        // ── Non-Doc Domains Part 3: Design, Issue Tracker, Schedule ──────
+        if (name === "design_get") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const des = wt.sdk.design(unitId);
+                return {worktreeId: wtId, unitId, spec: des.getSpec(), cssTokens: des.exportCssTokens(), svg: des.exportSvg(), lint: des.lint()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-design-get");
+            try {
+                const des = createOffice(snapWs).design(unitId);
+                return {unitId, spec: des.getSpec(), cssTokens: des.exportCssTokens(), svg: des.exportSvg(), lint: des.lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "design_add_frame" || name === "design_add_layer") {
+            const applyDesign = (sdk: ReturnType<typeof createOffice>) => {
+                const des = sdk.design(unitId);
+                if (name === "design_add_frame") {
+                    const frame = des.addFrame({
+                        id: typeof args.id === "string" ? args.id : undefined,
+                        name: String(args.name ?? "Frame"),
+                        x: typeof args.x === "number" ? args.x : undefined,
+                        y: typeof args.y === "number" ? args.y : undefined,
+                        width: typeof args.width === "number" ? args.width : undefined,
+                        height: typeof args.height === "number" ? args.height : undefined,
+                        background: typeof args.background === "string" ? args.background : undefined,
+                    });
+                    return {des, out: {frame, lint: des.lint()}};
+                }
+                const layer = des.addLayer({
+                    id: typeof args.id === "string" ? args.id : undefined,
+                    frameId: String(args.frameId ?? ""),
+                    kind: typeof args.kind === "string" ? (args.kind as never) : undefined,
+                    name: String(args.name ?? "Layer"),
+                    x: typeof args.x === "number" ? args.x : undefined,
+                    y: typeof args.y === "number" ? args.y : undefined,
+                    width: typeof args.width === "number" ? args.width : undefined,
+                    height: typeof args.height === "number" ? args.height : undefined,
+                    fill: typeof args.fill === "string" ? args.fill : undefined,
+                    text: typeof args.text === "string" ? args.text : undefined,
+                    radius: typeof args.radius === "number" ? args.radius : undefined,
+                });
+                return {des, out: {layer, lint: des.lint()}};
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const {out} = applyDesign(wt.sdk);
+                return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-design-edit");
+            try {
+                const {des, out} = applyDesign(createOffice(snapWs));
+                const seq = this.commitDocChildrenToHub(unitId, des.unit.readModel().children ?? [], "antigravity-mcp", des.unit.schemaVersion);
+                return {unitId, applied: true, seq, ...out};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "issue_get") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const iss = wt.sdk.issue(unitId);
+                return {worktreeId: wtId, unitId, spec: iss.getSpec(), markdown: iss.exportMarkdown(), lint: iss.lint()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-issue-get");
+            try {
+                const iss = createOffice(snapWs).issue(unitId);
+                return {unitId, spec: iss.getSpec(), markdown: iss.exportMarkdown(), lint: iss.lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "issue_upsert" || name === "issue_move_status") {
+            const applyIssue = (sdk: ReturnType<typeof createOffice>) => {
+                const iss = sdk.issue(unitId);
+                if (name === "issue_upsert") {
+                    const issue = iss.upsertIssue({
+                        id: typeof args.id === "string" ? args.id : undefined,
+                        key: typeof args.key === "string" ? args.key : undefined,
+                        title: String(args.title ?? "New Issue"),
+                        status: typeof args.status === "string" ? (args.status as never) : undefined,
+                        priority: typeof args.priority === "string" ? (args.priority as never) : undefined,
+                        assignee: typeof args.assignee === "string" ? args.assignee : undefined,
+                        sprintId: typeof args.sprintId === "string" ? args.sprintId : undefined,
+                        labels: Array.isArray(args.labels) ? args.labels.map(String) : undefined,
+                        points: typeof args.points === "number" ? args.points : undefined,
+                        blockedBy: typeof args.blockedBy === "string" ? args.blockedBy : undefined,
+                        description: typeof args.description === "string" ? args.description : undefined,
+                    });
+                    return {iss, out: {issue, lint: iss.lint()}};
+                }
+                const issue = iss.moveStatus(String(args.issueId ?? ""), (typeof args.status === "string" ? args.status : "todo") as never);
+                return {iss, out: {issue, lint: iss.lint()}};
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const {out} = applyIssue(wt.sdk);
+                return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-issue-edit");
+            try {
+                const {iss, out} = applyIssue(createOffice(snapWs));
+                const seq = this.commitDocChildrenToHub(unitId, iss.unit.readModel().children ?? [], "antigravity-mcp", iss.unit.schemaVersion);
+                return {unitId, applied: true, seq, ...out};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "schedule_get") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const sch = wt.sdk.schedule(unitId);
+                return {worktreeId: wtId, unitId, spec: sch.getSpec(), ics: sch.exportIcs(), lint: sch.lint()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-schedule-get");
+            try {
+                const sch = createOffice(snapWs).schedule(unitId);
+                return {unitId, spec: sch.getSpec(), ics: sch.exportIcs(), lint: sch.lint()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+        if (name === "schedule_upsert_item" || name === "schedule_remove_item") {
+            const applySchedule = (sdk: ReturnType<typeof createOffice>) => {
+                const sch = sdk.schedule(unitId);
+                if (name === "schedule_upsert_item") {
+                    const item = sch.upsertItem({
+                        id: typeof args.id === "string" ? args.id : undefined,
+                        title: String(args.title ?? "Schedule Item"),
+                        kind: typeof args.kind === "string" ? (args.kind as never) : undefined,
+                        startDate: String(args.startDate ?? "2026-12-07"),
+                        endDate: typeof args.endDate === "string" ? args.endDate : undefined,
+                        owner: typeof args.owner === "string" ? args.owner : undefined,
+                        track: typeof args.track === "string" ? args.track : undefined,
+                        color: typeof args.color === "string" ? args.color : undefined,
+                        progress: typeof args.progress === "number" ? args.progress : undefined,
+                        dependsOn: typeof args.dependsOn === "string" ? args.dependsOn : undefined,
+                        notes: typeof args.notes === "string" ? args.notes : undefined,
+                    });
+                    return {sch, out: {item, lint: sch.lint()}};
+                }
+                const removed = sch.removeItem(String(args.itemId ?? ""));
+                return {sch, out: {removed, lint: sch.lint()}};
+            };
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const {out} = applySchedule(wt.sdk);
+                return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-schedule-edit");
+            try {
+                const {sch, out} = applySchedule(createOffice(snapWs));
+                const seq = this.commitDocChildrenToHub(unitId, sch.unit.readModel().children ?? [], "antigravity-mcp", sch.unit.schemaVersion);
                 return {unitId, applied: true, seq, ...out};
             } finally {
                 snapWs.dispose({discardHistory: true});

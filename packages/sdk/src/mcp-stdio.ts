@@ -54,7 +54,10 @@ interface SerializedWorkspaceFile {
                   | "api"
                   | "timeline"
                   | "diagram"
-                  | "dashboard";
+                  | "dashboard"
+                  | "design"
+                  | "issue"
+                  | "schedule";
               title: string;
               schemaVersion?: string;
               children: NodeJSON[];
@@ -66,7 +69,7 @@ interface SerializedWorkspaceFile {
 const LOCAL_MCP_TOOLS = [
     {
         name: "workspace_list",
-        description: "List all collaborative units (Docs, Sheets, Slides, Boards, Forms, Databases, Notebooks, Specs, Workflows, Flags, API Specs, Timelines, Diagrams, Dashboards) plus pending Worktrees.",
+        description: "List all collaborative units (Docs, Sheets, Slides, Boards, Forms, Databases, Notebooks, Specs, Workflows, Flags, API Specs, Timelines, Diagrams, Dashboards, Designs, Issues, Schedules) plus pending Worktrees.",
         inputSchema: {type: "object", properties: {}},
     },
     {
@@ -79,7 +82,7 @@ const LOCAL_MCP_TOOLS = [
                 id: {type: "string"},
                 kind: {
                     type: "string",
-                    enum: ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard"],
+                    enum: ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard", "design", "issue", "schedule"],
                 },
                 title: {type: "string"},
             },
@@ -1134,6 +1137,71 @@ const LOCAL_MCP_TOOLS = [
         description: "Remove a widget by widgetId from a collaborative Dashboard unit.",
         inputSchema: {type: "object", required: ["unitId", "widgetId"], properties: {unitId: {type: "string"}, widgetId: {type: "string"}, worktreeId: {type: "string"}}},
     },
+    {
+        name: "design_get",
+        description: "Read a collaborative UI Design Canvas unit (frames, layers, design tokens, CSS tokens, SVG, and lint report).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "design_add_frame",
+        description: "Add or update an artboard frame on a collaborative Design Canvas unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "name"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, name: {type: "string"}, x: {type: "number"}, y: {type: "number"}, width: {type: "number"}, height: {type: "number"}, background: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "design_add_layer",
+        description: "Add or update a UI layer (rect, text, button, image, card, input) inside a frame on a collaborative Design Canvas unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "frameId", "name"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, frameId: {type: "string"}, kind: {type: "string", enum: ["rect", "text", "button", "image", "card", "input"]}, name: {type: "string"}, x: {type: "number"}, y: {type: "number"}, width: {type: "number"}, height: {type: "number"}, fill: {type: "string"}, text: {type: "string"}, radius: {type: "number"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "issue_get",
+        description: "Read a collaborative Issue Tracker unit (sprints, Kanban issues, lint report, and Markdown table).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "issue_upsert",
+        description: "Create or update an Issue item (title, status, priority, assignee, sprintId, labels, points, blockedBy) in an Issue Tracker unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "title"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, key: {type: "string"}, title: {type: "string"}, status: {type: "string", enum: ["backlog", "todo", "in_progress", "in_review", "done"]}, priority: {type: "string", enum: ["urgent", "high", "medium", "low"]}, assignee: {type: "string"}, sprintId: {type: "string"}, labels: {type: "array", items: {type: "string"}}, points: {type: "number"}, blockedBy: {type: "string"}, description: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "issue_move_status",
+        description: "Move an Issue item to a new Kanban status (backlog, todo, in_progress, in_review, done).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "issueId", "status"],
+            properties: {unitId: {type: "string"}, issueId: {type: "string"}, status: {type: "string", enum: ["backlog", "todo", "in_progress", "in_review", "done"]}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "schedule_get",
+        description: "Read a collaborative Schedule unit (calendar events, Gantt tasks, milestones, ICS export, and lint report).",
+        inputSchema: {type: "object", required: ["unitId"], properties: {unitId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
+    {
+        name: "schedule_upsert_item",
+        description: "Create or update a Calendar Event, Gantt Task, or Milestone on a collaborative Schedule unit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "title", "startDate"],
+            properties: {unitId: {type: "string"}, id: {type: "string"}, title: {type: "string"}, kind: {type: "string", enum: ["event", "task", "milestone"]}, startDate: {type: "string"}, endDate: {type: "string"}, owner: {type: "string"}, track: {type: "string"}, color: {type: "string"}, progress: {type: "number"}, dependsOn: {type: "string"}, notes: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "schedule_remove_item",
+        description: "Remove a schedule item by itemId from a collaborative Schedule unit.",
+        inputSchema: {type: "object", required: ["unitId", "itemId"], properties: {unitId: {type: "string"}, itemId: {type: "string"}, worktreeId: {type: "string"}}},
+    },
 ];
 
 const LOCAL_MCP_PROMPTS: Array<{
@@ -1237,7 +1305,7 @@ export function saveWorkspaceToFile(ws: Workspace, filePath: string): void {
         } else if (u instanceof DocUnit) {
             out.units.push({
                 id: meta.id,
-                kind: meta.kind as "doc" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard",
+                kind: meta.kind as "doc" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard" | "design" | "issue" | "schedule",
                 title: meta.title,
                 schemaVersion: meta.schemaVersion,
                 children: structuredClone(u.readModel().children ?? []),
@@ -1623,6 +1691,36 @@ export class OfficeStdioMcpHandler {
                         },
                     };
                 }
+                if (meta.kind === "design") {
+                    const des = sdk.design(unitId);
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: des.getSpec(), cssTokens: des.exportCssTokens(), lint: des.lint()}, null, 2)}],
+                        },
+                    };
+                }
+                if (meta.kind === "issue") {
+                    const iss = sdk.issue(unitId);
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: iss.getSpec(), markdown: iss.exportMarkdown(), lint: iss.lint()}, null, 2)}],
+                        },
+                    };
+                }
+                if (meta.kind === "schedule") {
+                    const sch = sdk.schedule(unitId);
+                    return {
+                        jsonrpc: "2.0",
+                        id,
+                        result: {
+                            contents: [{uri, mimeType: "application/json", text: JSON.stringify({unitId, spec: sch.getSpec(), ics: sch.exportIcs(), lint: sch.lint()}, null, 2)}],
+                        },
+                    };
+                }
                 return {
                     jsonrpc: "2.0",
                     id,
@@ -1720,8 +1818,8 @@ export class OfficeStdioMcpHandler {
         }
         if (name === "unit_create") {
             const id = String(args.id ?? "");
-            const kind = args.kind as "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard";
-            if (!id || !["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard"].includes(kind)) {
+            const kind = args.kind as "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard" | "design" | "issue" | "schedule";
+            if (!id || !["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard", "design", "issue", "schedule"].includes(kind)) {
                 throw new Error("id and valid kind are required");
             }
             ws.createUnit({id, kind, title: typeof args.title === "string" && args.title ? args.title : id});
@@ -2672,6 +2770,98 @@ export class OfficeStdioMcpHandler {
             const removed = dash.removeWidget(String(args.widgetId ?? ""));
             if (!wtId) this.persist();
             return {unitId, worktreeId: wtId || undefined, removed, lint: dash.lint()};
+        }
+        if (name === "design_get") {
+            const des = targetSdk.design(unitId);
+            return {unitId, worktreeId: wtId || undefined, spec: des.getSpec(), cssTokens: des.exportCssTokens(), svg: des.exportSvg(), lint: des.lint()};
+        }
+        if (name === "design_add_frame") {
+            const des = targetSdk.design(unitId);
+            const frame = des.addFrame({
+                id: typeof args.id === "string" ? args.id : undefined,
+                name: String(args.name ?? "Frame"),
+                x: typeof args.x === "number" ? args.x : undefined,
+                y: typeof args.y === "number" ? args.y : undefined,
+                width: typeof args.width === "number" ? args.width : undefined,
+                height: typeof args.height === "number" ? args.height : undefined,
+                background: typeof args.background === "string" ? args.background : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, frame, lint: des.lint()};
+        }
+        if (name === "design_add_layer") {
+            const des = targetSdk.design(unitId);
+            const layer = des.addLayer({
+                id: typeof args.id === "string" ? args.id : undefined,
+                frameId: String(args.frameId ?? ""),
+                kind: typeof args.kind === "string" ? (args.kind as never) : undefined,
+                name: String(args.name ?? "Layer"),
+                x: typeof args.x === "number" ? args.x : undefined,
+                y: typeof args.y === "number" ? args.y : undefined,
+                width: typeof args.width === "number" ? args.width : undefined,
+                height: typeof args.height === "number" ? args.height : undefined,
+                fill: typeof args.fill === "string" ? args.fill : undefined,
+                text: typeof args.text === "string" ? args.text : undefined,
+                radius: typeof args.radius === "number" ? args.radius : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, layer, lint: des.lint()};
+        }
+        if (name === "issue_get") {
+            const iss = targetSdk.issue(unitId);
+            return {unitId, worktreeId: wtId || undefined, spec: iss.getSpec(), markdown: iss.exportMarkdown(), lint: iss.lint()};
+        }
+        if (name === "issue_upsert") {
+            const iss = targetSdk.issue(unitId);
+            const issue = iss.upsertIssue({
+                id: typeof args.id === "string" ? args.id : undefined,
+                key: typeof args.key === "string" ? args.key : undefined,
+                title: String(args.title ?? "New Issue"),
+                status: typeof args.status === "string" ? (args.status as never) : undefined,
+                priority: typeof args.priority === "string" ? (args.priority as never) : undefined,
+                assignee: typeof args.assignee === "string" ? args.assignee : undefined,
+                sprintId: typeof args.sprintId === "string" ? args.sprintId : undefined,
+                labels: Array.isArray(args.labels) ? args.labels.map(String) : undefined,
+                points: typeof args.points === "number" ? args.points : undefined,
+                blockedBy: typeof args.blockedBy === "string" ? args.blockedBy : undefined,
+                description: typeof args.description === "string" ? args.description : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, issue, lint: iss.lint()};
+        }
+        if (name === "issue_move_status") {
+            const iss = targetSdk.issue(unitId);
+            const issue = iss.moveStatus(String(args.issueId ?? ""), (typeof args.status === "string" ? args.status : "todo") as never);
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, issue, lint: iss.lint()};
+        }
+        if (name === "schedule_get") {
+            const sch = targetSdk.schedule(unitId);
+            return {unitId, worktreeId: wtId || undefined, spec: sch.getSpec(), ics: sch.exportIcs(), lint: sch.lint()};
+        }
+        if (name === "schedule_upsert_item") {
+            const sch = targetSdk.schedule(unitId);
+            const item = sch.upsertItem({
+                id: typeof args.id === "string" ? args.id : undefined,
+                title: String(args.title ?? "Schedule Item"),
+                kind: typeof args.kind === "string" ? (args.kind as never) : undefined,
+                startDate: String(args.startDate ?? "2026-12-07"),
+                endDate: typeof args.endDate === "string" ? args.endDate : undefined,
+                owner: typeof args.owner === "string" ? args.owner : undefined,
+                track: typeof args.track === "string" ? args.track : undefined,
+                color: typeof args.color === "string" ? args.color : undefined,
+                progress: typeof args.progress === "number" ? args.progress : undefined,
+                dependsOn: typeof args.dependsOn === "string" ? args.dependsOn : undefined,
+                notes: typeof args.notes === "string" ? args.notes : undefined,
+            });
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, item, lint: sch.lint()};
+        }
+        if (name === "schedule_remove_item") {
+            const sch = targetSdk.schedule(unitId);
+            const removed = sch.removeItem(String(args.itemId ?? ""));
+            if (!wtId) this.persist();
+            return {unitId, worktreeId: wtId || undefined, removed, lint: sch.lint()};
         }
 
         throw new Error(`Unknown MCP tool: ${name}`);

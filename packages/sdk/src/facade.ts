@@ -1,7 +1,10 @@
 import type {EditOp, NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
 import {ApiSpecFacade} from "./api-spec.js";
 import {DashboardFacade} from "./dashboard.js";
+import {DesignFacade} from "./design.js";
 import {DiagramFacade} from "./diagram.js";
+import {IssueTrackerFacade} from "./issue.js";
+import {ScheduleFacade} from "./schedule.js";
 import {TimelineFacade} from "./timeline.js";
 import {DatabaseFacade} from "./database.js";
 import {FlagsFacade} from "./flags.js";
@@ -1509,6 +1512,18 @@ export class OfficeSDK {
         return new DashboardFacade(this.workspace, unitId);
     }
 
+    design(unitId: string): DesignFacade {
+        return new DesignFacade(this.workspace, unitId);
+    }
+
+    issue(unitId: string): IssueTrackerFacade {
+        return new IssueTrackerFacade(this.workspace, unitId);
+    }
+
+    schedule(unitId: string): ScheduleFacade {
+        return new ScheduleFacade(this.workspace, unitId);
+    }
+
     listProjects(status?: ProjectStatus): ProjectRecord[] {
         return this.workspace.listProjects(status);
     }
@@ -1551,7 +1566,13 @@ export class OfficeSDK {
                             ? this.diagram(unitId).lint()
                             : u.kind === "dashboard"
                               ? this.dashboard(unitId).lint()
-                              : lintDocUnit(u);
+                              : u.kind === "design"
+                                ? this.design(unitId).lint()
+                                : u.kind === "issue"
+                                  ? this.issue(unitId).lint()
+                                  : u.kind === "schedule"
+                                    ? this.schedule(unitId).lint()
+                                    : lintDocUnit(u);
 
         if (this.pluginLintRules.length === 0) return base;
         const extraIssues: LintIssue[] = [];

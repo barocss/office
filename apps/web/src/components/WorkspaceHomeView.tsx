@@ -4,6 +4,7 @@ import {
     ArrowUpRight,
     BarChart3,
     Building2,
+    CalendarRange,
     Check,
     ClipboardCheck,
     ClipboardList,
@@ -16,6 +17,8 @@ import {
     Flag,
     FolderKanban,
     Globe,
+    KanbanSquare,
+    Layers,
     Network,
     LayoutGrid,
     List,
@@ -39,7 +42,7 @@ import type {
 import {Badge, Button, IconButton, Input, SegmentedControl} from "../ui/index.tsx";
 import type {BadgeTone, SegmentedOption} from "../ui/index.tsx";
 
-export type HomeAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard";
+export type HomeAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard" | "design" | "issue" | "schedule";
 
 export interface WorkspaceHomeViewProps {
     profile: WorkspaceProfile;
@@ -77,6 +80,9 @@ const APP_KINDS: AppKindMeta[] = [
     {kind: "timeline", label: "타임라인", enLabel: "Timeline", ext: ".tl"},
     {kind: "diagram", label: "다이어그램", enLabel: "Diagram", ext: ".diag"},
     {kind: "dashboard", label: "대시보드", enLabel: "Dashboard", ext: ".dash"},
+    {kind: "design", label: "디자인", enLabel: "Design", ext: ".des"},
+    {kind: "issue", label: "이슈", enLabel: "Issues", ext: ".iss"},
+    {kind: "schedule", label: "일정표", enLabel: "Schedule", ext: ".sch"},
 ];
 
 const APP_KIND_MAP: Record<HomeAppKind, AppKindMeta> = {
@@ -94,6 +100,9 @@ const APP_KIND_MAP: Record<HomeAppKind, AppKindMeta> = {
     timeline: APP_KINDS[11],
     diagram: APP_KINDS[12],
     dashboard: APP_KINDS[13],
+    design: APP_KINDS[14],
+    issue: APP_KINDS[15],
+    schedule: APP_KINDS[16],
 };
 
 function KindIcon({kind, size = 14}: {kind: HomeAppKind; size?: number}) {
@@ -109,6 +118,9 @@ function KindIcon({kind, size = 14}: {kind: HomeAppKind; size?: number}) {
     if (kind === "timeline") return <Film size={size} />;
     if (kind === "diagram") return <Network size={size} />;
     if (kind === "dashboard") return <BarChart3 size={size} />;
+    if (kind === "design") return <Layers size={size} />;
+    if (kind === "issue") return <KanbanSquare size={size} />;
+    if (kind === "schedule") return <CalendarRange size={size} />;
     return <ClipboardCheck size={size} />;
 }
 
@@ -232,6 +244,9 @@ export function WorkspaceHomeView({
             timeline: 0,
             diagram: 0,
             dashboard: 0,
+            design: 0,
+            issue: 0,
+            schedule: 0,
         };
         for (const item of enrichedUnits) {
             if (

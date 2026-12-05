@@ -2,6 +2,7 @@ import {useEffect, useMemo, useRef, useState} from "react";
 import {
     BarChart3,
     Building2,
+    CalendarRange,
     Check,
     ChevronDown,
     ChevronRight,
@@ -13,6 +14,8 @@ import {
     Film,
     Flag,
     Globe,
+    KanbanSquare,
+    Layers,
     Network,
     Home,
     Lock,
@@ -31,7 +34,7 @@ import type {OfficeUnitMeta, ProjectRecord, WorkspaceProfile, WorkspaceTier} fro
 import {useLocale} from "../lib/i18n.ts";
 import {Button, IconButton} from "../ui/index.tsx";
 
-export type SidebarAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard";
+export type SidebarAppKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard" | "design" | "issue" | "schedule";
 
 export interface WorkspaceSidebarProps {
     open: boolean;
@@ -83,6 +86,9 @@ const CREATE_APP_OPTIONS: Array<{kind: SidebarAppKind; labelKo: string; labelEn:
     {kind: "timeline", labelKo: "영상 타임라인", labelEn: "Timeline"},
     {kind: "diagram", labelKo: "다이어그램", labelEn: "Diagram"},
     {kind: "dashboard", labelKo: "대시보드", labelEn: "Dashboard"},
+    {kind: "design", labelKo: "디자인", labelEn: "Design"},
+    {kind: "issue", labelKo: "이슈 트래커", labelEn: "Issues"},
+    {kind: "schedule", labelKo: "일정표", labelEn: "Schedule"},
 ];
 
 const TIER_SECTIONS: Array<{tier: WorkspaceTier; label: string}> = [
@@ -127,6 +133,12 @@ function AppKindIcon({kind, size = 13}: {kind: SidebarAppKind; size?: number}) {
             return <Network size={size} />;
         case "dashboard":
             return <BarChart3 size={size} />;
+        case "design":
+            return <Layers size={size} />;
+        case "issue":
+            return <KanbanSquare size={size} />;
+        case "schedule":
+            return <CalendarRange size={size} />;
     }
 }
 
@@ -283,7 +295,7 @@ export function WorkspaceSidebar({
             {
                 id: "personal:dev",
                 label: t("워크플로우 · 플래그 · API", "Workflows, Flags & APIs"),
-                items: classifiedUnits.filter(e => e.kind === "workflow" || e.kind === "flags" || e.kind === "api" || e.kind === "timeline" || e.kind === "diagram" || e.kind === "dashboard"),
+                items: classifiedUnits.filter(e => e.kind === "workflow" || e.kind === "flags" || e.kind === "api" || e.kind === "timeline" || e.kind === "diagram" || e.kind === "dashboard" || e.kind === "design" || e.kind === "issue" || e.kind === "schedule"),
             },
         ];
         return personalGroups.filter(g => g.items.length > 0);

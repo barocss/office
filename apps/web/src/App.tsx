@@ -4,6 +4,7 @@ import {
     BarChart3,
     Bot,
     Building2,
+    CalendarRange,
     Check,
     CheckCircle2,
     ChevronDown,
@@ -24,6 +25,8 @@ import {
     GitPullRequest,
     Globe,
     Home,
+    KanbanSquare,
+    Layers,
     LayoutGrid,
     LayoutPanelTop,
     Link2,
@@ -113,6 +116,9 @@ const ApiSpecStage = lazy(() => import("./components/ApiSpecStage.tsx"));
 const TimelineStage = lazy(() => import("./components/TimelineStage.tsx"));
 const DiagramStage = lazy(() => import("./components/DiagramStage.tsx"));
 const DashboardStage = lazy(() => import("./components/DashboardStage.tsx"));
+const DesignStage = lazy(() => import("./components/DesignStage.tsx"));
+const IssueTrackerStage = lazy(() => import("./components/IssueTrackerStage.tsx"));
+const ScheduleStage = lazy(() => import("./components/ScheduleStage.tsx"));
 const WorkspaceFilesModal = lazy(() => import("./components/WorkspaceFilesModal.tsx"));
 const WorkspaceCreateModal = lazy(() => import("./components/WorkspaceCreateModal.tsx"));
 const WorkspaceSettingsModal = lazy(() => import("./components/WorkspaceSettingsModal.tsx"));
@@ -229,9 +235,12 @@ const DEFAULT_ROUTES: Record<AppKind, {unitId: string; label: string; fileName: 
     timeline: {unitId: "tl-product-launch", label: "Timeline", fileName: "제품 런칭 영상 타임라인", color: "#be185d"},
     diagram: {unitId: "diag-system-arch", label: "Diagram", fileName: "시스템 아키텍처 다이어그램", color: "#6d28d9"},
     dashboard: {unitId: "dash-exec-kpi", label: "Dashboard", fileName: "실시간 KPI 대시보드", color: "#0f766e"},
+    design: {unitId: "design-ui-kit", label: "Design", fileName: "UI 디자인 시스템 캔버스", color: "#db2777"},
+    issue: {unitId: "issue-sprint-q4", label: "Issues", fileName: "Q4 스프린트 이슈 트래커", color: "#dc2626"},
+    schedule: {unitId: "schedule-release", label: "Schedule", fileName: "릴리즈 마스터 일정표", color: "#0284c7"},
 };
 
-function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard" {
+function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard" | "design" | "issue" | "schedule" {
     if (kind === "board") return "slide";
     return kind;
 }
@@ -248,13 +257,16 @@ function classifyUnitKind(meta: OfficeUnitMeta): AppKind {
     if (meta.kind === "timeline") return "timeline";
     if (meta.kind === "diagram") return "diagram";
     if (meta.kind === "dashboard") return "dashboard";
+    if (meta.kind === "design") return "design";
+    if (meta.kind === "issue") return "issue";
+    if (meta.kind === "schedule") return "schedule";
     if (meta.kind === "slide") return meta.id.startsWith("board-") ? "board" : "slide";
     return meta.id.startsWith("form-") ? "form" : "doc";
 }
 
 function parseRoute(pathname: string): RouteState {
     const clean = stripBase(pathname.split(/[?#]/)[0]);
-    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs|workflow|wf|flags|api|timeline|tl|diagram|diag|dashboard|dash)(?:\/([^/]+))?/.exec(clean);
+    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs|workflow|wf|flags|api|timeline|tl|diagram|diag|dashboard|dash|design|des|issue|iss|schedule|sch)(?:\/([^/]+))?/.exec(clean);
     if (m) {
         const rawKind = m[1];
         const kind: AppKind =
@@ -272,7 +284,13 @@ function parseRoute(pathname: string): RouteState {
                           ? "diagram"
                           : rawKind === "dash"
                             ? "dashboard"
-                            : (rawKind as AppKind);
+                            : rawKind === "des"
+                              ? "design"
+                              : rawKind === "iss"
+                                ? "issue"
+                                : rawKind === "sch"
+                                  ? "schedule"
+                                  : (rawKind as AppKind);
         return {kind, unitId: m[2] ? decodeURIComponent(m[2]) : DEFAULT_ROUTES[kind].unitId};
     }
     return {kind: "doc", unitId: DEFAULT_ROUTES.doc.unitId};
@@ -280,7 +298,7 @@ function parseRoute(pathname: string): RouteState {
 
 function parseExplicitUnitId(pathname: string): string | null {
     const clean = stripBase(pathname.split(/[?#]/)[0]);
-    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs|workflow|wf|flags|api|timeline|tl|diagram|diag|dashboard|dash)\/([^/]+)/.exec(clean);
+    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs|workflow|wf|flags|api|timeline|tl|diagram|diag|dashboard|dash|design|des|issue|iss|schedule|sch)\/([^/]+)/.exec(clean);
     return m && m[2] ? decodeURIComponent(m[2]) : null;
 }
 
@@ -3112,6 +3130,24 @@ export function App() {
             dash.upsertWidget({kind: "kpi", title: "Q4 총 매출", colSpan: 4, value: "₩145,000,000", delta: "+42% YoY", sourceUnitId: "sheet-q4-rev", sourceRef: "B5"});
             dash.upsertWidget({kind: "status", title: "CRDT Sync", colSpan: 4, value: "Healthy", statusTone: "ok"});
             dash.upsertWidget({kind: "bar_chart", title: "분기별 성장", colSpan: 6, data: [{label: "Q1", value: 42}, {label: "Q2", value: 58}, {label: "Q3", value: 71}, {label: "Q4", value: 94}]});
+        } else if (kind === "design" && created instanceof DocUnit) {
+            const ds = createOffice(runtime.ownerWs).design(unitId);
+            ds.setHeader({title});
+            const f = ds.addFrame({id: "frame-1", name: "Hero Screen", x: 40, y: 40, width: 390, height: 300, background: "#ffffff"});
+            ds.addLayer({frameId: f.id, kind: "text", name: "Heading", x: 24, y: 28, width: 300, height: 36, text: title});
+            ds.addLayer({frameId: f.id, kind: "button", name: "Primary CTA", x: 24, y: 92, width: 148, height: 40, fill: "#18181b", text: "시작하기", radius: 8});
+            ds.upsertToken({name: "color-primary", category: "color", value: "#18181b"});
+        } else if (kind === "issue" && created instanceof DocUnit) {
+            const iss = createOffice(runtime.ownerWs).issue(unitId);
+            iss.setHeader({title, projectKey: "OFF"});
+            const sp = iss.upsertSprint({id: "sprint-1", name: "Sprint 1", goal: "핵심 기능 배포", status: "active"});
+            iss.upsertIssue({title: "CRDT 실시간 협업 성능 벤치마크", status: "in_progress", priority: "high", assignee: "@eng", sprintId: sp.id, points: 5});
+            iss.upsertIssue({title: "MCP Progressive Disclosure 문서화", status: "todo", priority: "medium", assignee: "@pm", sprintId: sp.id, points: 3});
+        } else if (kind === "schedule" && created instanceof DocUnit) {
+            const sch = createOffice(runtime.ownerWs).schedule(unitId);
+            sch.setHeader({title, timezone: "Asia/Seoul"});
+            const t1 = sch.upsertItem({id: "sch-1", title: "설계 및 프로토타입", kind: "task", startDate: "2026-12-01", endDate: "2026-12-05", owner: "@design", track: "Design", color: "#2563eb", progress: 80});
+            sch.upsertItem({id: "sch-2", title: "프로덕션 릴리즈", kind: "milestone", startDate: "2026-12-10", endDate: "2026-12-10", owner: "@eng", track: "Release", color: "#059669", dependsOn: t1.id});
         }
         setNotice(t(`'${title}' 파일을 생성했습니다.`, `Created '${title}'.`));
         setFilesOpen(false);
@@ -3137,6 +3173,9 @@ export function App() {
             timeline: "새 영상 타임라인",
             diagram: "새 다이어그램",
             dashboard: "새 대시보드",
+            design: "새 디자인 캔버스",
+            issue: "새 이슈 트래커",
+            schedule: "새 일정표",
         };
         setWorkspaceHomeOpen(false);
         handleCreateWorkspaceFile(kind, labels[kind] ?? "새 파일");
@@ -3412,7 +3451,13 @@ export function App() {
                                 ? Network
                                 : route.kind === "dashboard"
                                   ? BarChart3
-                                  : Presentation;
+                                  : route.kind === "design"
+                                    ? Layers
+                                    : route.kind === "issue"
+                                      ? KanbanSquare
+                                      : route.kind === "schedule"
+                                        ? CalendarRange
+                                        : Presentation;
 
     const paletteActions = useMemo(() => {
         const liveUnitItems = runtime.ownerWs.listUnits().map(u => {
@@ -4639,7 +4684,7 @@ export function App() {
                             <div className="launcher-popover" role="menu">
                                 <div className="launcher-heading">{t("오피스 & 개발 협업 앱", "Office & Dev Apps")}</div>
                                 {(
-                                    ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard"] as AppKind[]
+                                    ["doc", "sheet", "slide", "board", "form", "database", "notebook", "spec", "workflow", "flags", "api", "timeline", "diagram", "dashboard", "design", "issue", "schedule"] as AppKind[]
                                 ).map(k => {
                                     const item = DEFAULT_ROUTES[k];
                                     const matchedUnit = workspaceUnits.find(u => classifyUnitKind(u) === k);
@@ -4670,7 +4715,13 @@ export function App() {
                                                                 ? Network
                                                                 : k === "dashboard"
                                                                   ? BarChart3
-                                                                  : Presentation;
+                                                                  : k === "design"
+                                                                    ? Layers
+                                                                    : k === "issue"
+                                                                      ? KanbanSquare
+                                                                      : k === "schedule"
+                                                                        ? CalendarRange
+                                                                        : Presentation;
                                     const href = buildUnitHref(k, targetUnitId);
                                     return (
                                         <div key={k} className={`launcher-row ${route.kind === k ? "active" : ""}`}>
@@ -5250,6 +5301,27 @@ export function App() {
             ) : route.kind === "dashboard" && activeUnit instanceof DocUnit ? (
                 <DashboardStage
                     key={`${activeWorkspaceId}-dashboard-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onMutated={bump}
+                />
+            ) : route.kind === "design" && activeUnit instanceof DocUnit ? (
+                <DesignStage
+                    key={`${activeWorkspaceId}-design-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onMutated={bump}
+                />
+            ) : route.kind === "issue" && activeUnit instanceof DocUnit ? (
+                <IssueTrackerStage
+                    key={`${activeWorkspaceId}-issue-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                    workspace={runtime.ownerWs}
+                    unit={activeUnit}
+                    onMutated={bump}
+                />
+            ) : route.kind === "schedule" && activeUnit instanceof DocUnit ? (
+                <ScheduleStage
+                    key={`${activeWorkspaceId}-schedule-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
                     workspace={runtime.ownerWs}
                     unit={activeUnit}
                     onMutated={bump}

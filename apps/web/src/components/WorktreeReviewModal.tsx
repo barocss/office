@@ -50,6 +50,12 @@ const UNIT_KIND_ORDER: OfficeUnitKind[] = [
     "workflow",
     "flags",
     "api",
+    "timeline",
+    "diagram",
+    "dashboard",
+    "design",
+    "issue",
+    "schedule",
 ];
 
 const UNIT_KIND_META: Record<OfficeUnitKind, {labelKo: string; labelEn: string; short: string}> = {
@@ -67,6 +73,9 @@ const UNIT_KIND_META: Record<OfficeUnitKind, {labelKo: string; labelEn: string; 
     timeline: {labelKo: "영상 타임라인 (Timeline)", labelEn: "Timeline", short: "TL"},
     diagram: {labelKo: "다이어그램 (Diagram)", labelEn: "Diagram", short: "DIAG"},
     dashboard: {labelKo: "대시보드 (Dashboard)", labelEn: "Dashboard", short: "DASH"},
+    design: {labelKo: "디자인 (Design)", labelEn: "Design", short: "DES"},
+    issue: {labelKo: "이슈 트래커 (Issues)", labelEn: "Issues", short: "ISS"},
+    schedule: {labelKo: "일정표 (Schedule)", labelEn: "Schedule", short: "SCH"},
 };
 
 function UnitKindIcon({kind, size = 13}: {kind: OfficeUnitKind; size?: number}) {
