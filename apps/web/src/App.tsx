@@ -61,13 +61,13 @@ import type {
     WorkspaceTier,
 } from "@barocss/office-schemas";
 import {
-    BrowserLocalStorageAdapter,
     DocUnit,
     HttpHubProvider,
     InMemoryHubRegistry,
     SheetUnit,
     Workspace,
 } from "@barocss/office-core";
+import type {StorageAdapter} from "@barocss/office-core";
 import type {AuthUser, AuthWorkspaceItem} from "./components/AuthModal.tsx";
 import type {TemplateId} from "./components/ShowcasePage.tsx";
 import type {WorkspaceAppKind} from "./components/WorkspaceFilesModal.tsx";
@@ -75,6 +75,12 @@ import {WorkspaceSidebar} from "./components/WorkspaceSidebar.tsx";
 import {WorkspaceHomeView} from "./components/WorkspaceHomeView.tsx";
 import {useUnitPresence} from "./lib/presence.ts";
 import {useLocale} from "./lib/i18n.ts";
+import {
+    claimGuestSnapshotToWorkspace,
+    createGuestStorageAdapter,
+    extractClaimableGuestSnapshot,
+} from "./lib/guest-claim.ts";
+import type {PendingGuestClaim} from "./lib/guest-claim.ts";
 import {Badge, Button, DropdownMenu, IconButton} from "./ui/index.tsx";
 import type {DropdownMenuEntry} from "./ui/index.tsx";
 
@@ -185,7 +191,7 @@ interface OfficeRuntime {
     serverConnected: boolean;
     ownerWs: Workspace;
     harness: AIWorkspaceHarness;
-    storage: BrowserLocalStorageAdapter;
+    storage: StorageAdapter;
 }
 
 const DEFAULT_ROUTES: Record<AppKind, {unitId: string; label: string; fileName: string; color: string}> = {
@@ -1720,7 +1726,7 @@ function seedCustomWorkspace(ws: Workspace, profile: WorkspaceProfile): void {
 }
 
 function createWorkspaceRuntime(profile: WorkspaceProfile, mode: SessionMode): OfficeRuntime {
-    const storage = new BrowserLocalStorageAdapter(`doc-office-v3:${profile.id}:`);
+    const storage = createGuestStorageAdapter(profile.id);
     const ownerWs =
         mode === "local"
             ? new Workspace({actor: "solo-owner", storage})
@@ -1777,7 +1783,7 @@ async function connectLiveWorkspaceRuntime(
                 return null;
             }
             const origin = useTenantPath ? `/api/w/${encodeURIComponent(profile.id)}` : "";
-            const storage = new BrowserLocalStorageAdapter(`doc-office-v3:${profile.id}:`);
+            const storage = createGuestStorageAdapter(profile.id);
             const actor = `web_owner_${Math.random().toString(36).slice(2, 6)}`;
             const ownerWs = new Workspace({actor, hubProvider: new HttpHubProvider(origin)});
             await ownerWs.waitUntilMetaReady(4000);
@@ -1886,7 +1892,7 @@ function clearInviteParamFromUrl(): void {
 }
 
 function createEmptyPlaceholderRuntime(profile: WorkspaceProfile): OfficeRuntime {
-    const storage = new BrowserLocalStorageAdapter(`doc-office-v3:${profile.id}:`);
+    const storage = createGuestStorageAdapter(profile.id);
     const ownerWs = new Workspace({actor: "pending-auth", hubProvider: new InMemoryHubRegistry()});
     ownerWs.setWorkspaceProfile(profile);
     const harness = new AIWorkspaceHarness({workspace: ownerWs, autonomy: "proposal"});
@@ -1968,6 +1974,8 @@ export function App() {
         if (typeof window === "undefined") return null;
         return new URLSearchParams(window.location.search).get("invite")?.trim() || null;
     });
+    const [pendingGuestClaim, setPendingGuestClaim] = useState<PendingGuestClaim | null>(null);
+    const [guestClaimBusy, setGuestClaimBusy] = useState(false);
     const [serverAuditLogs, setServerAuditLogs] = useState<WorkspaceAuditEntry[] | null>(null);
     const [filesOpen, setFilesOpen] = useState(false);
     const [reviewOpen, setReviewOpen] = useState(false);
@@ -2184,6 +2192,12 @@ export function App() {
     }, [wsSettingsOpen, activeProfile.id, liveBackendConnected, serverAuthState.authenticated]);
 
     const handleAuthenticated = (payload: {user: AuthUser; workspaces: AuthWorkspaceItem[]}) => {
+        if (!runtime.serverConnected && runtime.ownerWs.actor !== "pending-auth") {
+            const claim = extractClaimableGuestSnapshot(runtime.ownerWs, activeWorkspaceId);
+            if (claim) {
+                setPendingGuestClaim(claim);
+            }
+        }
         setServerAuthState(prev => ({
             ...prev,
             checked: true,
@@ -5192,6 +5206,82 @@ export function App() {
                     )}
                 </div>
             </header>
+
+            {/* Guest -> Cloud Claim & Migrate Banner (appears after signing in from a local/guest session) */}
+            {pendingGuestClaim && serverAuthState.authenticated && (
+                <div
+                    data-testid="guest-claim-banner"
+                    className="no-print"
+                    style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 12,
+                        padding: "8px 16px",
+                        background: "var(--ds-bg-subtle)",
+                        borderBottom: "1px solid var(--ds-border)",
+                        fontSize: 12.5,
+                        color: "var(--ds-text)",
+                    }}
+                >
+                    <div style={{display: "flex", alignItems: "center", gap: 8, minWidth: 0}}>
+                        <Sparkles size={14} style={{flexShrink: 0}} />
+                        <span>
+                            {t(
+                                `로컬 게스트 작업물 ${pendingGuestClaim.unitCount}개를 '${activeProfile.name}' 클라우드 워크스페이스로 가져올까요?`,
+                                `Import ${pendingGuestClaim.unitCount} local guest item(s) into '${activeProfile.name}'?`,
+                            )}
+                        </span>
+                    </div>
+                    <div style={{display: "flex", alignItems: "center", gap: 6, flexShrink: 0}}>
+                        <Button
+                            variant="primary"
+                            size="xs"
+                            disabled={guestClaimBusy}
+                            data-testid="guest-claim-import-btn"
+                            onClick={async () => {
+                                if (!pendingGuestClaim || guestClaimBusy) return;
+                                setGuestClaimBusy(true);
+                                try {
+                                    const result = await claimGuestSnapshotToWorkspace(activeProfile.id, pendingGuestClaim, "rename");
+                                    if (result.ok) {
+                                        setPendingGuestClaim(null);
+                                        setNotice(
+                                            t(
+                                                `게스트 작업물 ${result.importedCount}건을 클라우드 워크스페이스로 가져왔습니다.`,
+                                                `Imported ${result.importedCount} guest item(s) into your cloud workspace.`,
+                                            ),
+                                        );
+                                        bump();
+                                    } else {
+                                        setNotice(
+                                            t(
+                                                `가져오기 실패: ${result.error || "알 수 없는 오류"}`,
+                                                `Import failed: ${result.error || "Unknown error"}`,
+                                            ),
+                                        );
+                                    }
+                                } finally {
+                                    setGuestClaimBusy(false);
+                                }
+                            }}
+                        >
+                            {guestClaimBusy
+                                ? t("가져오는 중...", "Importing...")
+                                : t("내 워크스페이스로 가져오기", "Import to Workspace")}
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="xs"
+                            disabled={guestClaimBusy}
+                            data-testid="guest-claim-dismiss-btn"
+                            onClick={() => setPendingGuestClaim(null)}
+                        >
+                            {t("나중에", "Dismiss")}
+                        </Button>
+                    </div>
+                </div>
+            )}
 
             {/* AI Worktree PR Review Banner (appears automatically when an AI/MCP agent submits an isolated draft) */}
             {worktrees.length > 0 && (
