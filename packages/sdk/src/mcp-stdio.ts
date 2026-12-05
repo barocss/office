@@ -1021,15 +1021,29 @@ export const LOCAL_MCP_TOOL_COUNT = LOCAL_MCP_TOOLS.length;
  *  - `"full"` (default for programmatic usage): exposes all built-in tools + discovery meta-tools
  *  - `"sheets,collab"` (comma-separated domains): exposes discovery meta-tools + selected domains
  */
+export function resolveRemoteMcpEndpoint(serverUrl: string): string {
+    const clean = serverUrl.trim().replace(/\/+$/, "");
+    if (/\/mcp$/i.test(clean)) return clean;
+    return `${clean}/api/mcp`;
+}
+
 export class OfficeStdioMcpHandler {
     private readonly serverUrl?: string;
+    private readonly token?: string;
     private readonly filePath?: string;
     private readonly workspace?: Workspace;
     private readonly toolset?: string;
     private readonly worktrees = new Map<string, OfficeWorktree>();
 
-    constructor(options: {serverUrl?: string; filePath?: string; workspace?: Workspace; toolset?: string}) {
-        this.serverUrl = options.serverUrl?.replace(/\/$/, "");
+    constructor(options: {
+        serverUrl?: string;
+        token?: string;
+        filePath?: string;
+        workspace?: Workspace;
+        toolset?: string;
+    }) {
+        this.serverUrl = options.serverUrl?.trim().replace(/\/+$/, "");
+        this.token = options.token?.trim() || undefined;
         this.filePath = options.filePath;
         this.toolset = options.toolset;
         if (!this.serverUrl) {
@@ -1062,10 +1076,14 @@ export class OfficeStdioMcpHandler {
         if (isNotification) return null;
 
         if (this.serverUrl) {
-            const qs = this.toolset ? `?toolset=${encodeURIComponent(this.toolset)}` : "";
-            const res = await fetch(`${this.serverUrl}/api/mcp${qs}`, {
+            const endpoint = resolveRemoteMcpEndpoint(this.serverUrl);
+            const sep = endpoint.includes("?") ? "&" : "?";
+            const qs = this.toolset ? `${sep}toolset=${encodeURIComponent(this.toolset)}` : "";
+            const headers: Record<string, string> = {"content-type": "application/json"};
+            if (this.token) headers.authorization = `Bearer ${this.token}`;
+            const res = await fetch(`${endpoint}${qs}`, {
                 method: "POST",
-                headers: {"content-type": "application/json"},
+                headers,
                 body: JSON.stringify(req),
             });
             return (await res.json()) as StdioJsonRpcResponse;
