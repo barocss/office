@@ -3,13 +3,14 @@ import fs from "node:fs";
 import http from "node:http";
 import type {IncomingMessage, ServerResponse} from "node:http";
 import path from "node:path";
-import {Client} from "@barocss/doc-sync";
-import type {StructuralSheetOp} from "@barocss/doc-sync";
+import {Client, Doc} from "@barocss/doc-sync";
+import type {EditOp, SparseCellPatch, StructuralSheetOp} from "@barocss/doc-sync";
 import type {SharedMap} from "@barocss/doc-sync/data";
 import type {Ack, Change, Presence, ServerEvent, Transport} from "@barocss/doc-sync/sync";
-import {WORKSPACE_META_SCHEMA} from "@barocss/office-schemas";
+import {WORKSPACE_META_SCHEMA, migrateWorkspaceSnapshot} from "@barocss/office-schemas";
 import type {
     OfficeUnitMeta,
+    SerializedWorkspaceSnapshot,
     TeamspaceRecord,
     UnitClassification,
     WorkspaceAuditEntry,
@@ -124,6 +125,7 @@ interface WorkspaceRuntime {
     readonly collabStreams: Set<ServerResponse>;
     readonly presenceRooms: Map<string, Map<string, ServerPeerPresence>>;
     readonly presenceListeners: Map<string, Set<ServerResponse>>;
+    readonly importIdempotency: Map<string, unknown>;
     readonly unsubscribeCollab: () => void;
 }
 
@@ -600,6 +602,7 @@ export async function startOfficeServer(
             collabStreams,
             presenceRooms: new Map(),
             presenceListeners: new Map(),
+            importIdempotency: new Map(),
             unsubscribeCollab,
         };
         runtimes.set(workspaceId, runtime);
@@ -1736,6 +1739,155 @@ export async function startOfficeServer(
                 sheets: sheetIds,
                 units,
             });
+            return;
+        }
+
+        // ── Guest Snapshot Claim & Migrate Endpoint (/api/import-snapshot & /api/w/:wsId/import-snapshot) ──
+        if (req.method === "POST" && effectivePath === "/api/import-snapshot") {
+            try {
+                const body = await readJsonBody<{
+                    idempotencyKey?: string;
+                    conflictStrategy?: "rename" | "overwrite" | "skip";
+                    snapshot?: SerializedWorkspaceSnapshot;
+                }>(req);
+                if (!body?.snapshot || !Array.isArray(body.snapshot.units)) {
+                    sendJson(res, 400, {error: "snapshot with units array is required"});
+                    return;
+                }
+                const idempotencyKey =
+                    typeof body.idempotencyKey === "string" && body.idempotencyKey.trim()
+                        ? body.idempotencyKey.trim().slice(0, 128)
+                        : undefined;
+                if (idempotencyKey) {
+                    const cached = sqliteStore
+                        ? sqliteStore.getBlob<Record<string, unknown>>(runtime.id, "import_idempotency", idempotencyKey)
+                        : (runtime.importIdempotency.get(idempotencyKey) as Record<string, unknown> | undefined);
+                    if (cached) {
+                        sendJson(res, 200, {...cached, deduplicated: true});
+                        return;
+                    }
+                }
+
+                const strategy =
+                    body.conflictStrategy === "overwrite" || body.conflictStrategy === "skip"
+                        ? body.conflictStrategy
+                        : "rename";
+                const migration = migrateWorkspaceSnapshot(body.snapshot);
+                const existingIds = new Set<string>([
+                    ...store.listDocIds().filter(id => id !== "__workspace_meta__"),
+                    ...sheets.listSheetIds(),
+                ]);
+                const importedUnits: Array<{
+                    oldId: string;
+                    newId: string;
+                    kind: string;
+                    title: string;
+                    status: "imported" | "renamed" | "overwritten" | "skipped";
+                }> = [];
+
+                const safeActor = `import_${actor.actor.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 40)}_${Date.now().toString(36)}`;
+
+                for (const unit of migration.snapshot.units) {
+                    if (!unit || typeof unit.id !== "string" || !unit.id.trim()) continue;
+                    const oldId = unit.id.trim();
+                    let newId = oldId;
+                    let status: "imported" | "renamed" | "overwritten" | "skipped" = "imported";
+
+                    if (existingIds.has(oldId)) {
+                        if (strategy === "skip") {
+                            importedUnits.push({
+                                oldId,
+                                newId: oldId,
+                                kind: unit.kind,
+                                title: unit.title,
+                                status: "skipped",
+                            });
+                            continue;
+                        }
+                        if (strategy === "overwrite") {
+                            status = "overwritten";
+                        } else {
+                            let suffix = 2;
+                            while (existingIds.has(`${oldId}-${suffix}`)) suffix += 1;
+                            newId = `${oldId}-${suffix}`;
+                            status = "renamed";
+                        }
+                    }
+                    existingIds.add(newId);
+
+                    if (unit.kind === "sheet") {
+                        const room = sheets.getOrCreate(newId);
+                        const ops: StructuralSheetOp[] = [];
+                        for (const cellEntry of unit.cells ?? []) {
+                            ops.push(
+                                ...room.sheet.setCell(cellEntry.row, cellEntry.col, {
+                                    ...(cellEntry.cell as SparseCellPatch),
+                                }),
+                            );
+                        }
+                        if (ops.length > 0) sheets.submitOps(newId, ops);
+                    } else {
+                        const hub = store.getOrCreate(newId, unit.schemaVersion);
+                        const children = Array.isArray(unit.children) ? unit.children : [];
+                        if (children.length > 0 || status === "overwritten") {
+                            const detached = Doc.fromSnapshot(safeActor, hub.doc.snapshot(), hub.doc.schema);
+                            const liveCount = detached.toJSON().children?.length ?? 0;
+                            const edits: EditOp[] = [
+                                ...(children.length > 0
+                                    ? [{op: "insert" as const, at: [0], content: structuredClone(children) as never}]
+                                    : []),
+                                ...(liveCount > 0
+                                    ? [{op: "delete" as const, at: [children.length], count: liveCount}]
+                                    : []),
+                            ];
+                            if (edits.length > 0) {
+                                const {ops} = detached.edit(edits);
+                                hub.submit({actor: safeActor, seq: 1, ops});
+                            }
+                        }
+                    }
+
+                    importedUnits.push({
+                        oldId,
+                        newId,
+                        kind: unit.kind,
+                        title: unit.title,
+                        status,
+                    });
+                }
+
+                const responsePayload = {
+                    ok: true,
+                    workspaceId: runtime.id,
+                    migrated: migration.migrated,
+                    deduplicated: false,
+                    importedCount: importedUnits.filter(u => u.status !== "skipped").length,
+                    importedUnits,
+                };
+                if (idempotencyKey) {
+                    if (sqliteStore) {
+                        sqliteStore.setBlob(runtime.id, "import_idempotency", idempotencyKey, responsePayload);
+                    } else {
+                        runtime.importIdempotency.set(idempotencyKey, responsePayload);
+                    }
+                }
+                recordWorkspaceAudit({
+                    workspaceId: runtime.id,
+                    actor: actor.actor,
+                    actorKind: actor.kind === "agent_token" ? "agent" : "human",
+                    action: "unit.created",
+                    targetId: runtime.id,
+                    detail: `Imported ${responsePayload.importedCount} unit(s) via snapshot (${strategy})`,
+                    outcome: "allowed",
+                });
+                sendJson(res, 200, responsePayload);
+            } catch (error) {
+                if (error instanceof PayloadTooLargeError) {
+                    sendJson(res, 413, {error: error.message});
+                    return;
+                }
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid snapshot payload"});
+            }
             return;
         }
 

@@ -90,8 +90,19 @@ export class InMemoryHubRegistry implements SyncHubProvider {
     }
 }
 
+export interface PollingHttpTransportOptions {
+    /** Optional workspace ID for multi-tenant routing (`/api/w/:wsId/docs/:id/*`). Defaults to `"default"` (`/api/docs/:id/*`). */
+    workspaceId?: string;
+}
+
+export interface HttpHubProviderOptions {
+    /** Optional workspace ID for multi-tenant routing (`/api/w/:wsId/docs/:id/*`). */
+    workspaceId?: string;
+}
+
 /**
- * HTTP/1.1-safe zero-permanent-socket Transport connecting directly to apps/server (/api/docs/:id/*).
+ * HTTP/1.1-safe zero-permanent-socket Transport connecting directly to apps/server
+ * (`/api/docs/:id/*` or `/api/w/:wsId/docs/:id/*`).
  * Uses one-shot GET /events + immediate POST /changes + BroadcastChannel cross-tab wakeups so opening
  * dozens of browser tabs never exhausts Chromium's shared 6-connection-per-origin HTTP/1.1 socket pool.
  */
@@ -99,18 +110,31 @@ export class PollingHttpTransport implements Transport {
     private readonly unitId: string;
     private readonly actor: string;
     private readonly origin: string;
+    readonly workspaceId: string | undefined;
     private currentEpoch: string | undefined;
     private triggerPull: (() => void) | null = null;
     private channel: BroadcastChannel | null = null;
 
-    constructor(unitId: string, actor: string, origin = "") {
+    constructor(
+        unitId: string,
+        actor: string,
+        origin = "",
+        options: PollingHttpTransportOptions = {},
+    ) {
         this.unitId = unitId;
         this.actor = actor;
         this.origin = origin.replace(/\/+$/, "");
+        const trimmedWs = options.workspaceId?.trim();
+        this.workspaceId = trimmedWs && trimmedWs !== "default" ? trimmedWs : undefined;
+    }
+
+    getEndpointUrl(action: string): string {
+        const wsPrefix = this.workspaceId ? `/api/w/${encodeURIComponent(this.workspaceId)}` : "/api";
+        return `${this.origin}${wsPrefix}/docs/${encodeURIComponent(this.unitId)}/${action}`;
     }
 
     private endpoint(action: string): string {
-        return `${this.origin}/api/docs/${encodeURIComponent(this.unitId)}/${action}`;
+        return this.getEndpointUrl(action);
     }
 
     subscribe(
@@ -178,7 +202,8 @@ export class PollingHttpTransport implements Transport {
 
         if (typeof BroadcastChannel !== "undefined") {
             try {
-                const ch = new BroadcastChannel(`barocss-office-sync:${this.origin}:${this.unitId}`);
+                const wsScope = this.workspaceId ?? "default";
+                const ch = new BroadcastChannel(`barocss-office-sync:${this.origin}:${wsScope}:${this.unitId}`);
                 ch.onmessage = () => {
                     if (active) void pull(!initialized);
                 };
@@ -266,12 +291,16 @@ export class PollingHttpTransport implements Transport {
  */
 export class HttpHubProvider implements SyncHubProvider {
     private readonly origin: string;
+    private readonly workspaceId?: string;
 
-    constructor(origin = "") {
+    constructor(origin = "", options: HttpHubProviderOptions = {}) {
         this.origin = origin;
+        this.workspaceId = options.workspaceId;
     }
 
     transportFor(unitId: string, actor: string, _schema: Schema): Transport {
-        return new PollingHttpTransport(unitId, actor, this.origin);
+        return new PollingHttpTransport(unitId, actor, this.origin, {
+            workspaceId: this.workspaceId,
+        });
     }
 }

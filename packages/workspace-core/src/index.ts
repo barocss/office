@@ -1,9 +1,18 @@
 export {CommandBus} from "./commands.js";
 export type {CommandContext, CommandHandler, CommandHook} from "./commands.js";
-export {MemoryStorageAdapter, BrowserLocalStorageAdapter} from "./storage.js";
-export type {StorageAdapter} from "./storage.js";
-export {HubTransport, HttpHubProvider, InMemoryHubRegistry} from "./transport.js";
-export type {SyncHubProvider} from "./transport.js";
+export {
+    BrowserLocalStorageAdapter,
+    IndexedDbStorageAdapter,
+    MemoryStorageAdapter,
+} from "./storage.js";
+export type {
+    IndexedDbStorageOptions,
+    StorageAdapter,
+    StorageMigrationOptions,
+    StorageMigrationResult,
+} from "./storage.js";
+export {HubTransport, HttpHubProvider, InMemoryHubRegistry, PollingHttpTransport} from "./transport.js";
+export type {HttpHubProviderOptions, PollingHttpTransportOptions, SyncHubProvider} from "./transport.js";
 export {DocUnit, SheetUnit} from "./unit.js";
 export type {
     DocUnitOptions,
