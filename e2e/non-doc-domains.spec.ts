@@ -1,6 +1,6 @@
 import {expect, test} from "@playwright/test";
 
-test("All 9 Non-Document Collaborative Editors (Workflow, Flags, API, Timeline, Diagram, Dashboard, Design, Issue, Schedule) render and mutate cleanly", async ({page}) => {
+test("Non-Doc Editors Part 1: Workflow, Feature Flags, and OpenAPI 3.1 Spec render and mutate cleanly", async ({page}) => {
     const pageErrors: string[] = [];
     page.on("pageerror", err => pageErrors.push(err.message));
 
@@ -15,15 +15,22 @@ test("All 9 Non-Document Collaborative Editors (Workflow, Flags, API, Timeline, 
     await page.goto("/flags/flags-e2e-prod");
     await page.getByPlaceholder("flag.key (예: ai.search.v2)").fill("e2e.beta.banner");
     await page.getByPlaceholder("설명").fill("Playwright rollout flag");
-    await page.getByRole("button", {name: /플래그 추가|저장/}).first().click();
+    await page.getByRole("button", {name: /플래그 추가/}).click();
     await expect(page.locator("body")).toContainText("e2e.beta.banner");
 
     // 3. API Spec Stage (OpenAPI 3.1): add an endpoint and verify it appears
     await page.goto("/api/api-e2e-gw");
     await page.getByPlaceholder("/v1/projects/{id}").fill("/v1/e2e-status");
     await page.getByPlaceholder("엔드포인트 요약").fill("E2E Health Endpoint");
-    await page.getByRole("button", {name: /엔드포인트 추가|추가/}).first().click();
+    await page.getByRole("button", {name: "추가", exact: true}).click();
     await expect(page.locator("body")).toContainText("/v1/e2e-status");
+
+    expect(pageErrors).toEqual([]);
+});
+
+test("Non-Doc Editors Part 2: Timeline, Diagram, and Live Sheet-Bound Dashboard render and mutate cleanly", async ({page}) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", err => pageErrors.push(err.message));
 
     // 4. Timeline Stage: add a clip with subtitle text and verify playhead & clip
     await page.goto("/timeline/tl-e2e-launch");
@@ -48,6 +55,13 @@ test("All 9 Non-Document Collaborative Editors (Workflow, Flags, API, Timeline, 
     await page.getByRole("button", {name: /위젯 추가/}).click();
     await expect(page.locator("body")).toContainText("E2E Live Revenue");
     await expect(page.locator("body")).toContainText("145,000,000");
+
+    expect(pageErrors).toEqual([]);
+});
+
+test("Non-Doc Editors Part 3: Design Canvas, Issue Tracker Kanban, and Schedule render and mutate cleanly", async ({page}) => {
+    const pageErrors: string[] = [];
+    page.on("pageerror", err => pageErrors.push(err.message));
 
     // 7. Design Stage: add a frame and a UI layer inside it
     await page.goto("/design/design-e2e-kit");
