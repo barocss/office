@@ -21,29 +21,82 @@ export interface ServerAuthConfig {
     agentTokens?: ScopedAgentToken[];
 }
 
-const READ_ONLY_MCP_TOOLS = new Set([
-    "workspace_list",
-    "office_context_pack",
-    "office_search",
+export const READ_ONLY_MCP_TOOLS = new Set([
     "office_discover_tools",
+    "workspace_list",
+    "unit_read_slice",
+    "unit_preview_edits",
     "office_lint",
     "office_render_preview",
     "office_list_plugins",
+    "office_search",
+    "office_context_pack",
     "office_pivot",
-    "unit_read_slice",
-    "doc_read",
-    "sheet_read_range",
     "wiki_graph",
     "bases_list_records",
     "form_get",
+    "collab_list_leases",
+    "collab_list_comments",
+    "db_get",
+    "db_query",
+    "notebook_get",
     "project_list",
     "spec_get",
     "spec_lint",
+    "spec_agent_bundle",
     "worktree_list",
-    "collab_list_leases",
-    "collab_list_comments",
-    "collab_audit_log",
+    "doc_read",
+    "sheet_read_range",
+    "automation_list",
 ]);
+
+/**
+ * Single source of truth for deciding whether an MCP tool invocation is strictly read-only.
+ * Handles argument-conditional tools (`collab_audit_log`, `spec_clarify`, `office_sync_bindings`)
+ * as well as recursive wrappers (`office_invoke`, `office_batch`).
+ */
+export function isReadOnlyMcpToolCall(
+    name: string,
+    args: Record<string, unknown> = {},
+    depth = 0,
+): boolean {
+    if (!name || depth > 5) return false;
+    if (name === "office_invoke") {
+        const targetTool = String(args.tool ?? "").trim();
+        if (!targetTool || targetTool === "office_invoke") return false;
+        const targetArgs =
+            args.arguments && typeof args.arguments === "object"
+                ? (args.arguments as Record<string, unknown>)
+                : {};
+        return isReadOnlyMcpToolCall(targetTool, targetArgs, depth + 1);
+    }
+    if (name === "office_batch") {
+        const steps = Array.isArray(args.steps)
+            ? (args.steps as Array<{tool?: unknown; arguments?: unknown}>)
+            : [];
+        if (steps.length === 0 || steps.length > 20) return false;
+        return steps.every(step => {
+            const stepTool = typeof step?.tool === "string" ? step.tool.trim() : "";
+            if (!stepTool || stepTool === "office_batch") return false;
+            const stepArgs =
+                step.arguments && typeof step.arguments === "object"
+                    ? (step.arguments as Record<string, unknown>)
+                    : {};
+            return isReadOnlyMcpToolCall(stepTool, stepArgs, depth + 1);
+        });
+    }
+    if (READ_ONLY_MCP_TOOLS.has(name)) return true;
+    if (name === "collab_audit_log") {
+        return !(typeof args.rollbackEditId === "string" && args.rollbackEditId.trim().length > 0);
+    }
+    if (name === "spec_clarify") {
+        return !(typeof args.answer === "string" && args.answer.trim().length > 0);
+    }
+    if (name === "office_sync_bindings") {
+        return Boolean(args.dryRun);
+    }
+    return false;
+}
 
 /**
  * Parses `OFFICE_AGENT_TOKENS` env syntax:
@@ -134,11 +187,11 @@ export class ServerAuthGuard {
         }
         if (method === "tools/call") {
             const name = String(params?.name ?? "");
-            if (name === "office_invoke") {
-                const args = (params?.arguments ?? {}) as Record<string, unknown>;
-                return READ_ONLY_MCP_TOOLS.has(String(args.tool ?? ""));
-            }
-            return READ_ONLY_MCP_TOOLS.has(name);
+            const args =
+                params?.arguments && typeof params.arguments === "object"
+                    ? (params.arguments as Record<string, unknown>)
+                    : {};
+            return isReadOnlyMcpToolCall(name, args);
         }
         return false;
     }

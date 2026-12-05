@@ -808,3 +808,155 @@ test("SQLite storage persists multi-workspace tenants (/api/workspaces & /api/w/
         fs.rmSync(tmpDir, {recursive: true, force: true});
     }
 });
+
+test("mergeWorktree clears deleted sheet cells and preserves disjoint live edits", async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "doc-office-wt-sheet-"));
+    const srv = await startOfficeServer({port: 0, dataDir});
+
+    const callMcp = async <T = unknown>(id: number, name: string, args: Record<string, unknown>): Promise<T> => {
+        const res = await fetch(`${srv.url}/api/mcp`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({jsonrpc: "2.0", id, method: "tools/call", params: {name, arguments: args}}),
+        });
+        assert.equal(res.status, 200);
+        const json = (await res.json()) as {
+            result: {isError?: boolean; structuredContent?: T; content?: Array<{text?: string}>};
+        };
+        assert.ok(!json.result.isError, `MCP tool ${name} failed: ${json.result.content?.[0]?.text ?? ""}`);
+        return json.result.structuredContent as T;
+    };
+
+    try {
+        // 1. Seed live sheet with three cells
+        const seedSheet = new StructuralSheet({
+            actor: "seed-user",
+            sheetId: "sheet-wt-del",
+            rows: 1000,
+            columns: 52,
+            schema: OFFICE_SHEET_SCHEMA,
+        });
+        const seedRes = await fetch(`${srv.url}/api/sheets/sheet-wt-del/ops`, {
+            method: "POST",
+            headers: {"content-type": "application/json"},
+            body: JSON.stringify({
+                ops: [
+                    ...seedSheet.setCell(0, 0, {value: "Keep"}),
+                    ...seedSheet.setCell(0, 1, {value: "DeleteMe"}),
+                    ...seedSheet.setCell(0, 2, {value: "LiveOld"}),
+                ],
+            }),
+        });
+        assert.equal(seedRes.status, 200);
+
+        // 2. Branch a Worktree
+        const wt = await callMcp<{worktreeId: string}>(1, "worktree_create", {
+            title: "Delete B1 in worktree",
+            author: "agent-wt",
+        });
+        assert.ok(wt.worktreeId);
+
+        // 3. Concurrently edit disjoint cell C1 on the live sheet
+        await callMcp(2, "sheet_set_range", {
+            unitId: "sheet-wt-del",
+            cells: {C1: "LiveNew"},
+        });
+
+        // 4. Delete B1 inside the Worktree
+        await callMcp(3, "sheet_set_range", {
+            unitId: "sheet-wt-del",
+            worktreeId: wt.worktreeId,
+            cells: {B1: null},
+        });
+
+        // 5. Merge Worktree into live store
+        const merged = await callMcp<{mergedUnits: string[]}>(4, "worktree_merge", {
+            worktreeId: wt.worktreeId,
+        });
+        assert.deepEqual(merged.mergedUnits, ["sheet-wt-del"]);
+
+        // 6. Verify: A1 preserved, B1 cleared, disjoint live C1 edit preserved
+        const room = srv.sheets.getOrCreate("sheet-wt-del");
+        assert.equal(room.sheet.getCell(0, 0).value, "Keep");
+        assert.equal(room.sheet.getCell(0, 1).value ?? null, null);
+        assert.equal(room.sheet.getCell(0, 1).formula ?? "", "");
+        assert.equal(room.sheet.getCell(0, 2).value, "LiveNew");
+    } finally {
+        await srv.close();
+        fs.rmSync(dataDir, {recursive: true, force: true});
+    }
+});
+
+test("ServerAuthGuard blocks viewer rollback/write bypasses and allows aligned read-only MCP calls", async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "doc-office-auth-ro-"));
+    const srv = await startOfficeServer({
+        port: 0,
+        dataDir,
+        apiKey: "admin-key",
+        agentTokens: [{token: "viewer-key", actor: "auditor", role: "viewer"}],
+    });
+
+    const postMcp = (token: string, id: number, name: string, args: Record<string, unknown>) =>
+        fetch(`${srv.url}/api/mcp`, {
+            method: "POST",
+            headers: {"content-type": "application/json", authorization: `Bearer ${token}`},
+            body: JSON.stringify({jsonrpc: "2.0", id, method: "tools/call", params: {name, arguments: args}}),
+        });
+
+    try {
+        // Viewer: read-only collab_audit_log allowed, rollbackEditId write blocked (403)
+        assert.equal((await postMcp("viewer-key", 1, "collab_audit_log", {})).status, 200);
+        assert.equal((await postMcp("viewer-key", 2, "collab_audit_log", {rollbackEditId: "edit-123"})).status, 403);
+
+        // Viewer: office_invoke wrapping collab_audit_log rollback blocked (403)
+        assert.equal(
+            (
+                await postMcp("viewer-key", 3, "office_invoke", {
+                    tool: "collab_audit_log",
+                    arguments: {rollbackEditId: "edit-123"},
+                })
+            ).status,
+            403,
+        );
+
+        // Viewer: office_batch with only read-only steps allowed (200), mixed write step blocked (403)
+        assert.equal(
+            (
+                await postMcp("viewer-key", 4, "office_batch", {
+                    steps: [
+                        {tool: "workspace_list", arguments: {}},
+                        {tool: "collab_audit_log", arguments: {}},
+                    ],
+                })
+            ).status,
+            200,
+        );
+        assert.equal(
+            (
+                await postMcp("viewer-key", 5, "office_batch", {
+                    steps: [
+                        {tool: "workspace_list", arguments: {}},
+                        {tool: "collab_audit_log", arguments: {rollbackEditId: "edit-123"}},
+                    ],
+                })
+            ).status,
+            403,
+        );
+
+        // Viewer: aligned read-only tools (db_get, notebook_get, office_sync_bindings dryRun) allowed
+        assert.equal((await postMcp("viewer-key", 6, "db_get", {unitId: "db-check"})).status, 200);
+        assert.equal((await postMcp("viewer-key", 7, "notebook_get", {unitId: "nb-check"})).status, 200);
+        assert.equal((await postMcp("viewer-key", 8, "office_sync_bindings", {dryRun: true})).status, 200);
+        assert.equal((await postMcp("viewer-key", 9, "office_sync_bindings", {dryRun: false})).status, 403);
+
+        // Viewer: spec_clarify read allowed, answer mutation blocked (403)
+        assert.equal((await postMcp("viewer-key", 10, "spec_clarify", {unitId: "spec-check"})).status, 200);
+        assert.equal(
+            (await postMcp("viewer-key", 11, "spec_clarify", {unitId: "spec-check", questionId: "q1", answer: "400ms"})).status,
+            403,
+        );
+    } finally {
+        await srv.close();
+        fs.rmSync(dataDir, {recursive: true, force: true});
+    }
+});

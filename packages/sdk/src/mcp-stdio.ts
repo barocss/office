@@ -1078,7 +1078,7 @@ export class OfficeStdioMcpHandler {
                 id,
                 result: {
                     protocolVersion: "2024-11-05",
-                    serverInfo: {name: "barocss-office-stdio-mcp", version: "1.8.0"},
+                    serverInfo: {name: "barocss-office-stdio-mcp", version: "2.1.0"},
                     capabilities: {tools: {}, resources: {}, prompts: {}},
                 },
             };

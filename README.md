@@ -52,7 +52,7 @@ npx @barocss/office-sdk mcp --file ./workspace.json
 
 - **Multi-Agent Collaborative Editing (`office.collab` + `/api/collab/*` SSE):** Multiple AI agents edit one document or sheet concurrently without semantic trampling using TTL **2D Region Leases** (`range:B2:B5`, `block:1-3`), **`@agent` Handoff Comment Threads**, **Per-Agent Selective Rollback (`rollbackEdit`)**, **Cell-Level 3-Way Sheet Worktree Auto-Merge**, and live colored lease frames rendered right on the Sheets Canvas.
 - **Cross-Unit Live Data Bindings:** Reference live sheet cells inside Docs and Slides with `{{sheet-q4-rev!B5:currency}}` — when numbers change in Sheets or new Form responses arrive, reports and slides update in 1 click without manual copy-paste.
-- **Workspace File Manager (`⌘O`) + Dual-Look UI (`AI Space` & `Classic Office`) + `KO / EN` Language Toggle:** Create, rename, duplicate, and switch between any unit across all 5 apps instantly, with `⌘K` context-aware AI quick actions and 1-click 3-Agent Co-Editing demo.
+- **Workspace File Manager (`⌘O`) + Dual-Look UI (`AI Space` & `Classic Office`) + `KO / EN` Language Toggle:** Create, rename, duplicate, and switch between any unit across all 8 apps instantly, with `⌘K` context-aware AI quick actions and 1-click 3-Agent Co-Editing demo.
 
 ---
 
@@ -106,15 +106,15 @@ if (report.lint.ok) draft.merge();
 
 ---
 
-## Published npm Packages (`v1.4.0`)
+## Published npm Packages (`v2.1.0`)
 
 | Package | Role |
 | --- | --- |
-| [`@barocss/office-sdk`](https://www.npmjs.com/package/@barocss/office-sdk) | Unified OfficeSDK (5 Apps), Multi-Agent Collab (`office.collab`), Wiki Graph, Bases, Forms, Worktrees, Plugins (`office.use`), Headless SVG Preview, 43-Tool MCP Server & CLI |
+| [`@barocss/office-sdk`](https://www.npmjs.com/package/@barocss/office-sdk) | Unified OfficeSDK (8 Apps), Multi-Agent Collab (`office.collab`), Wiki Graph, Bases, Forms, Database, Notebook, Spec Studio, Worktrees, Plugins (`office.use`), Headless SVG Preview, 50+ Tool MCP Server & CLI |
 | [`@barocss/office-core`](https://www.npmjs.com/package/@barocss/office-core) | Isomorphic `Workspace`, `DocUnit`, `SheetUnit`, LocalStorage & HTTP/SSE CRDT transports |
-| [`@barocss/office-schemas`](https://www.npmjs.com/package/@barocss/office-schemas) | Versioned CRDT schemas for Docs, Sheets, Slides, Boards, Forms, and Workspace metadata |
+| [`@barocss/office-schemas`](https://www.npmjs.com/package/@barocss/office-schemas) | Versioned CRDT schemas for Docs, Sheets, Slides, Boards, Forms, Database, Notebook, Spec Studio, and Workspace metadata |
 | [`@barocss/office-doc`](https://www.npmjs.com/package/@barocss/office-doc) | Native Docs editor, Markdown input rules, A4 pagination, Track Changes, DOCX/MD/HTML I/O |
-| [`@barocss/office-sheet`](https://www.npmjs.com/package/@barocss/office-sheet) | 64-function formula engine, formatting, validation, Pivot, Bases extractor, XLSX/CSV I/O |
+| [`@barocss/office-sheet`](https://www.npmjs.com/package/@barocss/office-sheet) | 68-function formula engine, formatting, validation, Pivot, Bases extractor, XLSX/CSV I/O |
 | [`@barocss/office-slide`](https://www.npmjs.com/package/@barocss/office-slide) | Slides & Boards CRDT models, templates, alignment guides, PPTX bidirectional I/O |
 | [`@barocss/office-ai-harness`](https://www.npmjs.com/package/@barocss/office-ai-harness) | AI proposal review queue, bounded context slicing, and LLM tool loop |
 
