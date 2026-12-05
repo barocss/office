@@ -14,7 +14,24 @@ import {
 } from "lucide-react";
 import {useLocale} from "../lib/i18n.ts";
 
-type EditorKind = "doc" | "sheet" | "slide" | "board" | "form" | "database" | "notebook" | "spec";
+type EditorKind =
+    | "doc"
+    | "sheet"
+    | "slide"
+    | "board"
+    | "form"
+    | "database"
+    | "notebook"
+    | "spec"
+    | "workflow"
+    | "flags"
+    | "api"
+    | "timeline"
+    | "diagram"
+    | "dashboard"
+    | "design"
+    | "issue"
+    | "schedule";
 type PreviewTab = "sync" | "doc" | "sheet" | "slide" | "board" | "form";
 
 interface LandingSiteProps {
@@ -299,7 +316,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                     <a href="#top" className="site-brand">
                         <BrandMark />
                         <span className="site-brand-name">BaroCSS Office</span>
-                        <span className="site-version-pill">1.3.0</span>
+                        <span className="site-version-pill">2.2.0</span>
                     </a>
                     <nav className="site-nav-links" aria-label={t("사이트 탐색", "Site navigation")}>
                         <button type="button" className="docs-nav-btn" onClick={() => onOpenDocs("getting-started")}>
@@ -390,6 +407,15 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                         </button>
                         <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("spec")}>
                             {t("기획서 (Specs)", "Specs")}
+                        </button>
+                        <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("workflow")}>
+                            Workflow
+                        </button>
+                        <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("dashboard")}>
+                            Dashboard
+                        </button>
+                        <button type="button" className="site-cta-sec" onClick={() => onLaunchEditor("issue")}>
+                            Issues
                         </button>
                     </div>
 
@@ -630,12 +656,12 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                 {/* Metrics Strip */}
                 <section className="site-metrics" aria-label={t("핵심 요약", "Key highlights")}>
                     <div className="site-metric">
-                        <strong>5 Apps</strong>
-                        <span>{t("문서 · 시트 · 슬라이드 · 보드 · 폼", "Docs, Sheets, Slides, Boards & Forms")}</span>
+                        <strong>17 Apps</strong>
+                        <span>{t("오피스 8종 + 개발·운영·분석·디자인 9종", "8 Office + 9 Dev, Ops, Analytics & Design Apps")}</span>
                     </div>
                     <div className="site-metric">
-                        <strong>43 MCP Tools</strong>
-                        <span>Claude · Codex · Multi-Agent Leases</span>
+                        <strong>70+ MCP Tools</strong>
+                        <span>Claude · Codex · Progressive Disclosure</span>
                     </div>
                     <div className="site-metric">
                         <strong>DOCX · XLSX · PPTX</strong>
@@ -900,7 +926,7 @@ export default function LandingSite({onLaunchEditor, onOpenDocs, onOpenShowcase,
                             >
                                 <div className="site-pkg-row-head">
                                     <code>{pkg.name}</code>
-                                    <span className="site-pkg-ver">1.3.0</span>
+                                    <span className="site-pkg-ver">2.2.0</span>
                                     <ArrowUpRight size={13} className="site-pkg-arrow" />
                                 </div>
                                 <p>{locale === "en" ? pkg.descEn : pkg.descKo}</p>
