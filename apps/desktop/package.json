@@ -1,0 +1,21 @@
+{
+  "name": "@doc-office/desktop",
+  "version": "2.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Tauri 2.0 desktop shell and offline-first local filesystem storage adapter for BaroCSS Office.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "dev:web": "npm run dev:web --workspace @doc-office/web",
+    "build:web": "VITE_APP_MODE=app npm run build --workspace @doc-office/web",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@barocss/office-core": "^2.1.0"
+  }
+}

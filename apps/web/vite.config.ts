@@ -24,6 +24,15 @@ export default defineConfig({
                     if (id.includes("@barocss/doc-sync")) {
                         return "doc-sync";
                     }
+                    if (id.includes("packages/schemas") || id.includes("@barocss/office-schemas")) {
+                        return "office-schemas";
+                    }
+                    if (id.includes("packages/workspace-core") || id.includes("@barocss/office-core")) {
+                        return "office-core";
+                    }
+                    if (id.includes("packages/ai-harness") || id.includes("@barocss/office-ai-harness")) {
+                        return "office-ai-harness";
+                    }
                     if (id.includes("packages/view-doc") || id.includes("@barocss/office-doc")) {
                         return "office-doc";
                     }
@@ -35,6 +44,9 @@ export default defineConfig({
                     }
                     if (id.includes("packages/sdk") || id.includes("@barocss/office-sdk")) {
                         return "office-sdk";
+                    }
+                    if (id.includes("/components/docs-data")) {
+                        return "docs-content";
                     }
                     return undefined;
                 },
