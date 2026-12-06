@@ -157,3 +157,21 @@ test("non-doc stages provide 1-click export and headless SVG preview modal", asy
         await expect(modal).toBeHidden();
     }
 });
+
+test("issue tracker supports Kanban drag-and-drop, priority filters, and markdown report preview", async ({page}) => {
+    await page.goto("/issue/issue-sprint-q4");
+    const todoCol = page.getByTestId("kanban-col-todo");
+    const doneCol = page.getByTestId("kanban-col-done");
+    const card = todoCol.locator("[draggable='true']").first();
+    await expect(card).toContainText("MCP Progressive Disclosure 문서화");
+
+    await card.dragTo(doneCol);
+    await expect(doneCol).toContainText("MCP Progressive Disclosure 문서화");
+
+    await page.getByTestId("issue-priority-filter-high").click();
+    await expect(page.locator("[draggable='true']")).toHaveCount(2);
+    await page.getByTestId("issue-priority-filter-all").click();
+
+    await page.getByTestId("issue-md-preview-btn").click();
+    await expect(page.getByTestId("issue-md-preview-pane")).toContainText("MCP Progressive Disclosure 문서화");
+});
