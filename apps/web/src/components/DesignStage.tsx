@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from "react";
 import {AlertTriangle, CheckCircle2, Code2, Layers, Plus, Trash2} from "lucide-react";
 import type {DocUnit, Workspace} from "@barocss/office-core";
 import {createOffice} from "@barocss/office-sdk";
+import {NonDocStageActions} from "./NonDocStageActions.tsx";
 import type {DesignLayerKind} from "@barocss/office-sdk";
 
 export interface DesignStageProps {
@@ -105,6 +106,14 @@ export default function DesignStage({workspace, unit, onMutated}: DesignStagePro
                     </span>
                 </div>
                 <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                    <NonDocStageActions
+                        workspace={workspace}
+                        unitId={unit.id}
+                        exportLabel="CSS"
+                        exportFilename={`${unit.id}-tokens.css`}
+                        exportMime="text/css;charset=utf-8"
+                        getExportText={() => design.exportCssTokens()}
+                    />
                     <button
                         type="button"
                         onClick={() => setShowCss(v => !v)}

@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from "react";
 import {AlertTriangle, CheckCircle2, Copy, GitBranch, Network, Plus, Trash2} from "lucide-react";
 import type {DocUnit, Workspace} from "@barocss/office-core";
 import {createOffice} from "@barocss/office-sdk";
+import {NonDocStageActions} from "./NonDocStageActions.tsx";
 import type {DiagramDirection, DiagramEdgeStyle, DiagramNodeShape, DiagramType} from "@barocss/office-sdk";
 
 export interface DiagramStageProps {
@@ -113,6 +114,14 @@ export default function DiagramStage({workspace, unit, onMutated}: DiagramStageP
                     </select>
                 </div>
                 <div style={{display: "flex", alignItems: "center", gap: 8, fontSize: 12}}>
+                    <NonDocStageActions
+                        workspace={workspace}
+                        unitId={unit.id}
+                        exportLabel="Mermaid"
+                        exportFilename={`${unit.id}.mmd`}
+                        exportMime="text/plain;charset=utf-8"
+                        getExportText={() => diag.exportMermaid()}
+                    />
                     <span
                         style={{
                             display: "inline-flex",

@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from "react";
 import {AlertTriangle, CheckCircle2, Copy, GitBranch, Play, Plus, Trash2, Workflow} from "lucide-react";
 import type {DocUnit, Workspace} from "@barocss/office-core";
 import {createOffice} from "@barocss/office-sdk";
+import {NonDocStageActions} from "./NonDocStageActions.tsx";
 import type {WorkflowNodeType, WorkflowTriggerMode} from "@barocss/office-sdk";
 
 export interface WorkflowStageProps {
@@ -129,6 +130,14 @@ export default function WorkflowStage({workspace, unit, onMutated}: WorkflowStag
                     </select>
                 </div>
                 <div style={{display: "flex", alignItems: "center", gap: 8, fontSize: 12}}>
+                    <NonDocStageActions
+                        workspace={workspace}
+                        unitId={unit.id}
+                        exportLabel="YAML"
+                        exportFilename={`${unit.id}.yml`}
+                        exportMime="text/yaml;charset=utf-8"
+                        getExportText={() => wf.exportPipelineYaml()}
+                    />
                     <span
                         style={{
                             display: "inline-flex",

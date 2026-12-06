@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from "react";
 import {AlertTriangle, CalendarRange, CheckCircle2, Download, Plus, Trash2} from "lucide-react";
 import type {DocUnit, Workspace} from "@barocss/office-core";
 import {createOffice} from "@barocss/office-sdk";
+import {NonDocStageActions} from "./NonDocStageActions.tsx";
 import type {ScheduleItemKind} from "@barocss/office-sdk";
 
 export interface ScheduleStageProps {
@@ -103,6 +104,14 @@ export default function ScheduleStage({workspace, unit, onMutated}: ScheduleStag
                     </span>
                 </div>
                 <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                    <NonDocStageActions
+                        workspace={workspace}
+                        unitId={unit.id}
+                        exportLabel="ICS"
+                        exportFilename={`${unit.id}.ics`}
+                        exportMime="text/calendar;charset=utf-8"
+                        getExportText={() => schedule.exportIcs()}
+                    />
                     <button
                         type="button"
                         onClick={handleExportIcs}
