@@ -45,6 +45,16 @@ import type {JsonRpcRequest} from "./mcp.ts";
 import {ServerAuthGuard} from "./auth.ts";
 import type {AuthPrincipal, AuthRole, ScopedAgentToken} from "./auth.ts";
 import {DurableCollabStore} from "./collab-store.ts";
+import {
+    applySecurityHeaders,
+    checkRequestOriginAllowed,
+    isStateMutatingMethod,
+    parseAllowedOrigins,
+    resolveClientIp,
+    resolveRequestProtocol,
+    setRateLimitHeaders,
+    SlidingWindowRateLimiter,
+} from "./security.ts";
 import {DurableSheetStore} from "./sheet-store.ts";
 import {
     applyWorkspaceProfilePatch,
@@ -81,6 +91,17 @@ export interface OfficeServerOptions {
     agentTokens?: ScopedAgentToken[];
     /** Optional custom binary blob storage adapter (defaults to `LocalBlobStorageAdapter`). */
     blobStore?: BlobStorageAdapter;
+    /** Trust reverse-proxy headers (`fly-client-ip`, `cf-connecting-ip`, `x-forwarded-for`, `x-forwarded-proto`). Default reads `TRUST_PROXY === "1"`. */
+    trustProxy?: boolean;
+    /** Explicit allowed CORS origins (comma-separated string or array; reads `CORS_ALLOWED_ORIGINS`). Empty means permissive dev mode. */
+    corsAllowedOrigins?: string | string[];
+    /** Per-IP and per-token sliding-window rate limiter configuration for `/api/auth/*` and `/api/mcp`. */
+    rateLimits?: {
+        enabled?: boolean;
+        windowMs?: number;
+        authMaxPerMinute?: number;
+        mcpMaxPerMinute?: number;
+    };
 }
 
 const MIME_BY_EXT: Record<string, string> = {
@@ -165,19 +186,41 @@ function isValidAgentTokenRole(value: unknown): value is AgentTokenRole {
     return value === "admin" || value === "editor" || value === "viewer";
 }
 
-function setCors(res: ServerResponse, req?: IncomingMessage): void {
-    const origin = typeof req?.headers.origin === "string" && req.headers.origin.trim() ? req.headers.origin.trim() : null;
+function setCors(
+    res: ServerResponse,
+    req?: IncomingMessage,
+    options?: {allowedOrigins?: readonly string[]; trustProxy?: boolean; cookieSecure?: boolean},
+): void {
+    const allowedOrigins = options?.allowedOrigins ?? [];
+    const trustProxy = options?.trustProxy ?? false;
+    const isHttps =
+        Boolean(options?.cookieSecure) || (req ? resolveRequestProtocol(req, trustProxy) === "https" : false);
+    applySecurityHeaders(res, {isHttps});
+
+    const origin =
+        typeof req?.headers.origin === "string" && req.headers.origin.trim()
+            ? req.headers.origin.trim()
+            : null;
     if (origin) {
-        res.setHeader("access-control-allow-origin", origin);
-        res.setHeader("access-control-allow-credentials", "true");
+        const originCheck = req
+            ? checkRequestOriginAllowed(req, allowedOrigins, trustProxy)
+            : {ok: true as const};
+        if (originCheck.ok) {
+            res.setHeader("access-control-allow-origin", origin);
+            res.setHeader("access-control-allow-credentials", "true");
+        }
         res.setHeader("vary", "Origin");
-    } else {
+    } else if (allowedOrigins.length === 0) {
         res.setHeader("access-control-allow-origin", "*");
     }
     res.setHeader("access-control-allow-methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     res.setHeader(
         "access-control-allow-headers",
         "content-type, authorization, x-api-key, x-mcp-toolset, x-doc-sync-protocol, x-doc-sync-epoch, x-doc-sync-schema, x-filename",
+    );
+    res.setHeader(
+        "access-control-expose-headers",
+        "x-ratelimit-limit, x-ratelimit-remaining, x-ratelimit-reset, retry-after",
     );
 }
 
@@ -187,7 +230,7 @@ function sendJson(
     payload: unknown,
     extraHeaders?: Record<string, string | string[]>,
 ): void {
-    if (!res.hasHeader("access-control-allow-origin")) {
+    if (!res.hasHeader("x-content-type-options")) {
         setCors(res);
     }
     res.writeHead(status, {"content-type": "application/json; charset=utf-8", ...(extraHeaders ?? {})});
@@ -366,6 +409,32 @@ export async function startOfficeServer(
         options.allowSignup !== undefined ? options.allowSignup : process.env.OFFICE_ALLOW_SIGNUP !== "0";
     const cookieSecure =
         options.cookieSecure !== undefined ? options.cookieSecure : process.env.COOKIE_SECURE === "1";
+    const trustProxy =
+        options.trustProxy !== undefined ? options.trustProxy : process.env.TRUST_PROXY === "1";
+    const allowedOrigins = parseAllowedOrigins(
+        options.corsAllowedOrigins !== undefined
+            ? options.corsAllowedOrigins
+            : process.env.CORS_ALLOWED_ORIGINS,
+    );
+    const rateLimitsEnabled =
+        options.rateLimits?.enabled !== undefined
+            ? options.rateLimits.enabled
+            : process.env.RATE_LIMIT_DISABLED !== "1";
+    const rateLimitWindowMs = options.rateLimits?.windowMs ?? 60_000;
+    const authMaxPerMinute =
+        options.rateLimits?.authMaxPerMinute ??
+        (Number(process.env.RATE_LIMIT_AUTH_PER_MIN) || 30);
+    const mcpMaxPerMinute =
+        options.rateLimits?.mcpMaxPerMinute ??
+        (Number(process.env.RATE_LIMIT_MCP_PER_MIN) || 120);
+    const authRateLimiter = new SlidingWindowRateLimiter({
+        maxRequests: authMaxPerMinute,
+        windowMs: rateLimitWindowMs,
+    });
+    const mcpRateLimiter = new SlidingWindowRateLimiter({
+        maxRequests: mcpMaxPerMinute,
+        windowMs: rateLimitWindowMs,
+    });
     const sqliteStore = storage === "sqlite" ? new SqliteWorkspaceStore(dataDir) : null;
     const blobStore: BlobStorageAdapter = options.blobStore ?? new LocalBlobStorageAdapter(dataDir);
     const auth = new ServerAuthGuard({apiKey: options.apiKey, agentTokens: options.agentTokens});
@@ -669,22 +738,43 @@ export async function startOfficeServer(
         }));
     };
 
+    const disposeWorkspaceRuntime = (workspaceId: string) => {
+        const rt = runtimes.get(workspaceId);
+        if (!rt) return;
+        rt.unsubscribeCollab();
+        for (const stream of rt.collabStreams) {
+            if (!stream.writableEnded) stream.end();
+            activeStreams.delete(stream);
+        }
+        rt.collabStreams.clear();
+        for (const subs of rt.presenceListeners.values()) {
+            for (const stream of subs) {
+                if (!stream.writableEnded) stream.end();
+                activeStreams.delete(stream);
+            }
+        }
+        rt.presenceListeners.clear();
+        runtimes.delete(workspaceId);
+    };
+
     const issueSessionCookie = (req: IncomingMessage, userId: string): string => {
         if (!sqliteStore) {
             throw new Error("SQLite storage is required for sessions");
         }
         const {raw: sessionToken, hash: sessionHash} = generateOpaqueToken("bo_sess_", 32);
         const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000).toISOString();
+        const clientIp = resolveClientIp(req, trustProxy);
+        const isSecure = cookieSecure || resolveRequestProtocol(req, trustProxy) === "https";
         sqliteStore.createSession({
             tokenHash: sessionHash,
             userId,
             expiresAt,
-            ip: req.socket.remoteAddress,
+            ip: clientIp,
             userAgent: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : undefined,
         });
         return buildSessionCookie(sessionToken, {
             maxAgeSeconds: SESSION_MAX_AGE_SECONDS,
-            secure: cookieSecure,
+            secure: isSecure,
         });
     };
 
@@ -796,16 +886,43 @@ export async function startOfficeServer(
         return true;
     };
 
+    const enforceAuthRateLimit = (req: IncomingMessage, res: ServerResponse): boolean => {
+        if (!rateLimitsEnabled) return true;
+        const ip = resolveClientIp(req, trustProxy);
+        const decision = authRateLimiter.consume(`auth:${ip}`);
+        setRateLimitHeaders(res, decision);
+        if (!decision.allowed) {
+            sendJson(res, 429, {
+                error: "Too many authentication requests. Please retry later.",
+                retryAfterSeconds: decision.retryAfterSeconds,
+            });
+            return false;
+        }
+        return true;
+    };
+
     const startedAtMs = Date.now();
     const server = http.createServer(async (req, res) => {
-        setCors(res, req);
+        setCors(res, req, {allowedOrigins, trustProxy, cookieSecure});
         if (req.method === "OPTIONS") {
+            const originCheck = checkRequestOriginAllowed(req, allowedOrigins, trustProxy);
+            if (!originCheck.ok) {
+                sendJson(res, 403, {error: "Forbidden: Origin not allowed by CORS policy"});
+                return;
+            }
             res.writeHead(204);
             res.end();
             return;
         }
 
         const url = new URL(req.url ?? "/", "http://127.0.0.1");
+        if (url.pathname.startsWith("/api/") && isStateMutatingMethod(req.method)) {
+            const originCheck = checkRequestOriginAllowed(req, allowedOrigins, trustProxy);
+            if (!originCheck.ok) {
+                sendJson(res, 403, {error: "Forbidden: Origin not allowed by CORS policy"});
+                return;
+            }
+        }
         const accountsActive = isAccountsActive();
 
         if (req.method === "GET" && url.pathname === "/api/health") {
@@ -815,6 +932,8 @@ export async function startOfficeServer(
                 authMode,
                 accountsActive,
                 authEnabled: auth.enabled || accountsActive,
+                trustProxy,
+                corsRestricted: allowedOrigins.length > 0,
                 uptimeSeconds: Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)),
                 docs: defaultRuntime.store.listDocIds(),
                 sheets: defaultRuntime.sheets.listSheetIds(),
@@ -854,6 +973,7 @@ export async function startOfficeServer(
         }
 
         if (req.method === "POST" && url.pathname === "/api/auth/register") {
+            if (!enforceAuthRateLimit(req, res)) return;
             if (!sqliteStore) {
                 sendJson(res, 501, {error: "Account authentication requires SQLite storage (--storage sqlite)"});
                 return;
@@ -958,6 +1078,7 @@ export async function startOfficeServer(
         }
 
         if (req.method === "POST" && url.pathname === "/api/auth/login") {
+            if (!enforceAuthRateLimit(req, res)) return;
             if (!sqliteStore) {
                 sendJson(res, 501, {error: "Account authentication requires SQLite storage (--storage sqlite)"});
                 return;
@@ -999,13 +1120,81 @@ export async function startOfficeServer(
             if (rawSession) {
                 sqliteStore.deleteSession(sha256Hex(rawSession));
             }
-            sendJson(res, 200, {ok: true}, {"set-cookie": buildClearSessionCookie(cookieSecure)});
+            const isSecure = cookieSecure || resolveRequestProtocol(req, trustProxy) === "https";
+            sendJson(res, 200, {ok: true}, {"set-cookie": buildClearSessionCookie(isSecure)});
+            return;
+        }
+
+        // ── GDPR Account Export & Permanent Account Deletion ──────
+        if (req.method === "GET" && url.pathname === "/api/auth/account/export") {
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Account export requires SQLite storage (--storage sqlite)"});
+                return;
+            }
+            const actor = resolveRequestActor(req, url);
+            if (!actor || actor.kind !== "user") {
+                sendJson(res, 401, {error: "Unauthorized: sign in to export your account data"});
+                return;
+            }
+            const payload = sqliteStore.exportUserAccountData(actor.user.id);
+            if (!payload) {
+                sendJson(res, 404, {error: "Account not found"});
+                return;
+            }
+            sendJson(res, 200, payload, {
+                "cache-control": "no-store",
+                "content-disposition": `attachment; filename="barocss-account-${actor.user.id}.json"`,
+            });
+            return;
+        }
+
+        if (req.method === "DELETE" && url.pathname === "/api/auth/account") {
+            if (!enforceAuthRateLimit(req, res)) return;
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Account deletion requires SQLite storage (--storage sqlite)"});
+                return;
+            }
+            const actor = resolveRequestActor(req, url);
+            if (!actor || actor.kind !== "user") {
+                sendJson(res, 401, {error: "Unauthorized: sign in to delete your account"});
+                return;
+            }
+            try {
+                const body = await readJsonBody<{password?: string; confirmEmail?: string}>(req);
+                const password = typeof body?.password === "string" ? body.password : "";
+                const found = sqliteStore.findUserByEmail(actor.user.email);
+                if (!found || !password || !verifyPassword(password, found.passwordHash)) {
+                    sendJson(res, 401, {error: "Invalid password confirmation"});
+                    return;
+                }
+                if (
+                    typeof body?.confirmEmail === "string" &&
+                    body.confirmEmail.trim().toLowerCase() !== actor.user.email.toLowerCase()
+                ) {
+                    sendJson(res, 400, {error: "Confirmation email does not match your account"});
+                    return;
+                }
+                const deletion = sqliteStore.deleteUserAccount(actor.user.id);
+                for (const wsId of deletion.deletedWorkspaceIds) {
+                    disposeWorkspaceRuntime(wsId);
+                }
+                const isSecure = cookieSecure || resolveRequestProtocol(req, trustProxy) === "https";
+                sendJson(
+                    res,
+                    200,
+                    {ok: true, ...deletion},
+                    {"set-cookie": buildClearSessionCookie(isSecure)},
+                );
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
             return;
         }
 
         // ── Invitation Acceptance Endpoint (/api/invitations/:token/accept) ─
         const inviteAcceptMatch = /^\/api\/invitations\/([^/]+)\/accept$/.exec(url.pathname);
         if (inviteAcceptMatch && req.method === "POST") {
+            if (!enforceAuthRateLimit(req, res)) return;
             if (!sqliteStore) {
                 sendJson(res, 501, {error: "Invitations require SQLite storage (--storage sqlite)"});
                 return;
@@ -1311,23 +1500,7 @@ export async function startOfficeServer(
                 sendJson(res, 404, {error: `Workspace not found: ${workspaceId}`});
                 return;
             }
-            const rt = runtimes.get(workspaceId);
-            if (rt) {
-                rt.unsubscribeCollab();
-                for (const stream of rt.collabStreams) {
-                    if (!stream.writableEnded) stream.end();
-                    activeStreams.delete(stream);
-                }
-                rt.collabStreams.clear();
-                for (const subs of rt.presenceListeners.values()) {
-                    for (const stream of subs) {
-                        if (!stream.writableEnded) stream.end();
-                        activeStreams.delete(stream);
-                    }
-                }
-                rt.presenceListeners.clear();
-                runtimes.delete(workspaceId);
-            }
+            disposeWorkspaceRuntime(workspaceId);
             deleteWorkspaceRecord(workspaceId);
             sendJson(res, 200, {ok: true, deleted: workspaceId});
             return;
@@ -2171,6 +2344,30 @@ export async function startOfficeServer(
 
         // ── MCP JSON-RPC 2.0 Endpoint ─────────────────────────────
         if (req.method === "POST" && effectivePath === "/api/mcp") {
+            if (rateLimitsEnabled) {
+                const mcpKey =
+                    actor.kind === "agent_token"
+                        ? `mcp:tok:${actor.agentToken.id}`
+                        : actor.kind === "user"
+                          ? `mcp:usr:${actor.user.id}`
+                          : actor.actor !== "anonymous"
+                            ? `mcp:leg:${actor.actor}`
+                            : `mcp:ip:${resolveClientIp(req, trustProxy)}`;
+                const decision = mcpRateLimiter.consume(mcpKey);
+                setRateLimitHeaders(res, decision);
+                if (!decision.allowed) {
+                    sendJson(res, 429, {
+                        jsonrpc: "2.0",
+                        id: null,
+                        error: {
+                            code: -32029,
+                            message: "Rate limit exceeded. Retry later.",
+                            data: {retryAfterSeconds: decision.retryAfterSeconds},
+                        },
+                    });
+                    return;
+                }
+            }
             try {
                 const rpc = await readJsonBody<JsonRpcRequest>(req);
                 const isReadOnlyMcp = auth.isReadOnlyMcpCall(rpc.method, rpc.params);

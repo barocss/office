@@ -34,11 +34,21 @@ import {useLocale} from "../lib/i18n.ts";
 import {Badge, Button, IconButton, Input, SegmentedControl, Select} from "../ui/index.tsx";
 import type {SegmentedOption, SelectOption} from "../ui/index.tsx";
 
+export interface WorkspaceSettingsAuthUser {
+    id: string;
+    email: string;
+    name: string;
+    avatarColor?: string;
+    createdAt?: string;
+}
+
 export interface WorkspaceSettingsModalProps {
     profile: WorkspaceProfile;
     unitCount: number;
     auditLogs: WorkspaceAuditEntry[];
     serverConnected?: boolean;
+    currentUser?: WorkspaceSettingsAuthUser | null;
+    onAccountDeleted?: () => void;
     onUpdateProfile: (next: WorkspaceProfile, auditAction?: string, auditDetail?: string) => void;
     onDeleteWorkspace?: () => void;
     canDelete?: boolean;
@@ -68,7 +78,7 @@ interface ServerAgentTokenRecord {
     revokedAt?: string | null;
 }
 
-type SettingsTab = "general" | "teamspaces" | "members" | "governance" | "audit";
+type SettingsTab = "general" | "teamspaces" | "members" | "governance" | "audit" | "privacy";
 
 const ROLE_OPTIONS: Array<SelectOption<WorkspaceMemberRole>> = [
     {value: "owner", label: "Owner"},
@@ -260,6 +270,8 @@ export function WorkspaceSettingsModal({
     unitCount,
     auditLogs,
     serverConnected = false,
+    currentUser = null,
+    onAccountDeleted,
     onUpdateProfile,
     onDeleteWorkspace,
     canDelete = false,
@@ -308,6 +320,15 @@ export function WorkspaceSettingsModal({
         token: string;
         record: ServerAgentTokenRecord;
     } | null>(null);
+
+    // Account & Privacy (GDPR) state
+    const [exportBusy, setExportBusy] = useState(false);
+    const [exportStatus, setExportStatus] = useState<string | null>(null);
+    const [exportError, setExportError] = useState<string | null>(null);
+    const [deletePassword, setDeletePassword] = useState("");
+    const [deleteConfirmEmail, setDeleteConfirmEmail] = useState("");
+    const [deleteBusy, setDeleteBusy] = useState(false);
+    const [deleteError, setDeleteError] = useState<string | null>(null);
 
     // Constitution draft state
     const [newGuardrail, setNewGuardrail] = useState("");
@@ -543,6 +564,11 @@ export function WorkspaceSettingsModal({
                 badge: auditLogs.length,
             });
         }
+        list.push({
+            value: "privacy",
+            label: t("계정 & 개인정보", "Account & Privacy"),
+            icon: <KeyRound size={12} />,
+        });
         return list;
     }, [showTeamspaces, showMembers, showGovernance, showAudit, profile.teamspaces.length, profile.members.length, auditLogs.length, t]);
 
@@ -2342,6 +2368,286 @@ export function WorkspaceSettingsModal({
                                     </table>
                                 </div>
                             )}
+                        </div>
+                    )}
+
+                    {/* ── TAB: ACCOUNT & PRIVACY (GDPR) ─────────────── */}
+                    {tab === "privacy" && (
+                        <div
+                            data-testid="workspace-settings-privacy-tab"
+                            style={{display: "flex", flexDirection: "column", gap: 14}}
+                        >
+                            {/* Security Hardening Overview */}
+                            <div style={SECTION_CARD_STYLE}>
+                                <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap"}}>
+                                    <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                                        <Shield size={15} style={{color: "var(--ds-primary)"}} />
+                                        <span style={{fontSize: 13, fontWeight: 700}}>
+                                            {t("계정 보안 & SaaS 보호 정책", "Account Security & SaaS Protections")}
+                                        </span>
+                                    </div>
+                                    <Badge tone={currentUser ? "success" : "neutral"} dot>
+                                        {currentUser
+                                            ? t("로그인됨", "Signed in")
+                                            : t("로컬 모드", "Local Mode")}
+                                    </Badge>
+                                </div>
+                                {currentUser ? (
+                                    <div
+                                        style={{
+                                            display: "flex",
+                                            alignItems: "center",
+                                            gap: 10,
+                                            padding: "10px 12px",
+                                            borderRadius: "var(--ds-radius-md)",
+                                            background: "var(--ds-bg-subtle)",
+                                            border: "1px solid var(--ds-border-subtle)",
+                                        }}
+                                    >
+                                        <span
+                                            style={{
+                                                width: 30,
+                                                height: 30,
+                                                borderRadius: "999px",
+                                                background: currentUser.avatarColor || "var(--ds-primary)",
+                                                color: "#fff",
+                                                display: "inline-flex",
+                                                alignItems: "center",
+                                                justifyContent: "center",
+                                                fontSize: 12,
+                                                fontWeight: 700,
+                                                flexShrink: 0,
+                                            }}
+                                        >
+                                            {(currentUser.name || currentUser.email).slice(0, 1).toUpperCase()}
+                                        </span>
+                                        <div style={{minWidth: 0}}>
+                                            <div style={{fontSize: 13, fontWeight: 600}}>{currentUser.name}</div>
+                                            <div style={{fontSize: 12, color: "var(--ds-text-muted)", fontFamily: "var(--ds-font-mono)"}}>
+                                                {currentUser.email}
+                                            </div>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <p style={{margin: 0, fontSize: 12, color: "var(--ds-text-muted)", lineHeight: 1.5}}>
+                                        {t(
+                                            "현재 브라우저 로컬 세션으로 사용 중입니다. 클라우드/셀프호스팅 서버에 로그인하면 전체 계정 GDPR JSON 내보내기 및 영구 계정 삭제를 사용할 수 있습니다.",
+                                            "Running in local browser mode. Sign in to a cloud or self-hosted server to export your full account archive or permanently delete your account.",
+                                        )}
+                                    </p>
+                                )}
+                                <div style={{display: "flex", flexWrap: "wrap", gap: 6}}>
+                                    <Badge tone="neutral">HttpOnly + SameSite=Lax</Badge>
+                                    <Badge tone="neutral">Sliding-Window Rate Limit</Badge>
+                                    <Badge tone="neutral">Origin / CSRF Guard</Badge>
+                                    <Badge tone="neutral">scrypt Password KDF</Badge>
+                                </div>
+                            </div>
+
+                            {/* GDPR Account Data Export */}
+                            <div style={SECTION_CARD_STYLE}>
+                                <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap"}}>
+                                    <div>
+                                        <div style={{fontSize: 13, fontWeight: 700}}>
+                                            {t("내 계정 데이터 내보내기 (GDPR)", "Export Account Data (GDPR)")}
+                                        </div>
+                                        <div style={{fontSize: 12, color: "var(--ds-text-muted)", marginTop: 2}}>
+                                            {t(
+                                                "프로필, 워크스페이스 멤버십, 세션 기록, AI 에이전트 토큰 메타데이터, 감사 로그를 JSON 파일로 다운로드합니다. 비밀번호 해시나 비밀 토큰 값은 포함되지 않습니다.",
+                                                "Download your profile, workspace memberships, sessions, agent token metadata, and audit logs as JSON. Password hashes and raw secrets are never exported.",
+                                            )}
+                                        </div>
+                                    </div>
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        data-testid="gdpr-export-btn"
+                                        disabled={exportBusy}
+                                        onClick={async () => {
+                                            setExportBusy(true);
+                                            setExportError(null);
+                                            setExportStatus(null);
+                                            try {
+                                                let exportPayload: unknown;
+                                                let filename = `barocss-workspace-${profile.id}.json`;
+                                                if (serverConnected && currentUser) {
+                                                    const res = await fetch("/api/auth/account/export", {
+                                                        method: "GET",
+                                                        credentials: "include",
+                                                    });
+                                                    const data = (await res.json().catch(() => null)) as
+                                                        | {error?: string; workspaces?: unknown[]; user?: {id?: string}}
+                                                        | null;
+                                                    if (!res.ok || !data) {
+                                                        setExportError(
+                                                            data?.error ||
+                                                                t("계정 데이터를 내보낼 수 없습니다.", "Could not export account data."),
+                                                        );
+                                                        return;
+                                                    }
+                                                    exportPayload = data;
+                                                    filename = `barocss-account-${data.user?.id ?? currentUser.id}.json`;
+                                                } else {
+                                                    exportPayload = {
+                                                        exportedAt: new Date().toISOString(),
+                                                        schemaVersion: "barocss-office-local-export-v1",
+                                                        workspace: profile,
+                                                        unitCount,
+                                                        auditLogs,
+                                                    };
+                                                }
+                                                const blob = new Blob([JSON.stringify(exportPayload, null, 2)], {
+                                                    type: "application/json;charset=utf-8",
+                                                });
+                                                const url = URL.createObjectURL(blob);
+                                                const a = document.createElement("a");
+                                                a.href = url;
+                                                a.download = filename;
+                                                document.body.appendChild(a);
+                                                a.click();
+                                                document.body.removeChild(a);
+                                                URL.revokeObjectURL(url);
+                                                setExportStatus(
+                                                    t(`내보내기 완료: ${filename}`, `Exported ${filename}`),
+                                                );
+                                            } catch {
+                                                setExportError(
+                                                    t("데이터 내보내기 중 오류가 발생했습니다.", "Network error while exporting data."),
+                                                );
+                                            } finally {
+                                                setExportBusy(false);
+                                            }
+                                        }}
+                                    >
+                                        <Download size={13} />
+                                        {exportBusy
+                                            ? t("내보내는 중...", "Exporting...")
+                                            : t("JSON 다운로드", "Download JSON")}
+                                    </Button>
+                                </div>
+                                {exportStatus && (
+                                    <div
+                                        data-testid="gdpr-export-status"
+                                        style={{fontSize: 12, color: "var(--ds-success-text, #15803d)", display: "flex", alignItems: "center", gap: 6}}
+                                    >
+                                        <Check size={13} />
+                                        <span>{exportStatus}</span>
+                                    </div>
+                                )}
+                                {exportError && (
+                                    <div style={{fontSize: 12, color: "var(--ds-danger-text, #dc2626)"}}>
+                                        {exportError}
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* GDPR Permanent Account Deletion */}
+                            <div
+                                style={{
+                                    ...SECTION_CARD_STYLE,
+                                    borderColor: "color-mix(in srgb, var(--ds-danger, #dc2626) 35%, var(--ds-border))",
+                                }}
+                            >
+                                <div>
+                                    <div style={{fontSize: 13, fontWeight: 700, color: "var(--ds-danger, #dc2626)"}}>
+                                        {t("계정 영구 삭제 (Danger Zone)", "Permanently Delete Account (Danger Zone)")}
+                                    </div>
+                                    <div style={{fontSize: 12, color: "var(--ds-text-muted)", marginTop: 2, lineHeight: 1.5}}>
+                                        {t(
+                                            "계정, 모든 로그인 세션, 발급한 AI 에이전트 토큰, 그리고 나만 속한 개인/단독 워크스페이스가 즉시 영구 삭제됩니다. 이 작업은 되돌릴 수 없습니다.",
+                                            "Immediately and permanently deletes your account, active sessions, issued AI agent tokens, and any solo workspaces. This action cannot be undone.",
+                                        )}
+                                    </div>
+                                </div>
+                                <form
+                                    onSubmit={async e => {
+                                        e.preventDefault();
+                                        if (!serverConnected || !currentUser) return;
+                                        setDeleteBusy(true);
+                                        setDeleteError(null);
+                                        try {
+                                            const res = await fetch("/api/auth/account", {
+                                                method: "DELETE",
+                                                credentials: "include",
+                                                headers: {"content-type": "application/json"},
+                                                body: JSON.stringify({
+                                                    password: deletePassword,
+                                                    confirmEmail: deleteConfirmEmail.trim(),
+                                                }),
+                                            });
+                                            const data = (await res.json().catch(() => null)) as {error?: string} | null;
+                                            if (!res.ok) {
+                                                setDeleteError(
+                                                    data?.error ||
+                                                        t("계정을 삭제할 수 없습니다.", "Could not delete account."),
+                                                );
+                                                return;
+                                            }
+                                            setDeletePassword("");
+                                            setDeleteConfirmEmail("");
+                                            onAccountDeleted?.();
+                                            onClose();
+                                        } catch {
+                                            setDeleteError(
+                                                t("계정 삭제 요청 중 오류가 발생했습니다.", "Network error while deleting account."),
+                                            );
+                                        } finally {
+                                            setDeleteBusy(false);
+                                        }
+                                    }}
+                                    style={{display: "flex", flexDirection: "column", gap: 10}}
+                                >
+                                    <div style={{display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 10}}>
+                                        <Input
+                                            data-testid="gdpr-delete-email"
+                                            type="email"
+                                            value={deleteConfirmEmail}
+                                            onChange={e => setDeleteConfirmEmail(e.target.value)}
+                                            placeholder={currentUser?.email ?? "user@example.com"}
+                                            disabled={!serverConnected || !currentUser || deleteBusy}
+                                            aria-label={t("이메일 확인", "Confirm email")}
+                                        />
+                                        <Input
+                                            data-testid="gdpr-delete-password"
+                                            type="password"
+                                            value={deletePassword}
+                                            onChange={e => setDeletePassword(e.target.value)}
+                                            placeholder={t("현재 비밀번호 입력", "Current password")}
+                                            disabled={!serverConnected || !currentUser || deleteBusy}
+                                            aria-label={t("비밀번호 확인", "Confirm password")}
+                                        />
+                                    </div>
+                                    {deleteError && (
+                                        <div
+                                            data-testid="gdpr-delete-error"
+                                            style={{fontSize: 12, color: "var(--ds-danger-text, #dc2626)"}}
+                                        >
+                                            {deleteError}
+                                        </div>
+                                    )}
+                                    <div style={{display: "flex", justifyContent: "flex-end"}}>
+                                        <Button
+                                            type="submit"
+                                            variant="danger"
+                                            size="sm"
+                                            data-testid="gdpr-delete-submit"
+                                            disabled={
+                                                !serverConnected ||
+                                                !currentUser ||
+                                                deleteBusy ||
+                                                !deletePassword ||
+                                                deleteConfirmEmail.trim().toLowerCase() !==
+                                                    (currentUser?.email ?? "").toLowerCase()
+                                            }
+                                        >
+                                            <Trash2 size={13} />
+                                            {deleteBusy
+                                                ? t("삭제 중...", "Deleting...")
+                                                : t("계정 영구 삭제", "Delete Account Permanently")}
+                                        </Button>
+                                    </div>
+                                </form>
+                            </div>
                         </div>
                     )}
                 </div>

@@ -5470,6 +5470,10 @@ export function App() {
                         unitCount={workspaceUnits.length}
                         auditLogs={serverAuditLogs ?? runtime.ownerWs.listAuditLogs(200)}
                         serverConnected={liveBackendConnected}
+                        currentUser={serverAuthState.user}
+                        onAccountDeleted={() => {
+                            void handleLogout();
+                        }}
                         onUpdateProfile={handleUpdateWorkspaceProfile}
                         onDeleteWorkspace={handleDeleteWorkspace}
                         canDelete={profiles.length > 1}
