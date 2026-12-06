@@ -175,3 +175,17 @@ test("issue tracker supports Kanban drag-and-drop, priority filters, and markdow
     await page.getByTestId("issue-md-preview-btn").click();
     await expect(page.getByTestId("issue-md-preview-pane")).toContainText("MCP Progressive Disclosure 문서화");
 });
+
+test("design stage supports selecting layers, live inspector editing, and applying design tokens", async ({page}) => {
+    await page.goto("/design/design-ui-kit");
+    const ctaLayer = page.locator("[data-testid^='design-layer-']").filter({hasText: "시작하기"}).first();
+    await ctaLayer.click();
+
+    const inspector = page.getByTestId("design-layer-inspector");
+    await expect(inspector).toBeVisible();
+    await inspector.getByTestId("design-inspector-text").fill("Launch Now");
+    await expect(page.locator("[data-testid^='design-layer-']").filter({hasText: "Launch Now"})).toBeVisible();
+
+    await inspector.getByTestId("design-apply-token---color-primary").click();
+    await expect(inspector.getByTestId("design-inspector-fill")).toHaveValue("#18181b");
+});
