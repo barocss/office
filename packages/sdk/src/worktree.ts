@@ -13,7 +13,21 @@ export interface WorktreeUnitDiff {
     summary: string;
     changeCount: number;
     details: string[];
+    beforeSvg?: string;
+    afterSvg?: string;
 }
+
+const NON_DOC_WORKTREE_KINDS = new Set<OfficeUnitKind>([
+    "workflow",
+    "flags",
+    "api",
+    "timeline",
+    "diagram",
+    "dashboard",
+    "design",
+    "issue",
+    "schedule",
+]);
 
 export interface WorktreeConflict {
     unitId: string;
@@ -147,6 +161,7 @@ export class OfficeWorktree {
     private readonly baseSheetValues = new Map<string, Map<string, SheetCellSnapshot>>();
     private readonly baseSlideCounts = new Map<string, number>();
     private readonly baseFingerprints = new Map<string, string>();
+    private readonly baseSvgs = new Map<string, string>();
     private merged = false;
     private discarded = false;
 
@@ -207,6 +222,14 @@ export class OfficeWorktree {
                 }
                 if (meta.kind === "slide") {
                     this.baseSlideCounts.set(meta.id, extractSlideDeck(liveUnit).length);
+                }
+                if (NON_DOC_WORKTREE_KINDS.has(meta.kind)) {
+                    try {
+                        const baseSvg = new OfficeSDK(source).renderPreview(meta.id, {showLintOverlay: false}).svg;
+                        this.baseSvgs.set(meta.id, baseSvg);
+                    } catch {
+                        // Best-effort base preview capture
+                    }
                 }
             }
         }
@@ -429,6 +452,88 @@ export class OfficeWorktree {
                         summary,
                         changeCount,
                         details,
+                    });
+                }
+            } else if (u instanceof DocUnit && NON_DOC_WORKTREE_KINDS.has(meta.kind)) {
+                const before = this.baseDocModels.get(meta.id);
+                const after = u.readModel();
+                const isNew = !before;
+                if (isNew || JSON.stringify(before) !== JSON.stringify(after)) {
+                    const beforeChildren = before?.children ?? [];
+                    const afterChildren = after.children ?? [];
+                    const details: string[] = [];
+
+                    const summarizeByAttr = (nodeType: string, keyAttr: string, labelFn: (attrs: Record<string, unknown>) => string) => {
+                        const bMap = new Map<string, Record<string, unknown>>();
+                        for (const c of beforeChildren) {
+                            if (c.type === nodeType && c.attrs) {
+                                const k = String((c.attrs as Record<string, unknown>)[keyAttr] ?? "");
+                                if (k) bMap.set(k, c.attrs as Record<string, unknown>);
+                            }
+                        }
+                        const aMap = new Map<string, Record<string, unknown>>();
+                        for (const c of afterChildren) {
+                            if (c.type === nodeType && c.attrs) {
+                                const k = String((c.attrs as Record<string, unknown>)[keyAttr] ?? "");
+                                if (k) aMap.set(k, c.attrs as Record<string, unknown>);
+                            }
+                        }
+                        for (const [k, a] of aMap.entries()) {
+                            const b = bMap.get(k);
+                            if (!b) details.push(`+ ${labelFn(a)}`);
+                            else if (JSON.stringify(b) !== JSON.stringify(a)) details.push(`~ ${labelFn(b)} → ${labelFn(a)}`);
+                        }
+                        for (const [k, b] of bMap.entries()) {
+                            if (!aMap.has(k)) details.push(`- ${labelFn(b)}`);
+                        }
+                    };
+
+                    if (meta.kind === "workflow") {
+                        summarizeByAttr("wf-node", "nodeId", a => `[node] ${String(a.label ?? a.nodeId)} (${String(a.nodeType ?? "action")})`);
+                        summarizeByAttr("wf-edge", "edgeId", a => `[edge] ${String(a.fromNodeId)} -> ${String(a.toNodeId)}`);
+                    } else if (meta.kind === "flags") {
+                        summarizeByAttr("flag-entry", "key", a => `[flag] ${String(a.key)} (${a.enabled ? "ON" : "OFF"} · ${String(a.rolloutPct ?? 0)}%)`);
+                    } else if (meta.kind === "api") {
+                        summarizeByAttr("api-endpoint", "endpointId", a => `[${String(a.method ?? "GET")}] ${String(a.path ?? "/")}`);
+                        summarizeByAttr("api-schema", "name", a => `[schema] ${String(a.name)}`);
+                    } else if (meta.kind === "timeline") {
+                        summarizeByAttr("tl-clip", "clipId", a => `[clip] ${String(a.text || a.label || a.clipId)}`);
+                        summarizeByAttr("tl-marker", "markerId", a => `[marker] ${String(a.label ?? a.timeMs)}`);
+                    } else if (meta.kind === "diagram") {
+                        summarizeByAttr("diag-node", "nodeId", a => `[node] ${String(a.label ?? a.nodeId)}`);
+                        summarizeByAttr("diag-edge", "edgeId", a => `[edge] ${String(a.fromNodeId)} -> ${String(a.toNodeId)}`);
+                    } else if (meta.kind === "dashboard") {
+                        summarizeByAttr("dash-widget", "widgetId", a => `[widget] ${String(a.title ?? a.widgetId)}: ${String(a.value ?? "")}`);
+                    } else if (meta.kind === "design") {
+                        summarizeByAttr("design-frame", "frameId", a => `[frame] ${String(a.name ?? a.frameId)}`);
+                        summarizeByAttr("design-layer", "layerId", a => `[layer] ${String(a.text || a.name || a.layerId)}`);
+                        summarizeByAttr("design-token", "name", a => `[token] ${String(a.name)}: ${String(a.value)}`);
+                    } else if (meta.kind === "issue") {
+                        summarizeByAttr("issue-item", "issueId", a => `[${String(a.key ?? a.issueId)}] ${String(a.title ?? "")} (${String(a.status ?? "todo")})`);
+                    } else if (meta.kind === "schedule") {
+                        summarizeByAttr("schedule-item", "itemId", a => `[${String(a.kind ?? "task")}] ${String(a.title ?? a.itemId)} (${String(a.startDate ?? "")}..${String(a.endDate ?? "")})`);
+                    }
+
+                    const changeCount = Math.max(1, details.length);
+                    const summary = isNew
+                        ? `${meta.kind} 생성 (${changeCount}개 항목)`
+                        : `${meta.kind} ${changeCount}개 항목 변경`;
+
+                    let afterSvg: string | undefined;
+                    try {
+                        afterSvg = this.sdk.renderPreview(meta.id, {showLintOverlay: false}).svg;
+                    } catch {
+                        afterSvg = undefined;
+                    }
+
+                    unitDiffs.push({
+                        unitId: meta.id,
+                        kind: meta.kind,
+                        summary,
+                        changeCount,
+                        details: (details.length > 0 ? details : [`~ ${meta.kind} 헤더/속성 수정`]).slice(0, 12),
+                        beforeSvg: this.baseSvgs.get(meta.id),
+                        afterSvg,
                     });
                 }
             }
