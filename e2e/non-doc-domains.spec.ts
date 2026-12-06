@@ -50,8 +50,8 @@ test("Non-Doc Editors Part 2: Timeline, Diagram, and Live Sheet-Bound Dashboard 
     await page.goto("/dashboard/dash-e2e-kpi");
     await page.getByPlaceholder("위젯 제목 (예: Q4 총 매출)").fill("E2E Live Revenue");
     await page.getByPlaceholder("기본 표시 값 (예: ₩145,000,000)").fill("₩0");
-    await page.getByPlaceholder("연동 시트 ID (선택, 예: sheet-q4-rev)").fill("sheet-q4-rev");
-    await page.getByPlaceholder("연동 셀 (선택, 예: B5)").fill("B5");
+    await page.getByTestId("dashboard-sheet-picker").selectOption("sheet-q4-rev");
+    await page.getByTestId("dashboard-cell-ref-input").fill("B5");
     await page.getByRole("button", {name: /위젯 추가/}).click();
     await expect(page.locator("body")).toContainText("E2E Live Revenue");
     await expect(page.locator("body")).toContainText("145,000,000");
