@@ -189,3 +189,17 @@ test("design stage supports selecting layers, live inspector editing, and applyi
     await inspector.getByTestId("design-apply-token---color-primary").click();
     await expect(inspector.getByTestId("design-inspector-fill")).toHaveValue("#18181b");
 });
+
+test("dashboard stage renders SVG bar/line charts and previews live SheetUnit cell bindings", async ({page}) => {
+    await page.goto("/dashboard/dash-exec-kpi");
+    await expect(page.getByTestId("dashboard-svg-bar-chart")).toBeVisible();
+
+    await page.getByTestId("dashboard-sheet-picker").selectOption("sheet-q4-rev");
+    await page.getByTestId("dashboard-cell-ref-input").fill("B5");
+    await expect(page.getByTestId("dashboard-live-cell-preview")).toContainText("sheet-q4-rev!B5");
+
+    await page.getByTestId("dashboard-stage").locator("aside select").first().selectOption("line_chart");
+    await page.getByPlaceholder("위젯 제목 (예: Q4 총 매출)").fill("월별 성장 라인");
+    await page.getByTestId("dashboard-add-widget-btn").click();
+    await expect(page.getByTestId("dashboard-svg-line-chart")).toBeVisible();
+});
