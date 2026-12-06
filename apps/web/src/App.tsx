@@ -2708,7 +2708,12 @@ export function App() {
         bump();
     };
 
-    const handleCreateWorkspace = async (input: {name: string; tier: WorkspaceTier; description: string}) => {
+    const handleCreateWorkspace = async (input: {
+        name: string;
+        tier: WorkspaceTier;
+        description: string;
+        starterDomains?: Array<"workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard" | "design" | "issue" | "schedule">;
+    }) => {
         const now = new Date().toISOString();
         const ownerName = serverAuthState.user?.name || localPeer.name || "나";
 
@@ -2833,12 +2838,26 @@ export function App() {
                 ? await connectLiveWorkspaceRuntime(newProfile, true)
                 : null;
         const nextRt = liveRt ?? createWorkspaceRuntime(newProfile, mode);
+        const selectedStarters = input.starterDomains ?? [];
+        for (const domainKind of selectedStarters) {
+            const def = DEFAULT_ROUTES[domainKind];
+            if (!nextRt.ownerWs.listUnits().some(u => u.id === def.unitId)) {
+                nextRt.ownerWs.createUnit({
+                    id: def.unitId,
+                    kind: unitKindForApp(domainKind),
+                    title: def.label,
+                    teamspaceId: newProfile.teamspaces[0]?.id ?? null,
+                    classification: newProfile.policy.defaultClassification,
+                });
+                seedNonDocStarter(nextRt.ownerWs, domainKind, def.unitId, def.label);
+            }
+        }
         nextRt.ownerWs.recordAudit({
             workspaceId: newProfile.id,
             actor: ownerName,
             actorKind: "human",
             action: "workspace.created",
-            detail: `새 ${input.tier} 워크스페이스 생성: ${input.name}`,
+            detail: `새 ${input.tier} 워크스페이스 생성: ${input.name}${selectedStarters.length > 0 ? ` (+${selectedStarters.join(",")})` : ""}`,
             outcome: "allowed",
         });
         runtimeCacheRef.current.set(newProfile.id, nextRt);
@@ -2850,7 +2869,10 @@ export function App() {
             // Ignore storage errors
         }
         setWsCreateOpen(false);
-        const firstRoute = firstRouteForWorkspace(nextRt.ownerWs);
+        const firstStarter = selectedStarters[0];
+        const firstRoute = firstStarter
+            ? {kind: firstStarter, unitId: DEFAULT_ROUTES[firstStarter].unitId}
+            : firstRouteForWorkspace(nextRt.ownerWs);
         navigateTo(firstRoute.kind, firstRoute.unitId, newProfile.id);
         setNotice(t(`'${input.name}' 워크스페이스를 생성했습니다.`, `Created workspace '${input.name}'.`));
         bump();

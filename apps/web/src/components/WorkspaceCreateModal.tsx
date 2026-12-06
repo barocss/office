@@ -1,14 +1,92 @@
 import {useEffect, useState} from "react";
 import type {CSSProperties, FormEvent, ReactNode} from "react";
-import {Building2, Check, Layers, User, Users, X} from "lucide-react";
+import {
+    BarChart3,
+    Building2,
+    CalendarRange,
+    Check,
+    Film,
+    Flag,
+    Globe,
+    KanbanSquare,
+    Layers,
+    Network,
+    Sparkles,
+    User,
+    Users,
+    Workflow,
+    X,
+} from "lucide-react";
 import type {WorkspaceTier} from "@barocss/office-schemas";
 import {useLocale} from "../lib/i18n.ts";
 import {Badge, Button, IconButton, Input} from "../ui/index.tsx";
 
+export type NonDocStarterKind =
+    | "workflow"
+    | "flags"
+    | "api"
+    | "timeline"
+    | "diagram"
+    | "dashboard"
+    | "design"
+    | "issue"
+    | "schedule";
+
 export interface WorkspaceCreateModalProps {
-    onCreate: (input: {name: string; tier: WorkspaceTier; description: string}) => void;
+    onCreate: (input: {
+        name: string;
+        tier: WorkspaceTier;
+        description: string;
+        starterDomains?: NonDocStarterKind[];
+    }) => void;
     onClose: () => void;
 }
+
+interface StarterDomainOption {
+    kind: NonDocStarterKind;
+    labelKo: string;
+    labelEn: string;
+    icon: ReactNode;
+}
+
+const STARTER_DOMAIN_OPTIONS: StarterDomainOption[] = [
+    {kind: "workflow", labelKo: "Workflow", labelEn: "Workflow", icon: <Workflow size={13} />},
+    {kind: "flags", labelKo: "Feature Flags", labelEn: "Feature Flags", icon: <Flag size={13} />},
+    {kind: "api", labelKo: "API Spec", labelEn: "API Spec", icon: <Globe size={13} />},
+    {kind: "diagram", labelKo: "Diagram", labelEn: "Diagram", icon: <Network size={13} />},
+    {kind: "issue", labelKo: "Issues", labelEn: "Issues", icon: <KanbanSquare size={13} />},
+    {kind: "dashboard", labelKo: "Dashboard", labelEn: "Dashboard", icon: <BarChart3 size={13} />},
+    {kind: "design", labelKo: "Design", labelEn: "Design", icon: <Layers size={13} />},
+    {kind: "schedule", labelKo: "Schedule", labelEn: "Schedule", icon: <CalendarRange size={13} />},
+    {kind: "timeline", labelKo: "Timeline", labelEn: "Timeline", icon: <Film size={13} />},
+];
+
+const STARTER_PRESETS: Array<{
+    id: string;
+    labelKo: string;
+    labelEn: string;
+    domains: NonDocStarterKind[];
+}> = [
+    {id: "core", labelKo: "기본 Core만", labelEn: "Core Only", domains: []},
+    {
+        id: "engineering",
+        labelKo: "엔지니어링 Pack",
+        labelEn: "Engineering Pack",
+        domains: ["workflow", "flags", "api", "diagram", "issue"],
+    },
+    {
+        id: "product",
+        labelKo: "프로덕트·디자인 Pack",
+        labelEn: "Product & Design",
+        domains: ["design", "dashboard", "schedule", "timeline"],
+    },
+    {
+        id: "all",
+        labelKo: "전체 9개 도메인",
+        labelEn: "All 9 Domains",
+        domains: ["workflow", "flags", "api", "diagram", "issue", "dashboard", "design", "schedule", "timeline"],
+    },
+];
 
 interface TierOption {
     tier: WorkspaceTier;
@@ -134,8 +212,16 @@ export function WorkspaceCreateModal({onCreate, onClose}: WorkspaceCreateModalPr
     const [tier, setTier] = useState<WorkspaceTier>("personal");
     const [name, setName] = useState("");
     const [description, setDescription] = useState("");
+    const [starterDomains, setStarterDomains] = useState<NonDocStarterKind[]>([]);
 
     const activeTier = TIER_OPTIONS.find(opt => opt.tier === tier) ?? TIER_OPTIONS[0];
+
+    const toggleDomain = (kind: NonDocStarterKind) => {
+        setStarterDomains(prev => (prev.includes(kind) ? prev.filter(k => k !== kind) : [...prev, kind]));
+    };
+
+    const isPresetActive = (domains: NonDocStarterKind[]) =>
+        domains.length === starterDomains.length && domains.every(d => starterDomains.includes(d));
 
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
@@ -153,6 +239,7 @@ export function WorkspaceCreateModal({onCreate, onClose}: WorkspaceCreateModalPr
             name: trimmedName,
             tier,
             description: description.trim(),
+            starterDomains,
         });
     };
 
@@ -417,6 +504,135 @@ export function WorkspaceCreateModal({onCreate, onClose}: WorkspaceCreateModalPr
                                                     </li>
                                                 ))}
                                             </ul>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        {/* Starter Domain Apps Pack (v2.2 9 Non-Doc Domains) */}
+                        <div
+                            style={{
+                                background: "var(--ds-bg-surface)",
+                                border: "1px solid var(--ds-border)",
+                                borderRadius: "var(--ds-radius-md)",
+                                padding: "14px",
+                                display: "flex",
+                                flexDirection: "column",
+                                gap: 10,
+                            }}
+                        >
+                            <div
+                                style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    flexWrap: "wrap",
+                                    gap: 8,
+                                }}
+                            >
+                                <div style={{display: "flex", alignItems: "center", gap: 6}}>
+                                    <Sparkles size={13} style={{color: "var(--ds-text-secondary)"}} />
+                                    <span style={{fontSize: 12, fontWeight: 600, color: "var(--ds-text)"}}>
+                                        {t("스타터 협업 앱 추가 (선택)", "Include Starter Domain Apps (Optional)")}
+                                    </span>
+                                    <Badge tone={starterDomains.length > 0 ? "dark" : "neutral"} mono>
+                                        +{starterDomains.length}
+                                    </Badge>
+                                </div>
+                                <div style={{display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap"}}>
+                                    {STARTER_PRESETS.map(preset => {
+                                        const active = isPresetActive(preset.domains);
+                                        return (
+                                            <button
+                                                key={preset.id}
+                                                type="button"
+                                                data-testid={`starter-preset-${preset.id}`}
+                                                onClick={() => setStarterDomains(preset.domains)}
+                                                style={{
+                                                    fontSize: 11,
+                                                    fontWeight: active ? 600 : 500,
+                                                    padding: "3px 8px",
+                                                    borderRadius: "var(--ds-radius-pill)",
+                                                    border: active
+                                                        ? "1px solid var(--ds-primary)"
+                                                        : "1px solid var(--ds-border)",
+                                                    background: active
+                                                        ? "var(--ds-primary)"
+                                                        : "var(--ds-bg-subtle)",
+                                                    color: active
+                                                        ? "var(--ds-primary-fg)"
+                                                        : "var(--ds-text-secondary)",
+                                                    cursor: "pointer",
+                                                    fontFamily: "var(--ds-font-sans)",
+                                                }}
+                                            >
+                                                {t(preset.labelKo, preset.labelEn)}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            <div
+                                style={{
+                                    display: "grid",
+                                    gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                                    gap: 7,
+                                }}
+                            >
+                                {STARTER_DOMAIN_OPTIONS.map(opt => {
+                                    const checked = starterDomains.includes(opt.kind);
+                                    return (
+                                        <button
+                                            key={opt.kind}
+                                            type="button"
+                                            role="checkbox"
+                                            aria-checked={checked}
+                                            data-testid={`starter-domain-${opt.kind}`}
+                                            onClick={() => toggleDomain(opt.kind)}
+                                            style={{
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "space-between",
+                                                gap: 6,
+                                                padding: "7px 10px",
+                                                borderRadius: "var(--ds-radius-sm)",
+                                                border: checked
+                                                    ? "1px solid var(--ds-primary)"
+                                                    : "1px solid var(--ds-border)",
+                                                background: checked
+                                                    ? "var(--ds-bg-subtle)"
+                                                    : "var(--ds-bg-surface)",
+                                                color: "var(--ds-text)",
+                                                fontSize: 12,
+                                                fontWeight: checked ? 600 : 500,
+                                                cursor: "pointer",
+                                                fontFamily: "var(--ds-font-sans)",
+                                            }}
+                                        >
+                                            <span style={{display: "inline-flex", alignItems: "center", gap: 6}}>
+                                                {opt.icon}
+                                                <span>{t(opt.labelKo, opt.labelEn)}</span>
+                                            </span>
+                                            <span
+                                                aria-hidden="true"
+                                                style={{
+                                                    width: 14,
+                                                    height: 14,
+                                                    borderRadius: 4,
+                                                    border: checked
+                                                        ? "1px solid var(--ds-primary)"
+                                                        : "1px solid var(--ds-border-strong)",
+                                                    background: checked ? "var(--ds-primary)" : "transparent",
+                                                    color: "var(--ds-primary-fg)",
+                                                    display: "inline-flex",
+                                                    alignItems: "center",
+                                                    justifyContent: "center",
+                                                }}
+                                            >
+                                                {checked ? <Check size={9} strokeWidth={3} /> : null}
+                                            </span>
                                         </button>
                                     );
                                 })}
