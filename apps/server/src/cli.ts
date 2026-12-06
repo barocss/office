@@ -22,11 +22,12 @@ export function parseServerCliArgs(
 ): ParsedServerCliOptions {
     let host = env.HOST ?? "127.0.0.1";
     let port = Number(env.PORT ?? "5420");
-    let dataDir = env.DOC_OFFICE_DATA_DIR
-        ? path.resolve(env.DOC_OFFICE_DATA_DIR)
+    const envDataDir = env.OFFICE_DATA_DIR ?? env.DOC_OFFICE_DATA_DIR;
+    let dataDir = envDataDir
+        ? path.resolve(envDataDir)
         : path.resolve(cwd, ".doc-office-data");
     let staticDir = env.STATIC_DIR ? path.resolve(env.STATIC_DIR) : null;
-    let storageRaw: string | undefined = env.BAROCSS_STORAGE;
+    let storageRaw: string | undefined = env.OFFICE_STORAGE ?? env.BAROCSS_STORAGE;
     let authModeRaw: string | undefined = env.OFFICE_AUTH_MODE;
     const allowSignup = env.OFFICE_ALLOW_SIGNUP !== "0";
     const cookieSecure = env.COOKIE_SECURE === "1";
@@ -93,9 +94,15 @@ export async function runServerCli(
         `[doc-office/server] listening on ${handle.url} (storage: ${handle.storage}, authMode: ${opts.authMode}, data: ${opts.dataDir}${opts.staticDir ? `, web: ${opts.staticDir}` : ""})`,
     );
 
+    let shuttingDown = false;
     const shutdown = async () => {
-        await handle.close();
-        process.exit(0);
+        if (shuttingDown) return;
+        shuttingDown = true;
+        try {
+            await handle.close();
+        } finally {
+            process.exit(0);
+        }
     };
     process.on("SIGINT", shutdown);
     process.on("SIGTERM", shutdown);

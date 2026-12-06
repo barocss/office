@@ -1,0 +1,12 @@
+# Litestream continuous SQLite WAL replication template for Cloudflare R2 / S3
+# Enable by setting LITESTREAM_REPLICA_URL, LITESTREAM_ACCESS_KEY_ID,
+# and LITESTREAM_SECRET_ACCESS_KEY as Fly.io secrets.
+# See docs/DEPLOY_FLYIO.md for full setup instructions.
+
+dbs:
+  - path: /data/office.db
+    replicas:
+      - url: ${LITESTREAM_REPLICA_URL}
+        sync-interval: 5s
+        retention: 168h
+        snapshot-interval: 24h

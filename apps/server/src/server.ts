@@ -796,6 +796,7 @@ export async function startOfficeServer(
         return true;
     };
 
+    const startedAtMs = Date.now();
     const server = http.createServer(async (req, res) => {
         setCors(res, req);
         if (req.method === "OPTIONS") {
@@ -814,6 +815,7 @@ export async function startOfficeServer(
                 authMode,
                 accountsActive,
                 authEnabled: auth.enabled || accountsActive,
+                uptimeSeconds: Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)),
                 docs: defaultRuntime.store.listDocIds(),
                 sheets: defaultRuntime.sheets.listSheetIds(),
                 mcp: "/api/mcp",
@@ -2421,6 +2423,7 @@ export async function startOfficeServer(
                 for (const rt of runtimes.values()) {
                     rt.unsubscribeCollab();
                 }
+                server.closeIdleConnections?.();
                 server.close(err => {
                     try {
                         sqliteStore?.close();
