@@ -18,6 +18,7 @@ kill_timeout = "15s"
   OFFICE_AUTH_MODE = "accounts"
   OFFICE_ALLOW_SIGNUP = "1"
   COOKIE_SECURE = "1"
+  TRUST_PROXY = "1"
   STATIC_DIR = "/app/apps/web/dist"
 
 [mounts]

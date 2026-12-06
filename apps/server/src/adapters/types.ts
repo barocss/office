@@ -1,4 +1,4 @@
-import type {WorkspaceAuditEntry, WorkspaceMemberRole} from "@barocss/office-schemas";
+import type {WorkspaceAuditEntry, WorkspaceMemberRole, WorkspaceTier} from "@barocss/office-schemas";
 import type {
     WorkspaceCreateOptions,
     WorkspaceProfilePatch,
@@ -120,6 +120,37 @@ export interface SetUnitAclInput {
     permission: UnitAclPermission;
 }
 
+export interface UserAccountExport {
+    exportedAt: string;
+    schemaVersion: "barocss-office-gdpr-export-v1";
+    user: UserRecord;
+    workspaces: Array<{
+        id: string;
+        name: string;
+        tier: WorkspaceTier;
+        role: WorkspaceMemberRole;
+        createdAt: string;
+        docIds: string[];
+        sheetIds: string[];
+    }>;
+    sessions: Array<{
+        createdAt: string;
+        expiresAt: string;
+        ip?: string;
+        userAgent?: string;
+    }>;
+    agentTokens: AgentTokenRecord[];
+    invitationsSent: InvitationRecord[];
+    auditLogs: WorkspaceAuditEntry[];
+}
+
+export interface DeleteUserAccountResult {
+    deleted: boolean;
+    deletedWorkspaceIds: string[];
+    revokedSessionCount: number;
+    deletedMembershipCount: number;
+}
+
 /**
  * Vendor-neutral relational database adapter contract.
  * Implemented by `SqliteWorkspaceStore` for zero-config self-hosting and designed to be backed
@@ -173,6 +204,9 @@ export interface DatabaseAdapter {
 
     setUnitAcl(input: SetUnitAclInput): UnitAclRecord;
     getUnitAcl(workspaceId: string, unitId: string, userId: string): UnitAclRecord | null;
+
+    exportUserAccountData(userId: string): UserAccountExport | null;
+    deleteUserAccount(userId: string): DeleteUserAccountResult;
 
     close(): void;
 }

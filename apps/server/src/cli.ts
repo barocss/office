@@ -13,6 +13,8 @@ export interface ParsedServerCliOptions {
     authMode: AuthMode;
     allowSignup: boolean;
     cookieSecure: boolean;
+    trustProxy: boolean;
+    corsAllowedOrigins: string[];
 }
 
 export function parseServerCliArgs(
@@ -31,6 +33,11 @@ export function parseServerCliArgs(
     let authModeRaw: string | undefined = env.OFFICE_AUTH_MODE;
     const allowSignup = env.OFFICE_ALLOW_SIGNUP !== "0";
     const cookieSecure = env.COOKIE_SECURE === "1";
+    const trustProxy = env.TRUST_PROXY === "1";
+    const corsAllowedOrigins = (env.CORS_ALLOWED_ORIGINS ?? "")
+        .split(",")
+        .map(s => s.trim())
+        .filter(Boolean);
 
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
@@ -80,6 +87,8 @@ export function parseServerCliArgs(
         authMode: normalizedAuthMode,
         allowSignup,
         cookieSecure,
+        trustProxy,
+        corsAllowedOrigins,
     };
 }
 

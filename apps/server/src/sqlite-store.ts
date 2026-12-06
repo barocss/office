@@ -20,6 +20,7 @@ import type {
     CreateSessionInput,
     CreateUserInput,
     DatabaseAdapter,
+    DeleteUserAccountResult,
     InvitationRecord,
     MembershipRecord,
     SessionRecord,
@@ -27,6 +28,7 @@ import type {
     UnitAclPermission,
     UnitAclRecord,
     UpsertMembershipInput,
+    UserAccountExport,
     UserRecord,
     UserWithPasswordHash,
 } from "./adapters/types.ts";
@@ -39,6 +41,7 @@ export type {
     CreateSessionInput,
     CreateUserInput,
     DatabaseAdapter,
+    DeleteUserAccountResult,
     InvitationRecord,
     MembershipRecord,
     SessionRecord,
@@ -46,6 +49,7 @@ export type {
     UnitAclPermission,
     UnitAclRecord,
     UpsertMembershipInput,
+    UserAccountExport,
     UserRecord,
     UserWithPasswordHash,
 } from "./adapters/types.ts";
@@ -341,10 +345,22 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
     private readonly stmtInsertUser: SqliteStatementLike;
     private readonly stmtFindUserByEmail: SqliteStatementLike;
     private readonly stmtFindUserById: SqliteStatementLike;
+    private readonly stmtDeleteUser: SqliteStatementLike;
 
     private readonly stmtInsertSession: SqliteStatementLike;
     private readonly stmtGetSessionWithUser: SqliteStatementLike;
     private readonly stmtDeleteSession: SqliteStatementLike;
+    private readonly stmtListUserSessions: SqliteStatementLike;
+    private readonly stmtDeleteUserSessions: SqliteStatementLike;
+    private readonly stmtDeleteUserAuthIdentities: SqliteStatementLike;
+    private readonly stmtDeleteUserMemberships: SqliteStatementLike;
+    private readonly stmtDeleteUserUnitAcl: SqliteStatementLike;
+    private readonly stmtCountOtherWorkspaceMembers: SqliteStatementLike;
+    private readonly stmtListAgentTokensByCreator: SqliteStatementLike;
+    private readonly stmtDeleteAgentTokensByCreator: SqliteStatementLike;
+    private readonly stmtListInvitationsByInviter: SqliteStatementLike;
+    private readonly stmtDeleteInvitationsForUser: SqliteStatementLike;
+    private readonly stmtListUserAuditLogs: SqliteStatementLike;
 
     private readonly stmtUpsertMembership: SqliteStatementLike;
     private readonly stmtGetMembership: SqliteStatementLike;
@@ -586,6 +602,7 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
             FROM users
             WHERE id = ?
         `);
+        this.stmtDeleteUser = this.db.prepare("DELETE FROM users WHERE id = ?");
 
         this.stmtInsertSession = this.db.prepare(`
             INSERT INTO sessions (token_hash, user_id, expires_at, ip, user_agent, created_at)
@@ -609,6 +626,44 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
             WHERE s.token_hash = ?
         `);
         this.stmtDeleteSession = this.db.prepare("DELETE FROM sessions WHERE token_hash = ?");
+        this.stmtListUserSessions = this.db.prepare(`
+            SELECT expires_at, ip, user_agent, created_at
+            FROM sessions
+            WHERE user_id = ?
+            ORDER BY created_at DESC
+        `);
+        this.stmtDeleteUserSessions = this.db.prepare("DELETE FROM sessions WHERE user_id = ?");
+        this.stmtDeleteUserAuthIdentities = this.db.prepare("DELETE FROM auth_identities WHERE user_id = ?");
+        this.stmtDeleteUserMemberships = this.db.prepare("DELETE FROM workspace_members WHERE user_id = ?");
+        this.stmtDeleteUserUnitAcl = this.db.prepare("DELETE FROM unit_acl WHERE user_id = ?");
+        this.stmtCountOtherWorkspaceMembers = this.db.prepare(
+            "SELECT COUNT(*) AS count FROM workspace_members WHERE workspace_id = ? AND user_id != ?",
+        );
+        this.stmtListAgentTokensByCreator = this.db.prepare(`
+            SELECT id, workspace_id, name, actor, role, toolset, created_by, created_at, revoked_at
+            FROM agent_tokens
+            WHERE created_by = ? OR created_by = ?
+            ORDER BY created_at DESC, id ASC
+        `);
+        this.stmtDeleteAgentTokensByCreator = this.db.prepare(
+            "DELETE FROM agent_tokens WHERE created_by = ? OR created_by = ?",
+        );
+        this.stmtListInvitationsByInviter = this.db.prepare(`
+            SELECT id, workspace_id, email, role, invited_by, expires_at, accepted_at, created_at
+            FROM invitations
+            WHERE invited_by = ? OR invited_by = ?
+            ORDER BY created_at DESC, id ASC
+        `);
+        this.stmtDeleteInvitationsForUser = this.db.prepare(
+            "DELETE FROM invitations WHERE invited_by = ? OR invited_by = ? OR email = ?",
+        );
+        this.stmtListUserAuditLogs = this.db.prepare(`
+            SELECT id, workspace_id, timestamp, actor, actor_kind, action, target_id, detail, outcome
+            FROM audit_logs
+            WHERE actor = ? OR target_id = ?
+            ORDER BY timestamp DESC, rowid DESC
+            LIMIT 500
+        `);
 
         this.stmtUpsertMembership = this.db.prepare(`
             INSERT INTO workspace_members (workspace_id, user_id, role, teamspace_ids_json, added_at)
@@ -1270,6 +1325,114 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
             userId: String(row.user_id),
             permission: normalizeUnitAclPermission(row.permission),
         };
+    }
+
+    exportUserAccountData(userId: string): UserAccountExport | null {
+        const user = this.findUserById(userId);
+        if (!user) return null;
+
+        const workspaces = this.listWorkspacesForUser(userId).map(ws => ({
+            id: ws.id,
+            name: ws.name,
+            tier: ws.tier,
+            role: ws.role,
+            createdAt: ws.createdAt,
+            docIds: this.listBlobKeys(ws.id, "docs").filter(id => id !== "__workspace_meta__"),
+            sheetIds: this.listBlobKeys(ws.id, "sheets"),
+        }));
+
+        const sessionRows = this.stmtListUserSessions.all(userId);
+        const sessions = sessionRows.map(row => ({
+            createdAt: String(row.created_at),
+            expiresAt: String(row.expires_at),
+            ...(row.ip !== null && row.ip !== undefined ? {ip: String(row.ip)} : {}),
+            ...(row.user_agent !== null && row.user_agent !== undefined
+                ? {userAgent: String(row.user_agent)}
+                : {}),
+        }));
+
+        const tokenRows = this.stmtListAgentTokensByCreator.all(user.id, user.email);
+        const agentTokens = tokenRows.map(row => this.rowToAgentTokenRecord(row));
+
+        const inviteRows = this.stmtListInvitationsByInviter.all(user.id, user.email);
+        const invitationsSent = inviteRows.map(row => this.rowToInvitationRecord(row));
+
+        const auditRows = this.stmtListUserAuditLogs.all(user.email, user.id);
+        const auditLogs: WorkspaceAuditEntry[] = auditRows.map(row => ({
+            id: String(row.id),
+            workspaceId: String(row.workspace_id),
+            timestamp: String(row.timestamp),
+            actor: String(row.actor),
+            actorKind: row.actor_kind === "agent" ? "agent" : "human",
+            action: String(row.action) as WorkspaceAuditEntry["action"],
+            ...(row.target_id !== null && row.target_id !== undefined ? {targetId: String(row.target_id)} : {}),
+            detail: String(row.detail),
+            outcome: row.outcome === "blocked" ? "blocked" : "allowed",
+        }));
+
+        return {
+            exportedAt: new Date().toISOString(),
+            schemaVersion: "barocss-office-gdpr-export-v1",
+            user,
+            workspaces,
+            sessions,
+            agentTokens,
+            invitationsSent,
+            auditLogs,
+        };
+    }
+
+    deleteUserAccount(userId: string): DeleteUserAccountResult {
+        const user = this.findUserById(userId);
+        if (!user) {
+            return {
+                deleted: false,
+                deletedWorkspaceIds: [],
+                revokedSessionCount: 0,
+                deletedMembershipCount: 0,
+            };
+        }
+
+        this.db.exec("BEGIN");
+        try {
+            const memberships = this.listWorkspacesForUser(userId);
+            const deletedWorkspaceIds: string[] = [];
+
+            for (const ws of memberships) {
+                if (ws.id === "default") continue;
+                const otherRow = this.stmtCountOtherWorkspaceMembers.get(ws.id, userId);
+                const otherCount = Number(otherRow?.count ?? 0);
+                if (otherCount === 0) {
+                    this.stmtDeleteWorkspaceBlobs.run(ws.id);
+                    this.stmtDeleteWorkspaceAudit.run(ws.id);
+                    this.stmtDeleteWorkspaceMembers.run(ws.id);
+                    this.stmtDeleteWorkspaceInvitations.run(ws.id);
+                    this.stmtDeleteWorkspaceAgentTokens.run(ws.id);
+                    this.stmtDeleteWorkspaceUnitAcl.run(ws.id);
+                    this.stmtDeleteWorkspace.run(ws.id);
+                    deletedWorkspaceIds.push(ws.id);
+                }
+            }
+
+            const sessionRes = this.stmtDeleteUserSessions.run(userId);
+            this.stmtDeleteUserAuthIdentities.run(userId);
+            this.stmtDeleteUserUnitAcl.run(userId);
+            const membershipRes = this.stmtDeleteUserMemberships.run(userId);
+            this.stmtDeleteAgentTokensByCreator.run(user.id, user.email);
+            this.stmtDeleteInvitationsForUser.run(user.id, user.email, user.email);
+            const userRes = this.stmtDeleteUser.run(userId);
+
+            this.db.exec("COMMIT");
+            return {
+                deleted: Number(userRes.changes) > 0,
+                deletedWorkspaceIds,
+                revokedSessionCount: Number(sessionRes.changes),
+                deletedMembershipCount: Number(membershipRes.changes) + deletedWorkspaceIds.length,
+            };
+        } catch (error) {
+            this.db.exec("ROLLBACK");
+            throw error;
+        }
     }
 
     close(): void {
