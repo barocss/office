@@ -1,8 +1,10 @@
 import type {DocPage} from "./docs-data.ts";
+import {NON_DOC_GROUP_EN, NON_DOC_PAGES_EN} from "./docs-data-non-doc.ts";
 
 export const DOC_GROUPS_EN = [
     "Get Started",
     "Editors",
+    NON_DOC_GROUP_EN,
     "AI Agents & MCP",
     "SDK & Extensions",
 ] as const;
@@ -910,6 +912,7 @@ console.log(res.rowIndex, form.getSummary().fieldStats);`,
             },
         ],
     },
+    ...NON_DOC_PAGES_EN,
     {
         slug: "ai/mcp",
         group: "AI Agents & MCP",

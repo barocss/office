@@ -80,3 +80,29 @@ test("reopening a showcase template preserves existing edits", async ({page}) =>
     await expect(page.locator("body")).toContainText("Custom deploy step");
     await expect(page.locator("body")).toContainText("5 nodes");
 });
+
+const domainDocs = [
+    {slug: "domains/workflow", titleKo: "Workflow 자동화 파이프라인", titleEn: "Workflow Automation", ctaKo: "Workflow 에디터에서 체험", path: "/workflow/wf-ci-pipeline", content: "Git Push (main)"},
+    {slug: "domains/flags", titleKo: "Feature Flags 기능 플래그", titleEn: "Feature Flags", ctaKo: "Feature Flags에서 체험", path: "/flags/flags-release", content: "ai.search.v2"},
+    {slug: "domains/api", titleKo: "API Spec (OpenAPI 3.1)", titleEn: "API Spec (OpenAPI 3.1)", ctaKo: "API Spec에서 체험", path: "/api/api-gateway", content: "/v1/health"},
+    {slug: "domains/timeline", titleKo: "Timeline 영상·오디오 타임라인", titleEn: "Timeline & Cutlist", ctaKo: "Timeline에서 체험", path: "/timeline/tl-product-launch", content: "Product Intro"},
+    {slug: "domains/diagram", titleKo: "Diagram 시스템 아키텍처 다이어그램", titleEn: "System Diagrams", ctaKo: "Diagram에서 체험", path: "/diagram/diag-system-arch", content: "CRDT Sync Hub"},
+    {slug: "domains/dashboard", titleKo: "Dashboard 실시간 KPI 대시보드", titleEn: "Live KPI Dashboard", ctaKo: "Dashboard에서 체험", path: "/dashboard/dash-exec-kpi", content: "CRDT Sync Cluster"},
+    {slug: "domains/design", titleKo: "Design UI 프레임 & 디자인 토큰", titleEn: "UI Design & Tokens", ctaKo: "Design에서 체험", path: "/design/design-ui-kit", content: "Hero Screen"},
+    {slug: "domains/issue", titleKo: "Issue Tracker 스프린트 이슈 보드", titleEn: "Issue Tracker & Sprints", ctaKo: "Issue Tracker에서 체험", path: "/issue/issue-sprint-q4", content: "MCP Progressive Disclosure 문서화"},
+    {slug: "domains/schedule", titleKo: "Schedule 일정 및 간트 로드맵", titleEn: "Schedule & Gantt Roadmap", ctaKo: "Schedule에서 체험", path: "/schedule/schedule-release", content: "설계 및 프로토타입"},
+];
+
+test("docs renders all 9 non-document domain guides in KO and EN and launches editors", async ({page}) => {
+    for (const doc of domainDocs) {
+        await page.goto(`/docs/${doc.slug}?lang=ko`);
+        await expect(page.getByRole("heading", {level: 1, name: doc.titleKo})).toBeVisible();
+        await page.goto(`/docs/${doc.slug}?lang=en`);
+        await expect(page.getByRole("heading", {level: 1, name: doc.titleEn})).toBeVisible();
+    }
+
+    await page.goto(`/docs/${domainDocs[0].slug}?lang=ko`);
+    await page.getByRole("button", {name: domainDocs[0].ctaKo}).first().click();
+    await expect(page).toHaveURL(new RegExp(`${domainDocs[0].path}(\\?|$)`));
+    await expect(page.locator("body")).toContainText(domainDocs[0].content);
+});

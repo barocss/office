@@ -1,5 +1,6 @@
 import type {AppLocale} from "../lib/i18n.ts";
 import {DOC_GROUPS_EN, DOC_PAGES_EN} from "./docs-data-en.ts";
+import {NON_DOC_GROUP_KO, NON_DOC_PAGES_KO} from "./docs-data-non-doc.ts";
 
 export type DocsDiagramId =
     | "architecture"
@@ -14,7 +15,21 @@ export type DocsInteractiveId =
     | "multi-agent-sandbox"
     | "design-system-live";
 
-export type DocEditorTarget = "doc" | "sheet" | "slide" | "board" | "form";
+export type DocEditorTarget =
+    | "doc"
+    | "sheet"
+    | "slide"
+    | "board"
+    | "form"
+    | "workflow"
+    | "flags"
+    | "api"
+    | "timeline"
+    | "diagram"
+    | "dashboard"
+    | "design"
+    | "issue"
+    | "schedule";
 
 export interface DocCodeBlock {
     title?: string;
@@ -93,6 +108,7 @@ export interface DocPage {
 export const DOC_GROUPS = [
     "시작하기",
     "에디터 가이드",
+    NON_DOC_GROUP_KO,
     "AI 에이전트 & MCP",
     "SDK & 확장",
 ] as const;
@@ -1000,6 +1016,7 @@ console.log(res.rowIndex, form.getSummary().fieldStats);`,
             },
         ],
     },
+    ...NON_DOC_PAGES_KO,
     {
         slug: "ai/mcp",
         group: "AI 에이전트 & MCP",

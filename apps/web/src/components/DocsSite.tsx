@@ -34,6 +34,15 @@ const EDITOR_LABELS: Record<DocEditorTarget, {ko: string; en: string}> = {
     slide: {ko: "Slides 에디터에서 체험", en: "Open in Slides"},
     board: {ko: "Boards 캔버스에서 체험", en: "Open in Boards"},
     form: {ko: "Forms 빌더에서 체험", en: "Open in Forms"},
+    workflow: {ko: "Workflow 에디터에서 체험", en: "Open in Workflow"},
+    flags: {ko: "Feature Flags에서 체험", en: "Open in Feature Flags"},
+    api: {ko: "API Spec에서 체험", en: "Open in API Spec"},
+    timeline: {ko: "Timeline에서 체험", en: "Open in Timeline"},
+    diagram: {ko: "Diagram에서 체험", en: "Open in Diagram"},
+    dashboard: {ko: "Dashboard에서 체험", en: "Open in Dashboard"},
+    design: {ko: "Design에서 체험", en: "Open in Design"},
+    issue: {ko: "Issue Tracker에서 체험", en: "Open in Issue Tracker"},
+    schedule: {ko: "Schedule에서 체험", en: "Open in Schedule"},
 };
 
 function BrandMark() {
@@ -402,7 +411,7 @@ export default function DocsSite({
                     <header className="docs-article-header">
                         <div className="docs-article-meta">
                             <span className="docs-badge-pill">{page.badge}</span>
-                            <span className="docs-version-tag">v2.1.0</span>
+                            <span className="docs-version-tag">v2.2.0</span>
                         </div>
                         <h1>{page.title}</h1>
                         <p>{renderRichText(page.description)}</p>
