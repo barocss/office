@@ -82,6 +82,7 @@ import {WorkspaceSidebar} from "./components/WorkspaceSidebar.tsx";
 import {useUnitPresence} from "./lib/presence.ts";
 import {useLocale} from "./lib/i18n.ts";
 import {seedNonDocStarter} from "./lib/non-doc-seed.ts";
+import {searchWorkspaceAllDomains} from "./lib/workspace-search.ts";
 import {
     claimGuestSnapshotToWorkspace,
     createGuestStorageAdapter,
@@ -3827,13 +3828,13 @@ export function App() {
         if (!q) return items;
         const matchedCommands = items.filter(it => `${it.label} ${it.hint} ${it.keywords}`.toLowerCase().includes(q));
         try {
-            const searchRes = createOffice(runtime.ownerWs).search(q, 5);
-            const searchItems = searchRes.hits.map((hit, idx) => ({
+            const hits = searchWorkspaceAllDomains(runtime.ownerWs, q, 10);
+            const searchItems = hits.map((hit, idx) => ({
                 id: `search-${hit.unitId}-${idx}`,
-                label: `[${hit.kind.toUpperCase()}] ${hit.snippet}`,
+                label: `[${hit.badge}] ${hit.snippet}`,
                 hint: `${hit.unitId} · ${hit.location}`,
                 keywords: "",
-                run: () => navigateTo(hit.kind, hit.unitId),
+                run: () => navigateTo(hit.appKind as AppKind, hit.unitId),
             }));
             return [...matchedCommands, ...searchItems];
         } catch {
