@@ -10,8 +10,8 @@
   "dependencies": {
     "@barocss/doc-sync": "^0.1.0",
     "@barocss/office-ai-harness": "^2.1.0",
-    "@barocss/office-schemas": "^2.1.0",
-    "@barocss/office-sdk": "^2.1.0",
-    "@barocss/office-core": "^2.1.0"
+    "@barocss/office-schemas": "^2.2.0",
+    "@barocss/office-sdk": "^2.2.0",
+    "@barocss/office-core": "^2.2.0"
   }
 }
