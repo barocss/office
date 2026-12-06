@@ -227,3 +227,17 @@ test("command palette searches live entities across non-doc domains", async ({pa
     await dialog.getByRole("option").filter({hasText: "[API]"}).first().click();
     await expect(page).toHaveURL(/\/api\/api-gateway(\?|$)/);
 });
+
+test("docs and slides support live non-doc SVG embeds with click-through navigation", async ({page}) => {
+    await page.goto("/doc/doc-q4-plan");
+    await page.getByTestId("live-embed-picker-btn").click();
+    await page.getByTestId("live-embed-option-diagram").click();
+
+    const embedCard = page.getByTestId("live-embed-card-diag-system-arch");
+    await expect(embedCard).toBeVisible();
+    await expect(embedCard.locator("img")).toBeVisible();
+
+    await page.getByTestId("live-embed-open-diag-system-arch").click();
+    await expect(page).toHaveURL(/\/diagram\/diag-system-arch(\?|$)/);
+    await expect(page.locator("body")).toContainText("CRDT Sync Hub");
+});
