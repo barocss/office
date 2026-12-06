@@ -1,27 +1,39 @@
 import {useMemo, useState} from "react";
-import {ArrowRight, ArrowUpRight, Globe, Play, RotateCcw} from "lucide-react";
+import {ArrowRight, ArrowUpRight, Check, Copy, Globe, Play, RotateCcw} from "lucide-react";
 import {Workspace} from "@barocss/office-core";
 import {createOffice, createOfficeWorktree} from "@barocss/office-sdk";
 import type {OfficePlugin, WorkspaceLintReport} from "@barocss/office-sdk";
 import {renderHighlightedCode} from "./DocsVisuals.tsx";
 import {useLocale} from "../lib/i18n.ts";
+import {
+    NON_DOC_PRESETS,
+    runNonDocPresetLive,
+} from "./playground-non-doc-presets.ts";
+import type {NonDocEditorKind, NonDocPresetId} from "./playground-non-doc-presets.ts";
 
-type PresetId = "multi-agent-collab" | "formula-sync" | "worktree-pr" | "plugin-api" | "board-mindmap";
-type OutputTab = "svg" | "json" | "lint";
+type CorePresetId = "multi-agent-collab" | "formula-sync" | "worktree-pr" | "plugin-api" | "board-mindmap";
+type PresetId = CorePresetId | NonDocPresetId;
+type PresetCategory = "all" | "core" | "domains";
+type OutputTab = "svg" | "export" | "json" | "lint";
+type PlaygroundEditorKind = "doc" | "sheet" | "slide" | "board" | "form" | NonDocEditorKind;
 
 interface PlaygroundPageProps {
     onOpenDocs: (slug?: string) => void;
     onOpenShowcase: () => void;
     onOpenChangelog: () => void;
     onNavigateHome: () => void;
-    onLaunchEditor: (kind: "doc" | "sheet" | "slide" | "board" | "form") => void;
+    onLaunchEditor: (kind: PlaygroundEditorKind) => void;
 }
 
 interface PresetDef {
     id: PresetId;
+    category: "core" | "domains";
     label: string;
-    editorKind: "doc" | "sheet" | "slide" | "board";
+    labelEn?: string;
+    editorKind: PlaygroundEditorKind;
+    exportFormat?: string;
     paramLabel: string;
+    paramLabelEn?: string;
     paramMin: number;
     paramMax: number;
     paramStep: number;
@@ -30,10 +42,12 @@ interface PresetDef {
     code: (param: number) => string;
 }
 
-const PRESETS: PresetDef[] = [
+const CORE_PRESETS: PresetDef[] = [
     {
         id: "multi-agent-collab",
+        category: "core",
         label: "멀티 에이전트 동시 편집 (Leases · Rollback)",
+        labelEn: "Multi-Agent Collab (Leases · Rollback)",
         editorKind: "doc",
         paramLabel: "Analyst 매출 수정 (₩)",
         paramMin: 45_000_000,
@@ -66,7 +80,9 @@ office.collab.addComment({ unitId: "doc-q4", target: "section:2", author: "write
     },
     {
         id: "formula-sync",
+        category: "core",
         label: "수식 & 보고서 자동 연동",
+        labelEn: "Formula & Report Binding",
         editorKind: "sheet",
         paramLabel: "Docs 매출 (B2)",
         paramMin: 30_000_000,
@@ -98,7 +114,9 @@ office.renderPreview("doc-q4");`,
     },
     {
         id: "worktree-pr",
+        category: "core",
         label: "AI 초안 격리 (Worktree)",
+        labelEn: "AI Worktree Isolation",
         editorKind: "doc",
         paramLabel: "목표 증액 (+₩)",
         paramMin: 5_000_000,
@@ -124,7 +142,9 @@ if (diff.lint.ok) wt.mergeInto(ws);`,
     },
     {
         id: "plugin-api",
+        category: "core",
         label: "플러그인 확장 (office.use)",
+        labelEn: "Plugin API (office.use)",
         editorKind: "sheet",
         paramLabel: "원가 (C2)",
         paramMin: 30_000_000,
@@ -153,7 +173,9 @@ office.lintAll();`,
     },
     {
         id: "board-mindmap",
+        category: "core",
         label: "마인드맵 자동 생성 & 정렬",
+        labelEn: "Auto Mindmap & Layout",
         editorKind: "board",
         paramLabel: "하위 분기 수",
         paramMin: 2,
@@ -176,12 +198,41 @@ board.exportSvg();`,
     },
 ];
 
+const PRESETS: PresetDef[] = [
+    ...CORE_PRESETS,
+    ...NON_DOC_PRESETS.map<PresetDef>(p => ({
+        id: p.id,
+        category: "domains",
+        label: p.labelKo,
+        labelEn: p.labelEn,
+        editorKind: p.editorKind,
+        exportFormat: p.exportFormat,
+        paramLabel: p.paramLabelKo,
+        paramLabelEn: p.paramLabelEn,
+        paramMin: p.paramMin,
+        paramMax: p.paramMax,
+        paramStep: p.paramStep,
+        paramDefault: p.paramDefault,
+        formatParam: p.formatParam,
+        code: p.code,
+    })),
+];
+
+function isNonDocPreset(id: PresetId): id is NonDocPresetId {
+    return id.startsWith("non-doc-");
+}
+
 function runPresetLive(presetId: PresetId, param: number): {
     durationMs: number;
     output: Record<string, unknown>;
     lint: WorkspaceLintReport;
     svg: string;
+    exportFormat?: string;
+    exportBody?: string;
 } {
+    if (isNonDocPreset(presetId)) {
+        return runNonDocPresetLive(presetId, param);
+    }
     const t0 = performance.now();
     const ws = new Workspace({actor: "playground"});
 
@@ -431,17 +482,21 @@ export default function PlaygroundPage({
     onLaunchEditor,
 }: PlaygroundPageProps) {
     const {locale, toggleLocale, t} = useLocale();
+    const [category, setCategory] = useState<PresetCategory>("all");
     const [presetId, setPresetId] = useState<PresetId>("multi-agent-collab");
-    const [params, setParams] = useState<Record<PresetId, number>>({
-        "multi-agent-collab": 60_000_000,
-        "formula-sync": 55_000_000,
-        "worktree-pr": 15_000_000,
-        "plugin-api": 55_000_000,
-        "board-mindmap": 4,
+    const [params, setParams] = useState<Record<PresetId, number>>(() => {
+        const init = {} as Record<PresetId, number>;
+        for (const p of PRESETS) init[p.id] = p.paramDefault;
+        return init;
     });
     const [outputTab, setOutputTab] = useState<OutputTab>("svg");
     const [runTick, setRunTick] = useState(0);
+    const [copiedExport, setCopiedExport] = useState(false);
 
+    const visiblePresets = useMemo(
+        () => (category === "all" ? PRESETS : PRESETS.filter(p => p.category === category)),
+        [category],
+    );
     const preset = PRESETS.find(p => p.id === presetId) ?? PRESETS[0];
     const currentParam = params[preset.id];
 
@@ -449,6 +504,21 @@ export default function PlaygroundPage({
         () => runPresetLive(preset.id, currentParam),
         [preset.id, currentParam, runTick],
     );
+
+    const handleSelectCategory = (nextCat: PresetCategory) => {
+        setCategory(nextCat);
+        const list = nextCat === "all" ? PRESETS : PRESETS.filter(p => p.category === nextCat);
+        if (list.length > 0 && !list.some(p => p.id === presetId)) {
+            setPresetId(list[0].id);
+        }
+    };
+
+    const handleCopyExport = () => {
+        const text = result.exportBody ?? JSON.stringify(result.output, null, 2);
+        navigator.clipboard?.writeText(text).catch(() => {});
+        setCopiedExport(true);
+        setTimeout(() => setCopiedExport(false), 1600);
+    };
 
     return (
         <div className="site-shell">
@@ -500,20 +570,41 @@ export default function PlaygroundPage({
                     </p>
                 </section>
 
-                {/* Preset Selector Tabs */}
-                <div className="showcase-filters" role="tablist" aria-label="플레이그라운드 예제">
-                    {PRESETS.map(p => (
-                        <button
-                            key={p.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={presetId === p.id}
-                            className={`showcase-filter-btn ${presetId === p.id ? "active" : ""}`}
-                            onClick={() => setPresetId(p.id)}
-                        >
-                            {p.label}
-                        </button>
-                    ))}
+                {/* Category Filter + Preset Selector Tabs */}
+                <div style={{display: "flex", flexDirection: "column", gap: 10}}>
+                    <div style={{display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
+                        {([
+                            {id: "all", labelKo: `전체 (${PRESETS.length})`, labelEn: `All (${PRESETS.length})`},
+                            {id: "core", labelKo: `Core Office (${CORE_PRESETS.length})`, labelEn: `Core Office (${CORE_PRESETS.length})`},
+                            {id: "domains", labelKo: `v2.2 협업 도메인 (${NON_DOC_PRESETS.length})`, labelEn: `v2.2 Domains (${NON_DOC_PRESETS.length})`},
+                        ] as const).map(cat => (
+                            <button
+                                key={cat.id}
+                                type="button"
+                                data-testid={`playground-cat-${cat.id}`}
+                                className={`showcase-filter-btn ${category === cat.id ? "active" : ""}`}
+                                onClick={() => handleSelectCategory(cat.id)}
+                                style={{fontSize: 12, padding: "5px 11px"}}
+                            >
+                                {t(cat.labelKo, cat.labelEn)}
+                            </button>
+                        ))}
+                    </div>
+                    <div className="showcase-filters" role="tablist" aria-label={t("플레이그라운드 예제", "Playground presets")}>
+                        {visiblePresets.map(p => (
+                            <button
+                                key={p.id}
+                                type="button"
+                                role="tab"
+                                data-testid={`playground-preset-${p.id}`}
+                                aria-selected={presetId === p.id}
+                                className={`showcase-filter-btn ${presetId === p.id ? "active" : ""}`}
+                                onClick={() => setPresetId(p.id)}
+                            >
+                                {locale === "en" && p.labelEn ? p.labelEn : p.label}
+                            </button>
+                        ))}
+                    </div>
                 </div>
 
                 {/* Split Code + Live Output Workbench */}
@@ -522,7 +613,9 @@ export default function PlaygroundPage({
                     <div className="playground-pane">
                         <div className="playground-pane-bar">
                             <div className="playground-param-ctrl">
-                                <span className="site-mono-tag">{preset.paramLabel}</span>
+                                <span className="site-mono-tag">
+                                    {locale === "en" && preset.paramLabelEn ? preset.paramLabelEn : preset.paramLabel}
+                                </span>
                                 <strong>{preset.formatParam(currentParam)}</strong>
                                 <input
                                     type="range"
@@ -575,8 +668,21 @@ export default function PlaygroundPage({
                                     style={{padding: "9px 11px"}}
                                     onClick={() => setOutputTab("svg")}
                                 >
-                                    SVG 프리뷰
+                                    {t("SVG 프리뷰", "SVG Preview")}
                                 </button>
+                                {result.exportBody !== undefined && (
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        data-testid="playground-tab-export"
+                                        aria-selected={outputTab === "export"}
+                                        className={`site-wb-tab ${outputTab === "export" ? "active" : ""}`}
+                                        style={{padding: "9px 11px"}}
+                                        onClick={() => setOutputTab("export")}
+                                    >
+                                        Export ({result.exportFormat ?? "Text"})
+                                    </button>
+                                )}
                                 <button
                                     type="button"
                                     role="tab"
@@ -585,7 +691,7 @@ export default function PlaygroundPage({
                                     style={{padding: "9px 11px"}}
                                     onClick={() => setOutputTab("json")}
                                 >
-                                    실행 결과 (JSON)
+                                    {t("실행 결과 (JSON)", "Output (JSON)")}
                                 </button>
                                 <button
                                     type="button"
@@ -608,6 +714,35 @@ export default function PlaygroundPage({
                                         src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(result.svg)}`}
                                         alt={`${preset.label} 실행 SVG 결과`}
                                     />
+                                </div>
+                            )}
+                            {outputTab === "export" && (
+                                <div style={{display: "flex", flexDirection: "column", height: "100%"}}>
+                                    <div
+                                        style={{
+                                            display: "flex",
+                                            alignItems: "center",
+                                            justifyContent: "space-between",
+                                            padding: "8px 12px",
+                                            borderBottom: "1px solid #e4e4e7",
+                                            background: "#fafafa",
+                                            fontSize: 12,
+                                        }}
+                                    >
+                                        <span className="site-mono-tag">{result.exportFormat ?? "Export"}</span>
+                                        <button
+                                            type="button"
+                                            className="site-btn-ghost"
+                                            style={{height: 24, padding: "0 8px", fontSize: 11.5, display: "inline-flex", alignItems: "center", gap: 4}}
+                                            onClick={handleCopyExport}
+                                        >
+                                            {copiedExport ? <Check size={11} /> : <Copy size={11} />}
+                                            {copiedExport ? t("복사됨", "Copied") : t("복사", "Copy")}
+                                        </button>
+                                    </div>
+                                    <pre className="playground-json" data-testid="playground-export-output">
+                                        <code>{result.exportBody ?? JSON.stringify(result.output, null, 2)}</code>
+                                    </pre>
                                 </div>
                             )}
                             {outputTab === "json" && (
