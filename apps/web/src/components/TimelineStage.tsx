@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from "react";
 import {AlertTriangle, CheckCircle2, Copy, Film, Flag, Plus, Trash2} from "lucide-react";
 import type {DocUnit, Workspace} from "@barocss/office-core";
 import {createOffice} from "@barocss/office-sdk";
+import {NonDocStageActions} from "./NonDocStageActions.tsx";
 import type {TimelineTrackKind} from "@barocss/office-sdk";
 
 export interface TimelineStageProps {
@@ -120,6 +121,14 @@ export default function TimelineStage({workspace, unit, onMutated}: TimelineStag
                     </span>
                 </div>
                 <div style={{display: "flex", alignItems: "center", gap: 8, fontSize: 12}}>
+                    <NonDocStageActions
+                        workspace={workspace}
+                        unitId={unit.id}
+                        exportLabel="SRT"
+                        exportFilename={`${unit.id}.srt`}
+                        exportMime="text/plain;charset=utf-8"
+                        getExportText={() => tl.exportSrt()}
+                    />
                     <span
                         style={{
                             display: "inline-flex",

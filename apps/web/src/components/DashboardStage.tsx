@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from "react";
 import {AlertTriangle, BarChart3, CheckCircle2, Plus, Trash2} from "lucide-react";
 import type {DocUnit, Workspace} from "@barocss/office-core";
 import {createOffice} from "@barocss/office-sdk";
+import {NonDocStageActions} from "./NonDocStageActions.tsx";
 import type {DashboardStatusTone, DashboardWidgetKind} from "@barocss/office-sdk";
 
 export interface DashboardStageProps {
@@ -101,22 +102,32 @@ export default function DashboardStage({workspace, unit, onMutated}: DashboardSt
                         12-Col Live Grid · {widgets.length} widgets
                     </span>
                 </div>
-                <span
-                    style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        padding: "3px 8px",
-                        borderRadius: 999,
-                        border: "1px solid var(--ds-border)",
-                        color: lint.ok ? "#059669" : "#dc2626",
-                        fontSize: 12,
-                        fontWeight: 600,
-                    }}
-                >
-                    {lint.ok ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
-                    {lint.ok ? "Bindings Healthy" : `Errors: ${lint.errorCount}`}
-                </span>
+                <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                    <NonDocStageActions
+                        workspace={workspace}
+                        unitId={unit.id}
+                        exportLabel="JSON"
+                        exportFilename={`${unit.id}.json`}
+                        exportMime="application/json;charset=utf-8"
+                        getExportText={() => JSON.stringify(widgets, null, 2)}
+                    />
+                    <span
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "3px 8px",
+                            borderRadius: 999,
+                            border: "1px solid var(--ds-border)",
+                            color: lint.ok ? "#059669" : "#dc2626",
+                            fontSize: 12,
+                            fontWeight: 600,
+                        }}
+                    >
+                        {lint.ok ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
+                        {lint.ok ? "Bindings Healthy" : `Errors: ${lint.errorCount}`}
+                    </span>
+                </div>
             </div>
 
             {/* Body */}

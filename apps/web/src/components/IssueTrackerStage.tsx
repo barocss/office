@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from "react";
 import {AlertTriangle, CheckCircle2, KanbanSquare, Plus, Trash2} from "lucide-react";
 import type {DocUnit, Workspace} from "@barocss/office-core";
 import {createOffice} from "@barocss/office-sdk";
+import {NonDocStageActions} from "./NonDocStageActions.tsx";
 import type {IssuePriority, IssueStatus} from "@barocss/office-sdk";
 
 export interface IssueTrackerStageProps {
@@ -96,24 +97,34 @@ export default function IssueTrackerStage({workspace, unit, onMutated}: IssueTra
                         {spec.header.projectKey} · {spec.issues.length} issues · {donePoints}/{totalPoints} pts
                     </span>
                 </div>
-                <span
-                    style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 4,
-                        padding: "3px 8px",
-                        borderRadius: 999,
-                        border: "1px solid var(--ds-border)",
-                        color: lint.ok && lint.warningCount === 0 ? "#059669" : lint.ok ? "#d97706" : "#dc2626",
-                        fontSize: 12,
-                        fontWeight: 600,
-                    }}
-                >
-                    {lint.ok && lint.warningCount === 0 ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
-                    {lint.ok && lint.warningCount === 0
-                        ? "Sprint Healthy"
-                        : `E:${lint.errorCount} W:${lint.warningCount}`}
-                </span>
+                <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                    <NonDocStageActions
+                        workspace={workspace}
+                        unitId={unit.id}
+                        exportLabel="Markdown"
+                        exportFilename={`${unit.id}.md`}
+                        exportMime="text/markdown;charset=utf-8"
+                        getExportText={() => tracker.exportMarkdown()}
+                    />
+                    <span
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            padding: "3px 8px",
+                            borderRadius: 999,
+                            border: "1px solid var(--ds-border)",
+                            color: lint.ok && lint.warningCount === 0 ? "#059669" : lint.ok ? "#d97706" : "#dc2626",
+                            fontSize: 12,
+                            fontWeight: 600,
+                        }}
+                    >
+                        {lint.ok && lint.warningCount === 0 ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
+                        {lint.ok && lint.warningCount === 0
+                            ? "Sprint Healthy"
+                            : `E:${lint.errorCount} W:${lint.warningCount}`}
+                    </span>
+                </div>
             </div>
 
             {/* Quick Add Bar */}

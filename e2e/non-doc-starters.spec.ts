@@ -143,3 +143,17 @@ test("playground runs all 9 non-doc domain sandboxes with live SVG preview and n
     await page.getByTestId("playground-preset-non-doc-schedule").click();
     await expect(page.getByTestId("playground-export-output")).toContainText("BEGIN:VCALENDAR");
 });
+
+test("non-doc stages provide 1-click export and headless SVG preview modal", async ({page}) => {
+    for (const path of ["/flags/flags-release", "/dashboard/dash-exec-kpi", "/design/design-ui-kit", "/issue/issue-sprint-q4"]) {
+        await page.goto(path);
+        await expect(page.getByTestId("nondoc-export-copy-btn")).toBeVisible();
+        await expect(page.getByTestId("nondoc-export-download-btn")).toBeVisible();
+        await page.getByTestId("nondoc-svg-preview-btn").click();
+        const modal = page.getByTestId("nondoc-svg-preview-modal");
+        await expect(modal).toBeVisible();
+        await expect(modal.locator("img")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(modal).toBeHidden();
+    }
+});

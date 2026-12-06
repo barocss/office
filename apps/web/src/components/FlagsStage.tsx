@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from "react";
 import {AlertTriangle, CheckCircle2, Flag, FlaskConical, Plus} from "lucide-react";
 import type {DocUnit, Workspace} from "@barocss/office-core";
 import {createOffice} from "@barocss/office-sdk";
+import {NonDocStageActions} from "./NonDocStageActions.tsx";
 
 export interface FlagsStageProps {
     workspace: Workspace;
@@ -89,6 +90,14 @@ export default function FlagsStage({workspace, unit, onMutated}: FlagsStageProps
                     </span>
                 </div>
                 <div style={{display: "flex", alignItems: "center", gap: 8, fontSize: 12}}>
+                    <NonDocStageActions
+                        workspace={workspace}
+                        unitId={unit.id}
+                        exportLabel="JSON"
+                        exportFilename={`${unit.id}.json`}
+                        exportMime="application/json;charset=utf-8"
+                        getExportText={() => JSON.stringify(facade.getSpec(), null, 2)}
+                    />
                     <span
                         style={{
                             display: "inline-flex",

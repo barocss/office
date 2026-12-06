@@ -2,6 +2,7 @@ import {useEffect, useMemo, useState} from "react";
 import {AlertTriangle, CheckCircle2, Copy, Globe, Plus, Shield} from "lucide-react";
 import type {DocUnit, Workspace} from "@barocss/office-core";
 import {createOffice} from "@barocss/office-sdk";
+import {NonDocStageActions} from "./NonDocStageActions.tsx";
 import type {ApiAuthScheme, ApiHttpMethod} from "@barocss/office-sdk";
 
 export interface ApiSpecStageProps {
@@ -89,6 +90,14 @@ export default function ApiSpecStage({workspace, unit, onMutated}: ApiSpecStageP
                     <span style={{fontSize: 12, color: "var(--ds-text-muted)"}}>{spec.header.baseUrl}</span>
                 </div>
                 <div style={{display: "flex", alignItems: "center", gap: 8, fontSize: 12}}>
+                    <NonDocStageActions
+                        workspace={workspace}
+                        unitId={unit.id}
+                        exportLabel="OpenAPI"
+                        exportFilename={`${unit.id}-openapi.json`}
+                        exportMime="application/json;charset=utf-8"
+                        getExportText={() => JSON.stringify(api.exportOpenApi(), null, 2)}
+                    />
                     <span
                         style={{
                             display: "inline-flex",
