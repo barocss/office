@@ -1,5 +1,17 @@
 # @barocss/office-sdk
 
+## 2.2.0
+
+### Minor Changes
+
+- f6c9d91: Add 9 non-document collaborative CRDT domains (`workflow`, `flags`, `api`, `timeline`, `diagram`, `dashboard`, `design`, `issue`, `schedule`) with full SDK facades, linters, exporters (YAML, OpenAPI 3.1, SRT, Mermaid, CSS Tokens, Markdown, ICS), Stdio/HTTP MCP tools & `office://` resources, EN/KO Progressive Disclosure discovery, and headless SVG visual previews (`office.renderPreview`).
+
+### Patch Changes
+
+- Updated dependencies [f6c9d91]
+  - @barocss/office-schemas@2.2.0
+  - @barocss/office-core@2.2.0
+
 ## 1.3.0
 
 ### Minor Changes
