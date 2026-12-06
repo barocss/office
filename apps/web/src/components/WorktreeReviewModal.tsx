@@ -1200,6 +1200,52 @@ export function WorktreeReviewModal({
                                                                             )}
                                                                         </div>
                                                                     )}
+
+                                                                    {(ud.beforeSvg || ud.afterSvg) && (
+                                                                        <div
+                                                                            data-testid={`worktree-svg-diff-${ud.unitId}`}
+                                                                            style={{
+                                                                                borderTop: "1px solid var(--ds-border)",
+                                                                                padding: 10,
+                                                                                background: "var(--ds-bg-canvas)",
+                                                                                display: "grid",
+                                                                                gridTemplateColumns:
+                                                                                    ud.beforeSvg && ud.afterSvg
+                                                                                        ? "repeat(2, minmax(0, 1fr))"
+                                                                                        : "minmax(0, 1fr)",
+                                                                                gap: 10,
+                                                                            }}
+                                                                        >
+                                                                            {ud.beforeSvg && (
+                                                                                <div style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                                                                    <span style={{fontSize: 10.5, fontWeight: 700, color: "var(--ds-danger)"}}>
+                                                                                        BEFORE (Live)
+                                                                                    </span>
+                                                                                    <div style={{background: "#ffffff", borderRadius: 6, border: "1px solid var(--ds-border)", padding: 6}}>
+                                                                                        <img
+                                                                                            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(ud.beforeSvg)}`}
+                                                                                            alt={`${ud.unitId} before SVG`}
+                                                                                            style={{width: "100%", maxHeight: 170, objectFit: "contain"}}
+                                                                                        />
+                                                                                    </div>
+                                                                                </div>
+                                                                            )}
+                                                                            {ud.afterSvg && (
+                                                                                <div style={{display: "flex", flexDirection: "column", gap: 4}}>
+                                                                                    <span style={{fontSize: 10.5, fontWeight: 700, color: "var(--ds-success)"}}>
+                                                                                        AFTER (Worktree Draft)
+                                                                                    </span>
+                                                                                    <div style={{background: "#ffffff", borderRadius: 6, border: "1px solid var(--ds-border)", padding: 6}}>
+                                                                                        <img
+                                                                                            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(ud.afterSvg)}`}
+                                                                                            alt={`${ud.unitId} after SVG`}
+                                                                                            style={{width: "100%", maxHeight: 170, objectFit: "contain"}}
+                                                                                        />
+                                                                                    </div>
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+                                                                    )}
                                                                 </div>
                                                             )}
                                                         </div>

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {Workspace} from "@barocss/office-core";
-import {createOffice} from "../dist/index.js";
+import {createOffice, createOfficeWorktree} from "../dist/index.js";
 import {OfficeStdioMcpHandler} from "../dist/mcp-stdio.js";
 
 test("v2.2 Non-Doc Domains (workflow, flags, api): Facades, Linters, Exporters & Topological Sort", () => {
@@ -322,4 +322,43 @@ test("v2.2 Stdio MCP & Progressive Disclosure: Korean/English discovery, unit_cr
         assert.ok(preview.svg.includes("</svg>"), `Expected closing </svg> for ${kind}`);
         assert.ok(preview.width >= 900 && preview.height >= 340, `Expected non-trivial SVG dimensions for ${kind}`);
     }
+});
+
+test("v2.4 Worktree semantic diff, Before/After SVG previews, and mergeInto for non-doc domains", () => {
+    const ws = new Workspace({actor: "human"});
+    const office = createOffice(ws);
+
+    ws.createUnit({id: "wf-1", kind: "workflow", title: "Deploy Flow"});
+    office.workflow("wf-1").addNode({id: "n1", type: "trigger", label: "Git Push"});
+
+    ws.createUnit({id: "flags-1", kind: "flags", title: "Release Flags"});
+    office.flags("flags-1").upsertFlag({key: "ai.v2", description: "AI v2", enabled: true, rolloutPct: 10});
+
+    ws.createUnit({id: "issue-1", kind: "issue", title: "Sprint Board"});
+    const iss = office.issue("issue-1").upsertIssue({id: "i1", title: "Ship Worktree SVG Diff", status: "todo", priority: "high"});
+
+    const wt = createOfficeWorktree(ws, {title: "AI Release Prep", author: "release-agent"});
+    wt.sdk.workflow("wf-1").addNode({id: "n2", type: "deploy", label: "Canary 50%"});
+    wt.sdk.workflow("wf-1").connect({fromNodeId: "n1", toNodeId: "n2"});
+    wt.sdk.flags("flags-1").upsertFlag({key: "ai.v2", description: "AI v2", enabled: true, rolloutPct: 50});
+    wt.sdk.issue("issue-1").moveStatus(iss.id, "done");
+
+    const diff = wt.diff();
+    assert.equal(diff.unitDiffs.length, 3);
+
+    const wfDiff = diff.unitDiffs.find(d => d.unitId === "wf-1");
+    assert.ok(wfDiff && wfDiff.details.some(l => l.includes("Canary 50%")));
+    assert.ok(wfDiff.beforeSvg?.includes("<svg ") && wfDiff.afterSvg?.includes("<svg "));
+
+    const flDiff = diff.unitDiffs.find(d => d.unitId === "flags-1");
+    assert.ok(flDiff && flDiff.details.some(l => l.includes("10%") && l.includes("50%")));
+    assert.ok(flDiff.beforeSvg?.includes("<svg ") && flDiff.afterSvg?.includes("<svg "));
+
+    const issDiff = diff.unitDiffs.find(d => d.unitId === "issue-1");
+    assert.ok(issDiff && issDiff.details.some(l => l.includes("todo") && l.includes("done")));
+
+    const merged = wt.mergeInto(ws);
+    assert.equal(merged.mergedUnits.length, 3);
+    assert.equal(office.flags("flags-1").getSpec().flags[0]?.rolloutPct, 50);
+    assert.equal(office.issue("issue-1").getSpec().issues[0]?.status, "done");
 });
