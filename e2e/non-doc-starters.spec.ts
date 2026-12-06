@@ -106,3 +106,24 @@ test("docs renders all 9 non-document domain guides in KO and EN and launches ed
     await expect(page).toHaveURL(new RegExp(`${domainDocs[0].path}(\\?|$)`));
     await expect(page.locator("body")).toContainText(domainDocs[0].content);
 });
+
+test("workspace create modal seeds selected non-doc starter pack and opens first domain", async ({page}) => {
+    await page.goto("/doc/doc-q4-plan");
+    await expect(page.getByTitle("빠른 명령 팔레트 열기 (⌘K)")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+k");
+    const dialog = page.getByRole("dialog", {name: "빠른 명령 팔레트"});
+    await dialog.locator("input").fill("새 워크스페이스 만들기");
+    await dialog.getByRole("option").filter({hasText: "새 워크스페이스 만들기"}).click();
+
+    const createModal = page.getByTestId("workspace-create-modal");
+    await expect(createModal).toBeVisible();
+    await createModal.getByTestId("starter-preset-engineering").click();
+    await expect(createModal.getByTestId("starter-domain-workflow")).toHaveAttribute("aria-checked", "true");
+    await expect(createModal.getByTestId("starter-domain-issue")).toHaveAttribute("aria-checked", "true");
+
+    await createModal.getByTestId("workspace-create-name-input").fill("Eng Squad Workspace");
+    await createModal.getByTestId("workspace-create-submit").click();
+
+    await expect(page).toHaveURL(/\/workflow\/wf-ci-pipeline(\?|$)/);
+    await expect(page.locator("body")).toContainText("Git Push (main)");
+});
