@@ -203,3 +203,27 @@ test("dashboard stage renders SVG bar/line charts and previews live SheetUnit ce
     await page.getByTestId("dashboard-add-widget-btn").click();
     await expect(page.getByTestId("dashboard-svg-line-chart")).toBeVisible();
 });
+
+test("command palette searches live entities across non-doc domains", async ({page}) => {
+    await page.goto("/flags/flags-release");
+    await expect(page.locator("body")).toContainText("ai.search.v2");
+
+    // SPA-navigate to /api/api-gateway so both units live in the active workspace
+    await page.keyboard.press("ControlOrMeta+k");
+    const dialog = page.getByRole("dialog", {name: "빠른 명령 팔레트"});
+    await dialog.locator("input").fill("/api/api-gateway");
+    await dialog.getByRole("option").filter({hasText: "/api/api-gateway"}).first().click();
+    await expect(page.locator("body")).toContainText("/v1/health");
+
+    await page.keyboard.press("ControlOrMeta+k");
+    await dialog.locator("input").fill("ai.search.v2");
+    await expect(dialog.getByRole("option").filter({hasText: "[FLAGS]"})).toBeVisible();
+    await dialog.getByRole("option").filter({hasText: "[FLAGS]"}).first().click();
+    await expect(page).toHaveURL(/\/flags\/flags-release(\?|$)/);
+
+    await page.keyboard.press("ControlOrMeta+k");
+    await dialog.locator("input").fill("/v1/health");
+    await expect(dialog.getByRole("option").filter({hasText: "[API]"})).toBeVisible();
+    await dialog.getByRole("option").filter({hasText: "[API]"}).first().click();
+    await expect(page).toHaveURL(/\/api\/api-gateway(\?|$)/);
+});
