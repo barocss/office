@@ -1275,6 +1275,11 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
     close(): void {
         if (this.closed) return;
         this.closed = true;
+        try {
+            this.db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+        } catch {
+            // Best-effort WAL flush before closing database handle
+        }
         this.db.close();
     }
 }
