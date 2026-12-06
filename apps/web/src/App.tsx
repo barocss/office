@@ -79,6 +79,7 @@ import type {AuthUser, AuthWorkspaceItem} from "./components/AuthModal.tsx";
 import type {TemplateId} from "./components/ShowcasePage.tsx";
 import type {WorkspaceAppKind} from "./components/WorkspaceFilesModal.tsx";
 import {WorkspaceSidebar} from "./components/WorkspaceSidebar.tsx";
+import {LiveDomainEmbedTray} from "./components/LiveDomainEmbedTray.tsx";
 import {useUnitPresence} from "./lib/presence.ts";
 import {useLocale} from "./lib/i18n.ts";
 import {seedNonDocStarter} from "./lib/non-doc-seed.ts";
@@ -5418,14 +5419,23 @@ export function App() {
                     onBoardMutated={bump}
                 />
             ) : route.kind === "slide" && activeUnit instanceof DocUnit ? (
-                <SlideStage
-                    key={`${activeWorkspaceId}-slide-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
-                    unit={activeUnit}
-                    workspace={runtime.ownerWs}
-                    look={look}
-                    onSyncBindings={handleSyncBindings}
-                    onGenerateFromDoc={handleGenerateDeckFromDoc}
-                />
+                <div style={{flex: 1, minHeight: 0, display: "flex", flexDirection: "column"}}>
+                    <LiveDomainEmbedTray
+                        workspace={runtime.ownerWs}
+                        hostUnitId={route.unitId}
+                        hostKind="slide"
+                        onOpenUnit={(k, id) => navigateTo(k as AppKind, id)}
+                        onMutated={bump}
+                    />
+                    <SlideStage
+                        key={`${activeWorkspaceId}-slide-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                        unit={activeUnit}
+                        workspace={runtime.ownerWs}
+                        look={look}
+                        onSyncBindings={handleSyncBindings}
+                        onGenerateFromDoc={handleGenerateDeckFromDoc}
+                    />
+                </div>
             ) : route.kind === "sheet" && activeUnit instanceof SheetUnit ? (
                 <SheetStage
                     key={`${activeWorkspaceId}-sheet-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
@@ -5443,23 +5453,32 @@ export function App() {
                     onSheetMutated={bump}
                 />
             ) : activeUnit instanceof DocUnit ? (
-                <DocStage
-                    key={`${activeWorkspaceId}-doc-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
-                    unit={activeUnit}
-                    workspace={runtime.ownerWs}
-                    look={look}
-                    title={activeMeta?.title ?? DEFAULT_ROUTES.doc.fileName}
-                    pendingProposals={pendingProposals}
-                    staleBindingCount={bindingStatus.staleCount}
-                    wikiGraph={wikiGraph}
-                    initialLeftTab={route.unitId.startsWith("doc-wiki") ? "wiki" : "outline"}
-                    onCreateWikiPage={handleCreateWikiPage}
-                    onSyncBindings={handleSyncBindings}
-                    onInspectBinding={handleInspectBinding}
-                    onJumpToUnit={navigateTo}
-                    onApproveProposal={handleApprove}
-                    onRejectProposal={handleReject}
-                />
+                <div style={{flex: 1, minHeight: 0, display: "flex", flexDirection: "column"}}>
+                    <LiveDomainEmbedTray
+                        workspace={runtime.ownerWs}
+                        hostUnitId={route.unitId}
+                        hostKind="doc"
+                        onOpenUnit={(k, id) => navigateTo(k as AppKind, id)}
+                        onMutated={bump}
+                    />
+                    <DocStage
+                        key={`${activeWorkspaceId}-doc-${route.unitId}-${runtime.serverConnected ? "live" : "mem"}`}
+                        unit={activeUnit}
+                        workspace={runtime.ownerWs}
+                        look={look}
+                        title={activeMeta?.title ?? DEFAULT_ROUTES.doc.fileName}
+                        pendingProposals={pendingProposals}
+                        staleBindingCount={bindingStatus.staleCount}
+                        wikiGraph={wikiGraph}
+                        initialLeftTab={route.unitId.startsWith("doc-wiki") ? "wiki" : "outline"}
+                        onCreateWikiPage={handleCreateWikiPage}
+                        onSyncBindings={handleSyncBindings}
+                        onInspectBinding={handleInspectBinding}
+                        onJumpToUnit={navigateTo}
+                        onApproveProposal={handleApprove}
+                        onRejectProposal={handleReject}
+                    />
+                </div>
             ) : null}
             </Suspense>
             </div>
