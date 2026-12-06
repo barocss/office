@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useState} from "react";
-import {AlertTriangle, CheckCircle2, KanbanSquare, Plus, Trash2} from "lucide-react";
+import {AlertTriangle, CheckCircle2, FileText, GripVertical, KanbanSquare, Plus, Search, Trash2} from "lucide-react";
 import type {DocUnit, Workspace} from "@barocss/office-core";
 import {createOffice} from "@barocss/office-sdk";
 import {NonDocStageActions} from "./NonDocStageActions.tsx";
@@ -32,6 +32,12 @@ export default function IssueTrackerStage({workspace, unit, onMutated}: IssueTra
     const [priority, setPriority] = useState<IssuePriority>("medium");
     const [assignee, setAssignee] = useState("");
     const [points, setPoints] = useState(2);
+    const [sprintFilter, setSprintFilter] = useState<string>("all");
+    const [priorityFilter, setPriorityFilter] = useState<"all" | IssuePriority>("all");
+    const [searchQuery, setSearchQuery] = useState("");
+    const [draggedId, setDraggedId] = useState<string | null>(null);
+    const [dragOverCol, setDragOverCol] = useState<IssueStatus | null>(null);
+    const [showMarkdown, setShowMarkdown] = useState(false);
 
     useEffect(() => {
         const unsub = unit.client.subscribe({
@@ -63,8 +69,32 @@ export default function IssueTrackerStage({workspace, unit, onMutated}: IssueTra
         bump();
     };
 
-    const totalPoints = spec.issues.reduce((acc, i) => acc + i.points, 0);
-    const donePoints = spec.issues.filter(i => i.status === "done").reduce((acc, i) => acc + i.points, 0);
+    const filteredIssues = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return spec.issues.filter(item => {
+            if (sprintFilter !== "all" && item.sprintId !== sprintFilter) return false;
+            if (priorityFilter !== "all" && item.priority !== priorityFilter) return false;
+            if (q && !`${item.key} ${item.title} ${item.assignee}`.toLowerCase().includes(q)) return false;
+            return true;
+        });
+    }, [spec.issues, sprintFilter, priorityFilter, searchQuery]);
+
+    const totalPoints = filteredIssues.reduce((acc, i) => acc + i.points, 0);
+    const donePoints = filteredIssues.filter(i => i.status === "done").reduce((acc, i) => acc + i.points, 0);
+    const completionPct = totalPoints > 0 ? Math.round((donePoints / totalPoints) * 100) : 0;
+    const markdownReport = useMemo(() => (showMarkdown ? tracker.exportMarkdown() : ""), [tracker, showMarkdown, rev]);
+
+    const handleDropOnColumn = (targetStatus: IssueStatus, dataTransferId?: string) => {
+        const id = dataTransferId || draggedId;
+        if (!id) return;
+        const existing = spec.issues.find(i => i.id === id);
+        if (existing && existing.status !== targetStatus) {
+            tracker.moveStatus(id, targetStatus);
+            bump();
+        }
+        setDraggedId(null);
+        setDragOverCol(null);
+    };
 
     return (
         <div
@@ -98,6 +128,27 @@ export default function IssueTrackerStage({workspace, unit, onMutated}: IssueTra
                     </span>
                 </div>
                 <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                    <button
+                        type="button"
+                        data-testid="issue-md-preview-btn"
+                        onClick={() => setShowMarkdown(v => !v)}
+                        style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 5,
+                            padding: "4px 9px",
+                            borderRadius: 6,
+                            border: "1px solid var(--ds-border)",
+                            background: showMarkdown ? "var(--ds-primary)" : "var(--ds-bg-canvas)",
+                            color: showMarkdown ? "var(--ds-primary-fg)" : "var(--ds-text)",
+                            fontSize: 12,
+                            fontWeight: 500,
+                            cursor: "pointer",
+                        }}
+                    >
+                        <FileText size={12} />
+                        {showMarkdown ? "Hide MD" : "MD Report"}
+                    </button>
                     <NonDocStageActions
                         workspace={workspace}
                         unitId={unit.id}
@@ -181,6 +232,115 @@ export default function IssueTrackerStage({workspace, unit, onMutated}: IssueTra
                 </button>
             </div>
 
+            {/* Filter & Sprint Progress Bar */}
+            <div
+                style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    padding: "8px 16px",
+                    borderBottom: "1px solid var(--ds-border)",
+                    background: "var(--ds-bg-canvas)",
+                    flexWrap: "wrap",
+                }}
+            >
+                <div style={{display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap"}}>
+                    <div style={{position: "relative", display: "inline-flex", alignItems: "center"}}>
+                        <Search size={12} style={{position: "absolute", left: 8, color: "var(--ds-text-muted)"}} />
+                        <input
+                            data-testid="issue-search-input"
+                            value={searchQuery}
+                            onChange={e => setSearchQuery(e.target.value)}
+                            placeholder="이슈·담당자 검색..."
+                            style={{
+                                width: 170,
+                                padding: "4px 8px 4px 26px",
+                                borderRadius: 6,
+                                border: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-surface)",
+                                color: "var(--ds-text)",
+                                fontSize: 12,
+                            }}
+                        />
+                    </div>
+                    {spec.sprints.length > 0 && (
+                        <select
+                            data-testid="issue-sprint-filter"
+                            value={sprintFilter}
+                            onChange={e => setSprintFilter(e.target.value)}
+                            style={{
+                                padding: "4px 8px",
+                                borderRadius: 6,
+                                border: "1px solid var(--ds-border)",
+                                background: "var(--ds-bg-surface)",
+                                color: "var(--ds-text)",
+                                fontSize: 12,
+                            }}
+                        >
+                            <option value="all">All Sprints ({spec.issues.length})</option>
+                            {spec.sprints.map(sp => (
+                                <option key={sp.id} value={sp.id}>
+                                    {sp.name}
+                                </option>
+                            ))}
+                        </select>
+                    )}
+                    <div style={{display: "inline-flex", alignItems: "center", gap: 4}}>
+                        {(["all", "urgent", "high", "medium", "low"] as const).map(p => {
+                            const active = priorityFilter === p;
+                            return (
+                                <button
+                                    key={p}
+                                    type="button"
+                                    data-testid={`issue-priority-filter-${p}`}
+                                    onClick={() => setPriorityFilter(p)}
+                                    style={{
+                                        padding: "3px 8px",
+                                        borderRadius: 999,
+                                        border: active ? "1px solid var(--ds-primary)" : "1px solid var(--ds-border)",
+                                        background: active ? "var(--ds-primary)" : "var(--ds-bg-surface)",
+                                        color: active ? "var(--ds-primary-fg)" : "var(--ds-text-secondary)",
+                                        fontSize: 11.5,
+                                        fontWeight: active ? 600 : 500,
+                                        cursor: "pointer",
+                                        textTransform: "capitalize",
+                                    }}
+                                >
+                                    {p}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+                <div style={{display: "inline-flex", alignItems: "center", gap: 8, fontSize: 11.5, color: "var(--ds-text-muted)"}}>
+                    <span>Sprint Progress</span>
+                    <div style={{width: 96, height: 6, borderRadius: 999, background: "var(--ds-border)", overflow: "hidden"}}>
+                        <div style={{width: `${completionPct}%`, height: "100%", background: "#059669", transition: "width 150ms ease"}} />
+                    </div>
+                    <strong style={{color: "var(--ds-text)"}}>{completionPct}%</strong>
+                </div>
+            </div>
+
+            {showMarkdown && (
+                <div
+                    data-testid="issue-md-preview-pane"
+                    style={{
+                        maxHeight: 210,
+                        overflow: "auto",
+                        padding: "12px 16px",
+                        borderBottom: "1px solid var(--ds-border)",
+                        background: "#09090b",
+                        color: "#e4e4e7",
+                        fontFamily: "monospace",
+                        fontSize: 12,
+                        whiteSpace: "pre-wrap",
+                    }}
+                >
+                    {markdownReport}
+                </div>
+            )}
+
             {/* Kanban Columns */}
             <div
                 style={{
@@ -195,18 +355,34 @@ export default function IssueTrackerStage({workspace, unit, onMutated}: IssueTra
                 }}
             >
                 {COLUMNS.map(col => {
-                    const colIssues = spec.issues.filter(i => i.status === col.status);
+                    const colIssues = filteredIssues.filter(i => i.status === col.status);
+                    const isOver = dragOverCol === col.status;
                     return (
                         <div
                             key={col.status}
+                            data-testid={`kanban-col-${col.status}`}
+                            onDragOver={e => {
+                                e.preventDefault();
+                                if (dragOverCol !== col.status) setDragOverCol(col.status);
+                            }}
+                            onDragLeave={() => {
+                                if (dragOverCol === col.status) setDragOverCol(null);
+                            }}
+                            onDrop={e => {
+                                e.preventDefault();
+                                const dtId = e.dataTransfer?.getData("text/plain");
+                                handleDropOnColumn(col.status, dtId);
+                            }}
                             style={{
                                 borderRadius: 10,
-                                border: "1px solid var(--ds-border)",
-                                background: "var(--ds-bg-surface)",
+                                border: isOver ? `2px dashed ${col.accent}` : "1px solid var(--ds-border)",
+                                background: isOver ? "var(--ds-bg-subtle)" : "var(--ds-bg-surface)",
                                 padding: 10,
+                                minHeight: 140,
                                 display: "flex",
                                 flexDirection: "column",
                                 gap: 8,
+                                transition: "border-color 120ms ease, background 120ms ease",
                             }}
                         >
                             <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", padding: "2px 4px"}}>
@@ -222,18 +398,34 @@ export default function IssueTrackerStage({workspace, unit, onMutated}: IssueTra
                                 return (
                                     <div
                                         key={item.id}
+                                        draggable
+                                        data-testid={`issue-card-${item.id}`}
+                                        onDragStart={e => {
+                                            setDraggedId(item.id);
+                                            e.dataTransfer?.setData("text/plain", item.id);
+                                            if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+                                        }}
+                                        onDragEnd={() => {
+                                            setDraggedId(null);
+                                            setDragOverCol(null);
+                                        }}
                                         style={{
                                             padding: 10,
                                             borderRadius: 8,
                                             border: "1px solid var(--ds-border)",
                                             background: "var(--ds-bg-canvas)",
+                                            opacity: draggedId === item.id ? 0.55 : 1,
+                                            cursor: "grab",
                                             display: "flex",
                                             flexDirection: "column",
                                             gap: 6,
                                         }}
                                     >
                                         <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11}}>
-                                            <code style={{color: "var(--ds-text-muted)", fontWeight: 600}}>{item.key}</code>
+                                            <span style={{display: "inline-flex", alignItems: "center", gap: 4}}>
+                                                <GripVertical size={11} style={{color: "var(--ds-text-muted)"}} />
+                                                <code style={{color: "var(--ds-text-muted)", fontWeight: 600}}>{item.key}</code>
+                                            </span>
                                             <div style={{display: "flex", alignItems: "center", gap: 4}}>
                                                 <span style={{padding: "1px 6px", borderRadius: 999, background: ps.bg, color: ps.fg, fontWeight: 700, fontSize: 10.5}}>
                                                     {item.priority}
