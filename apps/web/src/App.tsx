@@ -80,6 +80,26 @@ import type {TemplateId} from "./components/ShowcasePage.tsx";
 import type {WorkspaceAppKind} from "./components/WorkspaceFilesModal.tsx";
 import {WorkspaceSidebar} from "./components/WorkspaceSidebar.tsx";
 import {LiveDomainEmbedTray} from "./components/LiveDomainEmbedTray.tsx";
+import {CommandPaletteModal} from "./components/CommandPaletteModal.tsx";
+import {
+    DEFAULT_ROUTES,
+    IS_APP_BUILD,
+    SIDEBAR_STORAGE_KEY,
+    classifyUnitKind,
+    isLandingPath,
+    isWorkspaceHomePath,
+    parseDocsSlug,
+    parseExplicitUnitId,
+    parseInitialLook,
+    parseInitialTheme,
+    parseRoute,
+    parseSitePageMode,
+    stripBase,
+    unitKindForApp,
+    withBase,
+} from "./lib/routes.ts";
+import type {AppKind, OfficeLook, OfficeTheme, RouteState, SitePageMode} from "./lib/routes.ts";
+export type {OfficeLook, OfficeTheme};
 import {useUnitPresence} from "./lib/presence.ts";
 import {useLocale} from "./lib/i18n.ts";
 import {seedNonDocStarter} from "./lib/non-doc-seed.ts";
@@ -133,87 +153,7 @@ const ShowcasePage = lazy(() => import("./components/ShowcasePage.tsx"));
 const ChangelogPage = lazy(() => import("./components/ChangelogPage.tsx"));
 const PlaygroundPage = lazy(() => import("./components/PlaygroundPage.tsx"));
 
-const BASE_PATH = (
-    ((import.meta as unknown as {env?: {BASE_URL?: string}}).env?.BASE_URL ?? "/")
-).replace(/\/+$/, "");
-
-function stripBase(pathname: string): string {
-    if (BASE_PATH && pathname.startsWith(BASE_PATH)) {
-        const rest = pathname.slice(BASE_PATH.length);
-        return rest.startsWith("/") ? rest : `/${rest}`;
-    }
-    return pathname || "/";
-}
-
-function withBase(path: string): string {
-    const clean = path.startsWith("/") ? path : `/${path}`;
-    return BASE_PATH ? `${BASE_PATH}${clean}` : clean;
-}
-
-function isLandingPath(pathname: string): boolean {
-    const p = stripBase(pathname);
-    return p === "/" || p === "" || p === "/index.html";
-}
-
-function parseDocsSlug(pathname: string): string | null {
-    const p = stripBase(pathname);
-    if (p === "/docs" || p === "/docs/") return "getting-started";
-    if (p.startsWith("/docs/")) {
-        const slug = p.slice("/docs/".length).replace(/\/+$/, "");
-        return slug || "getting-started";
-    }
-    return null;
-}
-
-const IS_APP_BUILD =
-    (import.meta as unknown as {env?: {VITE_APP_MODE?: string}}).env?.VITE_APP_MODE === "app";
-
-type SitePageMode = "landing" | "docs" | "showcase" | "changelog" | "playground" | "editor";
-
-function parseSitePageMode(pathname: string): {mode: SitePageMode; docsSlug: string} {
-    const p = stripBase(pathname);
-    if (IS_APP_BUILD) {
-        // Self-hosted app build: root `/` opens the authenticated workspace app directly (never marketing landing)
-        const ds = parseDocsSlug(pathname);
-        if (ds !== null) return {mode: "docs", docsSlug: ds};
-        return {mode: "editor", docsSlug: "getting-started"};
-    }
-    if (p === "/" || p === "" || p === "/index.html") return {mode: "landing", docsSlug: "getting-started"};
-    const ds = parseDocsSlug(pathname);
-    if (ds !== null) return {mode: "docs", docsSlug: ds};
-    if (p === "/showcase" || p === "/showcase/") return {mode: "showcase", docsSlug: "getting-started"};
-    if (p === "/changelog" || p === "/changelog/") return {mode: "changelog", docsSlug: "getting-started"};
-    if (p === "/playground" || p === "/playground/") return {mode: "playground", docsSlug: "getting-started"};
-    return {mode: "editor", docsSlug: "getting-started"};
-}
-
-type AppKind = WorkspaceAppKind;
 type SessionMode = "sync" | "local";
-export type OfficeLook = "space" | "classic";
-export type OfficeTheme = "light" | "dark";
-
-function parseInitialLook(): OfficeLook {
-    const param = new URLSearchParams(window.location.search).get("look");
-    if (param === "space" || param === "classic") return param;
-    const saved = window.localStorage.getItem("doc-office-look");
-    if (saved === "space" || saved === "classic") return saved;
-    return "space";
-}
-
-function parseInitialTheme(): OfficeTheme {
-    try {
-        const saved = window.localStorage.getItem("doc-office-theme");
-        if (saved === "light" || saved === "dark") return saved;
-    } catch {
-        // Ignore storage errors
-    }
-    return "light";
-}
-
-interface RouteState {
-    kind: AppKind;
-    unitId: string;
-}
 
 interface OfficeRuntime {
     mode: SessionMode;
@@ -221,95 +161,6 @@ interface OfficeRuntime {
     ownerWs: Workspace;
     harness: AIWorkspaceHarness;
     storage: StorageAdapter;
-}
-
-const DEFAULT_ROUTES: Record<AppKind, {unitId: string; label: string; fileName: string; color: string}> = {
-    doc: {unitId: "doc-q4-plan", label: "Docs", fileName: "Q4 제품 전략 보고서", color: "#2563eb"},
-    sheet: {unitId: "sheet-q4-rev", label: "Sheets", fileName: "Q4 매출 지표", color: "#059669"},
-    slide: {unitId: "slide-exec", label: "Slides", fileName: "임원 보고 덱", color: "#d97706"},
-    board: {unitId: "board-strategy", label: "Boards", fileName: "Q4 전략 마인드맵", color: "#7c3aed"},
-    form: {unitId: "form-q4-feedback", label: "Forms", fileName: "고객 피드백 · 리드 접수", color: "#09090b"},
-    database: {unitId: "db-roadmap", label: "Database", fileName: "제품 로드맵 & CRM", color: "#0284c7"},
-    notebook: {unitId: "nb-q4-analysis", label: "Notebook", fileName: "Q4 매출 분석 노트북", color: "#0f766e"},
-    spec: {unitId: "spec-q4-search-prd", label: "Specs", fileName: "Q4 AI 검색 기획서 (PRD)", color: "#18181b"},
-    workflow: {unitId: "wf-ci-pipeline", label: "Workflow", fileName: "CI/CD 배포 파이프라인", color: "#4f46e5"},
-    flags: {unitId: "flags-release", label: "Flags", fileName: "릴리즈 Feature Flags", color: "#059669"},
-    api: {unitId: "api-gateway", label: "API Spec", fileName: "Core API 스펙 (OpenAPI 3.1)", color: "#0369a1"},
-    timeline: {unitId: "tl-product-launch", label: "Timeline", fileName: "제품 런칭 영상 타임라인", color: "#be185d"},
-    diagram: {unitId: "diag-system-arch", label: "Diagram", fileName: "시스템 아키텍처 다이어그램", color: "#6d28d9"},
-    dashboard: {unitId: "dash-exec-kpi", label: "Dashboard", fileName: "실시간 KPI 대시보드", color: "#0f766e"},
-    design: {unitId: "design-ui-kit", label: "Design", fileName: "UI 디자인 시스템 캔버스", color: "#db2777"},
-    issue: {unitId: "issue-sprint-q4", label: "Issues", fileName: "Q4 스프린트 이슈 트래커", color: "#dc2626"},
-    schedule: {unitId: "schedule-release", label: "Schedule", fileName: "릴리즈 마스터 일정표", color: "#0284c7"},
-};
-
-function unitKindForApp(kind: AppKind): "doc" | "sheet" | "slide" | "form" | "database" | "notebook" | "spec" | "workflow" | "flags" | "api" | "timeline" | "diagram" | "dashboard" | "design" | "issue" | "schedule" {
-    if (kind === "board") return "slide";
-    return kind;
-}
-
-function classifyUnitKind(meta: OfficeUnitMeta): AppKind {
-    if (meta.kind === "sheet") return "sheet";
-    if (meta.kind === "form") return "form";
-    if (meta.kind === "database") return "database";
-    if (meta.kind === "notebook") return "notebook";
-    if (meta.kind === "spec") return "spec";
-    if (meta.kind === "workflow") return "workflow";
-    if (meta.kind === "flags") return "flags";
-    if (meta.kind === "api") return "api";
-    if (meta.kind === "timeline") return "timeline";
-    if (meta.kind === "diagram") return "diagram";
-    if (meta.kind === "dashboard") return "dashboard";
-    if (meta.kind === "design") return "design";
-    if (meta.kind === "issue") return "issue";
-    if (meta.kind === "schedule") return "schedule";
-    if (meta.kind === "slide") return meta.id.startsWith("board-") ? "board" : "slide";
-    return meta.id.startsWith("form-") ? "form" : "doc";
-}
-
-function parseRoute(pathname: string): RouteState {
-    const clean = stripBase(pathname.split(/[?#]/)[0]);
-    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs|workflow|wf|flags|api|timeline|tl|diagram|diag|dashboard|dash|design|des|issue|iss|schedule|sch)(?:\/([^/]+))?/.exec(clean);
-    if (m) {
-        const rawKind = m[1];
-        const kind: AppKind =
-            rawKind === "db"
-                ? "database"
-                : rawKind === "nb"
-                  ? "notebook"
-                  : rawKind === "specs"
-                    ? "spec"
-                    : rawKind === "wf"
-                      ? "workflow"
-                      : rawKind === "tl"
-                        ? "timeline"
-                        : rawKind === "diag"
-                          ? "diagram"
-                          : rawKind === "dash"
-                            ? "dashboard"
-                            : rawKind === "des"
-                              ? "design"
-                              : rawKind === "iss"
-                                ? "issue"
-                                : rawKind === "sch"
-                                  ? "schedule"
-                                  : (rawKind as AppKind);
-        return {kind, unitId: m[2] ? decodeURIComponent(m[2]) : DEFAULT_ROUTES[kind].unitId};
-    }
-    return {kind: "doc", unitId: DEFAULT_ROUTES.doc.unitId};
-}
-
-function parseExplicitUnitId(pathname: string): string | null {
-    const clean = stripBase(pathname.split(/[?#]/)[0]);
-    const m = /^\/(doc|sheet|slide|board|form|database|db|notebook|nb|spec|specs|workflow|wf|flags|api|timeline|tl|diagram|diag|dashboard|dash|design|des|issue|iss|schedule|sch)\/([^/]+)/.exec(clean);
-    return m && m[2] ? decodeURIComponent(m[2]) : null;
-}
-
-const SIDEBAR_STORAGE_KEY = "barocss-office-sidebar-open";
-
-function isWorkspaceHomePath(pathname: string): boolean {
-    const clean = stripBase(pathname.split(/[?#]/)[0]).replace(/\/+$/, "");
-    return clean === "/workspace" || clean.endsWith("/workspace");
 }
 
 function resolveInitialWorkspaceId(profiles: WorkspaceProfile[], pathname: string, search: string): string {
@@ -5486,106 +5337,15 @@ export function App() {
 
             {/* Universal ⌘K Command Palette */}
             {cmdkOpen && (
-                <div className="cmdk-backdrop no-print" onClick={() => setCmdkOpen(false)}>
-                    <div
-                        className="cmdk-modal"
-                        role="dialog"
-                        aria-label="빠른 명령 팔레트"
-                        onClick={e => e.stopPropagation()}
-                        style={{
-                            background: "var(--ds-bg-surface)",
-                            border: "1px solid var(--ds-border)",
-                            borderRadius: "var(--ds-radius-lg)",
-                            boxShadow: "var(--ds-shadow-modal)",
-                            color: "var(--ds-text)",
-                        }}
-                    >
-                        <div
-                            className="cmdk-input-row"
-                            style={{
-                                borderBottom: "1px solid var(--ds-border)",
-                                background: "var(--ds-bg-surface)",
-                            }}
-                        >
-                            <Search size={15} style={{color: "var(--ds-text-muted)", flexShrink: 0}} />
-                            <input
-                                ref={cmdkInputRef}
-                                className="cmdk-input"
-                                style={{color: "var(--ds-text)", background: "transparent"}}
-                                value={cmdkQuery}
-                                onChange={e => {
-                                    setCmdkQuery(e.target.value);
-                                    setCmdkIdx(0);
-                                }}
-                                onKeyDown={e => {
-                                    if (e.key === "ArrowDown" && paletteActions.length > 0) {
-                                        e.preventDefault();
-                                        setCmdkIdx(i => (i + 1) % paletteActions.length);
-                                    } else if (e.key === "ArrowUp" && paletteActions.length > 0) {
-                                        e.preventDefault();
-                                        setCmdkIdx(i => (i - 1 + paletteActions.length) % paletteActions.length);
-                                    } else if (e.key === "Enter" && paletteActions.length > 0) {
-                                        e.preventDefault();
-                                        const chosen = paletteActions[cmdkIdx % paletteActions.length];
-                                        setCmdkOpen(false);
-                                        chosen.run();
-                                    } else if (e.key === "Escape") {
-                                        setCmdkOpen(false);
-                                    }
-                                }}
-                                placeholder="파일 전환, 테마·룩 변경, 시트 바인딩 동기화, Lint, SVG 프리뷰..."
-                            />
-                            <kbd
-                                className="cmdk-kbd"
-                                style={{
-                                    color: "var(--ds-text-muted)",
-                                    background: "var(--ds-bg-subtle)",
-                                    border: "1px solid var(--ds-border)",
-                                    borderRadius: "var(--ds-radius-xs)",
-                                }}
-                            >
-                                ESC
-                            </kbd>
-                        </div>
-                        <div className="cmdk-list" role="listbox" style={{background: "var(--ds-bg-surface)"}}>
-                            {paletteActions.length === 0 ? (
-                                <div className="cmdk-empty" style={{color: "var(--ds-text-muted)"}}>
-                                    일치하는 명령이 없습니다.
-                                </div>
-                            ) : (
-                                paletteActions.map((item, idx) => {
-                                    const isActive = idx === cmdkIdx % paletteActions.length;
-                                    return (
-                                        <button
-                                            key={item.id}
-                                            type="button"
-                                            role="option"
-                                            aria-selected={isActive}
-                                            className={`cmdk-item ${isActive ? "active" : ""}`}
-                                            style={{
-                                                background: isActive ? "var(--ds-bg-subtle)" : "transparent",
-                                                color: "var(--ds-text)",
-                                                borderRadius: "var(--ds-radius-sm)",
-                                            }}
-                                            onMouseEnter={() => setCmdkIdx(idx)}
-                                            onClick={() => {
-                                                setCmdkOpen(false);
-                                                item.run();
-                                            }}
-                                        >
-                                            <span className="cmdk-item-label" style={{color: "var(--ds-text)"}}>
-                                                {item.label}
-                                            </span>
-                                            <span className="cmdk-item-hint" style={{color: "var(--ds-text-muted)"}}>
-                                                {item.hint}
-                                            </span>
-                                        </button>
-                                    );
-                                })
-                            )}
-                        </div>
-                    </div>
-                </div>
+                <CommandPaletteModal
+                    query={cmdkQuery}
+                    activeIndex={cmdkIdx}
+                    actions={paletteActions}
+                    inputRef={cmdkInputRef}
+                    onChangeQuery={setCmdkQuery}
+                    onChangeIndex={setCmdkIdx}
+                    onClose={() => setCmdkOpen(false)}
+                />
             )}
 
             {/* Headless Visual Feedback SVG Preview Modal (Same SVG produced by MCP/CLI office_render_preview) */}
