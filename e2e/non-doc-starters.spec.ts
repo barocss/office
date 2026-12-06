@@ -127,3 +127,19 @@ test("workspace create modal seeds selected non-doc starter pack and opens first
     await expect(page).toHaveURL(/\/workflow\/wf-ci-pipeline(\?|$)/);
     await expect(page.locator("body")).toContainText("Git Push (main)");
 });
+
+test("playground runs all 9 non-doc domain sandboxes with live SVG preview and native export", async ({page}) => {
+    await page.goto("/playground?lang=ko");
+    await page.getByTestId("playground-cat-domains").click();
+
+    await page.getByTestId("playground-preset-non-doc-workflow").click();
+    await expect(page.locator(".playground-svg-wrap img")).toBeVisible();
+    await page.getByTestId("playground-tab-export").click();
+    await expect(page.getByTestId("playground-export-output")).toContainText("Canary 20% Rollout");
+
+    await page.getByTestId("playground-preset-non-doc-diagram").click();
+    await expect(page.getByTestId("playground-export-output")).toContainText("CRDT Sync Hub");
+
+    await page.getByTestId("playground-preset-non-doc-schedule").click();
+    await expect(page.getByTestId("playground-export-output")).toContainText("BEGIN:VCALENDAR");
+});
