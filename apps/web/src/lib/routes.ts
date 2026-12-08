@@ -19,7 +19,7 @@ export type AppKind =
     | "issue"
     | "schedule";
 
-export type SitePageMode = "landing" | "docs" | "showcase" | "changelog" | "playground" | "editor";
+export type SitePageMode = "landing" | "docs" | "showcase" | "changelog" | "playground" | "share" | "editor";
 export type OfficeLook = "space" | "classic";
 export type OfficeTheme = "light" | "dark";
 
@@ -60,23 +60,38 @@ export function parseDocsSlug(pathname: string): string | null {
     return null;
 }
 
+export function parseShareToken(pathname: string): string | null {
+    const p = stripBase(pathname);
+    const match = /^\/share\/([^/]+)\/?$/.exec(p);
+    if (!match || !match[1]) return null;
+    try {
+        return decodeURIComponent(match[1]);
+    } catch {
+        return match[1];
+    }
+}
+
 export const IS_APP_BUILD =
     (import.meta as unknown as {env?: {VITE_APP_MODE?: string}}).env?.VITE_APP_MODE === "app";
 
-export function parseSitePageMode(pathname: string): {mode: SitePageMode; docsSlug: string} {
+export function parseSitePageMode(pathname: string): {mode: SitePageMode; docsSlug: string; shareToken: string | null} {
     const p = stripBase(pathname);
+    const shareToken = parseShareToken(pathname);
+    if (shareToken) {
+        return {mode: "share", docsSlug: "getting-started", shareToken};
+    }
     if (IS_APP_BUILD) {
         const ds = parseDocsSlug(pathname);
-        if (ds !== null) return {mode: "docs", docsSlug: ds};
-        return {mode: "editor", docsSlug: "getting-started"};
+        if (ds !== null) return {mode: "docs", docsSlug: ds, shareToken: null};
+        return {mode: "editor", docsSlug: "getting-started", shareToken: null};
     }
-    if (p === "/" || p === "" || p === "/index.html") return {mode: "landing", docsSlug: "getting-started"};
+    if (p === "/" || p === "" || p === "/index.html") return {mode: "landing", docsSlug: "getting-started", shareToken: null};
     const ds = parseDocsSlug(pathname);
-    if (ds !== null) return {mode: "docs", docsSlug: ds};
-    if (p === "/showcase" || p === "/showcase/") return {mode: "showcase", docsSlug: "getting-started"};
-    if (p === "/changelog" || p === "/changelog/") return {mode: "changelog", docsSlug: "getting-started"};
-    if (p === "/playground" || p === "/playground/") return {mode: "playground", docsSlug: "getting-started"};
-    return {mode: "editor", docsSlug: "getting-started"};
+    if (ds !== null) return {mode: "docs", docsSlug: ds, shareToken: null};
+    if (p === "/showcase" || p === "/showcase/") return {mode: "showcase", docsSlug: "getting-started", shareToken: null};
+    if (p === "/changelog" || p === "/changelog/") return {mode: "changelog", docsSlug: "getting-started", shareToken: null};
+    if (p === "/playground" || p === "/playground/") return {mode: "playground", docsSlug: "getting-started", shareToken: null};
+    return {mode: "editor", docsSlug: "getting-started", shareToken: null};
 }
 
 export function parseInitialLook(): OfficeLook {

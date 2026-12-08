@@ -28,6 +28,7 @@ import type {
     AgentTokenRole,
     BlobStorageAdapter,
     MembershipRecord,
+    ShareLinkRecord,
     UserRecord,
 } from "./adapters/types.ts";
 import {
@@ -57,6 +58,11 @@ import {
     setRateLimitHeaders,
     SlidingWindowRateLimiter,
 } from "./security.ts";
+import {
+    buildShareOgCardSvg,
+    buildStandaloneShareHtml,
+    injectOpenGraphMeta,
+} from "./share-og.ts";
 import {DurableSheetStore} from "./sheet-store.ts";
 import {
     applyWorkspaceProfilePatch,
@@ -489,6 +495,7 @@ export async function startOfficeServer(
         ],
     ]);
     const jsonAuditLogs = new Map<string, WorkspaceAuditEntry[]>();
+    const jsonShareLinks = new Map<string, ShareLinkRecord>();
     if (jsonRegistryFile && fs.existsSync(jsonRegistryFile)) {
         try {
             const loaded = JSON.parse(fs.readFileSync(jsonRegistryFile, "utf8")) as Array<Partial<WorkspaceRecord>>;
@@ -750,6 +757,113 @@ export async function startOfficeServer(
     };
 
     const defaultRuntime = getOrCreateRuntime("default");
+
+    const createShareLinkRecord = (input: {
+        workspaceId: string;
+        unitId: string;
+        title: string;
+        kind: string;
+        createdBy: string;
+        expiresAt?: string | null;
+    }): ShareLinkRecord => {
+        const token = `sh_${crypto.randomBytes(14).toString("base64url")}`;
+        if (sqliteStore) {
+            return sqliteStore.createShareLink({...input, token});
+        }
+        const record: ShareLinkRecord = {
+            id: `shr-${crypto.randomUUID().slice(0, 12)}`,
+            token,
+            workspaceId: input.workspaceId,
+            unitId: input.unitId,
+            title: input.title.trim() || input.unitId,
+            kind: input.kind.trim() || "doc",
+            createdBy: input.createdBy,
+            expiresAt: input.expiresAt ?? null,
+            revokedAt: null,
+            viewCount: 0,
+            createdAt: new Date().toISOString(),
+        };
+        jsonShareLinks.set(record.token, record);
+        return record;
+    };
+
+    const listShareLinkRecords = (workspaceId: string, unitId?: string): ShareLinkRecord[] => {
+        if (sqliteStore) {
+            return sqliteStore.listShareLinks(workspaceId, unitId);
+        }
+        return Array.from(jsonShareLinks.values())
+            .filter(item => item.workspaceId === workspaceId && (!unitId || item.unitId === unitId))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    };
+
+    const findShareLinkByToken = (token: string): ShareLinkRecord | null => {
+        if (sqliteStore) {
+            return sqliteStore.findShareLinkByToken(token);
+        }
+        return jsonShareLinks.get(token) ?? null;
+    };
+
+    const revokeShareLinkRecord = (workspaceId: string, shareId: string): boolean => {
+        if (sqliteStore) {
+            return sqliteStore.revokeShareLink(workspaceId, shareId);
+        }
+        for (const item of jsonShareLinks.values()) {
+            if (item.workspaceId === workspaceId && item.id === shareId && !item.revokedAt) {
+                item.revokedAt = new Date().toISOString();
+                return true;
+            }
+        }
+        return false;
+    };
+
+    const incrementShareViews = (share: ShareLinkRecord): number => {
+        if (sqliteStore) {
+            sqliteStore.incrementShareViewCount(share.id);
+            return share.viewCount + 1;
+        }
+        share.viewCount += 1;
+        return share.viewCount;
+    };
+
+    const resolvePublicShare = (
+        token: string,
+    ):
+        | {status: 200; share: ShareLinkRecord; workspace: WorkspaceRecord; runtime: WorkspaceRuntime}
+        | {status: 403 | 404 | 410; error: string} => {
+        const share = findShareLinkByToken(token);
+        if (!share || share.revokedAt) {
+            return {status: 404, error: "Share link not found or has been revoked"};
+        }
+        if (share.expiresAt) {
+            const expMs = Date.parse(share.expiresAt);
+            if (Number.isFinite(expMs) && expMs <= Date.now()) {
+                return {status: 410, error: "Share link has expired"};
+            }
+        }
+        const workspace = getWorkspaceRecord(share.workspaceId);
+        if (!workspace) {
+            return {status: 404, error: "Workspace not found"};
+        }
+        if (!workspace.profile.policy.allowExternalShare) {
+            return {status: 403, error: "External sharing is disabled by workspace policy"};
+        }
+        return {
+            status: 200,
+            share,
+            workspace,
+            runtime: getOrCreateRuntime(workspace.id),
+        };
+    };
+
+    const resolvePublicOrigin = (req: IncomingMessage): string => {
+        const proto = resolveRequestProtocol(req, trustProxy);
+        const host =
+            (typeof req.headers["x-forwarded-host"] === "string" && trustProxy
+                ? req.headers["x-forwarded-host"].split(",")[0]?.trim()
+                : undefined) ??
+            (typeof req.headers.host === "string" ? req.headers.host.trim() : "127.0.0.1");
+        return `${proto}://${host}`;
+    };
 
     const listUserWorkspacesWithCounts = (userId: string) => {
         if (!sqliteStore) return [];
@@ -1248,6 +1362,135 @@ export async function startOfficeServer(
                 membership: accepted.membership,
                 workspace,
             });
+            return;
+        }
+
+        // ── Public Read-Only Share Endpoints (/api/share/:token & /share/:token) ──
+        const publicShareOgMatch = /^\/api\/share\/([^/]+)\/og\.svg$/.exec(url.pathname);
+        if (publicShareOgMatch && req.method === "GET") {
+            const token = decodeURIComponent(publicShareOgMatch[1]);
+            const resolved = resolvePublicShare(token);
+            if (resolved.status !== 200) {
+                sendJson(res, resolved.status, {error: resolved.error});
+                return;
+            }
+            try {
+                const preview = resolved.runtime.mcp.renderPreview(resolved.share.unitId);
+                const ogSvg = buildShareOgCardSvg({
+                    title: resolved.share.title,
+                    kind: preview.kind || resolved.share.kind,
+                    workspaceName: resolved.workspace.name,
+                    previewSvg: preview.svg,
+                    viewCount: resolved.share.viewCount,
+                });
+                res.writeHead(200, {
+                    "content-type": "image/svg+xml; charset=utf-8",
+                    "cache-control": "public, max-age=60",
+                });
+                res.end(ogSvg);
+            } catch (error) {
+                sendJson(res, 404, {error: error instanceof Error ? error.message : "Preview unavailable"});
+            }
+            return;
+        }
+
+        const publicShareJsonMatch = /^\/api\/share\/([^/]+)$/.exec(url.pathname);
+        if (publicShareJsonMatch && req.method === "GET") {
+            const token = decodeURIComponent(publicShareJsonMatch[1]);
+            const resolved = resolvePublicShare(token);
+            if (resolved.status !== 200) {
+                sendJson(res, resolved.status, {error: resolved.error});
+                return;
+            }
+            try {
+                const preview = resolved.runtime.mcp.renderPreview(resolved.share.unitId);
+                const nextViewCount = incrementShareViews(resolved.share);
+                sendJson(res, 200, {
+                    share: {
+                        ...resolved.share,
+                        viewCount: nextViewCount,
+                        workspaceName: resolved.workspace.name,
+                    },
+                    ogImageUrl: `/api/share/${encodeURIComponent(resolved.share.token)}/og.svg`,
+                    preview: {
+                        unitId: preview.unitId,
+                        kind: preview.kind,
+                        width: preview.width,
+                        height: preview.height,
+                        svg: preview.svg,
+                    },
+                });
+            } catch (error) {
+                sendJson(res, 404, {error: error instanceof Error ? error.message : "Unit not found"});
+            }
+            return;
+        }
+
+        const publicShareHtmlMatch = /^\/share\/([^/]+)\/?$/.exec(url.pathname);
+        if (publicShareHtmlMatch && req.method === "GET") {
+            const token = decodeURIComponent(publicShareHtmlMatch[1]);
+            const resolved = resolvePublicShare(token);
+            const origin = resolvePublicOrigin(req);
+            const shareUrl = `${origin}/share/${encodeURIComponent(token)}`;
+            const ogImageUrl = `${origin}/api/share/${encodeURIComponent(token)}/og.svg`;
+
+            const meta =
+                resolved.status === 200
+                    ? {
+                          title: resolved.share.title,
+                          description: `Live read-only ${resolved.share.kind.toUpperCase()} preview shared from ${resolved.workspace.name} on BaroCSS Office.`,
+                          shareUrl,
+                          ogImageUrl,
+                      }
+                    : {
+                          title: "Shared Link Unavailable",
+                          description: resolved.error,
+                          shareUrl,
+                          ogImageUrl,
+                      };
+
+            if (options.staticDir) {
+                const indexPath = path.join(path.resolve(options.staticDir), "index.html");
+                if (fs.existsSync(indexPath)) {
+                    const baseHtml = fs.readFileSync(indexPath, "utf8");
+                    const injected = injectOpenGraphMeta(baseHtml, meta);
+                    res.writeHead(resolved.status === 200 ? 200 : resolved.status, {
+                        "content-type": "text/html; charset=utf-8",
+                        "cache-control": "no-cache",
+                    });
+                    res.end(injected);
+                    return;
+                }
+            }
+
+            if (resolved.status !== 200) {
+                res.writeHead(resolved.status, {"content-type": "text/html; charset=utf-8"});
+                res.end(
+                    buildStandaloneShareHtml({
+                        meta,
+                        workspaceName: "BaroCSS Office",
+                        kind: "share",
+                        previewSvg: `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="240" viewBox="0 0 800 240"><rect width="800" height="240" fill="#fafafa"/><text x="400" y="128" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" fill="#52525b">${resolved.error}</text></svg>`,
+                    }),
+                );
+                return;
+            }
+
+            let previewSvg = "";
+            try {
+                previewSvg = resolved.runtime.mcp.renderPreview(resolved.share.unitId).svg;
+            } catch {
+                previewSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="240" viewBox="0 0 800 240"><rect width="800" height="240" fill="#ffffff"/></svg>`;
+            }
+            res.writeHead(200, {"content-type": "text/html; charset=utf-8", "cache-control": "no-cache"});
+            res.end(
+                buildStandaloneShareHtml({
+                    meta,
+                    workspaceName: resolved.workspace.name,
+                    kind: resolved.share.kind,
+                    previewSvg,
+                }),
+            );
             return;
         }
 
@@ -1822,6 +2065,123 @@ export async function startOfficeServer(
                 outcome: "allowed",
             });
             sendJson(res, 200, {ok: true, revoked: tokenId});
+            return;
+        }
+
+        // ── Workspace Public Share Links Management (/api/shares) ──
+        if (effectivePath === "/api/shares" && req.method === "GET") {
+            const unitId = url.searchParams.get("unitId") ?? undefined;
+            const shares = listShareLinkRecords(runtime.id, unitId).map(s => ({
+                ...s,
+                shareUrl: `/share/${encodeURIComponent(s.token)}`,
+                ogImageUrl: `/api/share/${encodeURIComponent(s.token)}/og.svg`,
+            }));
+            sendJson(res, 200, {workspaceId: runtime.id, shares});
+            return;
+        }
+        if (effectivePath === "/api/shares" && req.method === "POST") {
+            if (!canMutateWorkspace(actor)) {
+                sendJson(res, 403, {error: "Forbidden: editor, admin, or owner role required to create share links"});
+                return;
+            }
+            const wsRec = getWorkspaceRecord(runtime.id);
+            if (wsRec && !wsRec.profile.policy.allowExternalShare) {
+                recordWorkspaceAudit({
+                    workspaceId: runtime.id,
+                    actor: actor.actor,
+                    actorKind: actor.kind === "agent_token" ? "agent" : "human",
+                    action: "policy.updated",
+                    detail: "Blocked public share link creation (allowExternalShare=false)",
+                    outcome: "blocked",
+                });
+                sendJson(res, 403, {error: "Forbidden: external share links are disabled by workspace policy"});
+                return;
+            }
+            try {
+                const body = await readJsonBody<{
+                    unitId?: string;
+                    title?: string;
+                    kind?: string;
+                    expiresInHours?: number | null;
+                    expiresAt?: string | null;
+                }>(req);
+                const unitId = typeof body?.unitId === "string" ? body.unitId.trim() : "";
+                if (!unitId) {
+                    sendJson(res, 400, {error: "unitId is required"});
+                    return;
+                }
+                let expiresAt: string | null = null;
+                if (typeof body?.expiresAt === "string" && body.expiresAt.trim()) {
+                    const parsed = Date.parse(body.expiresAt);
+                    if (!Number.isFinite(parsed)) {
+                        sendJson(res, 400, {error: "Invalid expiresAt timestamp"});
+                        return;
+                    }
+                    expiresAt = new Date(parsed).toISOString();
+                } else if (
+                    typeof body?.expiresInHours === "number" &&
+                    Number.isFinite(body.expiresInHours) &&
+                    body.expiresInHours > 0
+                ) {
+                    expiresAt = new Date(Date.now() + body.expiresInHours * 3_600_000).toISOString();
+                }
+
+                const kind =
+                    typeof body?.kind === "string" && body.kind.trim()
+                        ? body.kind.trim()
+                        : inferUnitKindFromId(unitId);
+                const title =
+                    typeof body?.title === "string" && body.title.trim() ? body.title.trim() : unitId;
+
+                const share = createShareLinkRecord({
+                    workspaceId: runtime.id,
+                    unitId,
+                    title,
+                    kind,
+                    createdBy: actor.actor,
+                    expiresAt,
+                });
+                recordWorkspaceAudit({
+                    workspaceId: runtime.id,
+                    actor: actor.actor,
+                    actorKind: actor.kind === "agent_token" ? "agent" : "human",
+                    action: "policy.updated",
+                    targetId: unitId,
+                    detail: `Created public share link ${share.id}${expiresAt ? ` (expires ${expiresAt})` : ""}`,
+                    outcome: "allowed",
+                });
+                sendJson(res, 201, {
+                    share,
+                    shareUrl: `/share/${encodeURIComponent(share.token)}`,
+                    ogImageUrl: `/api/share/${encodeURIComponent(share.token)}/og.svg`,
+                });
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+        const shareDeleteMatch = /^\/api\/shares\/([^/]+)$/.exec(effectivePath);
+        if (shareDeleteMatch && req.method === "DELETE") {
+            if (!canMutateWorkspace(actor)) {
+                sendJson(res, 403, {error: "Forbidden: editor, admin, or owner role required to revoke share links"});
+                return;
+            }
+            const shareId = decodeURIComponent(shareDeleteMatch[1]);
+            const revoked = revokeShareLinkRecord(runtime.id, shareId);
+            if (!revoked) {
+                sendJson(res, 404, {error: `Share link not found or already revoked: ${shareId}`});
+                return;
+            }
+            recordWorkspaceAudit({
+                workspaceId: runtime.id,
+                actor: actor.actor,
+                actorKind: actor.kind === "agent_token" ? "agent" : "human",
+                action: "policy.updated",
+                targetId: shareId,
+                detail: `Revoked public share link ${shareId}`,
+                outcome: "allowed",
+            });
+            sendJson(res, 200, {ok: true, revoked: shareId});
             return;
         }
 
