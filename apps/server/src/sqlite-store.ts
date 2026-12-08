@@ -18,6 +18,7 @@ import type {
     CreateAgentTokenInput,
     CreateInvitationInput,
     CreateSessionInput,
+    CreateShareLinkInput,
     CreateUserInput,
     DatabaseAdapter,
     DeleteUserAccountResult,
@@ -25,6 +26,7 @@ import type {
     MembershipRecord,
     SessionRecord,
     SetUnitAclInput,
+    ShareLinkRecord,
     UnitAclPermission,
     UnitAclRecord,
     UpsertMembershipInput,
@@ -39,6 +41,7 @@ export type {
     CreateAgentTokenInput,
     CreateInvitationInput,
     CreateSessionInput,
+    CreateShareLinkInput,
     CreateUserInput,
     DatabaseAdapter,
     DeleteUserAccountResult,
@@ -46,6 +49,7 @@ export type {
     MembershipRecord,
     SessionRecord,
     SetUnitAclInput,
+    ShareLinkRecord,
     UnitAclPermission,
     UnitAclRecord,
     UpsertMembershipInput,
@@ -381,6 +385,14 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
     private readonly stmtSetUnitAcl: SqliteStatementLike;
     private readonly stmtGetUnitAcl: SqliteStatementLike;
 
+    private readonly stmtInsertShareLink: SqliteStatementLike;
+    private readonly stmtListShareLinks: SqliteStatementLike;
+    private readonly stmtListShareLinksForUnit: SqliteStatementLike;
+    private readonly stmtFindShareLinkByToken: SqliteStatementLike;
+    private readonly stmtRevokeShareLink: SqliteStatementLike;
+    private readonly stmtIncrementShareViewCount: SqliteStatementLike;
+    private readonly stmtDeleteWorkspaceShareLinks: SqliteStatementLike;
+
     constructor(dataDir: string | null = null, options: {filename?: string} = {}) {
         if (dataDir) {
             fs.mkdirSync(dataDir, {recursive: true});
@@ -502,6 +514,22 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
                 PRIMARY KEY (workspace_id, unit_id, user_id)
             );
             CREATE INDEX IF NOT EXISTS idx_unit_acl_ws_unit ON unit_acl (workspace_id, unit_id);
+
+            CREATE TABLE IF NOT EXISTS share_links (
+                id TEXT PRIMARY KEY,
+                token TEXT UNIQUE NOT NULL,
+                workspace_id TEXT NOT NULL,
+                unit_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                created_by TEXT NOT NULL,
+                expires_at TEXT,
+                revoked_at TEXT,
+                view_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_share_links_ws ON share_links (workspace_id, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_share_links_token ON share_links (token);
         `);
 
         // Migration-safe upgrade for existing SQLite databases created before v2.0 tiers
@@ -523,6 +551,7 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
         stmtRecordMigration.run(1, "v1_core_workspace_and_kv", appliedAt);
         stmtRecordMigration.run(2, "v2_workspace_tiers_and_audit", appliedAt);
         stmtRecordMigration.run(3, "v3_self_hosting_auth_memberships_acl", appliedAt);
+        stmtRecordMigration.run(4, "v4_public_share_links", appliedAt);
 
         this.stmtListWorkspaces = this.db.prepare(
             "SELECT id, name, created_at, tier, profile_json FROM workspaces ORDER BY CASE WHEN id = 'default' THEN 0 ELSE 1 END, created_at ASC, id ASC",
@@ -775,6 +804,41 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
             WHERE workspace_id = ? AND unit_id = ? AND user_id = ?
         `);
 
+        this.stmtInsertShareLink = this.db.prepare(`
+            INSERT INTO share_links (id, token, workspace_id, unit_id, title, kind, created_by, expires_at, revoked_at, view_count, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)
+        `);
+        this.stmtListShareLinks = this.db.prepare(`
+            SELECT id, token, workspace_id, unit_id, title, kind, created_by, expires_at, revoked_at, view_count, created_at
+            FROM share_links
+            WHERE workspace_id = ?
+            ORDER BY created_at DESC, id ASC
+        `);
+        this.stmtListShareLinksForUnit = this.db.prepare(`
+            SELECT id, token, workspace_id, unit_id, title, kind, created_by, expires_at, revoked_at, view_count, created_at
+            FROM share_links
+            WHERE workspace_id = ? AND unit_id = ?
+            ORDER BY created_at DESC, id ASC
+        `);
+        this.stmtFindShareLinkByToken = this.db.prepare(`
+            SELECT id, token, workspace_id, unit_id, title, kind, created_by, expires_at, revoked_at, view_count, created_at
+            FROM share_links
+            WHERE token = ?
+        `);
+        this.stmtRevokeShareLink = this.db.prepare(`
+            UPDATE share_links
+            SET revoked_at = ?
+            WHERE workspace_id = ? AND id = ? AND revoked_at IS NULL
+        `);
+        this.stmtIncrementShareViewCount = this.db.prepare(`
+            UPDATE share_links
+            SET view_count = view_count + 1
+            WHERE id = ?
+        `);
+        this.stmtDeleteWorkspaceShareLinks = this.db.prepare(
+            "DELETE FROM share_links WHERE workspace_id = ?",
+        );
+
         this.ensureWorkspace("default", "Default Workspace");
     }
 
@@ -942,6 +1006,7 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
             this.stmtDeleteWorkspaceInvitations.run(id);
             this.stmtDeleteWorkspaceAgentTokens.run(id);
             this.stmtDeleteWorkspaceUnitAcl.run(id);
+            this.stmtDeleteWorkspaceShareLinks.run(id);
             const result = this.stmtDeleteWorkspace.run(id);
             this.db.exec("COMMIT");
             return Number(result.changes) > 0;
@@ -1327,6 +1392,80 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
         };
     }
 
+    private rowToShareLinkRecord(row: Record<string, unknown>): ShareLinkRecord {
+        return {
+            id: String(row.id),
+            token: String(row.token),
+            workspaceId: String(row.workspace_id),
+            unitId: String(row.unit_id),
+            title: String(row.title),
+            kind: String(row.kind),
+            createdBy: String(row.created_by),
+            expiresAt:
+                row.expires_at !== null && row.expires_at !== undefined ? String(row.expires_at) : null,
+            revokedAt:
+                row.revoked_at !== null && row.revoked_at !== undefined ? String(row.revoked_at) : null,
+            viewCount: Number(row.view_count ?? 0),
+            createdAt: String(row.created_at),
+        };
+    }
+
+    createShareLink(input: CreateShareLinkInput): ShareLinkRecord {
+        const id =
+            input.id && input.id.trim()
+                ? input.id.trim()
+                : `shr-${crypto.randomUUID().slice(0, 12)}`;
+        const createdAt = new Date().toISOString();
+        const expiresAt = input.expiresAt ?? null;
+        this.stmtInsertShareLink.run(
+            id,
+            input.token,
+            input.workspaceId,
+            input.unitId,
+            input.title.trim() || input.unitId,
+            input.kind.trim() || "doc",
+            input.createdBy,
+            expiresAt,
+            createdAt,
+        );
+        return {
+            id,
+            token: input.token,
+            workspaceId: input.workspaceId,
+            unitId: input.unitId,
+            title: input.title.trim() || input.unitId,
+            kind: input.kind.trim() || "doc",
+            createdBy: input.createdBy,
+            expiresAt,
+            revokedAt: null,
+            viewCount: 0,
+            createdAt,
+        };
+    }
+
+    listShareLinks(workspaceId: string, unitId?: string): ShareLinkRecord[] {
+        const rows = unitId
+            ? this.stmtListShareLinksForUnit.all(workspaceId, unitId)
+            : this.stmtListShareLinks.all(workspaceId);
+        return rows.map(row => this.rowToShareLinkRecord(row));
+    }
+
+    findShareLinkByToken(token: string): ShareLinkRecord | null {
+        const row = this.stmtFindShareLinkByToken.get(token);
+        if (!row) return null;
+        return this.rowToShareLinkRecord(row);
+    }
+
+    revokeShareLink(workspaceId: string, shareId: string): boolean {
+        const revokedAt = new Date().toISOString();
+        const result = this.stmtRevokeShareLink.run(revokedAt, workspaceId, shareId);
+        return Number(result.changes) > 0;
+    }
+
+    incrementShareViewCount(shareId: string): void {
+        this.stmtIncrementShareViewCount.run(shareId);
+    }
+
     exportUserAccountData(userId: string): UserAccountExport | null {
         const user = this.findUserById(userId);
         if (!user) return null;
@@ -1409,6 +1548,7 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
                     this.stmtDeleteWorkspaceInvitations.run(ws.id);
                     this.stmtDeleteWorkspaceAgentTokens.run(ws.id);
                     this.stmtDeleteWorkspaceUnitAcl.run(ws.id);
+                    this.stmtDeleteWorkspaceShareLinks.run(ws.id);
                     this.stmtDeleteWorkspace.run(ws.id);
                     deletedWorkspaceIds.push(ws.id);
                 }

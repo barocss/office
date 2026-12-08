@@ -120,6 +120,31 @@ export interface SetUnitAclInput {
     permission: UnitAclPermission;
 }
 
+export interface ShareLinkRecord {
+    id: string;
+    token: string;
+    workspaceId: string;
+    unitId: string;
+    title: string;
+    kind: string;
+    createdBy: string;
+    expiresAt: string | null;
+    revokedAt: string | null;
+    viewCount: number;
+    createdAt: string;
+}
+
+export interface CreateShareLinkInput {
+    id?: string;
+    token: string;
+    workspaceId: string;
+    unitId: string;
+    title: string;
+    kind: string;
+    createdBy: string;
+    expiresAt?: string | null;
+}
+
 export interface UserAccountExport {
     exportedAt: string;
     schemaVersion: "barocss-office-gdpr-export-v1";
@@ -204,6 +229,12 @@ export interface DatabaseAdapter {
 
     setUnitAcl(input: SetUnitAclInput): UnitAclRecord;
     getUnitAcl(workspaceId: string, unitId: string, userId: string): UnitAclRecord | null;
+
+    createShareLink(input: CreateShareLinkInput): ShareLinkRecord;
+    listShareLinks(workspaceId: string, unitId?: string): ShareLinkRecord[];
+    findShareLinkByToken(token: string): ShareLinkRecord | null;
+    revokeShareLink(workspaceId: string, shareId: string): boolean;
+    incrementShareViewCount(shareId: string): void;
 
     exportUserAccountData(userId: string): UserAccountExport | null;
     deleteUserAccount(userId: string): DeleteUserAccountResult;

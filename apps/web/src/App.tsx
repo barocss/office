@@ -152,6 +152,7 @@ const DocsSite = lazy(() => import("./components/DocsSite.tsx"));
 const ShowcasePage = lazy(() => import("./components/ShowcasePage.tsx"));
 const ChangelogPage = lazy(() => import("./components/ChangelogPage.tsx"));
 const PlaygroundPage = lazy(() => import("./components/PlaygroundPage.tsx"));
+const PublicSharePage = lazy(() => import("./components/PublicSharePage.tsx"));
 
 type SessionMode = "sync" | "local";
 
@@ -1543,6 +1544,14 @@ export function App() {
     const initialSite = useMemo(() => parseSitePageMode(window.location.pathname), []);
     const [siteMode, setSiteMode] = useState<SitePageMode>(initialSite.mode);
     const [docsSlug, setDocsSlug] = useState<string>(initialSite.docsSlug);
+    const [shareToken, setShareToken] = useState<string | null>(initialSite.shareToken);
+    const [publicShareState, setPublicShareState] = useState<{
+        busy: boolean;
+        shareId?: string;
+        shareUrl?: string;
+        ogImageUrl?: string;
+        error?: string | null;
+    }>({busy: false});
     const [profiles, setProfiles] = useState<WorkspaceProfile[]>(() => loadWorkspaceProfiles());
     const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(() =>
         resolveInitialWorkspaceId(loadWorkspaceProfiles(), window.location.pathname, window.location.search),
@@ -2501,6 +2510,7 @@ export function App() {
             const parsed = parseSitePageMode(window.location.pathname);
             setSiteMode(parsed.mode);
             setDocsSlug(parsed.docsSlug);
+            setShareToken(parsed.shareToken);
             const targetWsId = resolveInitialWorkspaceId(profiles, window.location.pathname, window.location.search);
             const targetProfile = profiles.find(p => p.id === targetWsId);
             if (targetProfile && targetProfile.id !== activeWorkspaceId) {
@@ -3222,6 +3232,7 @@ export function App() {
 
     const isSelfHostedApp = IS_APP_BUILD || (serverAuthState.available && serverAuthState.accountsActive);
     const authGateEnforced =
+        siteMode !== "share" &&
         serverAuthState.available &&
         (serverAuthState.setupRequired || (serverAuthState.accountsActive && !serverAuthState.authenticated));
     const showAuthModal =
@@ -3713,6 +3724,21 @@ export function App() {
             >
                 BaroCSS Office 연결 중...
             </div>
+        );
+    }
+
+    // 1.5. Public Read-Only Share Page (/share/:token) bypasses workspace auth gate
+    if (siteMode === "share" && shareToken) {
+        return (
+            <Suspense fallback={<div className="stage-loading">공유 문서를 불러오는 중...</div>}>
+                <PublicSharePage
+                    token={shareToken}
+                    onOpenWorkspace={() => {
+                        setShareToken(null);
+                        navigateToHome();
+                    }}
+                />
+            </Suspense>
         );
     }
 
@@ -4892,6 +4918,141 @@ export function App() {
                                         {t("새 탭 동시 편집", "Open Side Tab")}
                                     </Button>
                                 </div>
+                                {liveBackendConnected && activeProfile.policy.allowExternalShare && (
+                                    <div
+                                        style={{
+                                            marginTop: 8,
+                                            paddingTop: 8,
+                                            borderTop: "1px solid var(--ds-border-subtle)",
+                                            display: "flex",
+                                            flexDirection: "column",
+                                            gap: 6,
+                                        }}
+                                    >
+                                        <div style={{fontSize: 11, fontWeight: 600, color: "var(--ds-text-muted)"}}>
+                                            {t("공개 읽기 전용 링크 (/share)", "Public Read-Only Link (/share)")}
+                                        </div>
+                                        {publicShareState.shareUrl ? (
+                                            <div style={{display: "flex", flexDirection: "column", gap: 5}}>
+                                                <input
+                                                    readOnly
+                                                    className="ds-input"
+                                                    data-testid="public-share-generated-url"
+                                                    style={{height: 26, fontSize: 11, fontFamily: "monospace", padding: "0 7px"}}
+                                                    value={`${window.location.origin}${publicShareState.shareUrl}`}
+                                                />
+                                                <div style={{display: "flex", gap: 5}}>
+                                                    <Button
+                                                        variant="secondary"
+                                                        size="xs"
+                                                        style={{flex: 1}}
+                                                        onClick={() => {
+                                                            const full = `${window.location.origin}${publicShareState.shareUrl}`;
+                                                            void navigator.clipboard?.writeText(full);
+                                                            setNotice(t("공개 공유 링크를 복사했습니다.", "Copied public share link."));
+                                                        }}
+                                                    >
+                                                        {t("복사", "Copy")}
+                                                    </Button>
+                                                    <Button
+                                                        variant="secondary"
+                                                        size="xs"
+                                                        style={{flex: 1}}
+                                                        onClick={() => {
+                                                            window.open(publicShareState.shareUrl, "_blank", "noopener");
+                                                        }}
+                                                    >
+                                                        {t("열기", "Open")}
+                                                    </Button>
+                                                    {publicShareState.shareId && (
+                                                        <Button
+                                                            variant="danger"
+                                                            size="xs"
+                                                            onClick={async () => {
+                                                                try {
+                                                                    await fetch(
+                                                                        `/api/w/${encodeURIComponent(activeProfile.id)}/shares/${encodeURIComponent(publicShareState.shareId!)}`,
+                                                                        {method: "DELETE", credentials: "include"},
+                                                                    );
+                                                                    setPublicShareState({busy: false});
+                                                                    setNotice(t("공개 공유 링크를 취소했습니다.", "Revoked public share link."));
+                                                                } catch {
+                                                                    setPublicShareState(prev => ({
+                                                                        ...prev,
+                                                                        error: t("링크 취소 실패", "Failed to revoke"),
+                                                                    }));
+                                                                }
+                                                            }}
+                                                        >
+                                                            {t("취소", "Revoke")}
+                                                        </Button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <Button
+                                                variant="secondary"
+                                                size="xs"
+                                                data-testid="create-public-share-btn"
+                                                disabled={publicShareState.busy}
+                                                onClick={async () => {
+                                                    setPublicShareState({busy: true, error: null});
+                                                    try {
+                                                        const activeMeta = runtime.ownerWs.getUnitMeta(route.unitId);
+                                                        const res = await fetch(
+                                                            `/api/w/${encodeURIComponent(activeProfile.id)}/shares`,
+                                                            {
+                                                                method: "POST",
+                                                                credentials: "include",
+                                                                headers: {"content-type": "application/json"},
+                                                                body: JSON.stringify({
+                                                                    unitId: route.unitId,
+                                                                    title: activeMeta?.title || DEFAULT_ROUTES[route.kind]?.fileName || route.unitId,
+                                                                    kind: route.kind,
+                                                                    expiresInHours: 168,
+                                                                }),
+                                                            },
+                                                        );
+                                                        const data = (await res.json().catch(() => null)) as {
+                                                            share?: {id: string};
+                                                            shareUrl?: string;
+                                                            ogImageUrl?: string;
+                                                            error?: string;
+                                                        } | null;
+                                                        if (!res.ok || !data?.shareUrl) {
+                                                            setPublicShareState({
+                                                                busy: false,
+                                                                error: data?.error || t("공유 링크를 생성할 수 없습니다.", "Could not create share link."),
+                                                            });
+                                                            return;
+                                                        }
+                                                        setPublicShareState({
+                                                            busy: false,
+                                                            shareId: data.share?.id,
+                                                            shareUrl: data.shareUrl,
+                                                            ogImageUrl: data.ogImageUrl,
+                                                            error: null,
+                                                        });
+                                                    } catch {
+                                                        setPublicShareState({
+                                                            busy: false,
+                                                            error: t("네트워크 오류", "Network error"),
+                                                        });
+                                                    }
+                                                }}
+                                            >
+                                                {publicShareState.busy
+                                                    ? t("생성 중...", "Creating...")
+                                                    : t("공개 링크 + OG 카드 생성 (7일)", "Create Public Link + OG Card (7d)")}
+                                            </Button>
+                                        )}
+                                        {publicShareState.error && (
+                                            <div style={{fontSize: 11, color: "var(--ds-danger)"}}>
+                                                {publicShareState.error}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         )}
                     </div>
