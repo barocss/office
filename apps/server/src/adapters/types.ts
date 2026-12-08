@@ -10,8 +10,11 @@ export interface UserRecord {
     email: string;
     name: string;
     avatarColor: string;
+    emailVerifiedAt?: string | null;
     createdAt: string;
 }
+
+export type AuthTokenKind = "email_verify" | "password_reset";
 
 export type UserWithPasswordHash = UserRecord & {
     passwordHash: string;
@@ -204,6 +207,13 @@ export interface DatabaseAdapter {
     createUser(input: CreateUserInput): UserRecord;
     findUserByEmail(email: string): UserWithPasswordHash | null;
     findUserById(userId: string): UserRecord | null;
+    updateUserPasswordHash(userId: string, passwordHash: string): boolean;
+    markUserEmailVerified(userId: string): boolean;
+    findAuthIdentity(provider: string, providerSub: string): {userId: string} | null;
+    linkAuthIdentity(userId: string, provider: string, providerSub: string): void;
+    createAuthToken(input: {tokenHash: string; userId: string; kind: AuthTokenKind; expiresAt: string}): void;
+    consumeAuthToken(tokenHash: string, kind: AuthTokenKind): {userId: string} | null;
+    deleteAllSessionsForUser(userId: string): number;
 
     createSession(input: CreateSessionInput): SessionRecord;
     getSessionWithUser(tokenHash: string): {session: SessionRecord; user: UserRecord} | null;

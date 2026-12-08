@@ -15,6 +15,7 @@ import type {
 import type {
     AgentTokenRecord,
     AgentTokenRole,
+    AuthTokenKind,
     CreateAgentTokenInput,
     CreateInvitationInput,
     CreateSessionInput,
@@ -38,6 +39,7 @@ import type {
 export type {
     AgentTokenRecord,
     AgentTokenRole,
+    AuthTokenKind,
     CreateAgentTokenInput,
     CreateInvitationInput,
     CreateSessionInput,
@@ -349,6 +351,14 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
     private readonly stmtInsertUser: SqliteStatementLike;
     private readonly stmtFindUserByEmail: SqliteStatementLike;
     private readonly stmtFindUserById: SqliteStatementLike;
+    private readonly stmtUpdateUserPasswordHash: SqliteStatementLike;
+    private readonly stmtMarkUserEmailVerified: SqliteStatementLike;
+    private readonly stmtFindAuthIdentity: SqliteStatementLike;
+    private readonly stmtLinkAuthIdentity: SqliteStatementLike;
+    private readonly stmtInsertAuthToken: SqliteStatementLike;
+    private readonly stmtGetAuthToken: SqliteStatementLike;
+    private readonly stmtMarkAuthTokenUsed: SqliteStatementLike;
+    private readonly stmtDeleteUserAuthTokens: SqliteStatementLike;
     private readonly stmtDeleteUser: SqliteStatementLike;
 
     private readonly stmtInsertSession: SqliteStatementLike;
@@ -530,6 +540,16 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
             );
             CREATE INDEX IF NOT EXISTS idx_share_links_ws ON share_links (workspace_id, created_at DESC);
             CREATE INDEX IF NOT EXISTS idx_share_links_token ON share_links (token);
+
+            CREATE TABLE IF NOT EXISTS auth_tokens (
+                token_hash TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                used_at TEXT,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens (user_id, kind);
         `);
 
         // Migration-safe upgrade for existing SQLite databases created before v2.0 tiers
@@ -543,6 +563,11 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
         } catch {
             // Column already exists
         }
+        try {
+            this.db.exec("ALTER TABLE users ADD COLUMN email_verified_at TEXT;");
+        } catch {
+            // Column already exists
+        }
 
         const appliedAt = new Date().toISOString();
         const stmtRecordMigration = this.db.prepare(
@@ -552,6 +577,7 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
         stmtRecordMigration.run(2, "v2_workspace_tiers_and_audit", appliedAt);
         stmtRecordMigration.run(3, "v3_self_hosting_auth_memberships_acl", appliedAt);
         stmtRecordMigration.run(4, "v4_public_share_links", appliedAt);
+        stmtRecordMigration.run(5, "v5_oauth_identities_and_auth_tokens", appliedAt);
 
         this.stmtListWorkspaces = this.db.prepare(
             "SELECT id, name, created_at, tier, profile_json FROM workspaces ORDER BY CASE WHEN id = 'default' THEN 0 ELSE 1 END, created_at ASC, id ASC",
@@ -622,15 +648,41 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
             VALUES (?, ?, ?, ?, ?, ?)
         `);
         this.stmtFindUserByEmail = this.db.prepare(`
-            SELECT id, email, name, avatar_color, password_hash, created_at
+            SELECT id, email, name, avatar_color, password_hash, email_verified_at, created_at
             FROM users
             WHERE email = ?
         `);
         this.stmtFindUserById = this.db.prepare(`
-            SELECT id, email, name, avatar_color, created_at
+            SELECT id, email, name, avatar_color, email_verified_at, created_at
             FROM users
             WHERE id = ?
         `);
+        this.stmtUpdateUserPasswordHash = this.db.prepare(
+            "UPDATE users SET password_hash = ? WHERE id = ?",
+        );
+        this.stmtMarkUserEmailVerified = this.db.prepare(
+            "UPDATE users SET email_verified_at = ? WHERE id = ?",
+        );
+        this.stmtFindAuthIdentity = this.db.prepare(
+            "SELECT user_id FROM auth_identities WHERE provider = ? AND provider_sub = ?",
+        );
+        this.stmtLinkAuthIdentity = this.db.prepare(`
+            INSERT OR IGNORE INTO auth_identities (id, user_id, provider, provider_sub, created_at)
+            VALUES (?, ?, ?, ?, ?)
+        `);
+        this.stmtInsertAuthToken = this.db.prepare(`
+            INSERT INTO auth_tokens (token_hash, user_id, kind, expires_at, used_at, created_at)
+            VALUES (?, ?, ?, ?, NULL, ?)
+        `);
+        this.stmtGetAuthToken = this.db.prepare(`
+            SELECT token_hash, user_id, kind, expires_at, used_at
+            FROM auth_tokens
+            WHERE token_hash = ? AND kind = ?
+        `);
+        this.stmtMarkAuthTokenUsed = this.db.prepare(
+            "UPDATE auth_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL",
+        );
+        this.stmtDeleteUserAuthTokens = this.db.prepare("DELETE FROM auth_tokens WHERE user_id = ?");
         this.stmtDeleteUser = this.db.prepare("DELETE FROM users WHERE id = ?");
 
         this.stmtInsertSession = this.db.prepare(`
@@ -649,6 +701,7 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
                 u.email AS u_email,
                 u.name AS u_name,
                 u.avatar_color AS u_avatar_color,
+                u.email_verified_at AS u_email_verified_at,
                 u.created_at AS u_created_at
             FROM sessions s
             INNER JOIN users u ON u.id = s.user_id
@@ -1045,11 +1098,15 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
     }
 
     private rowToUserRecord(row: Record<string, unknown>, prefix = ""): UserRecord {
+        const verifiedVal = row[`${prefix}email_verified_at`];
         return {
             id: String(row[`${prefix}id`]),
             email: String(row[`${prefix}email`]),
             name: String(row[`${prefix}name`]),
             avatarColor: String(row[`${prefix}avatar_color`]),
+            ...(verifiedVal !== null && verifiedVal !== undefined
+                ? {emailVerifiedAt: String(verifiedVal)}
+                : {emailVerifiedAt: null}),
             createdAt: String(row[`${prefix}created_at`]),
         };
     }
@@ -1143,6 +1200,77 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
         const row = this.stmtFindUserById.get(userId);
         if (!row) return null;
         return this.rowToUserRecord(row);
+    }
+
+    updateUserPasswordHash(userId: string, passwordHash: string): boolean {
+        const res = this.stmtUpdateUserPasswordHash.run(passwordHash, userId);
+        return Number(res.changes) > 0;
+    }
+
+    markUserEmailVerified(userId: string): boolean {
+        const res = this.stmtMarkUserEmailVerified.run(new Date().toISOString(), userId);
+        return Number(res.changes) > 0;
+    }
+
+    findAuthIdentity(provider: string, providerSub: string): {userId: string} | null {
+        const row = this.stmtFindAuthIdentity.get(provider, providerSub);
+        if (!row) return null;
+        return {userId: String(row.user_id)};
+    }
+
+    linkAuthIdentity(userId: string, provider: string, providerSub: string): void {
+        const id = `oid-${crypto.randomUUID().slice(0, 12)}`;
+        this.stmtLinkAuthIdentity.run(id, userId, provider, providerSub, new Date().toISOString());
+    }
+
+    createAuthToken(input: {
+        tokenHash: string;
+        userId: string;
+        kind: AuthTokenKind;
+        expiresAt: string;
+    }): void {
+        this.stmtInsertAuthToken.run(
+            input.tokenHash,
+            input.userId,
+            input.kind,
+            input.expiresAt,
+            new Date().toISOString(),
+        );
+    }
+
+    consumeAuthToken(tokenHash: string, kind: AuthTokenKind): {userId: string} | null {
+        this.db.exec("BEGIN");
+        try {
+            const row = this.stmtGetAuthToken.get(tokenHash, kind);
+            if (!row) {
+                this.db.exec("ROLLBACK");
+                return null;
+            }
+            if (row.used_at !== null && row.used_at !== undefined) {
+                this.db.exec("ROLLBACK");
+                return null;
+            }
+            const expMs = Date.parse(String(row.expires_at));
+            if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+                this.db.exec("ROLLBACK");
+                return null;
+            }
+            const res = this.stmtMarkAuthTokenUsed.run(new Date().toISOString(), tokenHash);
+            if (Number(res.changes) === 0) {
+                this.db.exec("ROLLBACK");
+                return null;
+            }
+            this.db.exec("COMMIT");
+            return {userId: String(row.user_id)};
+        } catch (error) {
+            this.db.exec("ROLLBACK");
+            throw error;
+        }
+    }
+
+    deleteAllSessionsForUser(userId: string): number {
+        const res = this.stmtDeleteUserSessions.run(userId);
+        return Number(res.changes);
     }
 
     createSession(input: CreateSessionInput): SessionRecord {
@@ -1556,6 +1684,7 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
 
             const sessionRes = this.stmtDeleteUserSessions.run(userId);
             this.stmtDeleteUserAuthIdentities.run(userId);
+            this.stmtDeleteUserAuthTokens.run(userId);
             this.stmtDeleteUserUnitAcl.run(userId);
             const membershipRes = this.stmtDeleteUserMemberships.run(userId);
             this.stmtDeleteAgentTokensByCreator.run(user.id, user.email);

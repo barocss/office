@@ -1499,6 +1499,7 @@ interface ServerAuthState {
     accountsActive: boolean;
     setupRequired: boolean;
     allowSignup: boolean;
+    oauthProviders: Array<"google" | "github">;
     authenticated: boolean;
     user: AuthUser | null;
 }
@@ -1508,6 +1509,7 @@ interface AuthMeApiResponse {
     accountsActive?: boolean;
     setupRequired?: boolean;
     allowSignup?: boolean;
+    oauthProviders?: Array<"google" | "github">;
     authenticated?: boolean;
     user?: AuthUser | null;
     workspaces?: Array<{
@@ -1615,6 +1617,7 @@ export function App() {
         accountsActive: false,
         setupRequired: false,
         allowSignup: false,
+        oauthProviders: [],
         authenticated: false,
         user: null,
     });
@@ -1788,6 +1791,7 @@ export function App() {
                     accountsActive: Boolean(data.accountsActive),
                     setupRequired: Boolean(data.setupRequired),
                     allowSignup: Boolean(data.allowSignup),
+                    oauthProviders: Array.isArray(data.oauthProviders) ? data.oauthProviders : [],
                     authenticated: isAuthenticated,
                     user: resolvedUser,
                 });
@@ -3767,6 +3771,7 @@ export function App() {
                     fullScreen
                     setupRequired={serverAuthState.setupRequired}
                     allowSignup={serverAuthState.allowSignup}
+                    oauthProviders={serverAuthState.oauthProviders}
                     inviteToken={pendingInviteToken}
                     canDismiss={false}
                     onAuthenticated={handleAuthenticated}
@@ -5647,6 +5652,7 @@ export function App() {
                     <AuthModal
                         setupRequired={serverAuthState.setupRequired}
                         allowSignup={serverAuthState.allowSignup}
+                        oauthProviders={serverAuthState.oauthProviders}
                         inviteToken={pendingInviteToken}
                         canDismiss={!authGateEnforced}
                         onAuthenticated={handleAuthenticated}
