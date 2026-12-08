@@ -6,6 +6,7 @@ import {
     Building2,
     Check,
     Copy,
+    CreditCard,
     Download,
     KeyRound,
     Link2,
@@ -78,7 +79,7 @@ interface ServerAgentTokenRecord {
     revokedAt?: string | null;
 }
 
-type SettingsTab = "general" | "teamspaces" | "members" | "governance" | "audit" | "privacy";
+type SettingsTab = "general" | "teamspaces" | "members" | "governance" | "audit" | "billing" | "privacy";
 
 const ROLE_OPTIONS: Array<SelectOption<WorkspaceMemberRole>> = [
     {value: "owner", label: "Owner"},
@@ -335,6 +336,33 @@ export function WorkspaceSettingsModal({
         trustProxy?: boolean;
         corsRestricted?: boolean;
     } | null>(null);
+    const [billingInfo, setBillingInfo] = useState<{
+        provider: "polar" | "lemonsqueezy" | "none";
+        enforceQuotas: boolean;
+        subscription: {
+            plan: "free" | "pro" | "business";
+            status: string;
+            currentPeriodEnd?: string | null;
+        };
+        limits: {
+            plan: "free" | "pro" | "business";
+            label: string;
+            monthlyPriceUsd: number;
+            maxUnits: number;
+            maxBlobBytes: number;
+            maxMcpCallsPerMonth: number;
+            maxSeats: number;
+        };
+        usage: {
+            periodYm: string;
+            unitCount: number;
+            memberCount: number;
+            blobBytes: number;
+            mcpCalls: number;
+        };
+        checkoutUrls: {pro: string | null; business: string | null};
+        portalUrl: string | null;
+    } | null>(null);
 
     useEffect(() => {
         if (!serverConnected) return;
@@ -347,10 +375,20 @@ export function WorkspaceSettingsModal({
             .catch(() => {
                 // Ignore health probe failures in offline/static mode
             });
+        fetch(`/api/w/${encodeURIComponent(profile.id)}/billing`, {credentials: "include"})
+            .then(r => (r.ok ? r.json() : null))
+            .then(data => {
+                if (!cancelled && data && data.subscription && data.limits && data.usage) {
+                    setBillingInfo(data);
+                }
+            })
+            .catch(() => {
+                // Ignore billing fetch failures in offline/static mode
+            });
         return () => {
             cancelled = true;
         };
-    }, [serverConnected]);
+    }, [serverConnected, profile.id]);
 
     // Constitution draft state
     const [newGuardrail, setNewGuardrail] = useState("");
@@ -586,6 +624,11 @@ export function WorkspaceSettingsModal({
                 badge: auditLogs.length,
             });
         }
+        list.push({
+            value: "billing",
+            label: t("결제 & 사용량", "Billing & Usage"),
+            icon: <CreditCard size={12} />,
+        });
         list.push({
             value: "privacy",
             label: t("계정 & 개인정보", "Account & Privacy"),
@@ -2464,6 +2507,290 @@ export function WorkspaceSettingsModal({
                             )}
                         </div>
                     )}
+
+                    {/* ── TAB: BILLING & USAGE (MoR QUOTAS) ──────────── */}
+                    {tab === "billing" && (() => {
+                        const fallbackPlan =
+                            profile.tier === "company" ? "business" : profile.tier === "team" ? "pro" : "free";
+                        const activePlan = billingInfo?.subscription.plan ?? fallbackPlan;
+                        const activeLimits = billingInfo?.limits ?? {
+                            plan: activePlan,
+                            label:
+                                activePlan === "business"
+                                    ? "Business (Company)"
+                                    : activePlan === "pro"
+                                      ? "Pro (Team)"
+                                      : "Free (Personal)",
+                            monthlyPriceUsd: activePlan === "business" ? 59 : activePlan === "pro" ? 19 : 0,
+                            maxUnits: activePlan === "business" ? 10000 : activePlan === "pro" ? 500 : 25,
+                            maxBlobBytes:
+                                activePlan === "business"
+                                    ? 50 * 1024 * 1024 * 1024
+                                    : activePlan === "pro"
+                                      ? 5 * 1024 * 1024 * 1024
+                                      : 100 * 1024 * 1024,
+                            maxMcpCallsPerMonth:
+                                activePlan === "business" ? 250000 : activePlan === "pro" ? 25000 : 1000,
+                            maxSeats: activePlan === "business" ? 250 : activePlan === "pro" ? 15 : 1,
+                        };
+                        const usage = billingInfo?.usage ?? {
+                            periodYm: new Date().toISOString().slice(0, 7),
+                            unitCount,
+                            memberCount: Math.max(1, profile.members.length),
+                            blobBytes: 0,
+                            mcpCalls: 0,
+                        };
+                        const formatBytes = (b: number) => {
+                            if (b >= 1024 * 1024 * 1024) return `${(b / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+                            if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+                            if (b >= 1024) return `${(b / 1024).toFixed(1)} KB`;
+                            return `${b} B`;
+                        };
+                        const meters = [
+                            {
+                                label: t("워크스페이스 유닛", "Workspace Units"),
+                                current: usage.unitCount,
+                                max: activeLimits.maxUnits,
+                                display: `${usage.unitCount.toLocaleString()} / ${activeLimits.maxUnits.toLocaleString()}`,
+                            },
+                            {
+                                label: t("월간 AI MCP 호출", "Monthly AI MCP Calls"),
+                                current: usage.mcpCalls,
+                                max: activeLimits.maxMcpCallsPerMonth,
+                                display: `${usage.mcpCalls.toLocaleString()} / ${activeLimits.maxMcpCallsPerMonth.toLocaleString()}`,
+                            },
+                            {
+                                label: t("첨부파일 Blob 스토리지", "Binary Blob Storage"),
+                                current: usage.blobBytes,
+                                max: activeLimits.maxBlobBytes,
+                                display: `${formatBytes(usage.blobBytes)} / ${formatBytes(activeLimits.maxBlobBytes)}`,
+                            },
+                            {
+                                label: t("팀 멤버 좌석", "Workspace Seats"),
+                                current: usage.memberCount,
+                                max: activeLimits.maxSeats,
+                                display: `${usage.memberCount} / ${activeLimits.maxSeats}`,
+                            },
+                        ];
+                        const planCards = [
+                            {
+                                id: "free" as const,
+                                name: "Free",
+                                tierDesc: t("개인용 (Personal)", "Personal"),
+                                price: "$0",
+                                perks: [
+                                    t("유닛 25개 · 100MB 스토리지", "25 units · 100 MB storage"),
+                                    t("월 1,000회 AI MCP 호출", "1,000 monthly MCP calls"),
+                                    t("17개 오피스 앱 전체 무료", "All 17 office apps included"),
+                                ],
+                                checkoutUrl: null,
+                            },
+                            {
+                                id: "pro" as const,
+                                name: "Pro",
+                                tierDesc: t("팀용 (Team)", "Team"),
+                                price: "$19",
+                                perks: [
+                                    t("유닛 500개 · 5GB R2 스토리지", "500 units · 5 GB R2 storage"),
+                                    t("월 25,000회 AI MCP 호출 · 15석", "25,000 MCP calls/mo · 15 seats"),
+                                    t("공개 공유 링크 & 라이브 OG 카드", "Public share links & live OG cards"),
+                                ],
+                                checkoutUrl: billingInfo?.checkoutUrls.pro ?? null,
+                            },
+                            {
+                                id: "business" as const,
+                                name: "Business",
+                                tierDesc: t("회사용 (Company)", "Company"),
+                                price: "$59",
+                                perks: [
+                                    t("유닛 10,000개 · 50GB 스토리지", "10,000 units · 50 GB storage"),
+                                    t("월 250,000회 MCP · 250석", "250,000 MCP calls/mo · 250 seats"),
+                                    t("부서(Teamspace)·감사 로그·Worktree 강제", "Teamspaces, Audit Logs, Worktree PR"),
+                                ],
+                                checkoutUrl: billingInfo?.checkoutUrls.business ?? null,
+                            },
+                        ];
+                        return (
+                            <div
+                                data-testid="workspace-settings-billing-tab"
+                                style={{display: "flex", flexDirection: "column", gap: 14}}
+                            >
+                                {/* Active Plan Summary */}
+                                <div style={SECTION_CARD_STYLE}>
+                                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap"}}>
+                                        <div>
+                                            <div style={{display: "flex", alignItems: "center", gap: 8}}>
+                                                <CreditCard size={15} style={{color: "var(--ds-primary)"}} />
+                                                <span style={{fontSize: 13.5, fontWeight: 700}}>
+                                                    {activeLimits.label}
+                                                </span>
+                                                <Badge tone="success" dot>
+                                                    {(billingInfo?.subscription.status ?? "active").toUpperCase()}
+                                                </Badge>
+                                                {billingInfo?.provider && billingInfo.provider !== "none" && (
+                                                    <Badge tone="neutral">
+                                                        {billingInfo.provider === "polar" ? "Polar.sh MoR" : "Lemon Squeezy MoR"}
+                                                    </Badge>
+                                                )}
+                                            </div>
+                                            <div style={{fontSize: 12, color: "var(--ds-text-muted)", marginTop: 3}}>
+                                                {t(
+                                                    `집계 월: ${usage.periodYm} · 월 $${activeLimits.monthlyPriceUsd}/워크스페이스`,
+                                                    `Billing period: ${usage.periodYm} · $${activeLimits.monthlyPriceUsd}/mo per workspace`,
+                                                )}
+                                                {billingInfo?.subscription.currentPeriodEnd && (
+                                                    <>
+                                                        {" · "}
+                                                        {t("갱신일", "Renews")}{" "}
+                                                        {new Date(billingInfo.subscription.currentPeriodEnd).toLocaleDateString()}
+                                                    </>
+                                                )}
+                                            </div>
+                                        </div>
+                                        {billingInfo?.portalUrl && (
+                                            <a
+                                                href={billingInfo.portalUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                style={{textDecoration: "none"}}
+                                            >
+                                                <Button variant="secondary" size="sm" rightIcon={<ArrowUpRight size={13} />}>
+                                                    {t("구독 관리 포털", "Customer Portal")}
+                                                </Button>
+                                            </a>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* Live Usage Meters */}
+                                <div style={SECTION_CARD_STYLE}>
+                                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between"}}>
+                                        <span style={{fontSize: 12.5, fontWeight: 700}}>
+                                            {t("실시간 리소스 사용량 & 쿼터", "Live Usage & Plan Quotas")}
+                                        </span>
+                                        <Badge tone={billingInfo?.enforceQuotas ? "dark" : "neutral"}>
+                                            {billingInfo?.enforceQuotas
+                                                ? t("쿼터 강제 활성", "Quotas Enforced")
+                                                : t("사용량 추적 모드", "Metering Active")}
+                                        </Badge>
+                                    </div>
+                                    <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12}}>
+                                        {meters.map(m => {
+                                            const pct = Math.min(100, m.max > 0 ? Math.round((m.current / m.max) * 100) : 0);
+                                            const barColor =
+                                                pct >= 90 ? "#dc2626" : pct >= 75 ? "#d97706" : "var(--ds-primary, #2563eb)";
+                                            return (
+                                                <div
+                                                    key={m.label}
+                                                    style={{
+                                                        padding: "10px 12px",
+                                                        borderRadius: "var(--ds-radius-md)",
+                                                        background: "var(--ds-bg-subtle)",
+                                                        border: "1px solid var(--ds-border-subtle)",
+                                                        display: "flex",
+                                                        flexDirection: "column",
+                                                        gap: 6,
+                                                    }}
+                                                >
+                                                    <div style={{display: "flex", justifyContent: "space-between", fontSize: 12}}>
+                                                        <span style={{fontWeight: 600}}>{m.label}</span>
+                                                        <span style={{fontFamily: "var(--ds-font-mono)", fontSize: 11.5, color: "var(--ds-text-muted)"}}>
+                                                            {m.display}
+                                                        </span>
+                                                    </div>
+                                                    <div
+                                                        style={{
+                                                            height: 6,
+                                                            borderRadius: 999,
+                                                            background: "var(--ds-border)",
+                                                            overflow: "hidden",
+                                                        }}
+                                                    >
+                                                        <div
+                                                            style={{
+                                                                width: `${Math.max(pct > 0 ? 4 : 0, pct)}%`,
+                                                                height: "100%",
+                                                                background: barColor,
+                                                                borderRadius: 999,
+                                                            }}
+                                                        />
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                {/* 3-Tier Plan Comparison & Checkout */}
+                                <div style={{display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10}}>
+                                    {planCards.map(card => {
+                                        const isCurrent = activePlan === card.id;
+                                        return (
+                                            <div
+                                                key={card.id}
+                                                style={{
+                                                    ...SECTION_CARD_STYLE,
+                                                    borderColor: isCurrent ? "var(--ds-primary)" : "var(--ds-border)",
+                                                    justifyContent: "space-between",
+                                                }}
+                                            >
+                                                <div style={{display: "flex", flexDirection: "column", gap: 8}}>
+                                                    <div style={{display: "flex", alignItems: "center", justifyContent: "space-between"}}>
+                                                        <strong style={{fontSize: 13.5}}>{card.name}</strong>
+                                                        {isCurrent && <Badge tone="dark">{t("현재 플랜", "Current")}</Badge>}
+                                                    </div>
+                                                    <div style={{display: "flex", alignItems: "baseline", gap: 4}}>
+                                                        <span style={{fontSize: 22, fontWeight: 800}}>{card.price}</span>
+                                                        <span style={{fontSize: 11.5, color: "var(--ds-text-muted)"}}>/mo · {card.tierDesc}</span>
+                                                    </div>
+                                                    <ul style={{margin: 0, paddingLeft: 16, fontSize: 11.5, color: "var(--ds-text-secondary)", display: "flex", flexDirection: "column", gap: 4}}>
+                                                        {card.perks.map(perk => (
+                                                            <li key={perk}>{perk}</li>
+                                                        ))}
+                                                    </ul>
+                                                </div>
+                                                <div style={{marginTop: 6}}>
+                                                    {isCurrent ? (
+                                                        <Button variant="secondary" size="sm" disabled style={{width: "100%"}}>
+                                                            {t("사용 중", "Active Plan")}
+                                                        </Button>
+                                                    ) : card.checkoutUrl ? (
+                                                        <a
+                                                            href={card.checkoutUrl}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            style={{textDecoration: "none", display: "block"}}
+                                                        >
+                                                            <Button
+                                                                variant="primary"
+                                                                size="sm"
+                                                                rightIcon={<ArrowUpRight size={13} />}
+                                                                style={{width: "100%"}}
+                                                            >
+                                                                {t(`${card.name} 업그레이드`, `Upgrade to ${card.name}`)}
+                                                            </Button>
+                                                        </a>
+                                                    ) : (
+                                                        <Button
+                                                            variant="secondary"
+                                                            size="sm"
+                                                            style={{width: "100%"}}
+                                                            onClick={handleUpgradeTier}
+                                                            disabled={card.id === "free"}
+                                                        >
+                                                            {card.id === "free"
+                                                                ? t("기본 티어", "Starter Tier")
+                                                                : t("셀프호스트 티어 전환", "Switch Tier")}
+                                                        </Button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        );
+                    })()}
 
                     {/* ── TAB: ACCOUNT & PRIVACY (GDPR) ─────────────── */}
                     {tab === "privacy" && (

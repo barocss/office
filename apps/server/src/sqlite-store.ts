@@ -31,9 +31,12 @@ import type {
     UnitAclPermission,
     UnitAclRecord,
     UpsertMembershipInput,
+    UpsertWorkspaceSubscriptionInput,
     UserAccountExport,
     UserRecord,
     UserWithPasswordHash,
+    WorkspaceMonthlyUsageRecord,
+    WorkspaceSubscriptionRecord,
 } from "./adapters/types.ts";
 
 export type {
@@ -55,9 +58,12 @@ export type {
     UnitAclPermission,
     UnitAclRecord,
     UpsertMembershipInput,
+    UpsertWorkspaceSubscriptionInput,
     UserAccountExport,
     UserRecord,
     UserWithPasswordHash,
+    WorkspaceMonthlyUsageRecord,
+    WorkspaceSubscriptionRecord,
 } from "./adapters/types.ts";
 
 export type StorageMode = "json" | "sqlite";
@@ -403,6 +409,13 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
     private readonly stmtIncrementShareViewCount: SqliteStatementLike;
     private readonly stmtDeleteWorkspaceShareLinks: SqliteStatementLike;
 
+    private readonly stmtGetSubscription: SqliteStatementLike;
+    private readonly stmtUpsertSubscription: SqliteStatementLike;
+    private readonly stmtDeleteWorkspaceSubscription: SqliteStatementLike;
+    private readonly stmtGetMonthlyUsage: SqliteStatementLike;
+    private readonly stmtUpsertMonthlyUsage: SqliteStatementLike;
+    private readonly stmtDeleteWorkspaceUsage: SqliteStatementLike;
+
     constructor(dataDir: string | null = null, options: {filename?: string} = {}) {
         if (dataDir) {
             fs.mkdirSync(dataDir, {recursive: true});
@@ -550,6 +563,27 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
                 created_at TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens (user_id, kind);
+
+            CREATE TABLE IF NOT EXISTS workspace_subscriptions (
+                workspace_id TEXT PRIMARY KEY,
+                provider TEXT NOT NULL,
+                plan TEXT NOT NULL,
+                status TEXT NOT NULL,
+                customer_id TEXT,
+                subscription_id TEXT,
+                seats INTEGER,
+                current_period_end TEXT,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS workspace_usage_monthly (
+                workspace_id TEXT NOT NULL,
+                period_ym TEXT NOT NULL,
+                mcp_calls INTEGER NOT NULL DEFAULT 0,
+                blob_bytes INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (workspace_id, period_ym)
+            );
         `);
 
         // Migration-safe upgrade for existing SQLite databases created before v2.0 tiers
@@ -578,6 +612,7 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
         stmtRecordMigration.run(3, "v3_self_hosting_auth_memberships_acl", appliedAt);
         stmtRecordMigration.run(4, "v4_public_share_links", appliedAt);
         stmtRecordMigration.run(5, "v5_oauth_identities_and_auth_tokens", appliedAt);
+        stmtRecordMigration.run(6, "v6_billing_subscriptions_and_usage", appliedAt);
 
         this.stmtListWorkspaces = this.db.prepare(
             "SELECT id, name, created_at, tier, profile_json FROM workspaces ORDER BY CASE WHEN id = 'default' THEN 0 ELSE 1 END, created_at ASC, id ASC",
@@ -892,6 +927,46 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
             "DELETE FROM share_links WHERE workspace_id = ?",
         );
 
+        this.stmtGetSubscription = this.db.prepare(`
+            SELECT workspace_id, provider, plan, status, customer_id, subscription_id, seats, current_period_end, updated_at
+            FROM workspace_subscriptions
+            WHERE workspace_id = ?
+        `);
+        this.stmtUpsertSubscription = this.db.prepare(`
+            INSERT INTO workspace_subscriptions (workspace_id, provider, plan, status, customer_id, subscription_id, seats, current_period_end, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(workspace_id)
+            DO UPDATE SET
+                provider = excluded.provider,
+                plan = excluded.plan,
+                status = excluded.status,
+                customer_id = excluded.customer_id,
+                subscription_id = excluded.subscription_id,
+                seats = excluded.seats,
+                current_period_end = excluded.current_period_end,
+                updated_at = excluded.updated_at
+        `);
+        this.stmtDeleteWorkspaceSubscription = this.db.prepare(
+            "DELETE FROM workspace_subscriptions WHERE workspace_id = ?",
+        );
+        this.stmtGetMonthlyUsage = this.db.prepare(`
+            SELECT workspace_id, period_ym, mcp_calls, blob_bytes, updated_at
+            FROM workspace_usage_monthly
+            WHERE workspace_id = ? AND period_ym = ?
+        `);
+        this.stmtUpsertMonthlyUsage = this.db.prepare(`
+            INSERT INTO workspace_usage_monthly (workspace_id, period_ym, mcp_calls, blob_bytes, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(workspace_id, period_ym)
+            DO UPDATE SET
+                mcp_calls = MAX(0, workspace_usage_monthly.mcp_calls + excluded.mcp_calls),
+                blob_bytes = MAX(0, workspace_usage_monthly.blob_bytes + excluded.blob_bytes),
+                updated_at = excluded.updated_at
+        `);
+        this.stmtDeleteWorkspaceUsage = this.db.prepare(
+            "DELETE FROM workspace_usage_monthly WHERE workspace_id = ?",
+        );
+
         this.ensureWorkspace("default", "Default Workspace");
     }
 
@@ -1060,6 +1135,8 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
             this.stmtDeleteWorkspaceAgentTokens.run(id);
             this.stmtDeleteWorkspaceUnitAcl.run(id);
             this.stmtDeleteWorkspaceShareLinks.run(id);
+            this.stmtDeleteWorkspaceSubscription.run(id);
+            this.stmtDeleteWorkspaceUsage.run(id);
             const result = this.stmtDeleteWorkspace.run(id);
             this.db.exec("COMMIT");
             return Number(result.changes) > 0;
@@ -1594,6 +1671,101 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
         this.stmtIncrementShareViewCount.run(shareId);
     }
 
+    getWorkspaceSubscription(workspaceId: string): WorkspaceSubscriptionRecord | null {
+        const row = this.stmtGetSubscription.get(workspaceId);
+        if (!row) return null;
+        const provider =
+            row.provider === "polar" || row.provider === "lemonsqueezy" ? row.provider : "none";
+        const plan =
+            row.plan === "pro" || row.plan === "business" ? row.plan : "free";
+        const status =
+            row.status === "trialing" || row.status === "past_due" || row.status === "canceled"
+                ? row.status
+                : "active";
+        return {
+            workspaceId: String(row.workspace_id),
+            provider,
+            plan,
+            status,
+            customerId: row.customer_id !== null && row.customer_id !== undefined ? String(row.customer_id) : null,
+            subscriptionId:
+                row.subscription_id !== null && row.subscription_id !== undefined
+                    ? String(row.subscription_id)
+                    : null,
+            seats: row.seats !== null && row.seats !== undefined ? Number(row.seats) : null,
+            currentPeriodEnd:
+                row.current_period_end !== null && row.current_period_end !== undefined
+                    ? String(row.current_period_end)
+                    : null,
+            updatedAt: String(row.updated_at),
+        };
+    }
+
+    upsertWorkspaceSubscription(input: UpsertWorkspaceSubscriptionInput): WorkspaceSubscriptionRecord {
+        const updatedAt = new Date().toISOString();
+        this.stmtUpsertSubscription.run(
+            input.workspaceId,
+            input.provider,
+            input.plan,
+            input.status,
+            input.customerId ?? null,
+            input.subscriptionId ?? null,
+            input.seats ?? null,
+            input.currentPeriodEnd ?? null,
+            updatedAt,
+        );
+        return (
+            this.getWorkspaceSubscription(input.workspaceId) ?? {
+                workspaceId: input.workspaceId,
+                provider: input.provider,
+                plan: input.plan,
+                status: input.status,
+                customerId: input.customerId ?? null,
+                subscriptionId: input.subscriptionId ?? null,
+                seats: input.seats ?? null,
+                currentPeriodEnd: input.currentPeriodEnd ?? null,
+                updatedAt,
+            }
+        );
+    }
+
+    getWorkspaceMonthlyUsage(workspaceId: string, periodYm: string): WorkspaceMonthlyUsageRecord {
+        const row = this.stmtGetMonthlyUsage.get(workspaceId, periodYm);
+        if (!row) {
+            return {
+                workspaceId,
+                periodYm,
+                mcpCalls: 0,
+                blobBytes: 0,
+                updatedAt: new Date().toISOString(),
+            };
+        }
+        return {
+            workspaceId: String(row.workspace_id),
+            periodYm: String(row.period_ym),
+            mcpCalls: Number(row.mcp_calls ?? 0),
+            blobBytes: Number(row.blob_bytes ?? 0),
+            updatedAt: String(row.updated_at),
+        };
+    }
+
+    incrementWorkspaceUsage(
+        workspaceId: string,
+        periodYm: string,
+        deltas: {mcpCallsDelta?: number; blobBytesDelta?: number},
+    ): WorkspaceMonthlyUsageRecord {
+        const mcpDelta = Math.trunc(deltas.mcpCallsDelta ?? 0);
+        const blobDelta = Math.trunc(deltas.blobBytesDelta ?? 0);
+        this.stmtUpsertMonthlyUsage.run(
+            workspaceId,
+            periodYm,
+            mcpDelta,
+            blobDelta,
+            new Date().toISOString(),
+        );
+        return this.getWorkspaceMonthlyUsage(workspaceId, periodYm);
+    }
+
     exportUserAccountData(userId: string): UserAccountExport | null {
         const user = this.findUserById(userId);
         if (!user) return null;
@@ -1677,6 +1849,8 @@ export class SqliteWorkspaceStore implements DatabaseAdapter {
                     this.stmtDeleteWorkspaceAgentTokens.run(ws.id);
                     this.stmtDeleteWorkspaceUnitAcl.run(ws.id);
                     this.stmtDeleteWorkspaceShareLinks.run(ws.id);
+                    this.stmtDeleteWorkspaceSubscription.run(ws.id);
+                    this.stmtDeleteWorkspaceUsage.run(ws.id);
                     this.stmtDeleteWorkspace.run(ws.id);
                     deletedWorkspaceIds.push(ws.id);
                 }

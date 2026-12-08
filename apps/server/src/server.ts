@@ -56,6 +56,18 @@ import {ServerAuthGuard} from "./auth.ts";
 import type {AuthPrincipal, AuthRole, ScopedAgentToken} from "./auth.ts";
 import {DurableCollabStore} from "./collab-store.ts";
 import {
+    buildWorkspaceCheckoutUrl,
+    currentBillingPeriodYm,
+    normalizeBillingWebhookEvent,
+    parseBillingConfigFromEnv,
+    PLAN_QUOTAS,
+    planForWorkspaceTier,
+    resolvePlanQuotas,
+    verifyLemonSqueezyWebhookSignature,
+    verifyPolarWebhookSignature,
+} from "./billing.ts";
+import type {BillingConfig, BillingPlanId} from "./billing.ts";
+import {
     isOAuthProviderName,
     OAuthService,
     parseOAuthConfigFromEnv,
@@ -118,6 +130,8 @@ export interface OfficeServerOptions {
     mailer?: EmailAdapter;
     /** Optional Google / GitHub OAuth 2.0 configuration (defaults to `OAUTH_GOOGLE_*` / `OAUTH_GITHUB_*` env vars). */
     oauth?: OAuthConfig;
+    /** Optional Polar.sh / Lemon Squeezy MoR billing & quota configuration. */
+    billing?: BillingConfig;
     /** Trust reverse-proxy headers (`fly-client-ip`, `cf-connecting-ip`, `x-forwarded-for`, `x-forwarded-proto`). Default reads `TRUST_PROXY === "1"`. */
     trustProxy?: boolean;
     /** Explicit allowed CORS origins (comma-separated string or array; reads `CORS_ALLOWED_ORIGINS`). Empty means permissive dev mode. */
@@ -483,6 +497,22 @@ export async function startOfficeServer(
     const blobStorage: BlobStorageMode = resolvedBlob.mode;
     const mailer: EmailAdapter = options.mailer ?? createEmailAdapterFromEnv(process.env);
     const oauthService = new OAuthService(options.oauth ?? parseOAuthConfigFromEnv(process.env));
+    const billingConfig: BillingConfig = options.billing ?? parseBillingConfigFromEnv(process.env);
+    const jsonSubscriptions = new Map<
+        string,
+        {
+            workspaceId: string;
+            provider: "polar" | "lemonsqueezy" | "none";
+            plan: BillingPlanId;
+            status: "active" | "trialing" | "past_due" | "canceled";
+            customerId?: string | null;
+            subscriptionId?: string | null;
+            seats?: number | null;
+            currentPeriodEnd?: string | null;
+            updatedAt: string;
+        }
+    >();
+    const jsonMonthlyUsage = new Map<string, {mcpCalls: number; blobBytes: number}>();
     const auth = new ServerAuthGuard({apiKey: options.apiKey, agentTokens: options.agentTokens});
     const activeStreams = new Set<ServerResponse>();
 
@@ -882,6 +912,88 @@ export async function startOfficeServer(
                 : undefined) ??
             (typeof req.headers.host === "string" ? req.headers.host.trim() : "127.0.0.1");
         return `${proto}://${host}`;
+    };
+
+    const getWorkspaceBillingSnapshot = (workspaceId: string) => {
+        const ws = getWorkspaceRecord(workspaceId);
+        const periodYm = currentBillingPeriodYm();
+        const storedSub = sqliteStore
+            ? sqliteStore.getWorkspaceSubscription(workspaceId)
+            : (jsonSubscriptions.get(workspaceId) ?? null);
+        const derivedPlan: BillingPlanId = storedSub
+            ? storedSub.status === "canceled"
+                ? "free"
+                : storedSub.plan
+            : planForWorkspaceTier(ws?.tier ?? "personal");
+        const subscription = storedSub ?? {
+            workspaceId,
+            provider: billingConfig.provider,
+            plan: derivedPlan,
+            status: "active" as const,
+            customerId: null,
+            subscriptionId: null,
+            seats: null,
+            currentPeriodEnd: null,
+            updatedAt: ws?.createdAt ?? new Date().toISOString(),
+        };
+        const limits = resolvePlanQuotas(derivedPlan, billingConfig.quotaOverrides);
+        if (subscription.seats && subscription.seats > limits.maxSeats) {
+            limits.maxSeats = subscription.seats;
+        }
+        const usageRec = sqliteStore
+            ? sqliteStore.getWorkspaceMonthlyUsage(workspaceId, periodYm)
+            : {
+                  workspaceId,
+                  periodYm,
+                  mcpCalls: jsonMonthlyUsage.get(`${workspaceId}:${periodYm}`)?.mcpCalls ?? 0,
+                  blobBytes: jsonMonthlyUsage.get(`${workspaceId}:${periodYm}`)?.blobBytes ?? 0,
+                  updatedAt: new Date().toISOString(),
+              };
+        const unitCount = countWorkspaceUnits(workspaceId);
+        const memberCount = sqliteStore
+            ? Math.max(1, sqliteStore.listMemberships(workspaceId).length)
+            : Math.max(1, ws?.profile.members.length ?? 1);
+        return {
+            provider: billingConfig.provider,
+            enforceQuotas: billingConfig.enforceQuotas,
+            subscription,
+            limits,
+            plans: [PLAN_QUOTAS.free, PLAN_QUOTAS.pro, PLAN_QUOTAS.business],
+            usage: {
+                periodYm,
+                unitCount,
+                memberCount,
+                blobBytes: usageRec.blobBytes,
+                mcpCalls: usageRec.mcpCalls,
+            },
+            checkoutUrls: {
+                pro: buildWorkspaceCheckoutUrl(billingConfig.checkoutProUrl, billingConfig.provider, workspaceId),
+                business: buildWorkspaceCheckoutUrl(
+                    billingConfig.checkoutBusinessUrl,
+                    billingConfig.provider,
+                    workspaceId,
+                ),
+            },
+            portalUrl: billingConfig.portalUrl ?? null,
+        };
+    };
+
+    const recordWorkspaceUsageDelta = (
+        workspaceId: string,
+        deltas: {mcpCallsDelta?: number; blobBytesDelta?: number},
+    ) => {
+        const periodYm = currentBillingPeriodYm();
+        if (sqliteStore) {
+            return sqliteStore.incrementWorkspaceUsage(workspaceId, periodYm, deltas);
+        }
+        const key = `${workspaceId}:${periodYm}`;
+        const prev = jsonMonthlyUsage.get(key) ?? {mcpCalls: 0, blobBytes: 0};
+        const next = {
+            mcpCalls: Math.max(0, prev.mcpCalls + Math.trunc(deltas.mcpCallsDelta ?? 0)),
+            blobBytes: Math.max(0, prev.blobBytes + Math.trunc(deltas.blobBytesDelta ?? 0)),
+        };
+        jsonMonthlyUsage.set(key, next);
+        return {workspaceId, periodYm, ...next, updatedAt: new Date().toISOString()};
     };
 
     const listUserWorkspacesWithCounts = (userId: string) => {
@@ -1656,6 +1768,86 @@ export async function startOfficeServer(
             return;
         }
 
+        // ── Billing Webhooks (/api/billing/webhook/polar & lemonsqueezy) ──
+        const billingWebhookMatch = /^\/api\/billing\/webhook\/(polar|lemonsqueezy)$/.exec(url.pathname);
+        if (billingWebhookMatch && req.method === "POST") {
+            const webhookProvider = billingWebhookMatch[1] as "polar" | "lemonsqueezy";
+            if (!billingConfig.webhookSecret) {
+                sendJson(res, 501, {error: "Billing webhook secret (BILLING_WEBHOOK_SECRET) is not configured"});
+                return;
+            }
+            try {
+                const rawBody = await readRawBody(req, MAX_BODY_BYTES);
+                const sigValid =
+                    webhookProvider === "polar"
+                        ? verifyPolarWebhookSignature(rawBody, req.headers, billingConfig.webhookSecret)
+                        : verifyLemonSqueezyWebhookSignature(
+                              rawBody,
+                              typeof req.headers["x-signature"] === "string" ? req.headers["x-signature"] : undefined,
+                              billingConfig.webhookSecret,
+                          );
+                if (!sigValid) {
+                    sendJson(res, 401, {error: "Invalid webhook signature"});
+                    return;
+                }
+                const payload = JSON.parse(rawBody.toString("utf8")) as Record<string, unknown>;
+                const normalized = normalizeBillingWebhookEvent(webhookProvider, payload, billingConfig);
+                if (!normalized) {
+                    sendJson(res, 200, {ok: true, ignored: true, reason: "No workspace_id metadata"});
+                    return;
+                }
+                const ws = getWorkspaceRecord(normalized.workspaceId);
+                if (!ws) {
+                    sendJson(res, 404, {error: `Workspace not found: ${normalized.workspaceId}`});
+                    return;
+                }
+                const savedSub = sqliteStore
+                    ? sqliteStore.upsertWorkspaceSubscription({
+                          workspaceId: normalized.workspaceId,
+                          provider: normalized.provider,
+                          plan: normalized.plan,
+                          status: normalized.status,
+                          customerId: normalized.customerId ?? null,
+                          subscriptionId: normalized.subscriptionId ?? null,
+                          seats: normalized.seats ?? null,
+                          currentPeriodEnd: normalized.currentPeriodEnd ?? null,
+                      })
+                    : (() => {
+                          const rec = {
+                              workspaceId: normalized.workspaceId,
+                              provider: normalized.provider,
+                              plan: normalized.plan,
+                              status: normalized.status,
+                              customerId: normalized.customerId ?? null,
+                              subscriptionId: normalized.subscriptionId ?? null,
+                              seats: normalized.seats ?? null,
+                              currentPeriodEnd: normalized.currentPeriodEnd ?? null,
+                              updatedAt: new Date().toISOString(),
+                          };
+                          jsonSubscriptions.set(normalized.workspaceId, rec);
+                          return rec;
+                      })();
+
+                const targetTier = PLAN_QUOTAS[normalized.plan].workspaceTier;
+                if (ws.tier !== targetTier) {
+                    updateWorkspaceRecord(normalized.workspaceId, {tier: targetTier});
+                }
+                recordWorkspaceAudit({
+                    workspaceId: normalized.workspaceId,
+                    actor: `billing:${normalized.provider}`,
+                    actorKind: "human",
+                    action: "policy.updated",
+                    targetId: normalized.subscriptionId ?? normalized.workspaceId,
+                    detail: `Subscription synced (${normalized.eventType}): plan=${normalized.plan}, status=${normalized.status}, tier=${targetTier}`,
+                    outcome: "allowed",
+                });
+                sendJson(res, 200, {ok: true, subscription: savedSub, tier: targetTier});
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid webhook payload"});
+            }
+            return;
+        }
+
         // ── Public Read-Only Share Endpoints (/api/share/:token & /share/:token) ──
         const publicShareOgMatch = /^\/api\/share\/([^/]+)\/og\.svg$/.exec(url.pathname);
         if (publicShareOgMatch && req.method === "GET") {
@@ -2222,6 +2414,19 @@ export async function startOfficeServer(
                     sendJson(res, 400, {error: `Invalid role: ${String(body?.role)}`});
                     return;
                 }
+                if (billingConfig.enforceQuotas) {
+                    const billingSnap = getWorkspaceBillingSnapshot(runtime.id);
+                    if (billingSnap.usage.memberCount >= billingSnap.limits.maxSeats) {
+                        sendJson(res, 402, {
+                            error: `Workspace seat limit reached (${billingSnap.usage.memberCount}/${billingSnap.limits.maxSeats}). Upgrade plan to add more members.`,
+                            code: "QUOTA_EXCEEDED",
+                            quota: "seats",
+                            limit: billingSnap.limits.maxSeats,
+                            current: billingSnap.usage.memberCount,
+                        });
+                        return;
+                    }
+                }
                 const {raw: rawToken, hash: tokenHash} = generateOpaqueToken("bo_inv_", 24);
                 const expiresAt = new Date(Date.now() + INVITATION_TTL_MS).toISOString();
                 const invitedBy = actor.kind === "user" ? actor.user.id : actor.actor;
@@ -2374,6 +2579,12 @@ export async function startOfficeServer(
                 outcome: "allowed",
             });
             sendJson(res, 200, {ok: true, revoked: tokenId});
+            return;
+        }
+
+        // ── Workspace Billing & Quota Usage Endpoint (/api/w/:wsId/billing) ──
+        if (effectivePath === "/api/billing" && req.method === "GET") {
+            sendJson(res, 200, getWorkspaceBillingSnapshot(runtime.id));
             return;
         }
 
@@ -2541,7 +2752,21 @@ export async function startOfficeServer(
                     bytes = await readRawBody(req, DEFAULT_MAX_BLOB_BYTES);
                 }
 
+                if (billingConfig.enforceQuotas) {
+                    const billingSnap = getWorkspaceBillingSnapshot(runtime.id);
+                    if (billingSnap.usage.blobBytes + bytes.byteLength > billingSnap.limits.maxBlobBytes) {
+                        sendJson(res, 402, {
+                            error: `Workspace blob storage quota exceeded (${billingSnap.usage.blobBytes + bytes.byteLength}/${billingSnap.limits.maxBlobBytes} bytes). Upgrade plan to upload more assets.`,
+                            code: "QUOTA_EXCEEDED",
+                            quota: "blobBytes",
+                            limit: billingSnap.limits.maxBlobBytes,
+                            current: billingSnap.usage.blobBytes,
+                        });
+                        return;
+                    }
+                }
                 const saved = await blobStore.put(runtime.id, bytes, contentType, filename);
+                recordWorkspaceUsageDelta(runtime.id, {blobBytesDelta: saved.size});
                 const assetUrl = `/api/w/${encodeURIComponent(runtime.id)}/assets/${encodeURIComponent(saved.key)}`;
                 sendJson(res, 201, {
                     key: saved.key,
@@ -3077,6 +3302,27 @@ export async function startOfficeServer(
                     return;
                 }
             }
+            if (billingConfig.enforceQuotas) {
+                const billingSnap = getWorkspaceBillingSnapshot(runtime.id);
+                if (billingSnap.usage.mcpCalls >= billingSnap.limits.maxMcpCallsPerMonth) {
+                    sendJson(res, 402, {
+                        jsonrpc: "2.0",
+                        id: null,
+                        error: {
+                            code: -32002,
+                            message: `Monthly MCP tool call quota exceeded (${billingSnap.usage.mcpCalls}/${billingSnap.limits.maxMcpCallsPerMonth}). Upgrade workspace plan.`,
+                            data: {
+                                code: "QUOTA_EXCEEDED",
+                                quota: "mcpCalls",
+                                limit: billingSnap.limits.maxMcpCallsPerMonth,
+                                current: billingSnap.usage.mcpCalls,
+                            },
+                        },
+                    });
+                    return;
+                }
+            }
+            recordWorkspaceUsageDelta(runtime.id, {mcpCallsDelta: 1});
             try {
                 const rpc = await readJsonBody<JsonRpcRequest>(req);
                 const isReadOnlyMcp = auth.isReadOnlyMcpCall(rpc.method, rpc.params);
