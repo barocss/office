@@ -148,6 +148,37 @@ export interface CreateShareLinkInput {
     expiresAt?: string | null;
 }
 
+export interface WorkspaceSubscriptionRecord {
+    workspaceId: string;
+    provider: "polar" | "lemonsqueezy" | "none";
+    plan: "free" | "pro" | "business";
+    status: "active" | "trialing" | "past_due" | "canceled";
+    customerId?: string | null;
+    subscriptionId?: string | null;
+    seats?: number | null;
+    currentPeriodEnd?: string | null;
+    updatedAt: string;
+}
+
+export interface UpsertWorkspaceSubscriptionInput {
+    workspaceId: string;
+    provider: "polar" | "lemonsqueezy" | "none";
+    plan: "free" | "pro" | "business";
+    status: "active" | "trialing" | "past_due" | "canceled";
+    customerId?: string | null;
+    subscriptionId?: string | null;
+    seats?: number | null;
+    currentPeriodEnd?: string | null;
+}
+
+export interface WorkspaceMonthlyUsageRecord {
+    workspaceId: string;
+    periodYm: string;
+    mcpCalls: number;
+    blobBytes: number;
+    updatedAt: string;
+}
+
 export interface UserAccountExport {
     exportedAt: string;
     schemaVersion: "barocss-office-gdpr-export-v1";
@@ -245,6 +276,15 @@ export interface DatabaseAdapter {
     findShareLinkByToken(token: string): ShareLinkRecord | null;
     revokeShareLink(workspaceId: string, shareId: string): boolean;
     incrementShareViewCount(shareId: string): void;
+
+    getWorkspaceSubscription(workspaceId: string): WorkspaceSubscriptionRecord | null;
+    upsertWorkspaceSubscription(input: UpsertWorkspaceSubscriptionInput): WorkspaceSubscriptionRecord;
+    getWorkspaceMonthlyUsage(workspaceId: string, periodYm: string): WorkspaceMonthlyUsageRecord;
+    incrementWorkspaceUsage(
+        workspaceId: string,
+        periodYm: string,
+        deltas: {mcpCallsDelta?: number; blobBytesDelta?: number},
+    ): WorkspaceMonthlyUsageRecord;
 
     exportUserAccountData(userId: string): UserAccountExport | null;
     deleteUserAccount(userId: string): DeleteUserAccountResult;
