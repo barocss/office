@@ -6,6 +6,7 @@ import {migrateWorkspaceSnapshot} from "@barocss/office-schemas";
 import type {ProjectStatus} from "@barocss/office-schemas";
 import type {NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
 import {createOffice} from "./facade.js";
+import {AUTOMATION_MCP_TOOLS} from "./mcp-catalog.js";
 import {discoverMcpTools, resolveExposedMcpTools} from "./mcp-discovery.js";
 import type {DiscoverToolsQuery, McpToolDefinition} from "./mcp-discovery.js";
 import {buildProjectContextBundle} from "./spec.js";
@@ -666,40 +667,7 @@ const LOCAL_MCP_TOOLS = [
             },
         },
     },
-    {
-        name: "automation_list",
-        description: "List workspace event automation rules and recent execution logs.",
-        inputSchema: {
-            type: "object",
-            properties: {logLimit: {type: "number"}},
-        },
-    },
-    {
-        name: "automation_create",
-        description: "Create a declarative workspace automation rule triggered by form.submitted, db.record_updated, sheet.cell_changed, or manual events.",
-        inputSchema: {
-            type: "object",
-            required: ["name", "trigger", "actions"],
-            properties: {
-                name: {type: "string"},
-                trigger: {type: "object"},
-                actions: {type: "array"},
-                enabled: {type: "boolean"},
-            },
-        },
-    },
-    {
-        name: "automation_run",
-        description: "Execute an automation rule by ruleId or emit a workspace trigger event with payload.",
-        inputSchema: {
-            type: "object",
-            properties: {
-                ruleId: {type: "string"},
-                triggerKind: {type: "string"},
-                payload: {type: "object"},
-            },
-        },
-    },
+    ...AUTOMATION_MCP_TOOLS,
     {
         name: "project_list",
         description: "List workspace Projects (with status, owner, targetRelease, primarySpecId, and linked units).",
@@ -1316,6 +1284,7 @@ export function saveWorkspaceToFile(ws: Workspace, filePath: string): void {
 }
 
 export const LOCAL_MCP_TOOL_COUNT = LOCAL_MCP_TOOLS.length;
+export const LOCAL_MCP_TOOL_NAMES: readonly string[] = LOCAL_MCP_TOOLS.map(t => t.name);
 
 /**
  * In-process MCP JSON-RPC 2.0 handler operating either on a standalone Workspace (with optional file persistence)

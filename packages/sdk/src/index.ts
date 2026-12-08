@@ -1,4 +1,10 @@
 export {
+    AUTOMATION_MCP_TOOLS,
+    STDIO_ONLY_LOCAL_TOOL_NAMES,
+    computeMcpCatalogParity,
+} from "./mcp-catalog.js";
+export type {McpCatalogParityReport} from "./mcp-catalog.js";
+export {
     BINDING_TOKEN_RE,
     formatBindingDisplay,
     listCrossUnitBindings,
