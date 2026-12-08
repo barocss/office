@@ -33,6 +33,7 @@
     "changeset": "changeset",
     "release:status": "changeset status",
     "release:version": "changeset version",
+    "ops:preflight": "node scripts/verify-ops-env.mjs",
     "check:packages": "npm run build && node scripts/check-package-artifacts.mjs"
   },
   "devDependencies": {

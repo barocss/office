@@ -709,6 +709,81 @@ docker compose start barocss-office`,
         ],
     },
     {
+        slug: "ops-runbook",
+        group: "시작하기",
+        badge: "v3.0.0 · Operations & Security Runbook",
+        title: "운영·백업·보안 런북 (Cloud SaaS & Self-Hosting)",
+        description: "Docker Compose 셀프 호스팅과 Fly.io + Cloudflare R2 클라우드 SaaS 운영을 위한 환경 변수 사전 검증(`ops:preflight`), SQLite WAL 무중단 백업·시점 복구(Litestream), HTTPS 리버스 프록시 보안 체크리스트, GDPR 및 보안 사고 대응 절차입니다.",
+        sections: [
+            {
+                id: "preflight",
+                heading: "1. 배포 전 환경 변수 사전 검증 (ops:preflight)",
+                paragraphs: [
+                    "프로덕션 배포나 `.env` 변경 전 `npm run ops:preflight`를 실행하면 `COOKIE_SECURE=1`, `TRUST_PROXY=1`, `CORS_ALLOWED_ORIGINS`, Cloudflare R2 필수 엔드포인트(`S3_ENDPOINT`), OAuth 페어, 결제 웹훅 시크릿(`BILLING_WEBHOOK_SECRET`) 누락 여부를 배포 전에 즉시 차단합니다.",
+                ],
+                code: {
+                    title: "프로덕션 환경 변수 사전 검증 실행",
+                    lang: "bash",
+                    body: `# 현재 셸 환경 검증
+npm run ops:preflight
+
+# 특정 .env 파일 검증
+node scripts/verify-ops-env.mjs --env-file .env`,
+                },
+                table: {
+                    headers: ["변수", "프로덕션 권장값", "역할"],
+                    rows: [
+                        ["`OFFICE_STORAGE` / `OFFICE_DATA_DIR`", "`sqlite` / `/data`", "Node 24 내장 `node:sqlite` WAL 영속 저장소"],
+                        ["`COOKIE_SECURE` / `TRUST_PROXY`", "`1` / `1`", "HTTPS 전용 세션 쿠키 및 Fly.io·Cloudflare·Nginx IP 신뢰"],
+                        ["`CORS_ALLOWED_ORIGINS`", "`https://app.barocss.com`", "엄격한 CORS 허용 목록 + 상태 변경 요청 Origin CSRF 차단"],
+                        ["`BLOB_STORAGE`", "`r2` (Cloud) / `local` (Self-host)", "제로 의존성 AWS SigV4 Cloudflare R2 / AWS S3 어댑터"],
+                        ["`OAUTH_GOOGLE_*` / `OAUTH_GITHUB_*`", "클라이언트 ID·시크릿", "OAuth 2.0 소셜 로그인 및 자동 계정 연결 (`auth_identities`)"],
+                        ["`RESEND_API_KEY` / `BILLING_PROVIDER`", "`re_...` / `polar`", "트랜잭션 이메일(Resend) 및 Polar.sh / Lemon Squeezy MoR 결제·쿼터"],
+                    ],
+                },
+            },
+            {
+                id: "backup-restore",
+                heading: "2. SQLite WAL 무중단 백업 · Litestream PITR 복구",
+                paragraphs: [
+                    "WAL 모드에서 실행 중인 SQLite 파일을 단순 `cp`로 복사하면 트랜잭션 정합성이 깨질 수 있습니다. Docker 셀프 호스팅에서는 `VACUUM INTO` 온라인 스냅샷을, Fly.io Cloud SaaS에서는 `litestream.yml` 기반 Cloudflare R2 실시간 WAL 스트리밍(RPO < 5초)을 사용합니다.",
+                ],
+                code: {
+                    title: "온라인 백업 및 Litestream 시점 복구(PITR)",
+                    lang: "bash",
+                    body: `# Docker Compose: 온라인 SQLite 스냅샷 + 로컬 Blob 아카이브
+STAMP=$(date +%Y%m%d-%H%M%S)
+docker compose exec -T barocss-office node --input-type=module -e "
+  import fs from 'node:fs'; import { DatabaseSync } from 'node:sqlite';
+  fs.rmSync('/data/office-backup.sqlite', { force: true });
+  const db = new DatabaseSync('/data/office.sqlite');
+  db.prepare('VACUUM INTO ?').run('/data/office-backup.sqlite');
+  db.close();
+"
+docker compose cp barocss-office:/data/office-backup.sqlite "./backups/office-\${STAMP}.sqlite"
+
+# Fly.io + Cloudflare R2: 특정 시점(PITR) 복원
+litestream restore -config /app/litestream.yml \\
+  -timestamp 2026-12-08T09:00:00Z \\
+  -o /data/office.sqlite /data/office.sqlite`,
+                },
+            },
+            {
+                id: "security-incident",
+                heading: "3. HTTPS 리버스 프록시 & 보안·GDPR 대응 체크리스트",
+                paragraphs: [
+                    "Nginx 리버스 프록시에서는 실시간 CRDT SSE 스트림(`/api/docs/:id/stream`, `/api/sheets/:id/stream`)이 버퍼링되지 않도록 반드시 `proxy_buffering off;`와 `proxy_read_timeout 3600s;`를 설정해야 합니다.",
+                    "유출된 AI 에이전트 토큰(`bo_live_...`)이나 공개 공유 링크(`/share/:token`)는 설정 모달 또는 `DELETE` API로 즉시 폐기할 수 있으며, 사용자는 `설정 → 계정 & 개인정보`에서 언제든 비밀번호 해시가 제외된 GDPR JSON 아카이브를 다운로드하거나 계정을 영구 삭제할 수 있습니다.",
+                ],
+                callout: {
+                    tone: "tip",
+                    title: "전체 런북 원문",
+                    body: "저장소 루트의 `docs/OPERATIONS_RUNBOOK.md`와 `docs/DEPLOY_FLYIO.md`에서 Caddy/Nginx 전체 설정, 스키마 마이그레이션 v1→v6 표, 복구 리허설 절차를 그대로 복사해 사용할 수 있습니다.",
+                },
+            },
+        ],
+    },
+    {
         slug: "editors/docs",
         group: "에디터 가이드",
         badge: "Editor · Docs & Wiki",
