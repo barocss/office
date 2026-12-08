@@ -21,6 +21,13 @@ import type {
     WorkspaceTier,
 } from "@barocss/office-schemas";
 import {DEFAULT_MAX_BLOB_BYTES, LocalBlobStorageAdapter} from "./adapters/local-blob-store.ts";
+import {
+    buildPasswordResetMessage,
+    buildVerifyEmailMessage,
+    buildWorkspaceInviteMessage,
+    createEmailAdapterFromEnv,
+} from "./adapters/resend-mailer.ts";
+import type {EmailAdapter} from "./adapters/resend-mailer.ts";
 import {createBlobStorageFromEnv, S3BlobStorageAdapter} from "./adapters/s3-blob-store.ts";
 import type {BlobStorageMode} from "./adapters/s3-blob-store.ts";
 import type {
@@ -48,6 +55,12 @@ import type {JsonRpcRequest} from "./mcp.ts";
 import {ServerAuthGuard} from "./auth.ts";
 import type {AuthPrincipal, AuthRole, ScopedAgentToken} from "./auth.ts";
 import {DurableCollabStore} from "./collab-store.ts";
+import {
+    isOAuthProviderName,
+    OAuthService,
+    parseOAuthConfigFromEnv,
+} from "./oauth-service.ts";
+import type {OAuthConfig} from "./oauth-service.ts";
 import {
     applySecurityHeaders,
     checkRequestOriginAllowed,
@@ -101,6 +114,10 @@ export interface OfficeServerOptions {
     blobStore?: BlobStorageAdapter;
     /** Optional explicit blob storage mode override when reading env config. */
     blobStorageMode?: BlobStorageMode;
+    /** Optional transactional email adapter (defaults to Resend when `RESEND_API_KEY` is set, else console fallback). */
+    mailer?: EmailAdapter;
+    /** Optional Google / GitHub OAuth 2.0 configuration (defaults to `OAUTH_GOOGLE_*` / `OAUTH_GITHUB_*` env vars). */
+    oauth?: OAuthConfig;
     /** Trust reverse-proxy headers (`fly-client-ip`, `cf-connecting-ip`, `x-forwarded-for`, `x-forwarded-proto`). Default reads `TRUST_PROXY === "1"`. */
     trustProxy?: boolean;
     /** Explicit allowed CORS origins (comma-separated string or array; reads `CORS_ALLOWED_ORIGINS`). Empty means permissive dev mode. */
@@ -464,6 +481,8 @@ export async function startOfficeServer(
           );
     const blobStore: BlobStorageAdapter = resolvedBlob.adapter;
     const blobStorage: BlobStorageMode = resolvedBlob.mode;
+    const mailer: EmailAdapter = options.mailer ?? createEmailAdapterFromEnv(process.env);
+    const oauthService = new OAuthService(options.oauth ?? parseOAuthConfigFromEnv(process.env));
     const auth = new ServerAuthGuard({apiKey: options.apiKey, agentTokens: options.agentTokens});
     const activeStreams = new Set<ServerResponse>();
 
@@ -1065,6 +1084,8 @@ export async function startOfficeServer(
                 ok: true,
                 storage,
                 blobStorage,
+                emailProvider: mailer.provider,
+                oauthProviders: oauthService.listEnabledProviders(),
                 authMode,
                 accountsActive,
                 authEnabled: auth.enabled || accountsActive,
@@ -1086,6 +1107,8 @@ export async function startOfficeServer(
                     accountsActive: false,
                     setupRequired: false,
                     allowSignup,
+                    oauthProviders: oauthService.listEnabledProviders(),
+                    emailProvider: mailer.provider,
                     authenticated: false,
                     user: null,
                     workspaces: [],
@@ -1101,10 +1124,278 @@ export async function startOfficeServer(
                 accountsActive,
                 setupRequired: isSetupRequired(),
                 allowSignup,
+                oauthProviders: oauthService.listEnabledProviders(),
+                emailProvider: mailer.provider,
                 authenticated: Boolean(sessionUser),
                 user: sessionUser,
                 workspaces: sessionUser ? listUserWorkspacesWithCounts(sessionUser.id) : [],
             });
+            return;
+        }
+
+        // ── OAuth 2.0 Sign-In (/api/auth/oauth/:provider & callback) ──
+        const oauthStartMatch = /^\/api\/auth\/oauth\/([^/]+)$/.exec(url.pathname);
+        if (oauthStartMatch && req.method === "GET") {
+            const rawProvider = decodeURIComponent(oauthStartMatch[1]).toLowerCase();
+            if (!isOAuthProviderName(rawProvider)) {
+                sendJson(res, 404, {error: `Unsupported OAuth provider: ${rawProvider}`});
+                return;
+            }
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "OAuth authentication requires SQLite storage (--storage sqlite)"});
+                return;
+            }
+            if (!oauthService.getProviderConfig(rawProvider)) {
+                sendJson(res, 501, {error: `OAuth provider "${rawProvider}" is not configured on this server`});
+                return;
+            }
+            const origin = resolvePublicOrigin(req);
+            const inviteToken = url.searchParams.get("invite") ?? undefined;
+            const redirectTo = url.searchParams.get("redirect") ?? "/workspace";
+            const {authorizeUrl} = oauthService.createAuthorizationRedirect({
+                provider: rawProvider,
+                requestOrigin: origin,
+                inviteToken,
+                redirectTo,
+            });
+            res.writeHead(302, {location: authorizeUrl, "cache-control": "no-store"});
+            res.end();
+            return;
+        }
+
+        const oauthCallbackMatch = /^\/api\/auth\/oauth\/([^/]+)\/callback$/.exec(url.pathname);
+        if (oauthCallbackMatch && req.method === "GET") {
+            if (!enforceAuthRateLimit(req, res)) return;
+            const rawProvider = decodeURIComponent(oauthCallbackMatch[1]).toLowerCase();
+            if (!isOAuthProviderName(rawProvider)) {
+                sendJson(res, 404, {error: `Unsupported OAuth provider: ${rawProvider}`});
+                return;
+            }
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "OAuth authentication requires SQLite storage (--storage sqlite)"});
+                return;
+            }
+            const code = url.searchParams.get("code") ?? "";
+            const state = url.searchParams.get("state") ?? "";
+            if (!code || !state) {
+                sendJson(res, 400, {error: "Missing OAuth code or state parameter"});
+                return;
+            }
+            const pendingState = oauthService.consumeState(state, rawProvider);
+            if (!pendingState) {
+                sendJson(res, 400, {error: "Invalid or expired OAuth state"});
+                return;
+            }
+            try {
+                const origin = resolvePublicOrigin(req);
+                const profile = await oauthService.exchangeCodeForProfile({
+                    provider: rawProvider,
+                    code,
+                    requestOrigin: origin,
+                });
+
+                let user: UserRecord | null = null;
+                const existingIdentity = sqliteStore.findAuthIdentity(profile.provider, profile.providerSub);
+                if (existingIdentity) {
+                    user = sqliteStore.findUserById(existingIdentity.userId);
+                }
+                if (!user) {
+                    const existingByEmail = sqliteStore.findUserByEmail(profile.email);
+                    if (existingByEmail) {
+                        const {passwordHash: _ph, ...u} = existingByEmail;
+                        user = u;
+                        sqliteStore.linkAuthIdentity(user.id, profile.provider, profile.providerSub);
+                    }
+                }
+                if (!user) {
+                    const isFirstUser = sqliteStore.countUsers() === 0;
+                    if (!isFirstUser && !allowSignup && !pendingState.inviteToken) {
+                        sendJson(res, 403, {error: "Signups are disabled; an invitation token is required."});
+                        return;
+                    }
+                    const randomSecret = crypto.randomBytes(32).toString("hex");
+                    user = sqliteStore.createUser({
+                        email: profile.email,
+                        name: profile.name,
+                        passwordHash: hashPassword(randomSecret),
+                    });
+                    sqliteStore.linkAuthIdentity(user.id, profile.provider, profile.providerSub);
+                    const personalWsId = `ws-personal-${user.id.slice(-6)}`;
+                    sqliteStore.ensureWorkspace(personalWsId, `${user.name}의 개인 공간`, {tier: "personal"});
+                    sqliteStore.upsertMembership({
+                        workspaceId: personalWsId,
+                        userId: user.id,
+                        role: "owner",
+                    });
+                    if (isFirstUser && sqliteStore.getWorkspace("default")) {
+                        sqliteStore.upsertMembership({
+                            workspaceId: "default",
+                            userId: user.id,
+                            role: "owner",
+                        });
+                    }
+                }
+                if (profile.emailVerified && !user.emailVerifiedAt) {
+                    sqliteStore.markUserEmailVerified(user.id);
+                }
+                if (pendingState.inviteToken) {
+                    sqliteStore.acceptInvitation(sha256Hex(pendingState.inviteToken), user.id);
+                }
+
+                const cookie = issueSessionCookie(req, user.id);
+                const safeRedirect =
+                    pendingState.redirectTo && pendingState.redirectTo.startsWith("/") && !pendingState.redirectTo.startsWith("//")
+                        ? pendingState.redirectTo
+                        : "/workspace";
+                res.writeHead(302, {
+                    location: safeRedirect,
+                    "set-cookie": cookie,
+                    "cache-control": "no-store",
+                });
+                res.end();
+            } catch (error) {
+                sendJson(res, 401, {
+                    error: error instanceof Error ? error.message : "OAuth sign-in failed",
+                });
+            }
+            return;
+        }
+
+        // ── Email Verification & Password Reset Endpoints ─────────
+        if (req.method === "POST" && url.pathname === "/api/auth/verify-email/request") {
+            if (!enforceAuthRateLimit(req, res)) return;
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Email verification requires SQLite storage (--storage sqlite)"});
+                return;
+            }
+            const actor = resolveRequestActor(req, url);
+            if (!actor || actor.kind !== "user") {
+                sendJson(res, 401, {error: "Unauthorized: sign in to request email verification"});
+                return;
+            }
+            const {raw, hash} = generateOpaqueToken("bo_ver_", 24);
+            const expiresAt = new Date(Date.now() + 24 * 3_600_000).toISOString();
+            sqliteStore.createAuthToken({
+                tokenHash: hash,
+                userId: actor.user.id,
+                kind: "email_verify",
+                expiresAt,
+            });
+            const origin = resolvePublicOrigin(req);
+            const verifyUrl = `${origin}/app?verify_token=${encodeURIComponent(raw)}`;
+            const mailRes = await mailer.send(
+                buildVerifyEmailMessage({
+                    to: actor.user.email,
+                    userName: actor.user.name,
+                    verifyUrl,
+                }),
+            );
+            sendJson(res, 200, {ok: true, provider: mailRes.provider, messageId: mailRes.id});
+            return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/auth/verify-email/confirm") {
+            if (!enforceAuthRateLimit(req, res)) return;
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Email verification requires SQLite storage (--storage sqlite)"});
+                return;
+            }
+            try {
+                const body = await readJsonBody<{token?: string}>(req);
+                const rawToken = typeof body?.token === "string" ? body.token.trim() : "";
+                if (!rawToken) {
+                    sendJson(res, 400, {error: "Verification token is required"});
+                    return;
+                }
+                const consumed = sqliteStore.consumeAuthToken(sha256Hex(rawToken), "email_verify");
+                if (!consumed) {
+                    sendJson(res, 400, {error: "Verification token is invalid or expired"});
+                    return;
+                }
+                sqliteStore.markUserEmailVerified(consumed.userId);
+                const user = sqliteStore.findUserById(consumed.userId);
+                sendJson(res, 200, {ok: true, user});
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/auth/password-reset/request") {
+            if (!enforceAuthRateLimit(req, res)) return;
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Password reset requires SQLite storage (--storage sqlite)"});
+                return;
+            }
+            try {
+                const body = await readJsonBody<{email?: string}>(req);
+                const email = validateEmail(body?.email ?? "");
+                if (!email) {
+                    sendJson(res, 400, {error: "Valid email address is required"});
+                    return;
+                }
+                const found = sqliteStore.findUserByEmail(email);
+                if (found) {
+                    const {raw, hash} = generateOpaqueToken("bo_rst_", 24);
+                    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+                    sqliteStore.createAuthToken({
+                        tokenHash: hash,
+                        userId: found.id,
+                        kind: "password_reset",
+                        expiresAt,
+                    });
+                    const origin = resolvePublicOrigin(req);
+                    const resetUrl = `${origin}/app?reset_token=${encodeURIComponent(raw)}`;
+                    await mailer.send(
+                        buildPasswordResetMessage({
+                            to: found.email,
+                            userName: found.name,
+                            resetUrl,
+                        }),
+                    );
+                }
+                // Always return 200 to prevent account email enumeration
+                sendJson(res, 200, {
+                    ok: true,
+                    provider: mailer.provider,
+                    message: "If an account exists for that email, a password reset link has been sent.",
+                });
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
+            return;
+        }
+
+        if (req.method === "POST" && url.pathname === "/api/auth/password-reset/confirm") {
+            if (!enforceAuthRateLimit(req, res)) return;
+            if (!sqliteStore) {
+                sendJson(res, 501, {error: "Password reset requires SQLite storage (--storage sqlite)"});
+                return;
+            }
+            try {
+                const body = await readJsonBody<{token?: string; newPassword?: string}>(req);
+                const rawToken = typeof body?.token === "string" ? body.token.trim() : "";
+                const newPassword = typeof body?.newPassword === "string" ? body.newPassword : "";
+                if (!rawToken) {
+                    sendJson(res, 400, {error: "Reset token is required"});
+                    return;
+                }
+                const passwordErr = validatePassword(newPassword);
+                if (passwordErr) {
+                    sendJson(res, 400, {error: passwordErr});
+                    return;
+                }
+                const consumed = sqliteStore.consumeAuthToken(sha256Hex(rawToken), "password_reset");
+                if (!consumed) {
+                    sendJson(res, 400, {error: "Reset token is invalid or expired"});
+                    return;
+                }
+                sqliteStore.updateUserPasswordHash(consumed.userId, hashPassword(newPassword));
+                const revokedSessions = sqliteStore.deleteAllSessionsForUser(consumed.userId);
+                sendJson(res, 200, {ok: true, revokedSessions});
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
+            }
             return;
         }
 
@@ -1951,10 +2242,28 @@ export async function startOfficeServer(
                     detail: `Invited ${email} as ${role}`,
                     outcome: "allowed",
                 });
+                let emailDispatched = false;
+                try {
+                    const wsRecord = getWorkspaceRecord(runtime.id);
+                    const origin = resolvePublicOrigin(req);
+                    await mailer.send(
+                        buildWorkspaceInviteMessage({
+                            to: email,
+                            workspaceName: wsRecord?.name ?? runtime.id,
+                            inviterName: actor.kind === "user" ? actor.user.name : actor.actor,
+                            role,
+                            inviteUrl: `${origin}/?invite=${encodeURIComponent(rawToken)}`,
+                        }),
+                    );
+                    emailDispatched = true;
+                } catch {
+                    // Best-effort email dispatch; invite link is still returned directly
+                }
                 sendJson(res, 201, {
                     invitation,
                     token: rawToken,
                     invitePath: `/?invite=${rawToken}`,
+                    emailDispatched,
                 });
             } catch (error) {
                 sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid JSON"});
