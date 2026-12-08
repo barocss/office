@@ -329,6 +329,28 @@ export function WorkspaceSettingsModal({
     const [deleteConfirmEmail, setDeleteConfirmEmail] = useState("");
     const [deleteBusy, setDeleteBusy] = useState(false);
     const [deleteError, setDeleteError] = useState<string | null>(null);
+    const [serverRuntimeInfo, setServerRuntimeInfo] = useState<{
+        storage?: string;
+        blobStorage?: string;
+        trustProxy?: boolean;
+        corsRestricted?: boolean;
+    } | null>(null);
+
+    useEffect(() => {
+        if (!serverConnected) return;
+        let cancelled = false;
+        fetch("/api/health", {credentials: "include"})
+            .then(r => (r.ok ? r.json() : null))
+            .then((data: {storage?: string; blobStorage?: string; trustProxy?: boolean; corsRestricted?: boolean} | null) => {
+                if (!cancelled && data) setServerRuntimeInfo(data);
+            })
+            .catch(() => {
+                // Ignore health probe failures in offline/static mode
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [serverConnected]);
 
     // Constitution draft state
     const [newGuardrail, setNewGuardrail] = useState("");
@@ -1048,6 +1070,78 @@ export function WorkspaceSettingsModal({
                                                 : t("팀 → 회사 업그레이드", "Upgrade: Team → Company")}
                                         </Button>
                                     )}
+                                </div>
+                            </div>
+
+                            {/* Cloud Storage & Server Runtime */}
+                            <div style={SECTION_CARD_STYLE} data-testid="workspace-storage-runtime-card">
+                                <div style={{display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap"}}>
+                                    <span style={{fontSize: 12.5, fontWeight: 600, color: "var(--ds-text)"}}>
+                                        {t("스토리지 & 클라우드 런타임", "Storage & Cloud Runtime")}
+                                    </span>
+                                    <Badge tone={serverConnected ? "success" : "neutral"} dot>
+                                        {serverConnected
+                                            ? t("서버 연결됨", "Server Connected")
+                                            : t("브라우저 로컬", "Browser Local")}
+                                    </Badge>
+                                </div>
+                                <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8}}>
+                                    <div
+                                        style={{
+                                            padding: "8px 10px",
+                                            borderRadius: "var(--ds-radius-md)",
+                                            background: "var(--ds-bg-subtle)",
+                                            border: "1px solid var(--ds-border-subtle)",
+                                        }}
+                                    >
+                                        <div style={{fontSize: 11, color: "var(--ds-text-muted)"}}>
+                                            {t("데이터베이스 엔진", "Database Engine")}
+                                        </div>
+                                        <div style={{fontSize: 12.5, fontWeight: 600, marginTop: 2, fontFamily: "var(--ds-font-mono)"}}>
+                                            {serverRuntimeInfo?.storage === "sqlite"
+                                                ? "SQLite WAL"
+                                                : serverRuntimeInfo?.storage === "json"
+                                                  ? "JSON Files"
+                                                  : "IndexedDB"}
+                                        </div>
+                                    </div>
+                                    <div
+                                        style={{
+                                            padding: "8px 10px",
+                                            borderRadius: "var(--ds-radius-md)",
+                                            background: "var(--ds-bg-subtle)",
+                                            border: "1px solid var(--ds-border-subtle)",
+                                        }}
+                                    >
+                                        <div style={{fontSize: 11, color: "var(--ds-text-muted)"}}>
+                                            {t("첨부파일 Blob 스토리지", "Binary Blob Storage")}
+                                        </div>
+                                        <div style={{fontSize: 12.5, fontWeight: 600, marginTop: 2, fontFamily: "var(--ds-font-mono)"}}>
+                                            {serverRuntimeInfo?.blobStorage === "r2"
+                                                ? "Cloudflare R2 (SigV4)"
+                                                : serverRuntimeInfo?.blobStorage === "s3"
+                                                  ? "AWS S3 / S3-Compat"
+                                                  : serverConnected
+                                                    ? "Local Disk (/data/blobs)"
+                                                    : "Browser Local"}
+                                        </div>
+                                    </div>
+                                    <div
+                                        style={{
+                                            padding: "8px 10px",
+                                            borderRadius: "var(--ds-radius-md)",
+                                            background: "var(--ds-bg-subtle)",
+                                            border: "1px solid var(--ds-border-subtle)",
+                                        }}
+                                    >
+                                        <div style={{fontSize: 11, color: "var(--ds-text-muted)"}}>
+                                            {t("프록시 & CORS 보안", "Proxy & CORS Guard")}
+                                        </div>
+                                        <div style={{fontSize: 12.5, fontWeight: 600, marginTop: 2}}>
+                                            {serverRuntimeInfo?.trustProxy ? "TRUST_PROXY" : "Direct"} ·{" "}
+                                            {serverRuntimeInfo?.corsRestricted ? "Strict CORS" : "Dev CORS"}
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 
