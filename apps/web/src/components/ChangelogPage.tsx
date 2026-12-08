@@ -24,6 +24,38 @@ interface ReleaseEntry {
 
 const RELEASES: ReleaseEntry[] = [
     {
+        version: "3.0.0",
+        date: "2026-12-08",
+        titleKo: "Cloud SaaS Launch — Fly.io · Cloudflare R2 SigV4 · OAuth + Resend · 공개 공유 OG 카드 · Polar/Lemon Squeezy 결제 · MCP O(1) 스냅샷",
+        titleEn: "Cloud SaaS Launch — Fly.io · Cloudflare R2 SigV4 · OAuth + Resend · Public Share OG Cards · Polar/Lemon Squeezy Billing · O(1) MCP Snapshots",
+        changes: [
+            {
+                tag: "Infra",
+                group: "infra",
+                ko: "**Fly.io 프로덕션 배포 + 보안 하드닝 + Cloudflare R2/S3 SigV4 (`#50`, `#52`, `#4`)** — `fly.toml`(도쿄 `nrt`, 10GB 볼륨, Litestream R2 WAL 백업), 슬라이딩 윈도우 레이트 리미터(`/api/auth/*`, `/api/mcp`), `TRUST_PROXY=1`, 엄격한 `CORS_ALLOWED_ORIGINS` CSRF 가드, GDPR 계정 JSON 내보내기·영구 삭제 UI, 그리고 제로 의존성 AWS SigV4 R2/S3 Blob 스토리지 어댑터를 구축했습니다.",
+                en: "**Fly.io Deployment + Security Hardening + Cloudflare R2/S3 SigV4 (`#50`, `#52`, `#4`)** — `fly.toml` (Tokyo `nrt`, 10GB volume, Litestream R2 replication), sliding-window rate limiter, `TRUST_PROXY=1`, strict CORS/Origin CSRF guard, GDPR account export/delete UI, and zero-dependency SigV4 R2/S3 blob storage.",
+            },
+            {
+                tag: "Feat",
+                group: "editor",
+                ko: "**공개 읽기 전용 공유 링크 (`/share/:token`) + 라이브 1200×630 OpenGraph SVG 카드 (`#54`)** — `office.renderPreview()` 기반 실시간 벡터 프리뷰 뷰어와 Slack·X·Discord 언펄링용 서버 렌더링 OG 메타/카드, 만료일·즉시 취소·Company `allowExternalShare` 거버넌스 정책 연동을 출시했습니다.",
+                en: "**Public Read-Only Share Links (`/share/:token`) + Live 1200×630 OpenGraph SVG Cards (`#54`)** — live vector preview viewer powered by `office.renderPreview()`, server-rendered OG metadata & branded SVG cards for Slack/X/Discord, expiration/revocation, and Company `allowExternalShare` policy enforcement.",
+            },
+            {
+                tag: "Feat",
+                group: "infra",
+                ko: "**Google/GitHub OAuth 2.0 + Resend 이메일 + Polar.sh/Lemon Squeezy 구독 결제 (`#51`, `#53`)** — 소셜 로그인 및 자동 계정 연결, 이메일 인증·비밀번호 재설정·초대장 발송, HMAC 서명 검증 결제 웹훅, 월간 MCP/스토리지/좌석 쿼터 강제 및 `결제 & 사용량` 설정 탭을 추가했습니다.",
+                en: "**Google/GitHub OAuth 2.0 + Resend Email + Polar.sh/Lemon Squeezy Billing (`#51`, `#53`)** — OAuth SSO with automatic identity linking, verification/reset/invite emails, HMAC-verified MoR webhooks, monthly MCP/blob/seat quota enforcement, and the Billing & Usage settings UI.",
+            },
+            {
+                tag: "Perf",
+                group: "mcp",
+                ko: "**Stdio/HTTP MCP 100% 패리티 + O(1) Lazy Unit-Scoped 스냅샷 + 운영 런북 (`#6`, `#2`)** — `@barocss/office-sdk` 공용 카탈로그로 `automation_*` 툴 드리프트를 제거하고 34개 단일 유닛 MCP 핸들러를 지연 스코프 스냅샷으로 전환했으며, `npm run ops:preflight` 및 `/docs/ops-runbook` 운영 런북을 완비했습니다.",
+                en: "**100% Stdio/HTTP MCP Parity + O(1) Lazy Unit-Scoped Snapshots + Ops Runbook (`#6`, `#2`)** — unified `automation_*` catalog in `@barocss/office-sdk`, O(1) unit-scoped snapshotting across 34 single-unit MCP handlers, `npm run ops:preflight` validator, and `/docs/ops-runbook`.",
+            },
+        ],
+    },
+    {
         version: "2.2.0",
         date: "2026-12-06",
         titleKo: "9개 비문서 협업 CRDT 도메인 확장 — Workflow · Feature Flags · OpenAPI 3.1 · Timeline · Diagram · Live Dashboard · Design · Issue Tracker · Schedule",
