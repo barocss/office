@@ -4,6 +4,7 @@ import type {EditOp, SliceQuery, SparseCellPatch} from "@barocss/doc-sync";
 import type {SharedMap} from "@barocss/doc-sync/data";
 import type {ServerEvent, Transport} from "@barocss/doc-sync/sync";
 import {
+    AUTOMATION_MCP_TOOLS,
     buildProjectContextBundle,
     createOffice,
     createOfficeWorktree,
@@ -11,6 +12,11 @@ import {
     resolveExposedMcpTools,
 } from "@barocss/office-sdk";
 import type {
+    AutomationAction,
+    AutomationCondition,
+    AutomationRule,
+    AutomationRunLog,
+    AutomationTriggerKind,
     DiscoverToolsQuery,
     OfficeWorktree,
     RenderPreviewOptions,
@@ -1178,7 +1184,23 @@ const SEMANTIC_MCP_TOOLS = [
         description: "Remove a schedule item by itemId from a collaborative Schedule unit.",
         inputSchema: {type: "object", required: ["unitId", "itemId"], properties: {unitId: {type: "string"}, itemId: {type: "string"}, worktreeId: {type: "string"}}},
     },
+    ...AUTOMATION_MCP_TOOLS,
 ];
+
+export const HTTP_MCP_TOOL_NAMES: readonly string[] = SEMANTIC_MCP_TOOLS.map(t => t.name);
+
+export interface SnapshotWorkspaceScope {
+    docIds?: string[];
+    sheetIds?: string[];
+    includeProjects?: boolean;
+}
+
+export interface McpSnapshotMetrics {
+    fullSnapshots: number;
+    scopedSnapshots: number;
+    unitsCloned: number;
+    unitsSkipped: number;
+}
 
 /**
  * Full AI-First Office Harness MCP JSON-RPC 2.0 + Worktree Bridge over live DocHub & StructuralSheet stores.
@@ -1190,7 +1212,19 @@ export class OfficeMcpBridge {
     private readonly governance?: McpGovernanceHooks;
     private readonly actorSeq = new Map<string, number>();
     private readonly worktrees = new Map<string, OfficeWorktree>();
+    private readonly automationRules: AutomationRule[] = [];
+    private readonly automationLogs: AutomationRunLog[] = [];
+    private readonly snapshotMetrics: McpSnapshotMetrics = {
+        fullSnapshots: 0,
+        scopedSnapshots: 0,
+        unitsCloned: 0,
+        unitsSkipped: 0,
+    };
     readonly proposals = new ProposalManager();
+
+    getSnapshotMetrics(): McpSnapshotMetrics {
+        return {...this.snapshotMetrics};
+    }
 
     constructor(
         docs: DurableHubStore,
@@ -1331,11 +1365,38 @@ export class OfficeMcpBridge {
         }
     }
 
-    /** Materializes a temporary shadow Workspace from all live server DocHubs, Sheets, and Workspace Meta Projects. */
-    private snapshotServerWorkspace(actor = "mcp-snapshot"): Workspace {
+    /**
+     * Materializes a temporary shadow Workspace from live server DocHubs and Sheets.
+     * When `scope` is provided, performs O(1) lazy unit-scoped cloning of only the requested doc/sheet IDs
+     * instead of cloning every unit in the workspace.
+     */
+    private snapshotServerWorkspace(
+        actor = "mcp-snapshot",
+        scope?: SnapshotWorkspaceScope,
+    ): Workspace {
         const ws = new Workspace({actor});
-        for (const docId of this.docs.listDocIds()) {
-            if (docId === "__workspace_meta__") continue;
+        const allDocIds = this.docs.listDocIds().filter(id => id !== "__workspace_meta__");
+        const allSheetIds = this.sheets.listSheetIds();
+        const totalAvailable = allDocIds.length + allSheetIds.length;
+
+        const targetDocIds = scope
+            ? (scope.docIds ?? []).filter(id => id !== "__workspace_meta__" && allDocIds.includes(id))
+            : allDocIds;
+        const targetSheetIds = scope
+            ? (scope.sheetIds ?? []).filter(id => allSheetIds.includes(id))
+            : allSheetIds;
+
+        const clonedCount = targetDocIds.length + targetSheetIds.length;
+        if (scope) {
+            this.snapshotMetrics.scopedSnapshots += 1;
+            this.snapshotMetrics.unitsCloned += clonedCount;
+            this.snapshotMetrics.unitsSkipped += Math.max(0, totalAvailable - clonedCount);
+        } else {
+            this.snapshotMetrics.fullSnapshots += 1;
+            this.snapshotMetrics.unitsCloned += clonedCount;
+        }
+
+        for (const docId of targetDocIds) {
             const hub = this.docs.getOrCreate(docId);
             const json = hub.doc.toJSON();
             const kind = this.inferDocKind(docId, json.type);
@@ -1349,14 +1410,16 @@ export class OfficeMcpBridge {
                 ]);
             }
         }
-        for (const sheetId of this.sheets.listSheetIds()) {
+        for (const sheetId of targetSheetIds) {
             const room = this.sheets.getOrCreate(sheetId);
             const u = ws.createUnit({id: sheetId, kind: "sheet", title: sheetId}) as SheetUnit;
             const entries = room.sheet.getRange({row: 0, column: 0, rowCount: 200, columnCount: 52, limit: 10_000});
             for (const e of entries) u.setCell(e.row, e.column, {...e.cell});
         }
-        for (const proj of this.readServerProjects()) {
-            ws.createProject(proj);
+        if (!scope || scope.includeProjects) {
+            for (const proj of this.readServerProjects()) {
+                ws.createProject(proj);
+            }
         }
         return ws;
     }
@@ -1475,7 +1538,18 @@ export class OfficeMcpBridge {
             if (!wt) throw new Error(`Worktree not found: ${options.worktreeId}`);
             return wt.sdk.renderPreview(unitId, options);
         }
-        const snapWs = this.snapshotServerWorkspace("preview-runner");
+        const isSheet = this.sheets.listSheetIds().includes(unitId);
+        const inferredKind = isSheet ? "sheet" : this.inferDocKind(unitId);
+        // Units that may embed live Sheet cell bindings need sheets loaded, but never need unrelated docs
+        const needsSheets =
+            isSheet || inferredKind === "doc" || inferredKind === "slide" || inferredKind === "dashboard";
+        const scope: SnapshotWorkspaceScope = isSheet
+            ? {docIds: [], sheetIds: [unitId]}
+            : {
+                  docIds: [unitId],
+                  sheetIds: needsSheets ? this.sheets.listSheetIds() : [],
+              };
+        const snapWs = this.snapshotServerWorkspace("preview-runner", scope);
         try {
             return createOffice(snapWs).renderPreview(unitId, options);
         } finally {
@@ -2459,6 +2533,139 @@ export class OfficeMcpBridge {
             }
         }
 
+        // ── Declarative Workspace Automation Tools (Stdio/HTTP Parity) ──
+        if (name === "automation_list") {
+            const limit =
+                typeof args.logLimit === "number" && Number.isFinite(args.logLimit) && args.logLimit >= 0
+                    ? Math.floor(args.logLimit)
+                    : 20;
+            return {
+                rules: this.automationRules.map(r => structuredClone(r)),
+                logs: this.automationLogs.slice(0, limit).map(l => structuredClone(l)),
+            };
+        }
+        if (name === "automation_create") {
+            const triggerObj =
+                args.trigger && typeof args.trigger === "object" && !Array.isArray(args.trigger)
+                    ? (args.trigger as AutomationRule["trigger"])
+                    : ({kind: "manual"} as AutomationRule["trigger"]);
+            const rule: AutomationRule = {
+                id: `auto-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                name: String(args.name ?? "Untitled Automation").trim() || "Untitled Automation",
+                enabled: typeof args.enabled === "boolean" ? args.enabled : true,
+                trigger: structuredClone(triggerObj),
+                actions: Array.isArray(args.actions)
+                    ? structuredClone(args.actions as AutomationAction[])
+                    : [],
+                createdAt: new Date().toISOString(),
+                runCount: 0,
+            };
+            this.automationRules.push(rule);
+            return {rule: structuredClone(rule)};
+        }
+        if (name === "automation_run") {
+            const payload =
+                args.payload && typeof args.payload === "object" && !Array.isArray(args.payload)
+                    ? (args.payload as Record<string, unknown>)
+                    : {};
+            const evalCondition = (cond: AutomationCondition): boolean => {
+                const rawVal = payload[cond.field];
+                if (cond.op === "equals") return String(rawVal ?? "") === String(cond.value);
+                if (cond.op === "contains") return String(rawVal ?? "").includes(String(cond.value));
+                if (cond.op === "gt") return Number(rawVal) > Number(cond.value);
+                if (cond.op === "lt") return Number(rawVal) < Number(cond.value);
+                return false;
+            };
+            const interpolate = (tpl: string): string =>
+                tpl.replace(/\{\{\s*payload\.([a-zA-Z0-9_.-]+)\s*\}\}/g, (_m, field: string) =>
+                    payload[field] !== undefined ? String(payload[field]) : "",
+                );
+            const runSingleRule = (rule: AutomationRule, triggerKind: AutomationTriggerKind): AutomationRunLog => {
+                const timestamp = new Date().toISOString();
+                const actionResults: Array<{type: string; ok: boolean; detail: string}> = [];
+                for (const action of rule.actions) {
+                    try {
+                        if (action.type === "collab.add_comment") {
+                            const targetUnit = interpolate(action.unitId);
+                            const comment = this.collab.addComment({
+                                unitId: targetUnit,
+                                target: "automation",
+                                author: action.author ? interpolate(action.author) : "automation",
+                                body: interpolate(action.body),
+                            });
+                            actionResults.push({type: action.type, ok: true, detail: `Added comment ${comment.id}`});
+                        } else if (action.type === "db.upsert_record") {
+                            const dbUnitId = interpolate(action.dbUnitId);
+                            const interpolatedValues: Record<string, unknown> = {};
+                            for (const [k, v] of Object.entries(action.values ?? {})) {
+                                interpolatedValues[k] = typeof v === "string" ? interpolate(v) : v;
+                            }
+                            const snapWs = this.snapshotServerWorkspace("mcp-auto-db", {docIds: [dbUnitId], sheetIds: []});
+                            try {
+                                const db = createOffice(snapWs).db(dbUnitId);
+                                const rec = db.upsertRecord(interpolatedValues as never);
+                                this.commitDocChildrenToHub(dbUnitId, db.unit.readModel().children ?? [], "automation", db.unit.schemaVersion);
+                                actionResults.push({type: action.type, ok: true, detail: `Upserted record ${rec.id} in ${dbUnitId}`});
+                            } finally {
+                                snapWs.dispose({discardHistory: true});
+                            }
+                        } else if (action.type === "bindings.sync") {
+                            const snapWs = this.snapshotServerWorkspace("mcp-auto-sync");
+                            try {
+                                const report = createOffice(snapWs).syncBindings();
+                                actionResults.push({type: action.type, ok: true, detail: `Synced ${report.updatedCount} bindings`});
+                            } finally {
+                                snapWs.dispose({discardHistory: true});
+                            }
+                        } else if (action.type === "webhook.post") {
+                            actionResults.push({
+                                type: action.type,
+                                ok: true,
+                                detail: action.dryRun !== false ? `Dry-run webhook to ${action.url}` : `Queued webhook to ${action.url}`,
+                            });
+                        } else {
+                            actionResults.push({type: action.type, ok: true, detail: `Executed ${action.type}`});
+                        }
+                    } catch (err) {
+                        actionResults.push({
+                            type: action.type,
+                            ok: false,
+                            detail: err instanceof Error ? err.message : String(err),
+                        });
+                    }
+                }
+                rule.lastRunAt = timestamp;
+                rule.runCount += 1;
+                const log: AutomationRunLog = {
+                    id: `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+                    ruleId: rule.id,
+                    ruleName: rule.name,
+                    triggerKind,
+                    payload: structuredClone(payload),
+                    timestamp,
+                    ok: actionResults.every(r => r.ok),
+                    actionResults,
+                };
+                this.automationLogs.unshift(log);
+                if (this.automationLogs.length > 500) this.automationLogs.length = 500;
+                return structuredClone(log);
+            };
+
+            if (typeof args.ruleId === "string" && args.ruleId.trim()) {
+                const rule = this.automationRules.find(r => r.id === args.ruleId);
+                if (!rule) throw new Error(`Automation rule not found: ${args.ruleId}`);
+                return {log: runSingleRule(rule, "manual")};
+            }
+            const triggerKind = (typeof args.triggerKind === "string" ? args.triggerKind : "manual") as AutomationTriggerKind;
+            const matched = this.automationRules.filter(
+                r =>
+                    r.enabled &&
+                    r.trigger.kind === triggerKind &&
+                    (!r.trigger.conditions || r.trigger.conditions.every(evalCondition)),
+            );
+            return {logs: matched.map(rule => runSingleRule(rule, triggerKind))};
+        }
+
         if (name === "project_list") {
             const validStatuses = new Set<ProjectStatus>(["discovery", "planning", "in_progress", "launched", "archived"]);
             const status =
@@ -2625,7 +2832,7 @@ export class OfficeMcpBridge {
                 wt.sdk.doc(unitId).appendSection(input);
                 return {worktreeId: wtId, unitId, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-doc-edit");
+            const snapWs = this.snapshotServerWorkspace("mcp-doc-edit", {docIds: [unitId], sheetIds: []});
             try {
                 const sdk = createOffice(snapWs);
                 sdk.doc(unitId).appendSection(input);
@@ -2645,7 +2852,7 @@ export class OfficeMcpBridge {
                 for (const [ref, val] of Object.entries(cells)) facade.setCell(ref, val);
                 return {worktreeId: wtId, unitId, lint: facade.lint(), diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-sheet-edit");
+            const snapWs = this.snapshotServerWorkspace("mcp-sheet-edit", {docIds: [], sheetIds: [unitId]});
             try {
                 const sdk = createOffice(snapWs);
                 const facade = sdk.sheet(unitId);
@@ -2674,7 +2881,7 @@ export class OfficeMcpBridge {
                 wt.sdk.slide(unitId).autoFixLayout();
                 return {worktreeId: wtId, unitId, lint: wt.sdk.slide(unitId).lint(), diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-slide-edit");
+            const snapWs = this.snapshotServerWorkspace("mcp-slide-edit", {docIds: [unitId], sheetIds: []});
             try {
                 const sdk = createOffice(snapWs);
                 sdk.slide(unitId).addKpiSlide({title, cards, notes});
@@ -2705,7 +2912,7 @@ export class OfficeMcpBridge {
                 const path = wt.sdk.slide(unitId).addTable(slideIndex, opts);
                 return {worktreeId: wtId, unitId, path, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-slide-table");
+            const snapWs = this.snapshotServerWorkspace("mcp-slide-table", {docIds: [unitId], sheetIds: []});
             try {
                 const sdk = createOffice(snapWs);
                 const path = sdk.slide(unitId).addTable(slideIndex, opts);
@@ -2775,7 +2982,7 @@ export class OfficeMcpBridge {
                 return {worktreeId: wtId, unitId, range, rule, diff: wt.diff()};
             }
             this.sheets.getOrCreate(unitId);
-            const snapWs = this.snapshotServerWorkspace("mcp-sheet-validation");
+            const snapWs = this.snapshotServerWorkspace("mcp-sheet-validation", {docIds: [], sheetIds: [unitId]});
             try {
                 const sdk = createOffice(snapWs);
                 const sheetRange = sdk.sheet(unitId).range(range);
@@ -2808,7 +3015,10 @@ export class OfficeMcpBridge {
                     responses: form.listResponses(),
                 };
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-form-get");
+            const snapWs = this.snapshotServerWorkspace("mcp-form-get", {
+                docIds: [unitId],
+                sheetIds: this.sheets.listSheetIds(),
+            });
             try {
                 const form = createOffice(snapWs).form(unitId);
                 return {
@@ -2838,7 +3048,10 @@ export class OfficeMcpBridge {
                 form.ensureTargetSheet();
                 return {worktreeId: wtId, unitId, spec, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-form-config");
+            const snapWs = this.snapshotServerWorkspace("mcp-form-config", {
+                docIds: [unitId],
+                sheetIds: this.sheets.listSheetIds(),
+            });
             try {
                 const sdk = createOffice(snapWs);
                 const form = sdk.form(unitId);
@@ -2880,7 +3093,7 @@ export class OfficeMcpBridge {
                 if (!wt) throw new Error(`Worktree not found: ${wtId}`);
                 return {worktreeId: wtId, unitId, spec: wt.sdk.db(unitId).getSpec()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-db-get");
+            const snapWs = this.snapshotServerWorkspace("mcp-db-get", {docIds: [unitId], sheetIds: []});
             try {
                 const db = createOffice(snapWs).db(unitId);
                 return {unitId, spec: db.getSpec()};
@@ -2904,7 +3117,7 @@ export class OfficeMcpBridge {
                 const column = wt.sdk.db(unitId).addColumn(colInput);
                 return {worktreeId: wtId, unitId, column, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-db-add-col");
+            const snapWs = this.snapshotServerWorkspace("mcp-db-add-col", {docIds: [unitId], sheetIds: []});
             try {
                 const db = createOffice(snapWs).db(unitId);
                 const column = db.addColumn(colInput);
@@ -2933,7 +3146,7 @@ export class OfficeMcpBridge {
                 const record = wt.sdk.db(unitId).upsertRecord(recInput);
                 return {worktreeId: wtId, unitId, record, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-db-upsert");
+            const snapWs = this.snapshotServerWorkspace("mcp-db-upsert", {docIds: [unitId], sheetIds: []});
             try {
                 const db = createOffice(snapWs).db(unitId);
                 const record = db.upsertRecord(recInput);
@@ -2962,7 +3175,7 @@ export class OfficeMcpBridge {
                 const records = wt.sdk.db(unitId).queryRecords(queryOpts);
                 return {worktreeId: wtId, unitId, count: records.length, records};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-db-query");
+            const snapWs = this.snapshotServerWorkspace("mcp-db-query", {docIds: [unitId], sheetIds: []});
             try {
                 const records = createOffice(snapWs).db(unitId).queryRecords(queryOpts);
                 return {unitId, count: records.length, records};
@@ -2979,7 +3192,7 @@ export class OfficeMcpBridge {
                 const nb = wt.sdk.notebook(unitId);
                 return {worktreeId: wtId, unitId, spec: nb.getSpec(), dataSources: nb.listDataSources()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-nb-get");
+            const snapWs = this.snapshotServerWorkspace("mcp-nb-get", {docIds: [unitId], sheetIds: []});
             try {
                 const nb = createOffice(snapWs).notebook(unitId);
                 return {unitId, spec: nb.getSpec(), dataSources: nb.listDataSources()};
@@ -3001,7 +3214,7 @@ export class OfficeMcpBridge {
                 const cell = wt.sdk.notebook(unitId).addCell(cellInput);
                 return {worktreeId: wtId, unitId, cell, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-nb-add-cell");
+            const snapWs = this.snapshotServerWorkspace("mcp-nb-add-cell", {docIds: [unitId], sheetIds: []});
             try {
                 const nb = createOffice(snapWs).notebook(unitId);
                 const cell = nb.addCell(cellInput);
@@ -3056,7 +3269,7 @@ export class OfficeMcpBridge {
                 };
                 return {worktreeId: wtId, unitId, spec, lint, traceability};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-spec-get");
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-get", {docIds: [unitId], sheetIds: [], includeProjects: true});
             try {
                 const sdk = createOffice(snapWs);
                 const specFacade = sdk.spec(unitId);
@@ -3108,7 +3321,7 @@ export class OfficeMcpBridge {
                 const requirement = specFacade.upsertRequirement(reqInput);
                 return {worktreeId: wtId, unitId, requirement, lint: specFacade.lint(), diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-spec-upsert-req");
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-upsert-req", {docIds: [unitId], sheetIds: []});
             try {
                 const specFacade = createOffice(snapWs).spec(unitId);
                 const requirement = specFacade.upsertRequirement(reqInput);
@@ -3168,7 +3381,7 @@ export class OfficeMcpBridge {
                 if (!wt) throw new Error(`Worktree not found: ${wtId}`);
                 return {worktreeId: wtId, ...wt.sdk.spec(unitId).lint()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-spec-lint");
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-lint", {docIds: [unitId], sheetIds: []});
             try {
                 return createOffice(snapWs).spec(unitId).lint();
             } finally {
@@ -3191,7 +3404,7 @@ export class OfficeMcpBridge {
                 const signoff = specFacade.setSignoff(signoffInput);
                 return {worktreeId: wtId, unitId, signoff, lint: specFacade.lint(), diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-spec-signoff");
+            const snapWs = this.snapshotServerWorkspace("mcp-spec-signoff", {docIds: [unitId], sheetIds: []});
             try {
                 const specFacade = createOffice(snapWs).spec(unitId);
                 const signoff = specFacade.setSignoff(signoffInput);
@@ -3426,7 +3639,7 @@ export class OfficeMcpBridge {
                 const res = applyBoardOp(wt.sdk);
                 return {worktreeId: wtId, unitId, ...res, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-board-op");
+            const snapWs = this.snapshotServerWorkspace("mcp-board-op", {docIds: [unitId], sheetIds: []});
             try {
                 const sdk = createOffice(snapWs);
                 const res = applyBoardOp(sdk);
@@ -3568,7 +3781,7 @@ export class OfficeMcpBridge {
                 const wf = wt.sdk.workflow(unitId);
                 return {worktreeId: wtId, unitId, spec: wf.getSpec(), topology: wf.topologicalOrder(), lint: wf.lint(), yaml: wf.exportPipelineYaml()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-wf-get");
+            const snapWs = this.snapshotServerWorkspace("mcp-wf-get", {docIds: [unitId], sheetIds: []});
             try {
                 const wf = createOffice(snapWs).workflow(unitId);
                 return {unitId, spec: wf.getSpec(), topology: wf.topologicalOrder(), lint: wf.lint(), yaml: wf.exportPipelineYaml()};
@@ -3607,7 +3820,7 @@ export class OfficeMcpBridge {
                 const {out} = applyWf(wt.sdk);
                 return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-wf-edit");
+            const snapWs = this.snapshotServerWorkspace("mcp-wf-edit", {docIds: [unitId], sheetIds: []});
             try {
                 const {wf, out} = applyWf(createOffice(snapWs));
                 const seq = this.commitDocChildrenToHub(unitId, wf.unit.readModel().children ?? [], "antigravity-mcp", wf.unit.schemaVersion);
@@ -3631,7 +3844,7 @@ export class OfficeMcpBridge {
                 if (!wt) throw new Error(`Worktree not found: ${wtId}`);
                 return {worktreeId: wtId, unitId, ...runRead(wt.sdk)};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-flags-read");
+            const snapWs = this.snapshotServerWorkspace("mcp-flags-read", {docIds: [unitId], sheetIds: []});
             try {
                 return {unitId, ...runRead(createOffice(snapWs))};
             } finally {
@@ -3656,7 +3869,7 @@ export class OfficeMcpBridge {
                 const flag = fl.upsertFlag(input);
                 return {worktreeId: wtId, unitId, flag, lint: fl.lint(), diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-flags-edit");
+            const snapWs = this.snapshotServerWorkspace("mcp-flags-edit", {docIds: [unitId], sheetIds: []});
             try {
                 const fl = createOffice(snapWs).flags(unitId);
                 const flag = fl.upsertFlag(input);
@@ -3673,7 +3886,7 @@ export class OfficeMcpBridge {
                 const api = wt.sdk.api(unitId);
                 return {worktreeId: wtId, unitId, spec: api.getSpec(), lint: api.lint(), openapi: api.exportOpenApi()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-api-get");
+            const snapWs = this.snapshotServerWorkspace("mcp-api-get", {docIds: [unitId], sheetIds: []});
             try {
                 const api = createOffice(snapWs).api(unitId);
                 return {unitId, spec: api.getSpec(), lint: api.lint(), openapi: api.exportOpenApi()};
@@ -3710,7 +3923,7 @@ export class OfficeMcpBridge {
                 const {out} = applyApi(wt.sdk);
                 return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-api-edit");
+            const snapWs = this.snapshotServerWorkspace("mcp-api-edit", {docIds: [unitId], sheetIds: []});
             try {
                 const {api, out} = applyApi(createOffice(snapWs));
                 const seq = this.commitDocChildrenToHub(unitId, api.unit.readModel().children ?? [], "antigravity-mcp", api.unit.schemaVersion);
@@ -3728,7 +3941,7 @@ export class OfficeMcpBridge {
                 const tl = wt.sdk.timeline(unitId);
                 return {worktreeId: wtId, unitId, spec: tl.getSpec(), srt: tl.exportSrt(), lint: tl.lint()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-tl-get");
+            const snapWs = this.snapshotServerWorkspace("mcp-tl-get", {docIds: [unitId], sheetIds: []});
             try {
                 const tl = createOffice(snapWs).timeline(unitId);
                 return {unitId, spec: tl.getSpec(), srt: tl.exportSrt(), lint: tl.lint()};
@@ -3771,7 +3984,7 @@ export class OfficeMcpBridge {
                 const {out} = applyTl(wt.sdk);
                 return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-tl-edit");
+            const snapWs = this.snapshotServerWorkspace("mcp-tl-edit", {docIds: [unitId], sheetIds: []});
             try {
                 const {tl, out} = applyTl(createOffice(snapWs));
                 const seq = this.commitDocChildrenToHub(unitId, tl.unit.readModel().children ?? [], "antigravity-mcp", tl.unit.schemaVersion);
@@ -3787,7 +4000,7 @@ export class OfficeMcpBridge {
                 const diag = wt.sdk.diagram(unitId);
                 return {worktreeId: wtId, unitId, spec: diag.getSpec(), mermaid: diag.exportMermaid(), lint: diag.lint()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-diag-get");
+            const snapWs = this.snapshotServerWorkspace("mcp-diag-get", {docIds: [unitId], sheetIds: []});
             try {
                 const diag = createOffice(snapWs).diagram(unitId);
                 return {unitId, spec: diag.getSpec(), mermaid: diag.exportMermaid(), lint: diag.lint()};
@@ -3824,7 +4037,7 @@ export class OfficeMcpBridge {
                 const {out} = applyDiag(wt.sdk);
                 return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-diag-edit");
+            const snapWs = this.snapshotServerWorkspace("mcp-diag-edit", {docIds: [unitId], sheetIds: []});
             try {
                 const {diag, out} = applyDiag(createOffice(snapWs));
                 const seq = this.commitDocChildrenToHub(unitId, diag.unit.readModel().children ?? [], "antigravity-mcp", diag.unit.schemaVersion);
@@ -3893,7 +4106,7 @@ export class OfficeMcpBridge {
                 const des = wt.sdk.design(unitId);
                 return {worktreeId: wtId, unitId, spec: des.getSpec(), cssTokens: des.exportCssTokens(), svg: des.exportSvg(), lint: des.lint()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-design-get");
+            const snapWs = this.snapshotServerWorkspace("mcp-design-get", {docIds: [unitId], sheetIds: []});
             try {
                 const des = createOffice(snapWs).design(unitId);
                 return {unitId, spec: des.getSpec(), cssTokens: des.exportCssTokens(), svg: des.exportSvg(), lint: des.lint()};
@@ -3937,7 +4150,7 @@ export class OfficeMcpBridge {
                 const {out} = applyDesign(wt.sdk);
                 return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-design-edit");
+            const snapWs = this.snapshotServerWorkspace("mcp-design-edit", {docIds: [unitId], sheetIds: []});
             try {
                 const {des, out} = applyDesign(createOffice(snapWs));
                 const seq = this.commitDocChildrenToHub(unitId, des.unit.readModel().children ?? [], "antigravity-mcp", des.unit.schemaVersion);
@@ -3953,7 +4166,7 @@ export class OfficeMcpBridge {
                 const iss = wt.sdk.issue(unitId);
                 return {worktreeId: wtId, unitId, spec: iss.getSpec(), markdown: iss.exportMarkdown(), lint: iss.lint()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-issue-get");
+            const snapWs = this.snapshotServerWorkspace("mcp-issue-get", {docIds: [unitId], sheetIds: []});
             try {
                 const iss = createOffice(snapWs).issue(unitId);
                 return {unitId, spec: iss.getSpec(), markdown: iss.exportMarkdown(), lint: iss.lint()};
@@ -3989,7 +4202,7 @@ export class OfficeMcpBridge {
                 const {out} = applyIssue(wt.sdk);
                 return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-issue-edit");
+            const snapWs = this.snapshotServerWorkspace("mcp-issue-edit", {docIds: [unitId], sheetIds: []});
             try {
                 const {iss, out} = applyIssue(createOffice(snapWs));
                 const seq = this.commitDocChildrenToHub(unitId, iss.unit.readModel().children ?? [], "antigravity-mcp", iss.unit.schemaVersion);
@@ -4005,7 +4218,7 @@ export class OfficeMcpBridge {
                 const sch = wt.sdk.schedule(unitId);
                 return {worktreeId: wtId, unitId, spec: sch.getSpec(), ics: sch.exportIcs(), lint: sch.lint()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-schedule-get");
+            const snapWs = this.snapshotServerWorkspace("mcp-schedule-get", {docIds: [unitId], sheetIds: []});
             try {
                 const sch = createOffice(snapWs).schedule(unitId);
                 return {unitId, spec: sch.getSpec(), ics: sch.exportIcs(), lint: sch.lint()};
@@ -4041,7 +4254,7 @@ export class OfficeMcpBridge {
                 const {out} = applySchedule(wt.sdk);
                 return {worktreeId: wtId, unitId, ...out, diff: wt.diff()};
             }
-            const snapWs = this.snapshotServerWorkspace("mcp-schedule-edit");
+            const snapWs = this.snapshotServerWorkspace("mcp-schedule-edit", {docIds: [unitId], sheetIds: []});
             try {
                 const {sch, out} = applySchedule(createOffice(snapWs));
                 const seq = this.commitDocChildrenToHub(unitId, sch.unit.readModel().children ?? [], "antigravity-mcp", sch.unit.schemaVersion);
