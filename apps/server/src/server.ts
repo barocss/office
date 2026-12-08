@@ -21,6 +21,8 @@ import type {
     WorkspaceTier,
 } from "@barocss/office-schemas";
 import {DEFAULT_MAX_BLOB_BYTES, LocalBlobStorageAdapter} from "./adapters/local-blob-store.ts";
+import {createBlobStorageFromEnv, S3BlobStorageAdapter} from "./adapters/s3-blob-store.ts";
+import type {BlobStorageMode} from "./adapters/s3-blob-store.ts";
 import type {
     AgentTokenRecord,
     AgentTokenRole,
@@ -89,8 +91,10 @@ export interface OfficeServerOptions {
     apiKey?: string | null;
     /** Optional per-agent scoped tokens (also reads `OFFICE_AGENT_TOKENS` env var). */
     agentTokens?: ScopedAgentToken[];
-    /** Optional custom binary blob storage adapter (defaults to `LocalBlobStorageAdapter`). */
+    /** Optional custom binary blob storage adapter (defaults to `BLOB_STORAGE=local|s3|r2` env or `LocalBlobStorageAdapter`). */
     blobStore?: BlobStorageAdapter;
+    /** Optional explicit blob storage mode override when reading env config. */
+    blobStorageMode?: BlobStorageMode;
     /** Trust reverse-proxy headers (`fly-client-ip`, `cf-connecting-ip`, `x-forwarded-for`, `x-forwarded-proto`). Default reads `TRUST_PROXY === "1"`. */
     trustProxy?: boolean;
     /** Explicit allowed CORS origins (comma-separated string or array; reads `CORS_ALLOWED_ORIGINS`). Empty means permissive dev mode. */
@@ -121,6 +125,7 @@ export interface OfficeServerHandle {
     readonly sheets: DurableSheetStore;
     readonly mcp: OfficeMcpBridge;
     readonly storage: StorageMode;
+    readonly blobStorage: BlobStorageMode;
     readonly sqlite: SqliteWorkspaceStore | null;
     readonly blobs: BlobStorageAdapter;
     readonly url: string;
@@ -436,7 +441,23 @@ export async function startOfficeServer(
         windowMs: rateLimitWindowMs,
     });
     const sqliteStore = storage === "sqlite" ? new SqliteWorkspaceStore(dataDir) : null;
-    const blobStore: BlobStorageAdapter = options.blobStore ?? new LocalBlobStorageAdapter(dataDir);
+    const resolvedBlob = options.blobStore
+        ? {
+              adapter: options.blobStore,
+              mode:
+                  options.blobStorageMode ??
+                  (options.blobStore instanceof S3BlobStorageAdapter
+                      ? options.blobStore.provider
+                      : ("local" as BlobStorageMode)),
+          }
+        : createBlobStorageFromEnv(
+              dataDir,
+              options.blobStorageMode
+                  ? {...process.env, BLOB_STORAGE: options.blobStorageMode}
+                  : process.env,
+          );
+    const blobStore: BlobStorageAdapter = resolvedBlob.adapter;
+    const blobStorage: BlobStorageMode = resolvedBlob.mode;
     const auth = new ServerAuthGuard({apiKey: options.apiKey, agentTokens: options.agentTokens});
     const activeStreams = new Set<ServerResponse>();
 
@@ -929,6 +950,7 @@ export async function startOfficeServer(
             sendJson(res, 200, {
                 ok: true,
                 storage,
+                blobStorage,
                 authMode,
                 accountsActive,
                 authEnabled: auth.enabled || accountsActive,
@@ -1888,6 +1910,24 @@ export async function startOfficeServer(
             }
             return;
         }
+        if (assetItemMatch && req.method === "DELETE") {
+            if (!canMutateWorkspace(actor)) {
+                sendJson(res, 403, {error: "Forbidden: editor, admin, or owner role required to delete assets"});
+                return;
+            }
+            const assetKey = decodeURIComponent(assetItemMatch[1]);
+            try {
+                const deleted = await blobStore.delete(runtime.id, assetKey);
+                if (!deleted) {
+                    sendJson(res, 404, {error: `Asset not found: ${assetKey}`});
+                    return;
+                }
+                sendJson(res, 200, {ok: true, deleted: assetKey});
+            } catch (error) {
+                sendJson(res, 400, {error: error instanceof Error ? error.message : "Invalid asset key"});
+            }
+            return;
+        }
 
         // ── Workspace Audit Log Endpoint (/api/audit & /api/w/:workspaceId/audit) ──
         if (req.method === "GET" && effectivePath === "/api/audit") {
@@ -2608,6 +2648,7 @@ export async function startOfficeServer(
         sheets: defaultRuntime.sheets,
         mcp: defaultRuntime.mcp,
         storage,
+        blobStorage,
         sqlite: sqliteStore,
         blobs: blobStore,
         url,

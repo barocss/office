@@ -2,6 +2,8 @@ import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {startOfficeServer} from "./server.ts";
 import type {AuthMode} from "./server.ts";
+import type {BlobStorageMode} from "./adapters/s3-blob-store.ts";
+import {resolveBlobStorageMode} from "./adapters/s3-blob-store.ts";
 import type {StorageMode} from "./sqlite-store.ts";
 
 export interface ParsedServerCliOptions {
@@ -10,6 +12,7 @@ export interface ParsedServerCliOptions {
     dataDir: string;
     staticDir: string | null;
     storage: StorageMode;
+    blobStorageMode: BlobStorageMode;
     authMode: AuthMode;
     allowSignup: boolean;
     cookieSecure: boolean;
@@ -78,12 +81,15 @@ export function parseServerCliArgs(
         throw new Error(`Invalid --auth-mode value "${authModeRaw}": expected "auto", "accounts", or "none"`);
     }
 
+    const blobStorageMode = resolveBlobStorageMode(env.BLOB_STORAGE);
+
     return {
         host,
         port,
         dataDir,
         staticDir,
         storage: normalized,
+        blobStorageMode,
         authMode: normalizedAuthMode,
         allowSignup,
         cookieSecure,
@@ -100,7 +106,7 @@ export async function runServerCli(
     const opts = parseServerCliArgs(argv, env, cwd);
     const handle = await startOfficeServer(opts);
     console.log(
-        `[doc-office/server] listening on ${handle.url} (storage: ${handle.storage}, authMode: ${opts.authMode}, data: ${opts.dataDir}${opts.staticDir ? `, web: ${opts.staticDir}` : ""})`,
+        `[doc-office/server] listening on ${handle.url} (storage: ${handle.storage}, blobs: ${handle.blobStorage}, authMode: ${opts.authMode}, data: ${opts.dataDir}${opts.staticDir ? `, web: ${opts.staticDir}` : ""})`,
     );
 
     let shuttingDown = false;
