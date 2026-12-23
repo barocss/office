@@ -45,6 +45,7 @@ import {
     connectSlideObjects,
     createShapeNode,
     createTextBoxNode,
+    deleteSlideObjects,
     extractSlideDeck,
     pptxBytesToSlideNodes,
     slidesToPptxBytes,
@@ -1013,6 +1014,14 @@ export class BoardFacade {
         const conn = slide.objects.find(o => o.id === connectorId && (o.shapeKind === "arrow" || o.shapeKind === "line"));
         if (!conn) throw new Error(`Board connector not found: ${connectorId}`);
         updateShapeStyle(this.unit, conn.path, patch);
+    }
+
+    removeNode(nodeId: string): boolean {
+        const slide = this.ensureCanvasSlide();
+        const target = slide.objects.find(o => o.id === nodeId);
+        if (!target) return false;
+        deleteSlideObjects(this.unit, [target.path]);
+        return true;
     }
 
     /**

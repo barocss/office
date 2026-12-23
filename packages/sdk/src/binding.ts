@@ -4,6 +4,21 @@ import type {NumberFormatPreset} from "@barocss/office-sheet";
 import {DocUnit, SheetUnit} from "@barocss/office-core";
 import type {Workspace} from "@barocss/office-core";
 import {NotebookFacade} from "./notebook.js";
+import type {NotebookChartOutput, NotebookTableOutput} from "./notebook.js";
+
+function collectWorkspaceSheetsMap(workspace: Workspace): Record<string, SheetUnit> {
+    const sheets: Record<string, SheetUnit> = {};
+    for (const meta of workspace.listUnits()) {
+        if (meta.kind === "sheet") {
+            const u = workspace.openUnit(meta.id);
+            if (u instanceof SheetUnit) {
+                sheets[meta.id] = u;
+                if (meta.title) sheets[meta.title] = u;
+            }
+        }
+    }
+    return sheets;
+}
 
 export interface LiveBindingEntry {
     targetUnitId: string;
@@ -79,7 +94,7 @@ export function resolveSheetBinding(
     if (!coord) {
         return {value: "#REF!", error: `Invalid cell reference: ${cellRef}`};
     }
-    const evaluator = new SafeFormulaEvaluator(unit);
+    const evaluator = new SafeFormulaEvaluator(unit, {sheets: collectWorkspaceSheetsMap(workspace)});
     const rawVal = evaluator.evaluateCell(coord.row, coord.col);
     const cell = unit.getCell(coord.row, coord.col);
     const fmt = (formatOverride || (typeof cell.numberFormat === "string" ? cell.numberFormat : "") || "general") as NumberFormatPreset;
@@ -100,7 +115,74 @@ export function resolveSheetChartData(
     rangeRef: string,
 ): {data: Array<{label: string; value: number}>; error?: string} {
     const meta = workspace.getUnitMeta(sheetId);
-    if (!meta || meta.kind !== "sheet") {
+    if (!meta) {
+        return {data: [], error: `Source unit not found: ${sheetId}`};
+    }
+    if (meta.kind === "notebook") {
+        const unit = workspace.openUnit(sheetId);
+        if (!(unit instanceof DocUnit)) {
+            return {data: [], error: `Unit ${sheetId} is not a Notebook DocUnit`};
+        }
+        const nb = new NotebookFacade(workspace, unit);
+        const needle = rangeRef.trim();
+        let spec = nb.getSpec();
+        let cell =
+            spec.cells.find(c => c.name === needle || c.id === needle) ??
+            spec.cells.find(c => c.name.toLowerCase() === needle.toLowerCase() || c.id.toLowerCase() === needle.toLowerCase());
+        if (!cell) {
+            return {data: [], error: `Notebook cell not found: ${rangeRef}`};
+        }
+        if (cell.type !== "markdown" && cell.outputKind === "none" && !cell.outputJson) {
+            nb.readCellBindingValue(cell.id);
+            spec = nb.getSpec();
+            cell = spec.cells.find(c => c.id === cell!.id) ?? cell;
+        }
+        if (cell.outputKind === "error") {
+            return {data: [], error: `Notebook cell error in ${sheetId}!${cell.name || cell.id}`};
+        }
+        if (cell.outputKind === "chart" && cell.outputJson) {
+            try {
+                const parsed = JSON.parse(cell.outputJson) as NotebookChartOutput;
+                if (parsed && Array.isArray(parsed.data)) {
+                    return {
+                        data: parsed.data.map((pt, i) => ({
+                            label: pt.label !== undefined && pt.label !== null ? String(pt.label) : `Item ${i + 1}`,
+                            value: typeof pt.value === "number" && Number.isFinite(pt.value) ? pt.value : Number(pt.value) || 0,
+                        })),
+                    };
+                }
+            } catch {
+                return {data: [], error: `Invalid chart output in ${sheetId}!${rangeRef}`};
+            }
+        }
+        if (cell.outputKind === "table" && cell.outputJson) {
+            try {
+                const parsed = JSON.parse(cell.outputJson) as NotebookTableOutput;
+                if (parsed && Array.isArray(parsed.columns) && parsed.columns.length >= 1 && Array.isArray(parsed.rows)) {
+                    const labelCol = parsed.columns[0];
+                    const valCol = parsed.columns[parsed.columns.length > 1 ? parsed.columns.length - 1 : 0];
+                    const data: Array<{label: string; value: number}> = [];
+                    for (let i = 0; i < parsed.rows.length; i++) {
+                        const row = parsed.rows[i];
+                        const rawLabel = row[labelCol];
+                        const rawVal = row[valCol];
+                        const num = typeof rawVal === "number" ? rawVal : Number(String(rawVal ?? "").replace(/[₩$,%\s,]/g, ""));
+                        if (Number.isFinite(num)) {
+                            data.push({
+                                label: rawLabel !== null && rawLabel !== undefined && String(rawLabel).trim() ? String(rawLabel) : `Row ${i + 1}`,
+                                value: num,
+                            });
+                        }
+                    }
+                    return {data};
+                }
+            } catch {
+                return {data: [], error: `Invalid table output in ${sheetId}!${rangeRef}`};
+            }
+        }
+        return {data: [], error: `Notebook cell ${sheetId}!${rangeRef} does not produce chart or table series`};
+    }
+    if (meta.kind !== "sheet") {
         return {data: [], error: `Sheet unit not found: ${sheetId}`};
     }
     const unit = workspace.openUnit(sheetId);
@@ -119,7 +201,7 @@ export function resolveSheetChartData(
     const c1 = Math.max(start.col, end.col);
     const valCol = c1 > c0 ? c1 : c0;
 
-    const evaluator = new SafeFormulaEvaluator(unit);
+    const evaluator = new SafeFormulaEvaluator(unit, {sheets: collectWorkspaceSheetsMap(workspace)});
     const data: Array<{label: string; value: number}> = [];
     for (let r = r0; r <= r1; r++) {
         const rawLabel = evaluator.evaluateCell(r, c0);
@@ -243,7 +325,9 @@ function walkNodeTreeForBindings(
     // 2b. Native inline `binding` CRDT nodes inside Docs paragraphs (v1.4.0)
     if (node.type === "binding" && node.attrs && typeof node.attrs.unitId === "string" && node.attrs.unitId) {
         const sheetId = node.attrs.unitId;
-        const cellRef = String(node.attrs.ref ?? "A1").toUpperCase();
+        const srcMeta = workspace.getUnitMeta(sheetId);
+        const rawRef = String(node.attrs.ref ?? "A1");
+        const cellRef = srcMeta?.kind === "notebook" ? rawRef : rawRef.toUpperCase();
         const fmt = typeof node.attrs.format === "string" && node.attrs.format ? node.attrs.format : undefined;
         const resolved = resolveSheetBinding(workspace, sheetId, cellRef, fmt);
         const prevVal = typeof node.attrs.cachedValue === "string" && node.attrs.cachedValue ? node.attrs.cachedValue : null;
@@ -279,7 +363,9 @@ function walkNodeTreeForBindings(
         node.attrs.sourceRange.trim()
     ) {
         const sheetId = node.attrs.sourceUnitId.trim();
-        const rangeRef = node.attrs.sourceRange.trim().toUpperCase();
+        const srcMeta = workspace.getUnitMeta(sheetId);
+        const rawRange = node.attrs.sourceRange.trim();
+        const rangeRef = srcMeta?.kind === "notebook" ? rawRange : rawRange.toUpperCase();
         const resolved = resolveSheetChartData(workspace, sheetId, rangeRef);
         const nextJson = resolved.error ? String(node.attrs.dataJson ?? "[]") : JSON.stringify(resolved.data);
         const prevJson = typeof node.attrs.dataJson === "string" ? node.attrs.dataJson : "";
