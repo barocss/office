@@ -1,4 +1,4 @@
-import type {EditOp, NodeJSON} from "@barocss/doc-sync";
+import type {EditOp, Marks, NodeJSON, Run} from "@barocss/doc-sync";
 import {extractNodeText} from "./diff.js";
 
 function getNodeAtPath(model: NodeJSON, path: number[]): NodeJSON | null {
@@ -37,7 +37,8 @@ export function buildDuplicateBlockEdits(model: NodeJSON, blockIndex: number): E
 }
 
 /**
- * Builds CRDT edits to safely delete a top-level block (keeping at least one empty paragraph).
+ * Builds CRDT edits to safely delete a top-level block (keeping at least one empty paragraph
+ * via doc-sync's vacant-head fillHead batch semantics).
  */
 export function buildDeleteBlockEdits(model: NodeJSON, blockIndex: number): EditOp[] {
     const children = model.children ?? [];
@@ -61,15 +62,72 @@ const SIMPLE_TEXT_BLOCK_TYPES = new Set([
     "task",
 ]);
 
+function collectPreservedRuns(node: NodeJSON, allowInlineChildren: boolean): Run[] {
+    const out: Run[] = [];
+    const visitRuns = (runs: NonNullable<NodeJSON["runs"]>, inheritedMarks: Marks = {}) => {
+        for (const run of runs) {
+            if ("text" in run) {
+                const nextMarks: Marks = {...inheritedMarks, ...(run.marks ?? {})};
+                if (!allowInlineChildren) {
+                    delete nextMarks.link;
+                }
+                if (run.text) {
+                    out.push({text: run.text, marks: nextMarks});
+                }
+            } else if (run.type === "link" && Array.isArray(run.runs)) {
+                const url = typeof run.attrs?.url === "string" ? run.attrs.url : "";
+                if (allowInlineChildren && url) {
+                    visitRuns(run.runs, {...inheritedMarks, link: url});
+                } else {
+                    visitRuns(run.runs, inheritedMarks);
+                }
+            } else if (allowInlineChildren) {
+                out.push(structuredClone(run));
+            }
+        }
+    };
+
+    const visitNode = (cur: NodeJSON) => {
+        if (Array.isArray(cur.runs) && cur.runs.length > 0) {
+            if (out.length > 0) out.push({text: " ", marks: {}});
+            visitRuns(cur.runs);
+            return;
+        }
+        if (Array.isArray(cur.children)) {
+            for (const child of cur.children) {
+                visitNode(child);
+            }
+        }
+    };
+
+    visitNode(node);
+    if (out.length === 0) {
+        const plain = extractNodeText(node);
+        if (plain) out.push({text: plain, marks: {}});
+    }
+    return out;
+}
+
+function hasNonPlainInlineRuns(node: NodeJSON): boolean {
+    if (!Array.isArray(node.runs)) return false;
+    return node.runs.some(r => !("text" in r) || Boolean(r.marks?.link));
+}
+
 /**
  * Builds CRDT edits to convert a top-level block at `blockIndex` into `targetType`.
- * Supports direct text-block conversion and wrapping/unwrapping callout/toggle containers.
+ * Preserves inline formatting marks (`bold`, `italic`, `link`, `binding`, etc.) across
+ * `callout`/`toggle` wrapping and unwrapping, using `delete` -> `insert` at `blockIndex`
+ * to match `@barocss/doc-sync` batch `vacant` head semantics.
  */
 export function buildConvertBlockTypeEdits(model: NodeJSON, blockIndex: number, targetType: string): EditOp[] {
     const node = model.children?.[blockIndex];
     if (!node || node.type === targetType) return [];
 
-    if (SIMPLE_TEXT_BLOCK_TYPES.has(node.type) && SIMPLE_TEXT_BLOCK_TYPES.has(targetType)) {
+    if (
+        SIMPLE_TEXT_BLOCK_TYPES.has(node.type) &&
+        SIMPLE_TEXT_BLOCK_TYPES.has(targetType) &&
+        (targetType === "paragraph" || !hasNonPlainInlineRuns(node))
+    ) {
         const attrs: Record<string, unknown> = {type: targetType};
         if (targetType === "code-block") attrs.language = "typescript";
         return [{op: "update", at: [blockIndex], attrs}];
@@ -77,10 +135,11 @@ export function buildConvertBlockTypeEdits(model: NodeJSON, blockIndex: number, 
 
     const plainText = extractNodeText(node);
     if (targetType === "callout") {
+        const runs = collectPreservedRuns(node, true);
         const callout: NodeJSON = {
             type: "callout",
             attrs: {tone: "info", icon: "sparkle"},
-            children: [{type: "paragraph", runs: plainText ? [{text: plainText, marks: {}}] : []}],
+            children: [{type: "paragraph", runs}],
         };
         return [
             {op: "delete", at: [blockIndex], count: 1},
@@ -89,10 +148,11 @@ export function buildConvertBlockTypeEdits(model: NodeJSON, blockIndex: number, 
     }
 
     if (targetType === "toggle") {
+        const runs = collectPreservedRuns(node, true);
         const toggle: NodeJSON = {
             type: "toggle",
             attrs: {title: plainText.slice(0, 48) || "토글 섹션", collapsed: false},
-            children: [{type: "paragraph", runs: plainText ? [{text: plainText, marks: {}}] : []}],
+            children: [{type: "paragraph", runs}],
         };
         return [
             {op: "delete", at: [blockIndex], count: 1},
@@ -101,10 +161,11 @@ export function buildConvertBlockTypeEdits(model: NodeJSON, blockIndex: number, 
     }
 
     if (SIMPLE_TEXT_BLOCK_TYPES.has(targetType)) {
+        const runs = collectPreservedRuns(node, targetType === "paragraph");
         const replacement: NodeJSON = {
             type: targetType,
             ...(targetType === "code-block" ? {attrs: {language: "typescript"}} : {}),
-            runs: plainText ? [{text: plainText, marks: {}}] : [],
+            runs,
         };
         return [
             {op: "delete", at: [blockIndex], count: 1},

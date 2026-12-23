@@ -766,10 +766,61 @@ export class DatabaseFacade {
         this.ensureInitialized();
         const children = this.unit.readModel().children ?? [];
         const idx = children.findIndex(c => c.type === "db-column" && c.attrs?.colId === colId);
-        if (idx < 0) return this.getSpec();
-        if (children.length > 1) {
-            this.unit.client.edit([{op: "delete", at: [idx], count: 1}] as never);
+        const colCount = children.filter(c => c.type === "db-column").length;
+        if (idx < 0 || colCount <= 1) return this.getSpec();
+
+        const ops: Array<
+            | {op: "update"; at: [number]; attrs: Record<string, unknown>}
+            | {op: "delete"; at: [number]; count: number}
+        > = [];
+
+        for (let i = 0; i < children.length; i++) {
+            if (i === idx) continue;
+            const node = children[i];
+            if (node.type === "db-column") {
+                const parsedCol = parseColumnNode(node, i);
+                if (parsedCol.type === "rollup" && parsedCol.rollupRelationColId === colId) {
+                    const cleanedCol: DatabaseColumn = {...parsedCol};
+                    delete cleanedCol.rollupRelationColId;
+                    delete cleanedCol.rollupTargetColId;
+                    ops.push({op: "update", at: [i], attrs: columnToNode(cleanedCol).attrs ?? {}});
+                }
+            } else if (node.type === "db-view") {
+                const parsedView = parseViewNode(node, i);
+                let dirty = false;
+                const nextView: DatabaseView = {...parsedView};
+                if (nextView.groupByColId === colId) {
+                    delete nextView.groupByColId;
+                    dirty = true;
+                }
+                if (nextView.dateColId === colId) {
+                    delete nextView.dateColId;
+                    dirty = true;
+                }
+                if (nextView.endDateColId === colId) {
+                    delete nextView.endDateColId;
+                    dirty = true;
+                }
+                if (nextView.filters?.some(f => f.colId === colId)) {
+                    const kept = nextView.filters.filter(f => f.colId !== colId);
+                    if (kept.length > 0) nextView.filters = kept;
+                    else delete nextView.filters;
+                    dirty = true;
+                }
+                if (nextView.sorts?.some(s => s.colId === colId)) {
+                    const kept = nextView.sorts.filter(s => s.colId !== colId);
+                    if (kept.length > 0) nextView.sorts = kept;
+                    else delete nextView.sorts;
+                    dirty = true;
+                }
+                if (dirty) {
+                    ops.push({op: "update", at: [i], attrs: viewToNode(nextView).attrs ?? {}});
+                }
+            }
         }
+
+        ops.push({op: "delete", at: [idx], count: 1});
+        this.unit.client.edit(ops as never);
         return this.getSpec();
     }
 

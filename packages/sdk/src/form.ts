@@ -1,6 +1,8 @@
 import type {NodeJSON} from "@barocss/doc-sync";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import {formSpecToSchemaNodes} from "@barocss/office-schemas";
+import {getAutomationEngine} from "./automations.js";
+import type {AutomationRunLog} from "./automations.js";
 import {syncCrossUnitBindings} from "./binding.js";
 import {DatabaseFacade} from "./database.js";
 import type {DatabaseColumn, DatabaseColumnType} from "./database.js";
@@ -563,7 +565,9 @@ export class FormFacade {
             const children = this.unit.readModel().children ?? [];
             const headerNode = children.find(c => c.type === "form-header");
             const fieldNodes = children.filter(c => c.type === "form-field");
-            if (headerNode && fieldNodes.length > 0) {
+            const hasExplicitTarget =
+                typeof headerNode?.attrs?.targetSheetId === "string" && headerNode.attrs.targetSheetId.trim().length > 0;
+            if (headerNode && (fieldNodes.length > 0 || hasExplicitTarget)) {
                 const a = (headerNode.attrs ?? {}) as Record<string, unknown>;
                 const title = typeof a.title === "string" && a.title ? a.title : meta?.title ?? "새 입력 폼";
                 const targetSheetId =
@@ -730,14 +734,37 @@ export class FormFacade {
         if (this.isNativeFormSchema) {
             const children = this.unit.readModel().children ?? [];
             const idx = children.findIndex(c => c.type === "form-field" && c.attrs?.fieldId === fieldId);
-            if (idx >= 0 && children.length > 2) {
+            const fieldCount = children.filter(c => c.type === "form-field").length;
+            if (idx >= 0 && fieldCount > 1) {
+                const depUpdates: Array<{op: "update"; at: [number]; attrs: Record<string, unknown>}> = [];
+                for (let i = 0; i < children.length; i++) {
+                    if (i === idx || children[i].type !== "form-field") continue;
+                    if (children[i].attrs?.conditionFieldId === fieldId) {
+                        depUpdates.push({
+                            op: "update",
+                            at: [i],
+                            attrs: {conditionFieldId: "", conditionOp: "equals", conditionValue: ""},
+                        });
+                    }
+                }
+                if (depUpdates.length > 0) {
+                    this.unit.client.edit(depUpdates as never);
+                }
                 this.unit.client.edit([{op: "delete", at: [idx], count: 1}] as never);
                 return this.getSpec();
             }
         }
-        return this.setSpec({
-            fields: spec.fields.filter(f => f.id !== fieldId),
-        });
+        const cleaned = spec.fields
+            .filter(f => f.id !== fieldId)
+            .map(f => {
+                if (f.conditionFieldId !== fieldId) return f;
+                const copy = {...f};
+                delete copy.conditionFieldId;
+                delete copy.conditionOp;
+                delete copy.conditionValue;
+                return copy;
+            });
+        return this.setSpec({fields: cleaned});
     }
 
     moveField(fromIndex: number, toIndex: number): FormSpec {
@@ -887,7 +914,12 @@ export class FormFacade {
         }
 
         const sheet = this.ensureTargetSheet();
-        const existingEntries = sheet.readRange({row: 1, column: 0, rowCount: 999, columnCount: answerFields.length + 2, limit: 10_000});
+        const safeRows1 = Math.max(0, sheet.rows - 1);
+        const safeCols1 = Math.max(0, Math.min(sheet.columns, answerFields.length + 2));
+        const existingEntries =
+            safeRows1 > 0 && safeCols1 > 0
+                ? sheet.readRange({row: 1, column: 0, rowCount: safeRows1, columnCount: safeCols1, limit: 50_000})
+                : [];
         let maxRow = 0;
         for (const entry of existingEntries) {
             if (entry.cell.value !== null && entry.cell.value !== undefined && String(entry.cell.value) !== "") {
@@ -919,6 +951,24 @@ export class FormFacade {
             timestamp,
             syncedBindings: sync.updatedCount,
         };
+    }
+
+    async submitResponseAndAutomate(
+        answers: Record<string, string | number | boolean | null | undefined>,
+        options: {timestamp?: string} = {},
+    ): Promise<FormSubmitResult & {automationLogs: AutomationRunLog[]}> {
+        const result = this.submitResponse(answers, options);
+        const automationLogs = await getAutomationEngine(this.workspace).emit("form.submitted", {
+            unitId: this.unit.id,
+            answers: {...answers},
+            ...answers,
+            rowIndex: result.rowIndex,
+            recordId: result.recordId,
+            targetSheetId: result.targetSheetId,
+            targetDatabaseId: result.targetDatabaseId,
+            timestamp: result.timestamp,
+        });
+        return {...result, automationLogs};
     }
 
     listResponses(): FormResponseEntry[] {
@@ -961,7 +1011,12 @@ export class FormFacade {
         }
 
         const sheet = this.workspace.requireSheetUnit(spec.targetSheetId);
-        const entries = sheet.readRange({row: 1, column: 0, rowCount: 999, columnCount: answerFields.length + 2, limit: 10_000});
+        const safeRows2 = Math.max(0, sheet.rows - 1);
+        const safeCols2 = Math.max(0, Math.min(sheet.columns, answerFields.length + 2));
+        const entries =
+            safeRows2 > 0 && safeCols2 > 0
+                ? sheet.readRange({row: 1, column: 0, rowCount: safeRows2, columnCount: safeCols2, limit: 50_000})
+                : [];
         const rows = new Map<number, Map<number, string | number | boolean | null>>();
         for (const entry of entries) {
             const val = entry.cell.value;

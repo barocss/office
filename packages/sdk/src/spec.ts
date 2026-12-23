@@ -1337,7 +1337,9 @@ export class SpecFacade {
 
     setHeader(patch: Partial<SpecHeader>): SpecHeader {
         this.ensureInitialized();
-        const current = readSpecDocumentRaw(this.workspace, this.unit).header;
+        const rawDoc = readSpecDocumentRaw(this.workspace, this.unit);
+        const current = rawDoc.header;
+        const preRev = clampRevision(this.unit.revisionBase().revision);
         const next: SpecHeader = {
             ...current,
             ...patch,
@@ -1349,10 +1351,66 @@ export class SpecFacade {
             tags: patch.tags !== undefined ? [...patch.tags] : current.tags,
         };
 
+        const gatedStatuses = new Set<SpecStatus>(["approved", "in_progress", "shipped"]);
+        const enforceSignoff = Boolean(this.workspace.getWorkspaceProfile()?.policy.enforceSpecSignoff);
+        if (enforceSignoff && next.status !== current.status && gatedStatuses.has(next.status)) {
+            const requiredSignoffs = rawDoc.signoffs.filter(s => s.required);
+            const blockingRoles: string[] = [];
+            if (requiredSignoffs.length === 0) {
+                blockingRoles.push("No required sign-offs configured");
+            } else {
+                for (const s of requiredSignoffs) {
+                    const isStale = s.status === "approved" && s.signedRevision > 0 && s.signedRevision < preRev;
+                    if (isStale) {
+                        blockingRoles.push(`${s.role} (stale r${s.signedRevision} < r${preRev})`);
+                    } else if (s.status !== "approved" && s.status !== "waived") {
+                        blockingRoles.push(`${s.role} (${s.status})`);
+                    }
+                }
+            }
+            if (blockingRoles.length > 0) {
+                const detail = `Blocked Spec status transition "${current.status}" -> "${next.status}" on "${next.title || this.unit.id}": pending/stale required sign-offs [${blockingRoles.join(", ")}]`;
+                this.workspace.recordAudit({
+                    action: "spec.signoff_blocked",
+                    targetId: this.unit.id,
+                    detail,
+                    outcome: "blocked",
+                });
+                throw new Error(`[POLICY_SIGNOFF_REQUIRED] ${detail}`);
+            }
+        }
+
         const children = this.unit.readModel().children ?? [];
         const headerIdx = children.findIndex(c => c.type === "spec-header");
         const node = headerToNode(next);
-        if (headerIdx >= 0) {
+
+        const nonContentKeys = new Set(["status", "linkedDbUnitId", "linkedDeckUnitId"]);
+        const patchedKeys = Object.keys(patch).filter(k => (patch as Record<string, unknown>)[k] !== undefined);
+        const preserveFreshSignoffs =
+            headerIdx >= 0 && patchedKeys.length > 0 && patchedKeys.every(k => nonContentKeys.has(k));
+
+        const freshSignoffIndices: number[] = [];
+        if (preserveFreshSignoffs) {
+            for (let i = 0; i < children.length; i++) {
+                if (children[i].type !== "spec-signoff") continue;
+                const parsed = parseSignoffNode(children[i], i);
+                if (parsed.status === "approved" && parsed.signedRevision > 0 && parsed.signedRevision >= preRev) {
+                    freshSignoffIndices.push(i);
+                }
+            }
+        }
+
+        if (headerIdx >= 0 && freshSignoffIndices.length > 0) {
+            const buildEdits = (stampRev: number): EditOp[] => [
+                {op: "update", at: [headerIdx], attrs: node.attrs ?? {}},
+                ...freshSignoffIndices.map(
+                    idx => ({op: "update", at: [idx], attrs: {signedRevision: clampRevision(stampRev)}}) as EditOp,
+                ),
+            ];
+            const preview = this.unit.previewEdits(buildEdits(MAX_SIGNED_REVISION - 1));
+            const postRev = clampRevision(preRev + Math.max(1, preview.ops.length));
+            this.unit.edit(buildEdits(postRev));
+        } else if (headerIdx >= 0) {
             this.unit.edit([{op: "update", at: [headerIdx], attrs: node.attrs ?? {}}]);
         } else {
             this.unit.edit([{op: "insert", at: [0], content: [node]}]);
@@ -2375,7 +2433,7 @@ export class SpecFacade {
                 const opened = this.workspace.openUnit(emb.targetUnitId);
                 let cachedSnapshot: unknown;
 
-                if (emb.targetKind === "board" && opened instanceof DocUnit && opened.kind === "slide") {
+                if (emb.targetKind === "board" && opened instanceof DocUnit && (opened.kind === "slide" || opened.kind === "board")) {
                     const board = new BoardFacade(opened);
                     const svg = board.exportSvg();
                     const cards = board.listCards();

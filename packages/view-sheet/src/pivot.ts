@@ -23,6 +23,7 @@ export interface PivotSummaryResult {
 /**
  * Deterministic Pivot Table aggregation over a SheetUnit (groups rows by a categorical column
  * and aggregates a numeric value column via SUM / AVERAGE / COUNT / MIN / MAX).
+ * Scans actual sparse populated bounds up to `unit.rows` instead of capping at 100 rows.
  */
 export function computePivotSummary(
     unit: SheetUnit,
@@ -31,14 +32,40 @@ export function computePivotSummary(
         valueCol: number;
         startRow?: number;
         endRow?: number;
+        evaluator?: SafeFormulaEvaluator;
     },
 ): PivotSummaryResult {
     const startRow = options.startRow ?? 1;
-    const endRow = options.endRow ?? Math.min(unit.rows - 1, 100);
-    const ev = new SafeFormulaEvaluator(unit);
+    let endRow = options.endRow;
+    if (endRow === undefined) {
+        const entries = unit.readRange({
+            row: 0,
+            column: 0,
+            rowCount: unit.rows,
+            columnCount: unit.columns,
+            limit: 50_000,
+        });
+        let maxPopRow = 0;
+        for (const e of entries) {
+            if (e.row > maxPopRow) maxPopRow = e.row;
+        }
+        endRow = Math.min(unit.rows - 1, maxPopRow);
+    } else {
+        endRow = Math.min(unit.rows - 1, endRow);
+    }
 
-    const groupHeader = String(ev.evaluateCell(0, options.groupByCol) ?? colIndexToLabel(options.groupByCol));
-    const valueHeader = String(ev.evaluateCell(0, options.valueCol) ?? colIndexToLabel(options.valueCol));
+    const ev = options.evaluator ?? new SafeFormulaEvaluator(unit);
+
+    const rawGroupHeader = ev.evaluateCell(0, options.groupByCol);
+    const rawValueHeader = ev.evaluateCell(0, options.valueCol);
+    const groupHeader =
+        rawGroupHeader !== null && rawGroupHeader !== undefined && String(rawGroupHeader).trim() !== ""
+            ? String(rawGroupHeader).trim()
+            : colIndexToLabel(options.groupByCol);
+    const valueHeader =
+        rawValueHeader !== null && rawValueHeader !== undefined && String(rawValueHeader).trim() !== ""
+            ? String(rawValueHeader).trim()
+            : colIndexToLabel(options.valueCol);
 
     const buckets = new Map<string, number[]>();
     for (let r = startRow; r <= endRow; r++) {

@@ -4,6 +4,7 @@ import type {OfficeUnitKind} from "@barocss/office-schemas";
 import {SafeFormulaEvaluator, colIndexToLabel} from "@barocss/office-sheet";
 import {extractSlideDeck} from "@barocss/office-slide";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
+import {getWorkspaceNamedRangesMap} from "./binding.js";
 import {OfficeSDK} from "./facade.js";
 import type {WorkspaceLintReport} from "./lint.js";
 
@@ -16,6 +17,21 @@ export interface WorktreeUnitDiff {
     beforeSvg?: string;
     afterSvg?: string;
 }
+
+const CORE_STRUCTURED_WORKTREE_KINDS = new Set<OfficeUnitKind>([
+    "form",
+    "board",
+    "database",
+    "notebook",
+    "spec",
+]);
+
+const ENTITY_MERGEABLE_KINDS = new Set<OfficeUnitKind>([
+    "database",
+    "form",
+    "notebook",
+    "spec",
+]);
 
 const NON_DOC_WORKTREE_KINDS = new Set<OfficeUnitKind>([
     "workflow",
@@ -101,9 +117,23 @@ function djb2Hash(input: string): string {
     return (h >>> 0).toString(16).padStart(8, "0");
 }
 
+function collectSheetsMap(workspace: Workspace): Record<string, SheetUnit> {
+    const sheets: Record<string, SheetUnit> = {};
+    for (const meta of workspace.listUnits()) {
+        if (meta.kind === "sheet") {
+            const u = workspace.openUnit(meta.id);
+            if (u instanceof SheetUnit) {
+                sheets[meta.id] = u;
+                if (meta.title) sheets[meta.title] = u;
+            }
+        }
+    }
+    return sheets;
+}
+
 function readAllSheetEntries(sheet: SheetUnit) {
-    const rowCount = Math.max(200, sheet.rows);
-    const columnCount = Math.max(52, sheet.columns);
+    const rowCount = sheet.rows;
+    const columnCount = sheet.columns;
     return sheet.readRange({row: 0, column: 0, rowCount, columnCount, limit: 50_000});
 }
 
@@ -143,11 +173,72 @@ function fingerprintDoc(doc: DocUnit): string {
     return djb2Hash(JSON.stringify(doc.readModel()));
 }
 
+function entityKeyForNode(kind: OfficeUnitKind, node: NodeJSON): string | null {
+    const attrs = (node.attrs ?? {}) as Record<string, unknown>;
+    const str = (k: string) => (typeof attrs[k] === "string" && (attrs[k] as string).trim() ? (attrs[k] as string).trim() : "");
+    if (kind === "database") {
+        if (node.type === "db-header") return "db-header";
+        if (node.type === "db-column") return str("colId") ? `db-column:${str("colId")}` : null;
+        if (node.type === "db-view") return str("viewId") ? `db-view:${str("viewId")}` : null;
+        if (node.type === "db-record") return str("recordId") ? `db-record:${str("recordId")}` : null;
+        return null;
+    }
+    if (kind === "form") {
+        if (node.type === "form-header") return "form-header";
+        if (node.type === "form-field") return str("fieldId") ? `form-field:${str("fieldId")}` : null;
+        if (node.type === "form-response") return str("responseId") ? `form-response:${str("responseId")}` : null;
+        return null;
+    }
+    if (kind === "notebook") {
+        if (node.type === "nb-header") return "nb-header";
+        if (node.type === "nb-param") return str("key") ? `nb-param:${str("key")}` : null;
+        if (node.type === "nb-cell") return str("cellId") ? `nb-cell:${str("cellId")}` : null;
+        return null;
+    }
+    if (kind === "spec") {
+        if (node.type === "spec-header") return "spec-header";
+        if (node.type === "spec-section") return str("sectionId") ? `spec-section:${str("sectionId")}` : null;
+        if (node.type === "spec-req") return str("reqId") ? `spec-req:${str("reqId")}` : null;
+        if (node.type === "spec-embed") return str("embedId") ? `spec-embed:${str("embedId")}` : null;
+        if (node.type === "spec-decision") return str("decisionId") ? `spec-decision:${str("decisionId")}` : null;
+        if (node.type === "spec-signoff") return str("signoffId") ? `spec-signoff:${str("signoffId")}` : null;
+        return null;
+    }
+    return null;
+}
+
+function serializeEntityForComparison(node: NodeJSON): string {
+    const clone = structuredClone(node);
+    if (clone.attrs && typeof clone.attrs === "object") {
+        const a = clone.attrs as Record<string, unknown>;
+        delete a.updatedAt;
+    }
+    return JSON.stringify(clone);
+}
+
+function extractEntityMap(
+    kind: OfficeUnitKind,
+    model: NodeJSON | undefined,
+): {orderedKeys: string[]; map: Map<string, {node: NodeJSON; ser: string}>} | null {
+    if (!ENTITY_MERGEABLE_KINDS.has(kind)) return null;
+    const children = model?.children ?? [];
+    const orderedKeys: string[] = [];
+    const map = new Map<string, {node: NodeJSON; ser: string}>();
+    for (const child of children) {
+        const key = entityKeyForNode(kind, child);
+        if (!key || map.has(key)) return null;
+        orderedKeys.push(key);
+        map.set(key, {node: child, ser: serializeEntityForComparison(child)});
+    }
+    return {orderedKeys, map};
+}
+
 /**
- * Isolated Office Worktree (Git Worktree pattern for Docs, Sheets, and Slides).
+ * Isolated Office Worktree (Git Worktree pattern for all 8 Core Office Apps & studios).
  * - Snapshots base fingerprints for 3-way staleness / conflict detection.
- * - Tracks Sheet cell additions, updates, AND deletions across full grid bounds.
- * - Explicitly merges Doc, Sheet, and Slide units with selective or full merge support.
+ * - Supports cell-level 3-way merge for Sheets AND entity-keyed 3-way merge for Database, Form, Notebook, and Spec.
+ * - Detects and merges newly created units (Doc, Slide, Sheet, Board, Form, DB, Notebook, Spec) and deleted units.
+ * - Captures before/after SVG previews for structured domain units.
  */
 export class OfficeWorktree {
     readonly id: string;
@@ -157,6 +248,7 @@ export class OfficeWorktree {
     readonly shadowWorkspace: Workspace;
     readonly sdk: OfficeSDK;
 
+    private readonly baseUnitMeta = new Map<string, {kind: OfficeUnitKind; title: string}>();
     private readonly baseDocModels = new Map<string, NodeJSON>();
     private readonly baseSheetValues = new Map<string, Map<string, SheetCellSnapshot>>();
     private readonly baseSlideCounts = new Map<string, number>();
@@ -174,8 +266,14 @@ export class OfficeWorktree {
         // doc-sync actor regex allows /^[\w~-]+$/ (no dots or colons)
         const safeActor = `${this.author}_${this.id}`.replace(/[^a-zA-Z0-9_-]/g, "_");
         this.shadowWorkspace = new Workspace({actor: safeActor});
+        Object.assign(getWorkspaceNamedRangesMap(this.shadowWorkspace), getWorkspaceNamedRangesMap(source));
+
+        const sourceSdk = new OfficeSDK(source);
+        const sourceSheetsMap = collectSheetsMap(source);
+        const sourceNamedRanges = getWorkspaceNamedRangesMap(source);
 
         for (const meta of source.listUnits()) {
+            this.baseUnitMeta.set(meta.id, {kind: meta.kind, title: meta.title});
             const liveUnit = source.openUnit(meta.id);
             if (liveUnit instanceof SheetUnit) {
                 const shadowSheet = this.shadowWorkspace.createUnit({
@@ -184,7 +282,10 @@ export class OfficeWorktree {
                     title: meta.title,
                 }) as SheetUnit;
                 const entries = readAllSheetEntries(liveUnit);
-                const ev = new SafeFormulaEvaluator(liveUnit);
+                const ev = new SafeFormulaEvaluator(liveUnit, {
+                    sheets: sourceSheetsMap,
+                    namedRanges: sourceNamedRanges,
+                });
                 const snap = new Map<string, SheetCellSnapshot>();
                 for (const e of entries) {
                     if (isCellEffectivelyEmpty(e.cell)) continue;
@@ -223,9 +324,13 @@ export class OfficeWorktree {
                 if (meta.kind === "slide") {
                     this.baseSlideCounts.set(meta.id, extractSlideDeck(liveUnit).length);
                 }
-                if (NON_DOC_WORKTREE_KINDS.has(meta.kind)) {
+                if (
+                    NON_DOC_WORKTREE_KINDS.has(meta.kind) ||
+                    CORE_STRUCTURED_WORKTREE_KINDS.has(meta.kind) ||
+                    meta.id.startsWith("board-")
+                ) {
                     try {
-                        const baseSvg = new OfficeSDK(source).renderPreview(meta.id, {showLintOverlay: false}).svg;
+                        const baseSvg = sourceSdk.renderPreview(meta.id, {showLintOverlay: false}).svg;
                         this.baseSvgs.set(meta.id, baseSvg);
                     } catch {
                         // Best-effort base preview capture
@@ -258,13 +363,20 @@ export class OfficeWorktree {
 
     diff(): WorktreeDiffReport {
         const unitDiffs: WorktreeUnitDiff[] = [];
+        const shadowSheetsMap = collectSheetsMap(this.shadowWorkspace);
+        const shadowNamedRanges = getWorkspaceNamedRangesMap(this.shadowWorkspace);
 
         for (const meta of this.shadowWorkspace.listUnits()) {
             const u = this.shadowWorkspace.openUnit(meta.id);
+            const isNewUnit = !this.baseUnitMeta.has(meta.id);
+
             if (u instanceof SheetUnit) {
                 const baseMap = this.baseSheetValues.get(meta.id) ?? new Map<string, SheetCellSnapshot>();
                 const entries = readAllSheetEntries(u);
-                const ev = new SafeFormulaEvaluator(u);
+                const ev = new SafeFormulaEvaluator(u, {
+                    sheets: shadowSheetsMap,
+                    namedRanges: shadowNamedRanges,
+                });
                 const seenKeys = new Set<string>();
                 const details: string[] = [];
 
@@ -293,19 +405,34 @@ export class OfficeWorktree {
                     }
                 }
 
-                if (details.length > 0) {
+                if (details.length > 0 || isNewUnit) {
                     unitDiffs.push({
                         unitId: meta.id,
                         kind: "sheet",
-                        summary: `셀 ${details.length}개 변경`,
-                        changeCount: details.length,
-                        details: details.slice(0, 12),
+                        summary: isNewUnit
+                            ? `시트 생성 (셀 ${details.length}개)`
+                            : `셀 ${details.length}개 변경`,
+                        changeCount: Math.max(1, details.length),
+                        details: details.length > 0 ? details.slice(0, 12) : [`+ [sheet] ${meta.title || meta.id}`],
                     });
                 }
             } else if (u instanceof DocUnit && meta.kind === "doc") {
                 const before = this.baseDocModels.get(meta.id);
                 const after = u.readModel();
-                if (before) {
+                if (isNewUnit || !before) {
+                    const hunks = computeProposalDiff({type: "office-doc", children: []}, after);
+                    const nonEmpty = hunks.filter(h => h.afterText.trim().length > 0 || h.afterType !== "paragraph");
+                    unitDiffs.push({
+                        unitId: meta.id,
+                        kind: "doc",
+                        summary: `문서 생성 (블록 ${Math.max(1, nonEmpty.length)}개)`,
+                        changeCount: Math.max(1, nonEmpty.length),
+                        details:
+                            nonEmpty.length > 0
+                                ? nonEmpty.slice(0, 8).map(h => `+ [${h.afterType ?? "block"}] ${h.afterText.slice(0, 60)}`)
+                                : [`+ [doc] ${meta.title || meta.id}`],
+                    });
+                } else {
                     const hunks = computeProposalDiff(before, after);
                     if (hunks.length > 0) {
                         unitDiffs.push({
@@ -322,10 +449,10 @@ export class OfficeWorktree {
                         });
                     }
                 }
-            } else if (u instanceof DocUnit && meta.kind === "slide") {
+            } else if (u instanceof DocUnit && meta.kind === "slide" && !meta.id.startsWith("board-")) {
                 const before = this.baseDocModels.get(meta.id);
                 const after = u.readModel();
-                if (before && JSON.stringify(before) !== JSON.stringify(after)) {
+                if (isNewUnit || !before || JSON.stringify(before) !== JSON.stringify(after)) {
                     const beforeSlides = this.baseSlideCounts.get(meta.id) ?? 0;
                     const afterDeck = extractSlideDeck(u);
                     const delta = afterDeck.length - beforeSlides;
@@ -335,27 +462,24 @@ export class OfficeWorktree {
                     unitDiffs.push({
                         unitId: meta.id,
                         kind: "slide",
-                        summary:
-                            delta > 0
-                                ? `슬라이드 +${delta}장 추가 (총 ${afterDeck.length}장)`
-                                : delta < 0
-                                  ? `슬라이드 ${Math.abs(delta)}장 삭제 (총 ${afterDeck.length}장)`
-                                  : `슬라이드 레이아웃 수정 (${afterDeck.length}장)`,
+                        summary: isNewUnit
+                            ? `슬라이드 덱 생성 (총 ${afterDeck.length}장)`
+                            : delta > 0
+                              ? `슬라이드 +${delta}장 추가 (총 ${afterDeck.length}장)`
+                              : delta < 0
+                                ? `슬라이드 ${Math.abs(delta)}장 삭제 (총 ${afterDeck.length}장)`
+                                : `슬라이드 레이아웃 수정 (${afterDeck.length}장)`,
                         changeCount: Math.max(1, Math.abs(delta)),
-                        details: details.slice(0, 8),
+                        details: details.length > 0 ? details.slice(0, 8) : [`+ [slide] ${meta.title || meta.id}`],
                     });
                 }
             } else if (
                 u instanceof DocUnit &&
-                (meta.kind === "form" ||
-                    meta.kind === "board" ||
-                    meta.kind === "database" ||
-                    meta.kind === "notebook" ||
-                    meta.kind === "spec")
+                (CORE_STRUCTURED_WORKTREE_KINDS.has(meta.kind) || (meta.kind === "slide" && meta.id.startsWith("board-")))
             ) {
                 const before = this.baseDocModels.get(meta.id);
                 const after = u.readModel();
-                const isNew = !before;
+                const isNew = isNewUnit || !before;
                 if (isNew || JSON.stringify(before) !== JSON.stringify(after)) {
                     const beforeChildren = before?.children ?? [];
                     const afterChildren = after.children ?? [];
@@ -435,15 +559,19 @@ export class OfficeWorktree {
                             details.push(`[${String(dec.attrs?.decisionId ?? "DEC")}] ${String(dec.attrs?.title ?? "")}`);
                         }
                     } else {
-                        const delta = afterChildren.length - beforeChildren.length;
-                        summary = isNew
-                            ? `보드 생성 (노드 ${afterChildren.length}개)`
-                            : delta !== 0
-                              ? `보드 노드 ${delta > 0 ? `+${delta}` : delta}개 변경 (총 ${afterChildren.length}개)`
-                              : `보드 수정 (노드 ${afterChildren.length}개)`;
-                        for (const node of afterChildren.slice(0, 8)) {
-                            details.push(`[${node.type}]`);
+                        const afterDeck = extractSlideDeck(u);
+                        const objCount = afterDeck[0]?.objects.length ?? afterChildren.length;
+                        summary = isNew ? `보드 생성 (오브젝트 ${objCount}개)` : `보드 수정 (오브젝트 ${objCount}개)`;
+                        for (const obj of (afterDeck[0]?.objects ?? []).slice(0, 8)) {
+                            details.push(`[${obj.shapeKind ?? obj.type}] ${(obj.label || obj.text || obj.id).slice(0, 36)}`);
                         }
+                    }
+
+                    let afterSvg: string | undefined;
+                    try {
+                        afterSvg = this.sdk.renderPreview(meta.id, {showLintOverlay: false}).svg;
+                    } catch {
+                        afterSvg = undefined;
                     }
 
                     unitDiffs.push({
@@ -452,12 +580,14 @@ export class OfficeWorktree {
                         summary,
                         changeCount,
                         details,
+                        beforeSvg: this.baseSvgs.get(meta.id),
+                        afterSvg,
                     });
                 }
             } else if (u instanceof DocUnit && NON_DOC_WORKTREE_KINDS.has(meta.kind)) {
                 const before = this.baseDocModels.get(meta.id);
                 const after = u.readModel();
-                const isNew = !before;
+                const isNew = isNewUnit || !before;
                 if (isNew || JSON.stringify(before) !== JSON.stringify(after)) {
                     const beforeChildren = before?.children ?? [];
                     const afterChildren = after.children ?? [];
@@ -539,6 +669,20 @@ export class OfficeWorktree {
             }
         }
 
+        // Detect units deleted inside the Worktree
+        for (const [baseId, baseInfo] of this.baseUnitMeta.entries()) {
+            if (!this.shadowWorkspace.getUnitMeta(baseId)) {
+                unitDiffs.push({
+                    unitId: baseId,
+                    kind: baseInfo.kind,
+                    summary: `유닛 삭제됨 (${baseInfo.title || baseId})`,
+                    changeCount: 1,
+                    details: [`- [${baseInfo.kind}] ${baseInfo.title || baseId} (삭제됨)`],
+                    beforeSvg: this.baseSvgs.get(baseId),
+                });
+            }
+        }
+
         return {
             worktreeId: this.id,
             title: this.title,
@@ -550,8 +694,10 @@ export class OfficeWorktree {
     }
 
     /**
-     * 3-way staleness / conflict check: compares each modified unit's live fingerprint
-     * against the base fingerprint captured when this Worktree branched.
+     * 3-way staleness / conflict check:
+     * - Cell-level 3-way check for Sheets.
+     * - Entity-keyed 3-way check for Database, Form, Notebook, and Spec (disjoint records/fields/cells/reqs auto-merge).
+     * - Whole-unit fingerprint check for freeform Docs, Slides, Boards, and unit deletions.
      */
     detectConflicts(target: Workspace, unitIds?: string[]): WorktreeConflict[] {
         const report = this.diff();
@@ -561,9 +707,51 @@ export class OfficeWorktree {
         for (const uDiff of report.unitDiffs) {
             if (allow && !allow.has(uDiff.unitId)) continue;
             const baseFp = this.baseFingerprints.get(uDiff.unitId);
-            if (!baseFp) continue;
-
+            const isDeletedInShadow = !this.shadowWorkspace.getUnitMeta(uDiff.unitId);
             const liveMeta = target.getUnitMeta(uDiff.unitId);
+
+            if (!baseFp) {
+                // Newly created unit in Worktree: only conflicts if live concurrently created the exact same unitId
+                if (liveMeta) {
+                    const liveUnit = target.openUnit(uDiff.unitId);
+                    const liveFp =
+                        liveUnit instanceof SheetUnit
+                            ? fingerprintSheet(liveUnit)
+                            : liveUnit instanceof DocUnit
+                              ? fingerprintDoc(liveUnit)
+                              : "exists";
+                    conflicts.push({
+                        unitId: uDiff.unitId,
+                        kind: uDiff.kind,
+                        reason: "동일 ID의 유닛이 라이브 워크스페이스에서 동시 생성되었습니다.",
+                        baseFingerprint: "absent",
+                        liveFingerprint: liveFp,
+                    });
+                }
+                continue;
+            }
+
+            if (isDeletedInShadow) {
+                if (!liveMeta) continue; // Both deleted it
+                const liveUnit = target.openUnit(uDiff.unitId);
+                const liveFp =
+                    liveUnit instanceof SheetUnit
+                        ? fingerprintSheet(liveUnit)
+                        : liveUnit instanceof DocUnit
+                          ? fingerprintDoc(liveUnit)
+                          : "";
+                if (liveFp && liveFp !== baseFp) {
+                    conflicts.push({
+                        unitId: uDiff.unitId,
+                        kind: uDiff.kind,
+                        reason: "Worktree에서 삭제한 유닛이 라이브 워크스페이스에서 동시 수정되었습니다.",
+                        baseFingerprint: baseFp,
+                        liveFingerprint: liveFp,
+                    });
+                }
+                continue;
+            }
+
             if (!liveMeta) {
                 conflicts.push({
                     unitId: uDiff.unitId,
@@ -577,7 +765,6 @@ export class OfficeWorktree {
 
             const liveUnit = target.openUnit(uDiff.unitId);
             if (liveUnit instanceof SheetUnit && uDiff.kind === "sheet") {
-                // Cell-level 3-way conflict detection: disjoint cells auto-merge cleanly across parallel agents!
                 const shadowUnit = this.shadowWorkspace.openUnit(uDiff.unitId) as SheetUnit;
                 const baseMap = this.baseSheetValues.get(uDiff.unitId) ?? new Map<string, SheetCellSnapshot>();
                 const shadowMap = new Map<string, string>();
@@ -616,11 +803,43 @@ export class OfficeWorktree {
                 continue;
             }
 
-            const liveFp =
-                liveUnit instanceof DocUnit
-                    ? fingerprintDoc(liveUnit)
-                    : "";
+            if (liveUnit instanceof DocUnit && ENTITY_MERGEABLE_KINDS.has(uDiff.kind)) {
+                const shadowUnit = this.shadowWorkspace.openUnit(uDiff.unitId) as DocUnit;
+                const baseEntities = extractEntityMap(uDiff.kind, this.baseDocModels.get(uDiff.unitId));
+                const shadowEntities = extractEntityMap(uDiff.kind, shadowUnit.readModel());
+                const liveEntities = extractEntityMap(uDiff.kind, liveUnit.readModel());
 
+                if (baseEntities && shadowEntities && liveEntities) {
+                    const touchedKeys = new Set<string>();
+                    for (const [k, entry] of shadowEntities.map.entries()) {
+                        if (baseEntities.map.get(k)?.ser !== entry.ser) touchedKeys.add(k);
+                    }
+                    for (const k of baseEntities.map.keys()) {
+                        if (!shadowEntities.map.has(k)) touchedKeys.add(k);
+                    }
+                    const collidingEntities: string[] = [];
+                    for (const k of touchedKeys) {
+                        const baseSer = baseEntities.map.get(k)?.ser;
+                        const shadowSer = shadowEntities.map.get(k)?.ser;
+                        const liveSer = liveEntities.map.get(k)?.ser;
+                        if (liveSer !== baseSer && liveSer !== shadowSer) {
+                            collidingEntities.push(k);
+                        }
+                    }
+                    if (collidingEntities.length > 0) {
+                        conflicts.push({
+                            unitId: uDiff.unitId,
+                            kind: uDiff.kind,
+                            reason: `동일 항목(${collidingEntities.slice(0, 4).join(", ")})이 다른 편집자에 의해 동시 수정되었습니다.`,
+                            baseFingerprint: baseFp,
+                            liveFingerprint: fingerprintDoc(liveUnit),
+                        });
+                    }
+                    continue;
+                }
+            }
+
+            const liveFp = liveUnit instanceof DocUnit ? fingerprintDoc(liveUnit) : "";
             if (liveFp && liveFp !== baseFp) {
                 conflicts.push({
                     unitId: uDiff.unitId,
@@ -636,7 +855,7 @@ export class OfficeWorktree {
     }
 
     /**
-     * Merges modified units from this isolated Worktree into the target live Workspace.
+     * Merges modified, newly created, and deleted units from this isolated Worktree into the target live Workspace.
      * Preflights 3-way conflicts before applying any mutation unless `options.force` is true.
      */
     mergeInto(target: Workspace, options: WorktreeMergeOptions = {}): {mergedUnits: string[]; conflicts: WorktreeConflict[]} {
@@ -649,12 +868,25 @@ export class OfficeWorktree {
             throw new WorktreeConflictError(this.id, conflicts);
         }
 
+        // Sync any named ranges defined inside the Worktree back to the target Workspace
+        Object.assign(getWorkspaceNamedRangesMap(target), getWorkspaceNamedRangesMap(this.shadowWorkspace));
+
         const report = this.diff();
         const allow = options.unitIds ? new Set(options.unitIds) : null;
         const mergedUnits: string[] = [];
 
         for (const uDiff of report.unitDiffs) {
             if (allow && !allow.has(uDiff.unitId)) continue;
+
+            // Handle unit deleted inside Worktree
+            if (!this.shadowWorkspace.getUnitMeta(uDiff.unitId)) {
+                if (target.getUnitMeta(uDiff.unitId)) {
+                    target.deleteUnit(uDiff.unitId);
+                }
+                mergedUnits.push(uDiff.unitId);
+                continue;
+            }
+
             const shadowUnit = this.shadowWorkspace.openUnit(uDiff.unitId);
             const liveUnit = target.getUnitMeta(uDiff.unitId)
                 ? target.openUnit(uDiff.unitId)
@@ -686,11 +918,55 @@ export class OfficeWorktree {
                 }
                 mergedUnits.push(uDiff.unitId);
             } else if (shadowUnit instanceof DocUnit && liveUnit instanceof DocUnit) {
-                const shadowChildren = structuredClone(shadowUnit.readModel().children ?? []);
+                let mergedChildren: NodeJSON[] | null = null;
+
+                // Perform 3-way entity-keyed merge for Database, Form, Notebook, and Spec when base existed
+                if (ENTITY_MERGEABLE_KINDS.has(uDiff.kind) && this.baseDocModels.has(uDiff.unitId)) {
+                    const baseEntities = extractEntityMap(uDiff.kind, this.baseDocModels.get(uDiff.unitId));
+                    const shadowEntities = extractEntityMap(uDiff.kind, shadowUnit.readModel());
+                    const liveEntities = extractEntityMap(uDiff.kind, liveUnit.readModel());
+
+                    if (baseEntities && shadowEntities && liveEntities) {
+                        const outNodes: NodeJSON[] = [];
+                        for (const key of shadowEntities.orderedKeys) {
+                            const shadowEntry = shadowEntities.map.get(key)!;
+                            const baseEntry = baseEntities.map.get(key);
+                            const liveEntry = liveEntities.map.get(key);
+                            const shadowTouched = !baseEntry || baseEntry.ser !== shadowEntry.ser;
+
+                            if (shadowTouched) {
+                                outNodes.push(structuredClone(shadowEntry.node));
+                            } else if (liveEntry) {
+                                // Unchanged in Worktree: preserve live concurrent updates (or base if untouched)
+                                outNodes.push(structuredClone(liveEntry.node));
+                            }
+                            // If unchanged in Worktree AND deleted in live (`!liveEntry`), omit cleanly
+                        }
+                        // Append entities concurrently added in live that were never in base or shadow
+                        for (const liveKey of liveEntities.orderedKeys) {
+                            if (!baseEntities.map.has(liveKey) && !shadowEntities.map.has(liveKey)) {
+                                const liveNode = structuredClone(liveEntities.map.get(liveKey)!.node);
+                                // Insert right after the last node of the same type to keep headers/columns/records grouped
+                                let insertIdx = -1;
+                                for (let idx = outNodes.length - 1; idx >= 0; idx--) {
+                                    if (outNodes[idx].type === liveNode.type) {
+                                        insertIdx = idx + 1;
+                                        break;
+                                    }
+                                }
+                                if (insertIdx >= 0) outNodes.splice(insertIdx, 0, liveNode);
+                                else outNodes.push(liveNode);
+                            }
+                        }
+                        mergedChildren = outNodes;
+                    }
+                }
+
+                const nextChildren = mergedChildren ?? structuredClone(shadowUnit.readModel().children ?? []);
                 const liveCount = liveUnit.readModel().children?.length ?? 0;
                 liveUnit.edit([
-                    ...(shadowChildren.length > 0 ? [{op: "insert" as const, at: [0], content: shadowChildren}] : []),
-                    ...(liveCount > 0 ? [{op: "delete" as const, at: [shadowChildren.length], count: liveCount}] : []),
+                    ...(nextChildren.length > 0 ? [{op: "insert" as const, at: [0], content: nextChildren}] : []),
+                    ...(liveCount > 0 ? [{op: "delete" as const, at: [nextChildren.length], count: liveCount}] : []),
                 ]);
                 mergedUnits.push(uDiff.unitId);
             }

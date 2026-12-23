@@ -1,12 +1,13 @@
 import type {NodeJSON} from "@barocss/doc-sync";
 import {extractNodeText} from "@barocss/office-doc";
+import type {OfficeUnitKind} from "@barocss/office-schemas";
 import {SafeFormulaEvaluator, colIndexToLabel, formatCellValue} from "@barocss/office-sheet";
-import type {NumberFormatPreset} from "@barocss/office-sheet";
+import type {FormulaEvaluatorOptions, NumberFormatPreset} from "@barocss/office-sheet";
 import {extractSlideDeck} from "@barocss/office-slide";
 import type {SlideObjectView} from "@barocss/office-slide";
 import {DocUnit, SheetUnit} from "@barocss/office-core";
 import type {Workspace} from "@barocss/office-core";
-import {formatBindingDisplay} from "./binding.js";
+import {formatBindingDisplay, getWorkspaceNamedRangesMap} from "./binding.js";
 import {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
 import type {UnitLintReport} from "./lint.js";
 import {renderNonDocUnitSvg} from "./render-non-doc.js";
@@ -20,23 +21,13 @@ export interface RenderPreviewOptions {
     maxRows?: number;
     /** Maximum columns rendered for Sheets preview (defaults to auto-fit up to 10). */
     maxCols?: number;
+    /** Optional formula evaluator options (cross-sheet references, named ranges, custom functions). */
+    evaluatorOptions?: FormulaEvaluatorOptions;
 }
 
 export interface UnitVisualPreview {
     unitId: string;
-    kind:
-        | "doc"
-        | "sheet"
-        | "slide"
-        | "workflow"
-        | "flags"
-        | "api"
-        | "timeline"
-        | "diagram"
-        | "dashboard"
-        | "design"
-        | "issue"
-        | "schedule";
+    kind: OfficeUnitKind;
     width: number;
     height: number;
     svg: string;
@@ -462,12 +453,13 @@ export function renderSlideUnitSvg(unit: DocUnit, options: RenderPreviewOptions 
 
 /**
  * Headless SVG table preview renderer for DocOffice Sheets units.
- * Evaluates all formulas via SafeFormulaEvaluator, renders styles, data bars, merges, and formula error highlights.
+ * Evaluates all formulas via SafeFormulaEvaluator (including cross-sheet references when `evaluatorOptions` is passed),
+ * renders styles, data bars, merges, and formula error highlights.
  */
 export function renderSheetUnitSvg(unit: SheetUnit, options: RenderPreviewOptions = {}): UnitVisualPreview {
-    const lint = lintSheetUnit(unit);
-    const entries = unit.readRange({row: 0, column: 0, rowCount: 100, columnCount: 26, limit: 2500});
-    const evaluator = new SafeFormulaEvaluator(unit);
+    const lint = lintSheetUnit(unit, Math.max(200, unit.rows), Math.max(52, unit.columns), options.evaluatorOptions);
+    const entries = unit.readRange({row: 0, column: 0, rowCount: Math.min(100, unit.rows), columnCount: Math.min(26, unit.columns), limit: 2500});
+    const evaluator = new SafeFormulaEvaluator(unit, options.evaluatorOptions);
 
     let maxPopRow = 0;
     let maxPopCol = 0;
@@ -816,8 +808,22 @@ export function renderDocUnitSvg(unit: DocUnit, options: RenderPreviewOptions = 
     };
 }
 
+function collectWorkspaceSheetsMap(workspace: Workspace): Record<string, SheetUnit> {
+    const sheets: Record<string, SheetUnit> = {};
+    for (const m of workspace.listUnits()) {
+        if (m.kind === "sheet") {
+            const s = workspace.openUnit(m.id);
+            if (s instanceof SheetUnit) {
+                sheets[m.id] = s;
+                if (m.title) sheets[m.title] = s;
+            }
+        }
+    }
+    return sheets;
+}
+
 /**
- * Unified headless visual preview renderer for any Docs, Sheets, or Slides unit in a Workspace.
+ * Unified headless visual preview renderer for all 8 Core Office Apps & domain studios in a Workspace.
  */
 export function renderUnitPreview(
     workspace: Workspace,
@@ -828,7 +834,19 @@ export function renderUnitPreview(
     if (!meta) throw new Error(`Unit not found: ${unitId}`);
     const unit = workspace.openUnit(unitId);
     if (meta.kind === "sheet" && unit instanceof SheetUnit) {
-        return renderSheetUnitSvg(unit, options);
+        const sheets = collectWorkspaceSheetsMap(workspace);
+        return renderSheetUnitSvg(unit, {
+            ...options,
+            evaluatorOptions: {
+                ...options.evaluatorOptions,
+                sheets: {...sheets, ...(options.evaluatorOptions?.sheets ?? {})},
+                namedRanges: {...getWorkspaceNamedRangesMap(workspace), ...(options.evaluatorOptions?.namedRanges ?? {})},
+            },
+        });
+    }
+    if ((meta.kind === "board" || unitId.startsWith("board-")) && unit instanceof DocUnit) {
+        const boardPreview = renderNonDocUnitSvg(workspace, "board", unitId, options);
+        if (boardPreview) return boardPreview;
     }
     if (meta.kind === "slide" && unit instanceof DocUnit) {
         return renderSlideUnitSvg(unit, options);

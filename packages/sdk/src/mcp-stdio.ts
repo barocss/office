@@ -7,7 +7,7 @@ import type {ProjectStatus} from "@barocss/office-schemas";
 import type {NodeJSON, SparseCellPatch} from "@barocss/doc-sync";
 import {createOffice} from "./facade.js";
 import {AUTOMATION_MCP_TOOLS} from "./mcp-catalog.js";
-import {discoverMcpTools, resolveExposedMcpTools} from "./mcp-discovery.js";
+import {discoverMcpTools, isMcpToolAllowedByToolset, resolveExposedMcpTools} from "./mcp-discovery.js";
 import type {DiscoverToolsQuery, McpToolDefinition} from "./mcp-discovery.js";
 import {buildProjectContextBundle} from "./spec.js";
 import type {
@@ -1760,15 +1760,24 @@ export class OfficeStdioMcpHandler {
     private async executeLocalTool(name: string, args: Record<string, unknown>): Promise<unknown> {
         const ws = this.workspace;
         if (!ws) throw new Error("Standalone workspace not initialized");
+        if (!isMcpToolAllowedByToolset(name, this.toolset)) {
+            throw new Error(
+                `POLICY_TOOLSET_FORBIDDEN: Tool "${name}" is not permitted by active toolset scope "${this.toolset}"`,
+            );
+        }
         const sdk = createOffice(ws);
 
         if (name === "office_discover_tools") {
-            return discoverMcpTools(this.getFullCatalog(), {
-                query: typeof args.query === "string" ? args.query : undefined,
-                category: typeof args.category === "string" ? args.category : undefined,
-                includeSchema: typeof args.includeSchema === "boolean" ? args.includeSchema : true,
-                limit: typeof args.limit === "number" ? args.limit : undefined,
-            } satisfies DiscoverToolsQuery);
+            return discoverMcpTools(
+                this.getFullCatalog(),
+                {
+                    query: typeof args.query === "string" ? args.query : undefined,
+                    category: typeof args.category === "string" ? args.category : undefined,
+                    includeSchema: typeof args.includeSchema === "boolean" ? args.includeSchema : true,
+                    limit: typeof args.limit === "number" ? args.limit : undefined,
+                } satisfies DiscoverToolsQuery,
+                this.toolset,
+            );
         }
         if (name === "office_invoke") {
             const targetTool = String(args.tool ?? "").trim();

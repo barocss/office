@@ -9,6 +9,7 @@ import {
     createOffice,
     createOfficeWorktree,
     discoverMcpTools,
+    isMcpToolAllowedByToolset,
     resolveExposedMcpTools,
 } from "@barocss/office-sdk";
 import type {
@@ -154,6 +155,42 @@ const SEMANTIC_MCP_TOOLS = [
                 body: {type: "string"},
                 bullets: {type: "array", items: {type: "string"}},
                 callout: {type: "object", properties: {tone: {type: "string"}, text: {type: "string"}}},
+            },
+        },
+    },
+    {
+        name: "doc_read",
+        description: "Read the plain text and block outline of a DocUnit.",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {unitId: {type: "string"}, worktreeId: {type: "string"}},
+        },
+    },
+    {
+        name: "doc_replace_text",
+        description: "Find and replace text across a DocUnit (including lists, callouts, toggles, columns, and tables).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId", "find", "replacement"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                find: {type: "string"},
+                replacement: {type: "string"},
+            },
+        },
+    },
+    {
+        name: "sheet_read_range",
+        description: "Read evaluated values and formulas from an A1 Sheet range (e.g. A1:D6).",
+        inputSchema: {
+            type: "object",
+            required: ["unitId"],
+            properties: {
+                unitId: {type: "string"},
+                worktreeId: {type: "string"},
+                range: {type: "string"},
             },
         },
     },
@@ -2053,9 +2090,13 @@ export class OfficeMcpBridge {
 
         if (req.method === "tools/call") {
             const name = String(req.params?.name ?? "");
-            const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
+            const rawArgs = req.params?.arguments;
+            const args =
+                typeof rawArgs === "object" && rawArgs !== null && !Array.isArray(rawArgs)
+                    ? (rawArgs as Record<string, unknown>)
+                    : {};
             try {
-                const payload = this.executeTool(name, args, requestActor);
+                const payload = this.executeTool(name, args, requestActor, options?.toolset);
                 return {
                     jsonrpc: "2.0",
                     id,
@@ -2145,17 +2186,43 @@ export class OfficeMcpBridge {
         return {isMutating, targetUnitId: primaryUnitId};
     }
 
-    private executeTool(name: string, args: Record<string, unknown>, defaultActor = "antigravity-mcp"): unknown {
+    private executeTool(
+        name: string,
+        args: Record<string, unknown>,
+        defaultActor = "antigravity-mcp",
+        toolset?: string,
+    ): unknown {
+        if (!isMcpToolAllowedByToolset(name, toolset)) {
+            const actor =
+                (typeof args.actor === "string" && args.actor.trim()) ||
+                (typeof args.author === "string" && args.author.trim()) ||
+                defaultActor;
+            if (this.governance) {
+                const targetUnitIds = extractTargetUnitIds(args);
+                this.governance.recordAudit({
+                    actor,
+                    actorKind: "agent",
+                    action: "mcp.blocked_by_policy",
+                    ...(targetUnitIds[0] ? {targetId: targetUnitIds[0]} : {}),
+                    detail: `Blocked out-of-scope tool ${name} under toolset "${toolset}" (POLICY_TOOLSET_FORBIDDEN)`,
+                    outcome: "blocked",
+                });
+            }
+            throw new McpPolicyError(
+                -32003,
+                `POLICY_TOOLSET_FORBIDDEN: Tool "${name}" is not permitted by active toolset scope "${toolset}"`,
+            );
+        }
         if (name === "office_invoke") {
             const targetTool = String(args.tool ?? "").trim();
             if (!targetTool || targetTool === "office_invoke") {
                 throw new Error("tool name is required (and cannot recursively call office_invoke)");
             }
             const targetArgs =
-                args.arguments && typeof args.arguments === "object"
+                typeof args.arguments === "object" && args.arguments !== null && !Array.isArray(args.arguments)
                     ? (args.arguments as Record<string, unknown>)
                     : {};
-            return this.executeTool(targetTool, targetArgs, defaultActor);
+            return this.executeTool(targetTool, targetArgs, defaultActor, toolset);
         }
         if (name === "office_batch") {
             const steps = Array.isArray(args.steps)
@@ -2164,16 +2231,30 @@ export class OfficeMcpBridge {
             if (steps.length === 0 || steps.length > 20) {
                 throw new Error("steps must contain between 1 and 20 actions");
             }
+            // Pre-validate every batch step against toolset upfront so an unauthorized later step never partially mutates earlier steps
+            for (let i = 0; i < steps.length; i++) {
+                const step = steps[i];
+                if (!step?.tool || step.tool === "office_batch") {
+                    throw new Error(`Invalid batch step tool at index ${i}: ${String(step?.tool)}`);
+                }
+                if (!isMcpToolAllowedByToolset(step.tool, toolset)) {
+                    throw new McpPolicyError(
+                        -32003,
+                        `POLICY_TOOLSET_FORBIDDEN: Tool "${step.tool}" at batch step ${i} is not permitted by active toolset scope "${toolset}"`,
+                    );
+                }
+            }
             const results: Array<{index: number; tool: string; result: unknown}> = [];
             for (let i = 0; i < steps.length; i++) {
                 const step = steps[i];
-                if (!step.tool || step.tool === "office_batch") {
-                    throw new Error(`Invalid batch step tool at index ${i}: ${String(step.tool)}`);
-                }
+                const stepArgs =
+                    typeof step.arguments === "object" && step.arguments !== null && !Array.isArray(step.arguments)
+                        ? step.arguments
+                        : {};
                 results.push({
                     index: i,
                     tool: step.tool,
-                    result: this.executeTool(step.tool, step.arguments ?? {}, defaultActor),
+                    result: this.executeTool(step.tool, stepArgs, defaultActor, toolset),
                 });
             }
             return {executed: results.length, results};
@@ -2184,7 +2265,7 @@ export class OfficeMcpBridge {
             (typeof args.author === "string" && args.author.trim()) ||
             defaultActor;
         const {isMutating, targetUnitId} = this.enforceToolPolicy(name, args, actor);
-        const result = this.dispatchTool(name, args);
+        const result = this.dispatchTool(name, args, toolset);
         if (this.governance && isMutating) {
             this.governance.recordAudit({
                 actor,
@@ -2198,14 +2279,18 @@ export class OfficeMcpBridge {
         return result;
     }
 
-    private dispatchTool(name: string, args: Record<string, unknown>): unknown {
+    private dispatchTool(name: string, args: Record<string, unknown>, toolset?: string): unknown {
         if (name === "office_discover_tools") {
-            return discoverMcpTools(SEMANTIC_MCP_TOOLS, {
-                query: typeof args.query === "string" ? args.query : undefined,
-                category: typeof args.category === "string" ? args.category : undefined,
-                includeSchema: typeof args.includeSchema === "boolean" ? args.includeSchema : true,
-                limit: typeof args.limit === "number" ? args.limit : undefined,
-            } satisfies DiscoverToolsQuery);
+            return discoverMcpTools(
+                SEMANTIC_MCP_TOOLS,
+                {
+                    query: typeof args.query === "string" ? args.query : undefined,
+                    category: typeof args.category === "string" ? args.category : undefined,
+                    includeSchema: typeof args.includeSchema === "boolean" ? args.includeSchema : true,
+                    limit: typeof args.limit === "number" ? args.limit : undefined,
+                } satisfies DiscoverToolsQuery,
+                toolset,
+            );
         }
         if (name === "workspace_list") {
             return {
@@ -2326,7 +2411,7 @@ export class OfficeMcpBridge {
         if (name === "office_sync_bindings") {
             const wtId = typeof args.worktreeId === "string" && args.worktreeId ? args.worktreeId : "";
             const targetUnitId = typeof args.unitId === "string" && args.unitId ? args.unitId : undefined;
-            const dryRun = Boolean(args.dryRun);
+            const dryRun = args.dryRun === true;
             if (wtId) {
                 const wt = this.worktrees.get(wtId);
                 if (!wt) throw new Error(`Worktree not found: ${wtId}`);
@@ -2568,18 +2653,97 @@ export class OfficeMcpBridge {
                 args.payload && typeof args.payload === "object" && !Array.isArray(args.payload)
                     ? (args.payload as Record<string, unknown>)
                     : {};
+            const resolveField = (rawPath: string): unknown => {
+                const trimmed = rawPath.trim();
+                if (!trimmed) return undefined;
+                const cleanPath =
+                    trimmed.startsWith("payload.") && !Object.prototype.hasOwnProperty.call(payload, "payload")
+                        ? trimmed.slice("payload.".length)
+                        : trimmed;
+                if (Object.prototype.hasOwnProperty.call(payload, cleanPath)) return payload[cleanPath];
+                const walk = (root: unknown, segs: string[]): unknown => {
+                    let cur: unknown = root;
+                    for (const seg of segs) {
+                        if (cur === null || cur === undefined || typeof cur !== "object") return undefined;
+                        cur = (cur as Record<string, unknown>)[seg];
+                    }
+                    return cur;
+                };
+                const segs = cleanPath.split(".").filter(Boolean);
+                if (segs.length > 1) {
+                    const nested = walk(payload, segs);
+                    if (nested !== undefined) return nested;
+                }
+                if (payload.answers && typeof payload.answers === "object" && !Array.isArray(payload.answers)) {
+                    const fromAnswers = walk(payload.answers, segs);
+                    if (fromAnswers !== undefined) return fromAnswers;
+                }
+                if (payload.values && typeof payload.values === "object" && !Array.isArray(payload.values)) {
+                    const fromValues = walk(payload.values, segs);
+                    if (fromValues !== undefined) return fromValues;
+                }
+                return undefined;
+            };
             const evalCondition = (cond: AutomationCondition): boolean => {
-                const rawVal = payload[cond.field];
-                if (cond.op === "equals") return String(rawVal ?? "") === String(cond.value);
-                if (cond.op === "contains") return String(rawVal ?? "").includes(String(cond.value));
-                if (cond.op === "gt") return Number(rawVal) > Number(cond.value);
-                if (cond.op === "lt") return Number(rawVal) < Number(cond.value);
+                const rawVal = resolveField(cond.field);
+                if (cond.op === "equals") {
+                    if (Array.isArray(rawVal)) return rawVal.some(item => String(item) === String(cond.value));
+                    if (typeof cond.value === "boolean") {
+                        if (typeof rawVal === "string") {
+                            const low = rawVal.trim().toLowerCase();
+                            if (low === "true" || low === "1") return cond.value === true;
+                            if (low === "false" || low === "0") return cond.value === false;
+                        }
+                        return Boolean(rawVal) === cond.value;
+                    }
+                    if (typeof cond.value === "number") {
+                        if (rawVal === null || rawVal === undefined || rawVal === "") return false;
+                        return Number(rawVal) === cond.value;
+                    }
+                    return String(rawVal ?? "") === String(cond.value);
+                }
+                if (cond.op === "contains") {
+                    const needle = String(cond.value).toLowerCase();
+                    if (Array.isArray(rawVal)) return rawVal.some(item => String(item).toLowerCase().includes(needle));
+                    return String(rawVal ?? "").toLowerCase().includes(needle);
+                }
+                if (cond.op === "gt" || cond.op === "lt") {
+                    if (rawVal === null || rawVal === undefined || rawVal === "") return false;
+                    const nl = typeof rawVal === "number" ? rawVal : Number(rawVal);
+                    const nr = typeof cond.value === "number" ? cond.value : Number(cond.value);
+                    if (typeof rawVal !== "boolean" && typeof cond.value !== "boolean" && Number.isFinite(nl) && Number.isFinite(nr)) {
+                        return cond.op === "gt" ? nl > nr : nl < nr;
+                    }
+                    return cond.op === "gt" ? String(rawVal) > String(cond.value) : String(rawVal) < String(cond.value);
+                }
                 return false;
             };
             const interpolate = (tpl: string): string =>
-                tpl.replace(/\{\{\s*payload\.([a-zA-Z0-9_.-]+)\s*\}\}/g, (_m, field: string) =>
-                    payload[field] !== undefined ? String(payload[field]) : "",
-                );
+                tpl.replace(/\{\{\s*payload\.([a-zA-Z0-9_.-]+)\s*\}\}/g, (_m, field: string) => {
+                    const val = resolveField(field);
+                    if (val === null || val === undefined) return "";
+                    if (Array.isArray(val)) return val.map(v => String(v ?? "")).join(", ");
+                    return String(val);
+                });
+            const interpolateVal = (value: unknown): unknown => {
+                if (typeof value === "string") {
+                    const exact = /^\{\{\s*payload\.([a-zA-Z0-9_.-]+)\s*\}\}$/.exec(value);
+                    if (exact) {
+                        const resolved = resolveField(exact[1]);
+                        return resolved !== undefined ? resolved : "";
+                    }
+                    return interpolate(value);
+                }
+                if (Array.isArray(value)) return value.map(v => interpolateVal(v));
+                if (value && typeof value === "object") {
+                    const out: Record<string, unknown> = {};
+                    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+                        out[k] = interpolateVal(v);
+                    }
+                    return out;
+                }
+                return value;
+            };
             const runSingleRule = (rule: AutomationRule, triggerKind: AutomationTriggerKind): AutomationRunLog => {
                 const timestamp = new Date().toISOString();
                 const actionResults: Array<{type: string; ok: boolean; detail: string}> = [];
@@ -2589,46 +2753,82 @@ export class OfficeMcpBridge {
                             const targetUnit = interpolate(action.unitId);
                             const comment = this.collab.addComment({
                                 unitId: targetUnit,
-                                target: "automation",
+                                target: `automation:${rule.id}`,
                                 author: action.author ? interpolate(action.author) : "automation",
                                 body: interpolate(action.body),
                             });
                             actionResults.push({type: action.type, ok: true, detail: `Added comment ${comment.id}`});
                         } else if (action.type === "db.upsert_record") {
                             const dbUnitId = interpolate(action.dbUnitId);
-                            const interpolatedValues: Record<string, unknown> = {};
-                            for (const [k, v] of Object.entries(action.values ?? {})) {
-                                interpolatedValues[k] = typeof v === "string" ? interpolate(v) : v;
-                            }
+                            const interpolatedValues = interpolateVal(action.values ?? {}) as Record<string, unknown>;
                             const snapWs = this.snapshotServerWorkspace("mcp-auto-db", {docIds: [dbUnitId], sheetIds: []});
                             try {
                                 const db = createOffice(snapWs).db(dbUnitId);
-                                const rec = db.upsertRecord(interpolatedValues as never);
+                                const rec = db.upsertRecord({
+                                    values: interpolatedValues,
+                                    updatedBy: `automation:${rule.id}`,
+                                });
                                 this.commitDocChildrenToHub(dbUnitId, db.unit.readModel().children ?? [], "automation", db.unit.schemaVersion);
                                 actionResults.push({type: action.type, ok: true, detail: `Upserted record ${rec.id} in ${dbUnitId}`});
                             } finally {
                                 snapWs.dispose({discardHistory: true});
                             }
+                        } else if (action.type === "notebook.run_all") {
+                            const nbUnitId = interpolate(action.notebookUnitId);
+                            const snapWs = this.snapshotServerWorkspace("mcp-auto-nb");
+                            try {
+                                const nb = createOffice(snapWs).notebook(nbUnitId);
+                                const results = nb.runAll();
+                                const errors = results.filter(r => r.outputKind === "error");
+                                this.commitDocChildrenToHub(nbUnitId, nb.unit.readModel().children ?? [], "automation", nb.unit.schemaVersion);
+                                actionResults.push({
+                                    type: action.type,
+                                    ok: errors.length === 0,
+                                    detail:
+                                        errors.length === 0
+                                            ? `Executed ${results.length} cells in ${nbUnitId}`
+                                            : `Executed ${results.length} cells in ${nbUnitId} (${errors.length} error(s): ${errors[0].error ?? "failed"})`,
+                                });
+                            } finally {
+                                snapWs.dispose({discardHistory: true});
+                            }
                         } else if (action.type === "bindings.sync") {
+                            const targetUnit = action.unitId ? interpolate(action.unitId) : undefined;
                             const snapWs = this.snapshotServerWorkspace("mcp-auto-sync");
                             try {
-                                const report = createOffice(snapWs).syncBindings();
-                                actionResults.push({type: action.type, ok: true, detail: `Synced ${report.updatedCount} bindings`});
+                                const sdk = createOffice(snapWs);
+                                const report = sdk.syncBindings(targetUnit);
+                                const touchedUnitIds = new Set(
+                                    report.bindings.filter(b => b.stale).map(b => b.targetUnitId),
+                                );
+                                for (const uid of touchedUnitIds) {
+                                    const u = snapWs.openUnit(uid);
+                                    if (u instanceof DocUnit) {
+                                        this.commitDocChildrenToHub(uid, u.readModel().children ?? [], "automation", u.schemaVersion);
+                                    }
+                                }
+                                actionResults.push({
+                                    type: action.type,
+                                    ok: report.errorCount === 0,
+                                    detail: `Synced ${report.updatedCount}/${report.totalBindings} bindings`,
+                                });
                             } finally {
                                 snapWs.dispose({discardHistory: true});
                             }
                         } else if (action.type === "webhook.post") {
+                            const targetUrl = interpolate(action.url);
                             actionResults.push({
                                 type: action.type,
                                 ok: true,
-                                detail: action.dryRun !== false ? `Dry-run webhook to ${action.url}` : `Queued webhook to ${action.url}`,
+                                detail: action.dryRun !== false ? `[dry-run] POST ${targetUrl}` : `Queued webhook to ${targetUrl}`,
                             });
                         } else {
-                            actionResults.push({type: action.type, ok: true, detail: `Executed ${action.type}`});
+                            const unkType = (action as unknown as {type: string}).type;
+                            actionResults.push({type: unkType, ok: true, detail: `Executed ${unkType}`});
                         }
                     } catch (err) {
                         actionResults.push({
-                            type: action.type,
+                            type: (action as {type: string}).type,
                             ok: false,
                             detail: err instanceof Error ? err.message : String(err),
                         });
@@ -2657,10 +2857,12 @@ export class OfficeMcpBridge {
                 return {log: runSingleRule(rule, "manual")};
             }
             const triggerKind = (typeof args.triggerKind === "string" ? args.triggerKind : "manual") as AutomationTriggerKind;
+            const payloadUnitId = typeof payload.unitId === "string" ? payload.unitId : "";
             const matched = this.automationRules.filter(
                 r =>
                     r.enabled &&
                     r.trigger.kind === triggerKind &&
+                    (!r.trigger.unitId || r.trigger.unitId === payloadUnitId) &&
                     (!r.trigger.conditions || r.trigger.conditions.every(evalCondition)),
             );
             return {logs: matched.map(rule => runSingleRule(rule, triggerKind))};
@@ -2843,6 +3045,60 @@ export class OfficeMcpBridge {
             }
         }
 
+        if (name === "doc_read") {
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const doc = wt.sdk.doc(unitId);
+                return {unitId, worktreeId: wtId, text: doc.readText(), outline: doc.readOutline(), blocks: doc.readBlocks()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-doc-read", {docIds: [unitId], sheetIds: []});
+            try {
+                const doc = createOffice(snapWs).doc(unitId);
+                return {unitId, text: doc.readText(), outline: doc.readOutline(), blocks: doc.readBlocks()};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "doc_replace_text") {
+            const find = String(args.find ?? "");
+            const replacement = String(args.replacement ?? args.replace ?? "");
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                const replacedCount = wt.sdk.doc(unitId).replaceText(find, replacement);
+                return {unitId, worktreeId: wtId, replacedCount, diff: wt.diff()};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-doc-replace", {docIds: [unitId], sheetIds: []});
+            try {
+                const sdk = createOffice(snapWs);
+                const replacedCount = sdk.doc(unitId).replaceText(find, replacement);
+                const seq =
+                    replacedCount > 0
+                        ? this.commitDocChildrenToHub(unitId, sdk.doc(unitId).unit.readModel().children ?? [], "antigravity-mcp")
+                        : undefined;
+                return {unitId, replacedCount, seq};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
+        if (name === "sheet_read_range") {
+            const range = String(args.range ?? "A1:D10");
+            if (wtId) {
+                const wt = this.worktrees.get(wtId);
+                if (!wt) throw new Error(`Worktree not found: ${wtId}`);
+                return {unitId, worktreeId: wtId, range, cells: wt.sdk.sheet(unitId).readRangeEvaluated(range)};
+            }
+            const snapWs = this.snapshotServerWorkspace("mcp-sheet-read", {docIds: [], sheetIds: [unitId]});
+            try {
+                return {unitId, range, cells: createOffice(snapWs).sheet(unitId).readRangeEvaluated(range)};
+            } finally {
+                snapWs.dispose({discardHistory: true});
+            }
+        }
+
         if (name === "sheet_set_range") {
             const cells = (args.cells ?? {}) as Record<string, string | number | boolean | null>;
             if (wtId) {
@@ -2852,13 +3108,20 @@ export class OfficeMcpBridge {
                 for (const [ref, val] of Object.entries(cells)) facade.setCell(ref, val);
                 return {worktreeId: wtId, unitId, lint: facade.lint(), diff: wt.diff()};
             }
+            this.sheets.getOrCreate(unitId);
             const snapWs = this.snapshotServerWorkspace("mcp-sheet-edit", {docIds: [], sheetIds: [unitId]});
             try {
                 const sdk = createOffice(snapWs);
                 const facade = sdk.sheet(unitId);
                 for (const [ref, val] of Object.entries(cells)) facade.setCell(ref, val);
                 const room = this.sheets.getOrCreate(unitId);
-                const entries = facade.unit.readRange({row: 0, column: 0, rowCount: 200, columnCount: 52, limit: 10_000});
+                const entries = facade.unit.readRange({
+                    row: 0,
+                    column: 0,
+                    rowCount: facade.unit.rows,
+                    columnCount: facade.unit.columns,
+                    limit: 50_000,
+                });
                 const ops = [];
                 for (const e of entries) ops.push(...room.sheet.setCell(e.row, e.column, {...e.cell} as SparseCellPatch));
                 this.sheets.submitOps(unitId, ops);

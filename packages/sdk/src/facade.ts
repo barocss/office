@@ -17,11 +17,14 @@ import type {TraceabilityGraph} from "./spec.js";
 import {WorkspaceAutomationEngine, getAutomationEngine} from "./automations.js";
 import {
     documentToDocxBytes,
+    docxBytesToDocumentNodes,
     documentToHtml,
     documentToMarkdown,
     extractNodeText,
     extractOutline,
     findTextMatches,
+    htmlToDocumentNodes,
+    markdownToDocumentNodes,
 } from "@barocss/office-doc";
 import {
     SafeFormulaEvaluator,
@@ -45,6 +48,7 @@ import {
     connectSlideObjects,
     createShapeNode,
     createTextBoxNode,
+    deleteSlideObjects,
     extractSlideDeck,
     pptxBytesToSlideNodes,
     slidesToPptxBytes,
@@ -59,11 +63,19 @@ import type {SlideChartDatum, SlideChartKind, SlideTemplateId, SlideView} from "
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import type {CreateProjectInput} from "@barocss/office-core";
 import type {ProjectRecord, ProjectStatus} from "@barocss/office-schemas";
-import {listCrossUnitBindings, resolveSheetChartData, syncCrossUnitBindings} from "./binding.js";
+import {getWorkspaceNamedRangesMap, listCrossUnitBindings, resolveSheetChartData, syncCrossUnitBindings} from "./binding.js";
 import type {BindingSyncReport} from "./binding.js";
 import {generateDeckFromDoc, searchWorkspace, summarizeWorkspace} from "./intelligence.js";
 import type {GenerateDeckFromDocOptions, GenerateDeckResult, WorkspaceContextPack, WorkspaceSearchResult} from "./intelligence.js";
-import {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
+import {
+    lintDatabaseUnit,
+    lintDocUnit,
+    lintFormUnit,
+    lintNotebookUnit,
+    lintSheetUnit,
+    lintSlideUnit,
+    lintSpecUnit,
+} from "./lint.js";
 import type {LintIssue, UnitLintReport, WorkspaceLintReport} from "./lint.js";
 import type {
     OfficePlugin,
@@ -172,17 +184,99 @@ export class DocFacade {
     }
 
     replaceText(find: string, replacement: string): number {
+        const q = find.trim().toLowerCase();
+        if (!q) return 0;
         const model = this.unit.readModel();
-        const matches = findTextMatches(model, find);
-        if (matches.length === 0) return 0;
+        const leafMatches: Array<{path: number[]; crdtStart: number; crdtCount: number}> = [];
+
+        const scanRunsText = (runs: readonly Record<string, unknown>[] | undefined): {text: string; offsets: number[]} => {
+            let text = "";
+            const offsets: number[] = [];
+            let cur = 0;
+            for (const run of runs ?? []) {
+                if ("text" in run && typeof run.text === "string") {
+                    for (let k = 0; k < run.text.length; k++) {
+                        text += run.text[k];
+                        offsets.push(cur + k);
+                    }
+                    cur += run.text.length;
+                } else if ("runs" in run && Array.isArray(run.runs)) {
+                    const sub = scanRunsText(run.runs as readonly Record<string, unknown>[]);
+                    for (let k = 0; k < sub.text.length; k++) {
+                        text += sub.text[k];
+                        offsets.push(cur + sub.offsets[k]);
+                    }
+                    cur += sub.offsets.length;
+                } else {
+                    // Inline atom (mention, binding, footnote, inline-image) occupies 1 CRDT slot
+                    text += "\uFFFC";
+                    offsets.push(cur);
+                    cur += 1;
+                }
+            }
+            return {text, offsets};
+        };
+
+        const visit = (node: NodeJSON, path: number[]) => {
+            if (node.type === "divider" || node.type === "page-break" || node.type === "image-block") return;
+            if (Array.isArray(node.runs) && node.runs.length > 0) {
+                const {text, offsets} = scanRunsText(node.runs as unknown as readonly Record<string, unknown>[]);
+                const lower = text.toLowerCase();
+                let pos = 0;
+                while (pos <= lower.length - q.length) {
+                    const idx = lower.indexOf(q, pos);
+                    if (idx < 0) break;
+                    const crdtStart = offsets[idx];
+                    const crdtEnd = offsets[idx + q.length - 1] + 1;
+                    leafMatches.push({path, crdtStart, crdtCount: crdtEnd - crdtStart});
+                    pos = idx + q.length;
+                }
+            }
+            if (Array.isArray(node.children)) {
+                for (let i = 0; i < node.children.length; i++) {
+                    visit(node.children[i], [...path, i]);
+                }
+            }
+        };
+
+        const topChildren = model.children ?? [];
+        for (let i = 0; i < topChildren.length; i++) {
+            visit(topChildren[i], [i]);
+        }
+        if (leafMatches.length === 0) return 0;
+
         const edits: EditOp[] = [];
-        for (let i = matches.length - 1; i >= 0; i--) {
-            const m = matches[i];
-            edits.push({op: "delete", at: [m.blockIndex, m.start], count: m.end - m.start});
-            if (replacement) edits.push({op: "insert", at: [m.blockIndex, m.start], content: replacement});
+        for (let i = leafMatches.length - 1; i >= 0; i--) {
+            const m = leafMatches[i];
+            edits.push({op: "delete", at: [...m.path, m.crdtStart], count: m.crdtCount});
+            if (replacement) {
+                edits.push({op: "insert", at: [...m.path, m.crdtStart], content: replacement});
+            }
         }
         this.unit.edit(edits);
-        return matches.length;
+        return leafMatches.length;
+    }
+
+    importMarkdown(markdown: string, options: {replace?: boolean} = {}): number {
+        const imported = markdownToDocumentNodes(markdown);
+        if (imported.length === 0) return 0;
+        const oldCount = (this.unit.readModel().children ?? []).length;
+        this.unit.edit([{op: "insert", at: [oldCount], content: imported}]);
+        if (options.replace && oldCount > 0) {
+            this.unit.edit([{op: "delete", at: [0], count: oldCount}]);
+        }
+        return imported.length;
+    }
+
+    importHtml(html: string, options: {replace?: boolean} = {}): number {
+        const imported = htmlToDocumentNodes(html);
+        if (imported.length === 0) return 0;
+        const oldCount = (this.unit.readModel().children ?? []).length;
+        this.unit.edit([{op: "insert", at: [oldCount], content: imported}]);
+        if (options.replace && oldCount > 0) {
+            this.unit.edit([{op: "delete", at: [0], count: oldCount}]);
+        }
+        return imported.length;
     }
 
     exportMarkdown(): string {
@@ -241,6 +335,17 @@ export class DocFacade {
 
     exportDocxBytes(): Uint8Array {
         return documentToDocxBytes(this.unit.readModel());
+    }
+
+    async importDocxBytes(bytes: Uint8Array, options: {replace?: boolean} = {}): Promise<number> {
+        const imported = await docxBytesToDocumentNodes(bytes);
+        if (imported.length === 0) return 0;
+        const oldCount = (this.unit.readModel().children ?? []).length;
+        this.unit.edit([{op: "insert", at: [oldCount], content: imported}]);
+        if (options.replace && oldCount > 0) {
+            this.unit.edit([{op: "delete", at: [0], count: oldCount}]);
+        }
+        return imported.length;
     }
 
     lint(): UnitLintReport {
@@ -367,20 +472,33 @@ export class SheetRangeFacade {
 /**
  * High-level semantic Facade for DocOffice Sheets units (A1 notation, RangeFacade, Named Ranges, Data Validation, safe evaluation, lint).
  */
+const UNIT_NAMED_RANGES_STORE = new WeakMap<SheetUnit, Record<string, string>>();
+
+function getUnitFallbackNamedRanges(unit: SheetUnit): Record<string, string> {
+    let map = UNIT_NAMED_RANGES_STORE.get(unit);
+    if (!map) {
+        map = {};
+        UNIT_NAMED_RANGES_STORE.set(unit, map);
+    }
+    return map;
+}
+
 export class SheetFacade {
     readonly unit: SheetUnit;
     private readonly sheets?: Record<string, SheetUnit>;
     private readonly customFunctions?: Record<string, CustomFormulaFn>;
-    private readonly namedRanges: Record<string, string> = {};
+    private readonly namedRanges: Record<string, string>;
 
     constructor(
         unit: SheetUnit,
         sheets?: Record<string, SheetUnit>,
         customFunctions?: Record<string, CustomFormulaFn>,
+        namedRanges?: Record<string, string>,
     ) {
         this.unit = unit;
         this.sheets = sheets;
         this.customFunctions = customFunctions;
+        this.namedRanges = namedRanges ?? getUnitFallbackNamedRanges(unit);
     }
 
     get id(): string {
@@ -496,11 +614,19 @@ export class SheetFacade {
     }
 
     lint(): UnitLintReport {
-        return lintSheetUnit(this.unit);
+        return lintSheetUnit(this.unit, Math.max(200, this.unit.rows), Math.max(52, this.unit.columns), {
+            sheets: this.sheets,
+            namedRanges: this.namedRanges,
+            customFunctions: this.customFunctions,
+        });
     }
 
     pivot(groupByCol: number, valueCol: number): PivotSummaryResult {
-        return computePivotSummary(this.unit, {groupByCol, valueCol});
+        return computePivotSummary(this.unit, {
+            groupByCol,
+            valueCol,
+            evaluator: this.createEvaluator(),
+        });
     }
 }
 
@@ -677,12 +803,13 @@ export class SlideFacade {
 
     /**
      * Self-correction helper for AI agents: clamps out-of-bounds objects inside the 1280×720 canvas
-     * and nudges overlapping sibling objects apart cleanly.
+     * and nudges overlapping sibling objects apart cleanly (ignoring smart connectors, frames, and freehands).
      */
     autoFixLayout(slideIndex?: number): number {
         const deck = this.listSlides();
         const targets = slideIndex !== undefined ? [deck[slideIndex]].filter(Boolean) : deck;
         let fixes = 0;
+        const isOverlay = (kind?: string) => kind === "line" || kind === "arrow" || kind === "frame" || kind === "freehand";
 
         for (const slide of targets) {
             const {width: cw, height: ch} = slide.canvas;
@@ -691,9 +818,10 @@ export class SlideFacade {
 
             // 1. Clamp inside canvas + expand height if text overflows
             for (const item of boxes) {
+                if (isOverlay(item.obj.shapeKind)) continue;
                 let dirty = false;
                 const txt = item.obj.type === "text-box" ? (item.obj.text ?? "") : (item.obj.label ?? "");
-                if (txt.length > 0 && item.obj.shapeKind !== "line" && item.obj.shapeKind !== "arrow") {
+                if (txt.length > 0) {
                     const fontSize = item.obj.fontSize ?? (item.f.y < 180 && item.f.width > 500 ? 40 : 22);
                     const charsPerLine = Math.max(4, Math.floor((item.f.width - 24) / (fontSize * 0.62)));
                     const lines = txt.split("\n").reduce((acc, l) => acc + Math.max(1, Math.ceil(l.length / charsPerLine)), 0);
@@ -724,7 +852,7 @@ export class SlideFacade {
                 for (let j = i + 1; j < boxes.length; j++) {
                     const a = boxes[i];
                     const b = boxes[j];
-                    if (a.obj.shapeKind === "line" || b.obj.shapeKind === "line") continue;
+                    if (isOverlay(a.obj.shapeKind) || isOverlay(b.obj.shapeKind)) continue;
                     // Skip intentional shape card containing a text-box
                     const aContainsB =
                         b.f.x >= a.f.x - 4 && b.f.y >= a.f.y - 4 && b.f.x + b.f.width <= a.f.x + a.f.width + 4 && b.f.y + b.f.height <= a.f.y + a.f.height + 4;
@@ -745,6 +873,10 @@ export class SlideFacade {
                         }
                     }
                 }
+            }
+            const latestSlide = extractSlideDeck(this.unit)[slide.slideNumber - 1];
+            if (fixes > 0 && latestSlide) {
+                syncSlideConnectors(this.unit, latestSlide);
             }
         }
         return fixes;
@@ -786,14 +918,10 @@ export class SlideFacade {
     async importPptxBytes(bytes: Uint8Array, options: {replace?: boolean} = {}): Promise<number> {
         const imported = await pptxBytesToSlideNodes(bytes);
         if (imported.length === 0) return 0;
-        const rootChildren = this.unit.readModel().children ?? [];
-        if (options.replace && rootChildren.length > 0) {
-            this.unit.edit([
-                {op: "delete", at: [0], count: rootChildren.length},
-                {op: "insert", at: [0], content: imported},
-            ]);
-        } else {
-            this.unit.edit([{op: "insert", at: [rootChildren.length], content: imported}]);
+        const oldCount = (this.unit.readModel().children ?? []).length;
+        this.unit.edit([{op: "insert", at: [oldCount], content: imported}]);
+        if (options.replace && oldCount > 0) {
+            this.unit.edit([{op: "delete", at: [0], count: oldCount}]);
         }
         return imported.length;
     }
@@ -809,7 +937,7 @@ export class SlideFacade {
 
 /**
  * High-level semantic Facade for Univer Boards-style CRDT Infinite Whiteboards & Mindmaps.
- * Backed by DocUnit("slide") so Boards share full CRDT sync, Worktree, and SVG Preview support.
+ * Backed by DocUnit("board" | "slide") so Boards share full CRDT sync, Worktree, and SVG Preview support.
  */
 export class BoardFacade {
     readonly unit: DocUnit;
@@ -820,6 +948,18 @@ export class BoardFacade {
 
     get id(): string {
         return this.unit.id;
+    }
+
+    private get isGraphicCanvas(): boolean {
+        return this.unit.readModel().type === "canvas";
+    }
+
+    private static normalizeGraphicHex(raw: string | undefined, fallback: string): string {
+        return typeof raw === "string" && /^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/.test(raw.trim()) ? raw.trim() : fallback;
+    }
+
+    private nextGraphicEntityId(prefix: string): string {
+        return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     }
 
     private ensureCanvasSlide() {
@@ -834,7 +974,14 @@ export class BoardFacade {
     listCards() {
         const slide = this.ensureCanvasSlide();
         return slide.objects
-            .filter(o => o.type === "shape" && o.shapeKind !== "arrow" && o.shapeKind !== "line")
+            .filter(
+                o =>
+                    o.type === "shape" &&
+                    o.shapeKind !== "arrow" &&
+                    o.shapeKind !== "line" &&
+                    o.shapeKind !== "frame" &&
+                    o.shapeKind !== "freehand",
+            )
             .map(o => ({
                 id: o.id,
                 label: o.label ?? "",
@@ -858,6 +1005,48 @@ export class BoardFacade {
         stroke?: string;
     }): {id: string; path: number[]} {
         const slide = this.ensureCanvasSlide();
+        const x = options.x ?? 120 + slide.objects.length * 24;
+        const y = options.y ?? 120 + slide.objects.length * 18;
+        const width = options.width ?? 220;
+        const height = options.height ?? 140;
+        if (this.isGraphicCanvas) {
+            const id = this.nextGraphicEntityId("n");
+            const fill = BoardFacade.normalizeGraphicHex(options.fill, "#fef08a");
+            const stroke = BoardFacade.normalizeGraphicHex(options.stroke, "#eab308");
+            const insertAt = this.unit.readModel().children?.length ?? 0;
+            this.unit.edit([
+                {
+                    op: "insert",
+                    at: [insertAt],
+                    content: [
+                        {
+                            type: "object-group",
+                            attrs: {
+                                name: `card:${id}:sticky`,
+                                transform: {a: 1, b: 0, c: 0, d: 1, e: Math.round(x), f: Math.round(y)},
+                                size: {width, height},
+                            },
+                            children: [
+                                {
+                                    type: "rectangle",
+                                    attrs: {size: {width, height}, cornerRadius: 10},
+                                    children: [
+                                        {type: "paint", attrs: {kind: "solid", color: fill}},
+                                        {type: "stroke", attrs: {kind: "solid", color: stroke, width: 2}},
+                                    ],
+                                },
+                                {
+                                    type: "label",
+                                    attrs: {size: {width, height}, fontSize: 13},
+                                    runs: options.label ? [{text: options.label, marks: {}}] : [],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ]);
+            return {id, path: [insertAt]};
+        }
         const path = addShape(this.unit, slide.rootIndex, {
             kind: "rectangle",
             label: options.label,
@@ -867,10 +1056,10 @@ export class BoardFacade {
             radius: 10,
             shadow: true,
             frame: {
-                x: options.x ?? 120 + slide.objects.length * 24,
-                y: options.y ?? 120 + slide.objects.length * 18,
-                width: options.width ?? 220,
-                height: options.height ?? 140,
+                x,
+                y,
+                width,
+                height,
                 z: slide.objects.length + 5,
             },
         });
@@ -890,6 +1079,48 @@ export class BoardFacade {
         const x = options.x ?? (parent ? parent.frame.x + parent.frame.width + 110 : 120);
         const y = options.y ?? (parent ? parent.frame.y : 200);
         const stroke = options.stroke ?? "#4f46e5";
+        if (this.isGraphicCanvas) {
+            const id = this.nextGraphicEntityId("m");
+            const fillHex = BoardFacade.normalizeGraphicHex(options.fill, "#eef2ff");
+            const strokeHex = BoardFacade.normalizeGraphicHex(stroke, "#4f46e5");
+            const insertAt = this.unit.readModel().children?.length ?? 0;
+            this.unit.edit([
+                {
+                    op: "insert",
+                    at: [insertAt],
+                    content: [
+                        {
+                            type: "object-group",
+                            attrs: {
+                                name: `card:${id}:mindmap`,
+                                transform: {a: 1, b: 0, c: 0, d: 1, e: Math.round(x), f: Math.round(y)},
+                                size: {width: 220, height: 76},
+                            },
+                            children: [
+                                {
+                                    type: "rectangle",
+                                    attrs: {size: {width: 220, height: 76}, cornerRadius: 24},
+                                    children: [
+                                        {type: "paint", attrs: {kind: "solid", color: fillHex}},
+                                        {type: "stroke", attrs: {kind: "solid", color: strokeHex, width: 2}},
+                                    ],
+                                },
+                                {
+                                    type: "label",
+                                    attrs: {size: {width: 220, height: 76}, fontSize: 13},
+                                    runs: options.label ? [{text: options.label, marks: {}}] : [],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ]);
+            let connectorPath: number[] | undefined;
+            if (parent) {
+                connectorPath = this.connectNodes(parent.id, id, strokeHex);
+            }
+            return {id, path: [insertAt], connectorPath};
+        }
         const path = addShape(this.unit, slide.rootIndex, {
             kind: "rectangle",
             label: options.label,
@@ -917,6 +1148,44 @@ export class BoardFacade {
         const src = slide.objects.find(o => o.id === fromId);
         const dst = slide.objects.find(o => o.id === toId);
         if (!src || !dst) throw new Error(`Board node not found: ${!src ? fromId : toId}`);
+        if (this.isGraphicCanvas) {
+            const connId = this.nextGraphicEntityId("c");
+            const strokeHex = BoardFacade.normalizeGraphicHex(stroke, "#4f46e5");
+            const minX = Math.min(src.frame.x, dst.frame.x);
+            const minY = Math.min(src.frame.y, dst.frame.y);
+            const width = Math.max(24, Math.max(src.frame.x + src.frame.width, dst.frame.x + dst.frame.width) - minX);
+            const height = Math.max(24, Math.max(src.frame.y + src.frame.height, dst.frame.y + dst.frame.height) - minY);
+            const insertAt = this.unit.readModel().children?.length ?? 0;
+            this.unit.edit([
+                {
+                    op: "insert",
+                    at: [insertAt],
+                    content: [
+                        {
+                            type: "object-group",
+                            attrs: {
+                                name: `conn:${connId}:${fromId}->${toId}:curved:0`,
+                                transform: {a: 1, b: 0, c: 0, d: 1, e: Math.round(minX), f: Math.round(minY)},
+                                size: {width, height},
+                            },
+                            children: [
+                                {
+                                    type: "path",
+                                    attrs: {size: {width, height}},
+                                    children: [{type: "stroke", attrs: {kind: "solid", color: strokeHex, width: 2}}],
+                                },
+                                {
+                                    type: "label",
+                                    attrs: {size: {width, height}, fontSize: 11},
+                                    runs: [],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ]);
+            return [insertAt];
+        }
         return connectSlideObjects(this.unit, slide.rootIndex, src, dst, stroke);
     }
 
@@ -930,6 +1199,38 @@ export class BoardFacade {
         stroke?: string;
     }): {id: string; path: number[]} {
         const slide = this.ensureCanvasSlide();
+        const x = options.x ?? 60;
+        const y = options.y ?? 60;
+        const width = options.width ?? 520;
+        const height = options.height ?? 340;
+        if (this.isGraphicCanvas) {
+            const id = this.nextGraphicEntityId("fr");
+            const fillHex = BoardFacade.normalizeGraphicHex(options.fill, "#f4f4f5");
+            const strokeHex = BoardFacade.normalizeGraphicHex(options.stroke, "#a1a1aa");
+            const insertAt = this.unit.readModel().children?.length ?? 0;
+            this.unit.edit([
+                {
+                    op: "insert",
+                    at: [insertAt],
+                    content: [
+                        {
+                            type: "frame",
+                            attrs: {
+                                name: `frame:${id}`,
+                                transform: {a: 1, b: 0, c: 0, d: 1, e: Math.round(x), f: Math.round(y)},
+                                size: {width, height},
+                            },
+                            children: [
+                                {type: "paint", attrs: {kind: "solid", color: fillHex, opacity: 0.65}},
+                                {type: "stroke", attrs: {kind: "solid", color: strokeHex, width: 1.5}},
+                                {type: "label", attrs: {size: {width, height}, fontSize: 12}, runs: options.label ? [{text: options.label, marks: {}}] : []},
+                            ],
+                        },
+                    ],
+                },
+            ]);
+            return {id, path: [insertAt]};
+        }
         const path = addShape(this.unit, slide.rootIndex, {
             kind: "frame",
             label: options.label,
@@ -939,13 +1240,7 @@ export class BoardFacade {
             dashed: true,
             radius: 14,
             shadow: false,
-            frame: {
-                x: options.x ?? 60,
-                y: options.y ?? 60,
-                width: options.width ?? 520,
-                height: options.height ?? 340,
-                z: 0,
-            },
+            frame: {x, y, width, height, z: 0},
         });
         return {id: path.join("."), path};
     }
@@ -959,6 +1254,33 @@ export class BoardFacade {
         stroke?: string;
     }): {id: string; path: number[]} {
         const slide = this.ensureCanvasSlide();
+        const x = options.x ?? 160;
+        const y = options.y ?? 120;
+        const width = options.width ?? 220;
+        const height = options.height ?? 44;
+        if (this.isGraphicCanvas) {
+            const id = this.nextGraphicEntityId("txt");
+            const insertAt = this.unit.readModel().children?.length ?? 0;
+            this.unit.edit([
+                {
+                    op: "insert",
+                    at: [insertAt],
+                    content: [
+                        {
+                            type: "label",
+                            attrs: {
+                                name: `text:${id}`,
+                                transform: {a: 1, b: 0, c: 0, d: 1, e: Math.round(x), f: Math.round(y)},
+                                size: {width, height},
+                                fontSize: 15,
+                            },
+                            runs: options.label ? [{text: options.label, marks: {}}] : [],
+                        },
+                    ],
+                },
+            ]);
+            return {id, path: [insertAt]};
+        }
         const path = addShape(this.unit, slide.rootIndex, {
             kind: "text",
             label: options.label,
@@ -967,13 +1289,7 @@ export class BoardFacade {
             strokeWidth: 0,
             radius: 6,
             shadow: false,
-            frame: {
-                x: options.x ?? 160,
-                y: options.y ?? 120,
-                width: options.width ?? 220,
-                height: options.height ?? 44,
-                z: slide.objects.length + 12,
-            },
+            frame: {x, y, width, height, z: slide.objects.length + 12},
         });
         return {id: path.join("."), path};
     }
@@ -990,6 +1306,42 @@ export class BoardFacade {
         const maxX = Math.max(...pts.map(p => p.x));
         const maxY = Math.max(...pts.map(p => p.y));
         const rel = pts.map(p => `${Math.round(p.x - minX)},${Math.round(p.y - minY)}`).join(" ");
+        const width = Math.max(24, Math.round(maxX - minX));
+        const height = Math.max(24, Math.round(maxY - minY));
+        if (this.isGraphicCanvas) {
+            const id = this.nextGraphicEntityId("fh");
+            const strokeHex = BoardFacade.normalizeGraphicHex(options.stroke, "#18181b");
+            const insertAt = this.unit.readModel().children?.length ?? 0;
+            this.unit.edit([
+                {
+                    op: "insert",
+                    at: [insertAt],
+                    content: [
+                        {
+                            type: "object-group",
+                            attrs: {
+                                name: `freehand:${id}:${rel}`.slice(0, 250),
+                                transform: {a: 1, b: 0, c: 0, d: 1, e: Math.round(minX), f: Math.round(minY)},
+                                size: {width, height},
+                            },
+                            children: [
+                                {
+                                    type: "path",
+                                    attrs: {size: {width, height}},
+                                    children: [
+                                        {
+                                            type: "stroke",
+                                            attrs: {kind: "solid", color: strokeHex, width: options.strokeWidth ?? 3},
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ]);
+            return {id, path: [insertAt]};
+        }
         const path = addShape(this.unit, slide.rootIndex, {
             kind: "freehand",
             points: rel,
@@ -1001,8 +1353,8 @@ export class BoardFacade {
             frame: {
                 x: Math.round(minX),
                 y: Math.round(minY),
-                width: Math.max(24, Math.round(maxX - minX)),
-                height: Math.max(24, Math.round(maxY - minY)),
+                width,
+                height,
                 z: slide.objects.length + 14,
             },
         });
@@ -1016,7 +1368,48 @@ export class BoardFacade {
         const slide = this.ensureCanvasSlide();
         const conn = slide.objects.find(o => o.id === connectorId && (o.shapeKind === "arrow" || o.shapeKind === "line"));
         if (!conn) throw new Error(`Board connector not found: ${connectorId}`);
+        if (this.isGraphicCanvas) {
+            const idx = conn.path[0];
+            const style = patch.connectorStyle ?? conn.connectorStyle ?? "curved";
+            const dashed = (patch.dashed ?? conn.dashed) ? "1" : "0";
+            this.unit.edit([
+                {
+                    op: "update",
+                    at: [idx],
+                    attrs: {name: `conn:${conn.id}:${conn.fromId ?? ""}->${conn.toId ?? ""}:${style}:${dashed}`},
+                },
+            ]);
+            if (patch.stroke) {
+                const strokeHex = BoardFacade.normalizeGraphicHex(patch.stroke, "#4f46e5");
+                this.unit.edit([{op: "update", at: [idx, 0, 0], attrs: {color: strokeHex}}]);
+            }
+            if (patch.label !== undefined) {
+                const curLen = extractNodeText((this.unit.readModel().children?.[idx]?.children?.[1] ?? {type: "label"})).length;
+                const edits: EditOp[] = [];
+                if (curLen > 0) edits.push({op: "delete", at: [idx, 1, 0], count: curLen});
+                if (patch.label) edits.push({op: "insert", at: [idx, 1, 0], content: patch.label});
+                if (edits.length > 0) this.unit.edit(edits);
+            }
+            return;
+        }
         updateShapeStyle(this.unit, conn.path, patch);
+    }
+
+    removeNode(nodeId: string): boolean {
+        const slide = this.ensureCanvasSlide();
+        const target = slide.objects.find(o => o.id === nodeId);
+        if (!target) return false;
+        if (this.isGraphicCanvas) {
+            const toDeleteIndices = slide.objects
+                .filter(o => o.id === nodeId || o.fromId === nodeId || o.toId === nodeId)
+                .map(o => o.path[0])
+                .sort((a, b) => b - a);
+            const uniqueDesc = [...new Set(toDeleteIndices)];
+            this.unit.edit(uniqueDesc.map(i => ({op: "delete" as const, at: [i], count: 1})));
+            return true;
+        }
+        deleteSlideObjects(this.unit, [target.path]);
+        return true;
     }
 
     /**
@@ -1121,12 +1514,24 @@ export class BoardFacade {
             const pos = targets.get(card.id);
             if (!pos) continue;
             if (card.frame.x !== pos.x || card.frame.y !== pos.y) {
-                updateObjectFrame(this.unit, card.path, {x: pos.x, y: pos.y});
+                if (this.isGraphicCanvas) {
+                    this.unit.edit([
+                        {
+                            op: "update",
+                            at: card.path,
+                            attrs: {transform: {a: 1, b: 0, c: 0, d: 1, e: pos.x, f: pos.y}},
+                        },
+                    ]);
+                } else {
+                    updateObjectFrame(this.unit, card.path, {x: pos.x, y: pos.y});
+                }
                 moved++;
             }
         }
-        const latest = extractSlideDeck(this.unit)[0];
-        if (latest) syncSlideConnectors(this.unit, latest);
+        if (!this.isGraphicCanvas) {
+            const latest = extractSlideDeck(this.unit)[0];
+            if (latest) syncSlideConnectors(this.unit, latest);
+        }
         return moved;
     }
 
@@ -1285,6 +1690,10 @@ export class BoardFacade {
   ${freehandSvg}
 </svg>`;
     }
+
+    lint(): UnitLintReport {
+        return lintSlideUnit(this.unit);
+    }
 }
 
 interface WorkspacePluginRegistry {
@@ -1425,7 +1834,12 @@ export class OfficeSDK {
         if (!(u instanceof SheetUnit)) {
             throw new Error(`Unit ${unitId} is not a SheetUnit`);
         }
-        return new SheetFacade(u, this.collectSheetUnitsMap(), this.customFormulas);
+        return new SheetFacade(
+            u,
+            this.collectSheetUnitsMap(),
+            this.customFormulas,
+            getWorkspaceNamedRangesMap(this.workspace),
+        );
     }
 
     slide(unitId: string): SlideFacade {
@@ -1437,9 +1851,12 @@ export class OfficeSDK {
     }
 
     board(unitId: string): BoardFacade {
+        if (!this.workspace.getUnitMeta(unitId)) {
+            this.workspace.createUnit({id: unitId, kind: "slide", title: unitId});
+        }
         const u = this.workspace.openUnit(unitId);
-        if (!(u instanceof DocUnit) || u.kind !== "slide") {
-            throw new Error(`Unit ${unitId} is not a Board/Slide DocUnit("slide")`);
+        if (!(u instanceof DocUnit) || (u.kind !== "slide" && u.kind !== "board")) {
+            throw new Error(`Unit ${unitId} is not a Board/Slide DocUnit("board" | "slide")`);
         }
         return new BoardFacade(u);
     }
@@ -1548,31 +1965,40 @@ export class OfficeSDK {
         const u = this.workspace.openUnit(unitId);
         const base: UnitLintReport =
             u instanceof SheetUnit
-                ? lintSheetUnit(u, 200, 52, {
+                ? lintSheetUnit(u, Math.max(200, u.rows), Math.max(52, u.columns), {
                       sheets: this.collectSheetUnitsMap(),
+                      namedRanges: getWorkspaceNamedRangesMap(this.workspace),
                       customFunctions: this.customFormulas,
                   })
-                : u.kind === "slide"
+                : u.kind === "slide" || u.kind === "board"
                   ? lintSlideUnit(u)
-                  : u.kind === "workflow"
-                    ? this.workflow(unitId).lint()
-                    : u.kind === "flags"
-                      ? this.flags(unitId).lint()
-                      : u.kind === "api"
-                        ? this.api(unitId).lint()
-                        : u.kind === "timeline"
-                          ? this.timeline(unitId).lint()
-                          : u.kind === "diagram"
-                            ? this.diagram(unitId).lint()
-                            : u.kind === "dashboard"
-                              ? this.dashboard(unitId).lint()
-                              : u.kind === "design"
-                                ? this.design(unitId).lint()
-                                : u.kind === "issue"
-                                  ? this.issue(unitId).lint()
-                                  : u.kind === "schedule"
-                                    ? this.schedule(unitId).lint()
-                                    : lintDocUnit(u);
+                  : u.kind === "form"
+                    ? lintFormUnit(this.workspace, u)
+                    : u.kind === "database"
+                      ? lintDatabaseUnit(this.workspace, u)
+                      : u.kind === "notebook"
+                        ? lintNotebookUnit(this.workspace, u)
+                        : u.kind === "spec"
+                          ? lintSpecUnit(this.workspace, u)
+                          : u.kind === "workflow"
+                            ? this.workflow(unitId).lint()
+                            : u.kind === "flags"
+                              ? this.flags(unitId).lint()
+                              : u.kind === "api"
+                                ? this.api(unitId).lint()
+                                : u.kind === "timeline"
+                                  ? this.timeline(unitId).lint()
+                                  : u.kind === "diagram"
+                                    ? this.diagram(unitId).lint()
+                                    : u.kind === "dashboard"
+                                      ? this.dashboard(unitId).lint()
+                                      : u.kind === "design"
+                                        ? this.design(unitId).lint()
+                                        : u.kind === "issue"
+                                          ? this.issue(unitId).lint()
+                                          : u.kind === "schedule"
+                                            ? this.schedule(unitId).lint()
+                                            : lintDocUnit(u);
 
         if (this.pluginLintRules.length === 0) return base;
         const extraIssues: LintIssue[] = [];

@@ -90,7 +90,15 @@ function tokenize(expr: string): Token[] {
         if (ch === '"') {
             let s = "";
             i++;
-            while (i < expr.length && expr[i] !== '"') {
+            while (i < expr.length) {
+                if (expr[i] === '"') {
+                    if (expr[i + 1] === '"') {
+                        s += '"';
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
                 s += expr[i++];
             }
             if (expr[i] !== '"') throw new FormulaError("#ERROR!");
@@ -125,7 +133,7 @@ function tokenize(expr: string): Token[] {
             i += 2;
             continue;
         }
-        if ("+-*/=<>&^".includes(ch)) {
+        if ("+-*/=<>&^%".includes(ch)) {
             tokens.push({type: "op", value: ch});
             i++;
             continue;
@@ -137,7 +145,7 @@ function tokenize(expr: string): Token[] {
 
 class FormulaError extends Error {
     readonly code: string;
-    constructor(code: "#CYCLE!" | "#DIV/0!" | "#REF!" | "#NAME?" | "#VALUE!" | "#ERROR!") {
+    constructor(code: "#CYCLE!" | "#DIV/0!" | "#REF!" | "#NAME?" | "#VALUE!" | "#N/A" | "#ERROR!") {
         super(code);
         this.code = code;
     }
@@ -147,18 +155,24 @@ type AstNode =
     | {kind: "lit"; value: EvalValue}
     | {kind: "ref"; sheet?: string; coord: CellCoord}
     | {kind: "range"; sheet?: string; start: CellCoord; end: CellCoord}
-    | {kind: "unary"; op: "-" | "+"; arg: AstNode}
+    | {kind: "unary"; op: "-" | "+" | "%"; arg: AstNode}
     | {kind: "binary"; op: string; left: AstNode; right: AstNode}
     | {kind: "call"; fn: string; args: AstNode[]};
 
 class Parser {
     private readonly tokens: Token[];
     private readonly namedRanges: Record<string, string>;
+    private readonly expandingNames: Set<string>;
     private pos = 0;
 
-    constructor(tokens: Token[], namedRanges: Record<string, string> = {}) {
+    constructor(
+        tokens: Token[],
+        namedRanges: Record<string, string> = {},
+        expandingNames: Set<string> = new Set(),
+    ) {
         this.tokens = tokens;
         this.namedRanges = namedRanges;
+        this.expandingNames = expandingNames;
     }
 
     private peek(): Token | undefined {
@@ -220,7 +234,16 @@ class Parser {
             this.next();
             return {kind: "unary", op: t.value, arg: this.parseUnary()};
         }
-        return this.parsePrimary();
+        return this.parsePostfix();
+    }
+
+    private parsePostfix(): AstNode {
+        let node = this.parsePrimary();
+        while (this.peek()?.type === "op" && (this.peek() as {type: "op"; value: string}).value === "%") {
+            this.next();
+            node = {kind: "unary", op: "%", arg: node};
+        }
+        return node;
     }
 
     private parsePrimary(): AstNode {
@@ -268,8 +291,11 @@ class Parser {
             // Named range lookup (e.g. =SUM(Q4_REVENUE), =B2 * TAX_RATE)
             const namedTarget = this.namedRanges[upper];
             if (namedTarget) {
+                if (this.expandingNames.has(upper)) throw new FormulaError("#CYCLE!");
+                const nextExpanding = new Set(this.expandingNames);
+                nextExpanding.add(upper);
                 const subTokens = tokenize(namedTarget);
-                return new Parser(subTokens).parse();
+                return new Parser(subTokens, this.namedRanges, nextExpanding).parse();
             }
 
             // Cell ref or range A1:B4
@@ -385,6 +411,41 @@ export function extractFormulaReferences(formula: string): FormulaReferenceHighl
     return out;
 }
 
+function excelWildcardToRegExp(pattern: string): RegExp | null {
+    let hasWildcard = false;
+    let regexBody = "^";
+    for (let i = 0; i < pattern.length; i++) {
+        const ch = pattern[i];
+        if (ch === "~" && i + 1 < pattern.length && (pattern[i + 1] === "*" || pattern[i + 1] === "?" || pattern[i + 1] === "~")) {
+            regexBody += pattern[i + 1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            i++;
+            continue;
+        }
+        if (ch === "*") {
+            hasWildcard = true;
+            regexBody += "[\\s\\S]*";
+            continue;
+        }
+        if (ch === "?") {
+            hasWildcard = true;
+            regexBody += "[\\s\\S]";
+            continue;
+        }
+        regexBody += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+    regexBody += "$";
+    if (!hasWildcard && !pattern.includes("~")) return null;
+    return new RegExp(regexBody, "i");
+}
+
+function lookupValueMatches(candidate: EvalValue, lookup: EvalValue): boolean {
+    if (typeof lookup === "string") {
+        const wc = excelWildcardToRegExp(lookup);
+        if (wc) return wc.test(String(candidate ?? ""));
+    }
+    return String(candidate ?? "").toLowerCase() === String(lookup ?? "").toLowerCase();
+}
+
 /**
  * Safe, deterministic AST-based spreadsheet formula evaluator over SheetUnit (NO eval()).
  * Supports SUM, AVERAGE, MIN, MAX, COUNT, IF, SUMIFS, INDEX/MATCH, PMT, NPV, SPARKLINE,
@@ -439,6 +500,7 @@ export class SafeFormulaEvaluator {
         if (!child) {
             child = new SafeFormulaEvaluator(target, {
                 sheets: this.sheets,
+                namedRanges: this.namedRanges,
                 customFunctions: this.customFunctions,
                 sharedVisiting: this.visiting,
                 sharedEvaluators: this.evaluators,
@@ -527,8 +589,16 @@ export class SafeFormulaEvaluator {
                     return val !== rhsNum;
                 }
                 const strVal = val === null ? "" : String(val);
-                return op === "=" ? strVal === rhsRaw : strVal !== rhsRaw;
+                const wc = excelWildcardToRegExp(rhsRaw);
+                if (wc) {
+                    const matched = wc.test(strVal);
+                    return op === "=" ? matched : !matched;
+                }
+                const eq = strVal.toLowerCase() === rhsRaw.toLowerCase();
+                return op === "=" ? eq : !eq;
             }
+            const wc = excelWildcardToRegExp(criteria);
+            if (wc) return wc.test(String(val ?? ""));
             return String(val ?? "").toLowerCase() === criteria.toLowerCase();
         }
         return val === criteria;
@@ -572,6 +642,7 @@ export class SafeFormulaEvaluator {
                 throw new FormulaError("#VALUE!");
             case "unary": {
                 const v = toNumber(this.evalNode(node.arg));
+                if (node.op === "%") return v / 100;
                 return node.op === "-" ? -v : v;
             }
             case "binary": {
@@ -588,9 +659,15 @@ export class SafeFormulaEvaluator {
                     }
                     case "^": return Math.pow(toNumber(l), toNumber(r));
                     case "&": return `${l ?? ""}${r ?? ""}`;
-                    case "=": return l === r;
+                    case "=":
+                        return typeof l === "string" && typeof r === "string"
+                            ? l.toLowerCase() === r.toLowerCase()
+                            : l === r;
                     case "!=":
-                    case "<>": return l !== r;
+                    case "<>":
+                        return typeof l === "string" && typeof r === "string"
+                            ? l.toLowerCase() !== r.toLowerCase()
+                            : l !== r;
                     case "<": return toNumber(l) < toNumber(r);
                     case "<=": return toNumber(l) <= toNumber(r);
                     case ">": return toNumber(l) > toNumber(r);
@@ -722,7 +799,7 @@ export class SafeFormulaEvaluator {
                         if (colIdx < 1 || c0 + colIdx - 1 > c1) throw new FormulaError("#REF!");
                         for (let r = r0; r <= r1; r++) {
                             const keyVal = this.evaluateTargetCell(range.sheet, r, c0);
-                            if (String(keyVal ?? "").toLowerCase() === String(lookup ?? "").toLowerCase()) {
+                            if (lookupValueMatches(keyVal, lookup)) {
                                 return this.evaluateTargetCell(range.sheet, r, c0 + colIdx - 1);
                             }
                         }
@@ -782,7 +859,7 @@ export class SafeFormulaEvaluator {
                         const lookup = this.evalNode(node.args[0]);
                         const vals = this.collectAllValues([node.args[1]]);
                         for (let i = 0; i < vals.length; i++) {
-                            if (String(vals[i] ?? "").toLowerCase() === String(lookup ?? "").toLowerCase()) {
+                            if (lookupValueMatches(vals[i], lookup)) {
                                 return i + 1;
                             }
                         }
@@ -847,7 +924,7 @@ export class SafeFormulaEvaluator {
                         const returnVals = this.collectAllValues([node.args[2]]);
                         const notFound = node.args[3] ? this.evalNode(node.args[3]) : null;
                         for (let i = 0; i < lookupVals.length; i++) {
-                            if (String(lookupVals[i] ?? "").toLowerCase() === String(lookup ?? "").toLowerCase()) {
+                            if (lookupValueMatches(lookupVals[i], lookup)) {
                                 return returnVals[i] ?? null;
                             }
                         }
@@ -1044,6 +1121,58 @@ export class SafeFormulaEvaluator {
                         const day = Math.trunc(toNumber(this.evalNode(node.args[2])));
                         const dt = new Date(Date.UTC(y, m - 1, day));
                         return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+                    }
+                    case "IFNA": {
+                        if (node.args.length < 2) throw new FormulaError("#ERROR!");
+                        try {
+                            const v = this.evalNode(node.args[0]);
+                            if (v === "#N/A" || v === "#VALUE!") return this.evalNode(node.args[1]);
+                            return v;
+                        } catch (err) {
+                            if (err instanceof FormulaError && (err.code === "#N/A" || err.code === "#VALUE!")) {
+                                return this.evalNode(node.args[1]);
+                            }
+                            throw err;
+                        }
+                    }
+                    case "NA":
+                        throw new FormulaError("#N/A");
+                    case "CHOOSE": {
+                        if (node.args.length < 2) throw new FormulaError("#ERROR!");
+                        const idx = Math.floor(toNumber(this.evalNode(node.args[0])));
+                        if (idx < 1 || idx >= node.args.length) throw new FormulaError("#VALUE!");
+                        return this.evalNode(node.args[idx]);
+                    }
+                    case "LARGE":
+                    case "SMALL": {
+                        if (node.args.length < 2) throw new FormulaError("#ERROR!");
+                        const nums = this.collectNumericValues([node.args[0]]).sort((a, b) =>
+                            node.fn === "LARGE" ? b - a : a - b,
+                        );
+                        const k = Math.floor(toNumber(this.evalNode(node.args[1])));
+                        if (k < 1 || k > nums.length) throw new FormulaError("#VALUE!");
+                        return nums[k - 1];
+                    }
+                    case "RANK": {
+                        if (node.args.length < 2) throw new FormulaError("#ERROR!");
+                        const target = toNumber(this.evalNode(node.args[0]));
+                        const nums = this.collectNumericValues([node.args[1]]);
+                        const asc = node.args[2] ? toNumber(this.evalNode(node.args[2])) !== 0 : false;
+                        if (!nums.includes(target)) throw new FormulaError("#N/A");
+                        const sorted = [...nums].sort((a, b) => (asc ? a - b : b - a));
+                        return sorted.indexOf(target) + 1;
+                    }
+                    case "ROWS":
+                    case "COLUMNS": {
+                        if (node.args.length < 1) throw new FormulaError("#ERROR!");
+                        const arg = node.args[0];
+                        if (arg.kind === "range") {
+                            return node.fn === "ROWS"
+                                ? Math.abs(arg.end.row - arg.start.row) + 1
+                                : Math.abs(arg.end.col - arg.start.col) + 1;
+                        }
+                        if (arg.kind === "ref") return 1;
+                        throw new FormulaError("#VALUE!");
                     }
                     case "YEAR":
                     case "MONTH":

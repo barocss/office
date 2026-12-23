@@ -26,8 +26,8 @@ export {
 export type {NumberFormatPreset, SheetBorderPreset} from "./format.js";
 export {computePivotSummary} from "./pivot.js";
 export type {PivotGroupRow, PivotSummaryResult} from "./pivot.js";
-export {sheetsToXlsxBytes, xlsxBytesToCellPatches} from "./xlsx.js";
-export type {ParsedXlsxCell, WorkbookSheetExport} from "./xlsx.js";
+export {sheetsToXlsxBytes, xlsxBytesToCellPatches, xlsxBytesToWorkbook} from "./xlsx.js";
+export type {ParsedXlsxCell, ParsedXlsxSheet, WorkbookSheetExport} from "./xlsx.js";
 export {parseValidationRule, serializeValidationRule, validateCellValue} from "./validation.js";
 export type {SheetValidationRule, ValidationCheckResult} from "./validation.js";
 export {

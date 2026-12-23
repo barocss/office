@@ -230,6 +230,41 @@ export function classifyMcpTool(name: string): McpToolCategory {
     return "plugins";
 }
 
+const DOMAIN_SCOPED_ALWAYS_ALLOWED = new Set([
+    "office_discover_tools",
+    "office_invoke",
+    "office_batch",
+    "workspace_list",
+]);
+
+/**
+ * Checks whether a given MCP tool is permitted under an active `toolset` profile.
+ * - `undefined`, `""`, `"full"`, `"all"`, `"compact"`, and `"minimal"` permit all catalog tools
+ *   (`compact`/`minimal` reduce `tools/list` schema payload while preserving full `office_invoke` capability).
+ * - Domain-scoped profiles (e.g. `"sheets,collab"` or `"docs,wiki,worktree"`) restrict execution
+ *   to the listed categories / explicit tool names (plus `office_discover_tools`, `office_invoke`,
+ *   `office_batch`, and `workspace_list`, whose inner target tools are recursively checked).
+ */
+export function isMcpToolAllowedByToolset(toolName: string, toolset?: string): boolean {
+    const trimmedName = toolName.trim();
+    if (!trimmedName) return false;
+    const mode = (toolset ?? "full").trim().toLowerCase();
+    if (!mode || mode === "full" || mode === "all" || mode === "compact" || mode === "minimal") {
+        return true;
+    }
+    if (DOMAIN_SCOPED_ALWAYS_ALLOWED.has(trimmedName)) {
+        return true;
+    }
+    const requested = new Set(
+        mode
+            .split(",")
+            .map(s => s.trim())
+            .filter(Boolean),
+    );
+    const cat = classifyMcpTool(trimmedName);
+    return requested.has(cat) || requested.has(trimmedName.toLowerCase());
+}
+
 function expandSearchTokens(rawQuery: string): string[] {
     const base = rawQuery
         .toLowerCase()
@@ -257,9 +292,19 @@ function extractPropertyNames(schema: Record<string, unknown>): string[] {
     return Object.keys(props as Record<string, unknown>);
 }
 
-export function discoverMcpTools(catalog: McpToolDefinition[], params: DiscoverToolsQuery = {}): DiscoverToolsResult {
-    // Exclude meta-tools themselves from discovery results so agents only see actionable capabilities
-    const searchable = catalog.filter(t => t.name !== "office_discover_tools" && t.name !== "office_invoke");
+export function discoverMcpTools(
+    catalog: McpToolDefinition[],
+    params: DiscoverToolsQuery = {},
+    toolset?: string,
+): DiscoverToolsResult {
+    // Exclude meta-tools themselves from discovery results so agents only see actionable capabilities,
+    // and respect domain-scoped toolsets when provided.
+    const searchable = catalog.filter(
+        t =>
+            t.name !== "office_discover_tools" &&
+            t.name !== "office_invoke" &&
+            isMcpToolAllowedByToolset(t.name, toolset),
+    );
 
     const categories: Record<string, number> = {};
     for (const tool of searchable) {
