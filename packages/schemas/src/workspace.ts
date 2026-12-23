@@ -85,6 +85,7 @@ export type WorkspaceAuditAction =
     | "unit.classification_changed"
     | "mcp.tool_called"
     | "mcp.blocked_by_policy"
+    | "spec.signoff_blocked"
     | "worktree.merged";
 
 export interface WorkspaceAuditEntry {

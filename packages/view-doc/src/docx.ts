@@ -211,6 +211,18 @@ function serializeRunsToOoxml(runs: readonly Run[] | undefined): string {
                     const note = typeof run.attrs?.content === "string" ? run.attrs.content : "";
                     return `<w:r><w:rPr><w:vertAlign w:val="superscript"/><w:color w:val="2563EB"/></w:rPr><w:t xml:space="preserve">[${escapeXml(note)}]</w:t></w:r>`;
                 }
+                if (run.type === "binding") {
+                    const cached = typeof run.attrs?.cachedValue === "string" && run.attrs.cachedValue ? run.attrs.cachedValue : "";
+                    const unitId = typeof run.attrs?.unitId === "string" ? run.attrs.unitId : "";
+                    const ref = typeof run.attrs?.ref === "string" ? run.attrs.ref : "A1";
+                    const label = cached || (unitId ? `{{${unitId}!${ref}}}` : `{{${ref}}}`);
+                    return `<w:r><w:rPr><w:b/><w:color w:val="059669"/></w:rPr><w:t xml:space="preserve">${escapeXml(label)}</w:t></w:r>`;
+                }
+                if (run.type === "inline-image") {
+                    const alt = typeof run.attrs?.alt === "string" && run.attrs.alt ? run.attrs.alt : "Image";
+                    const src = typeof run.attrs?.src === "string" && run.attrs.src ? ` (${run.attrs.src})` : "";
+                    return `<w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">[Image: ${escapeXml(alt + src)}]</w:t></w:r>`;
+                }
                 return "";
             }
             const m = run.marks ?? {};
@@ -290,28 +302,81 @@ function serializeBlockToOoxml(node: NodeJSON): string {
             const bodyXml = (node.children ?? []).map(serializeBlockToOoxml).join("");
             return headerXml + bodyXml;
         }
+        case "columns":
+        case "column": {
+            return (node.children ?? []).map(serializeBlockToOoxml).join("");
+        }
+        case "figure": {
+            return (node.children ?? []).map(serializeBlockToOoxml).join("");
+        }
+        case "image-block":
+        case "image": {
+            const inlineXml = serializeRunsToOoxml(node.runs);
+            if (inlineXml) return `<w:p>${inlineXml}</w:p>`;
+            const alt = typeof node.attrs?.alt === "string" && node.attrs.alt ? node.attrs.alt : "Image";
+            const src = typeof node.attrs?.src === "string" && node.attrs.src ? ` (${node.attrs.src})` : "";
+            return `<w:p><w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">[Image: ${escapeXml(alt + src)}]</w:t></w:r></w:p>`;
+        }
+        case "caption": {
+            return `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">${escapeXml(extractNodeText(node))}</w:t></w:r></w:p>`;
+        }
+        case "embed": {
+            const title = typeof node.attrs?.title === "string" && node.attrs.title ? node.attrs.title : "";
+            const ref =
+                (typeof node.attrs?.unitId === "string" && node.attrs.unitId) ||
+                (typeof node.attrs?.targetUnitId === "string" && node.attrs.targetUnitId) ||
+                (typeof node.attrs?.src === "string" && node.attrs.src) ||
+                "embed";
+            const label = title ? `[Embed: ${title} (${ref})]` : `[Embed: ${ref}]`;
+            return `<w:p><w:r><w:rPr><w:b/><w:color w:val="2563EB"/></w:rPr><w:t xml:space="preserve">${escapeXml(label)}</w:t></w:r></w:p>`;
+        }
         case "table": {
+            const activeVMerge = new Map<number, {remaining: number; colspan: number; bg: string}>();
             const rowsXml = (node.children ?? [])
                 .map(row => {
-                    const cellsXml = (row.children ?? [])
-                        .map(cell => {
-                            if (cell.attrs?.spanned) return "";
-                            const cs = Math.max(1, Number(cell.attrs?.colspan ?? 1) || 1);
-                            const bg = typeof cell.attrs?.backgroundColor === "string" && /^#[0-9a-fA-F]{6}$/.test(cell.attrs.backgroundColor)
+                    const cells = row.children ?? [];
+                    const outCells: string[] = [];
+                    let cIdx = 0;
+                    while (cIdx < cells.length) {
+                        const active = activeVMerge.get(cIdx);
+                        if (active && active.remaining > 0) {
+                            const tcPr: string[] = [];
+                            if (active.colspan > 1) tcPr.push(`<w:gridSpan w:val="${active.colspan}"/>`);
+                            tcPr.push("<w:vMerge/>");
+                            if (active.bg) tcPr.push(`<w:shd w:val="clear" w:color="auto" w:fill="${active.bg}"/>`);
+                            outCells.push(`<w:tc><w:tcPr>${tcPr.join("")}</w:tcPr><w:p/></w:tc>`);
+                            active.remaining -= 1;
+                            if (active.remaining <= 0) activeVMerge.delete(cIdx);
+                            cIdx += active.colspan;
+                            continue;
+                        }
+                        const cell = cells[cIdx];
+                        if (cell.attrs?.spanned) {
+                            cIdx += 1;
+                            continue;
+                        }
+                        const cs = Math.max(1, Number(cell.attrs?.colspan ?? 1) || 1);
+                        const rs = Math.max(1, Number(cell.attrs?.rowspan ?? 1) || 1);
+                        const bg =
+                            typeof cell.attrs?.backgroundColor === "string" && /^#[0-9a-fA-F]{6}$/.test(cell.attrs.backgroundColor)
                                 ? cell.attrs.backgroundColor.slice(1).toUpperCase()
                                 : "";
-                            const tcPr: string[] = [];
-                            if (cs > 1) tcPr.push(`<w:gridSpan w:val="${cs}"/>`);
-                            if (bg) tcPr.push(`<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>`);
-                            const tcPrXml = tcPr.length > 0 ? `<w:tcPr>${tcPr.join("")}</w:tcPr>` : "";
-                            const cellBlocks = cell.children?.[0]?.children ?? [];
-                            const inner = cellBlocks.length > 0
-                                ? cellBlocks.map(serializeBlockToOoxml).join("")
-                                : "<w:p/>";
-                            return `<w:tc>${tcPrXml}${inner}</w:tc>`;
-                        })
-                        .join("");
-                    return `<w:tr>${cellsXml}</w:tr>`;
+                        const tcPr: string[] = [];
+                        if (cs > 1) tcPr.push(`<w:gridSpan w:val="${cs}"/>`);
+                        if (rs > 1) {
+                            tcPr.push('<w:vMerge w:val="restart"/>');
+                            activeVMerge.set(cIdx, {remaining: rs - 1, colspan: cs, bg});
+                        }
+                        if (bg) tcPr.push(`<w:shd w:val="clear" w:color="auto" w:fill="${bg}"/>`);
+                        const tcPrXml = tcPr.length > 0 ? `<w:tcPr>${tcPr.join("")}</w:tcPr>` : "";
+                        const cellBlocks = cell.children?.[0]?.children ?? [];
+                        const inner = cellBlocks.length > 0
+                            ? cellBlocks.map(serializeBlockToOoxml).join("")
+                            : "<w:p/>";
+                        outCells.push(`<w:tc>${tcPrXml}${inner}</w:tc>`);
+                        cIdx += cs;
+                    }
+                    return `<w:tr>${outCells.join("")}</w:tr>`;
                 })
                 .join("");
             return `<w:tbl><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="CBD5E1"/><w:left w:val="single" w:sz="4" w:color="CBD5E1"/><w:bottom w:val="single" w:sz="4" w:color="CBD5E1"/><w:right w:val="single" w:sz="4" w:color="CBD5E1"/><w:insideH w:val="single" w:sz="4" w:color="CBD5E1"/><w:insideV w:val="single" w:sz="4" w:color="CBD5E1"/></w:tblBorders></w:tblPr>${rowsXml}</w:tbl>`;
@@ -454,45 +519,112 @@ function parseOoxmlParagraph(pXml: string): NodeJSON {
         : {type: "paragraph", runs};
 }
 
+function parseOoxmlCellParagraphs(cXml: string): NodeJSON[] {
+    const tcPrRemoved = cXml.replace(/<w:tcPr\b[^>]*>[\s\S]*?<\/w:tcPr>/gi, "");
+    const paragraphs: NodeJSON[] = [];
+    const pRe = /<w:p(?:\s[^>]*|\/)?>([\s\S]*?<\/w:p>)?/gi;
+    let pm: RegExpExecArray | null;
+    while ((pm = pRe.exec(tcPrRemoved)) !== null) {
+        const fullTag = pm[0];
+        if (fullTag.startsWith("<w:pPr") || fullTag.startsWith("<w:pBdr") || fullTag.startsWith("<w:pStyle")) {
+            continue;
+        }
+        if (fullTag.endsWith("/>")) {
+            paragraphs.push({type: "paragraph", runs: []});
+        } else {
+            paragraphs.push({type: "paragraph", runs: parseOoxmlRuns(fullTag)});
+        }
+    }
+    if (paragraphs.length === 0) {
+        return [{type: "paragraph", runs: parseOoxmlRuns(tcPrRemoved)}];
+    }
+    return paragraphs;
+}
+
 function parseOoxmlTable(tblXml: string): NodeJSON | null {
+    interface ParsedRawCell {
+        paragraphs: NodeJSON[];
+        colspan: number;
+        bg: string;
+        vMerge: "none" | "restart" | "continue";
+    }
     const rowRe = /<w:tr\b[^>]*>([\s\S]*?)<\/w:tr>/g;
-    const rawRows: Array<Array<{runs: Run[]; colspan: number; bg: string}>> = [];
+    const rawRows: ParsedRawCell[][] = [];
     let rm: RegExpExecArray | null;
     while ((rm = rowRe.exec(tblXml)) !== null) {
-        const cells: Array<{runs: Run[]; colspan: number; bg: string}> = [];
+        const cells: ParsedRawCell[] = [];
         const cellRe = /<w:tc\b[^>]*>([\s\S]*?)<\/w:tc>/g;
         let cm: RegExpExecArray | null;
         while ((cm = cellRe.exec(rm[1])) !== null) {
             const cXml = cm[1];
-            const spanM = /<w:gridSpan\b[^>]*w:val="(\d+)"/i.exec(cXml);
+            const tcPrM = /<w:tcPr\b[^>]*>([\s\S]*?)<\/w:tcPr>/i.exec(cXml);
+            const tcPr = tcPrM ? tcPrM[1] : "";
+            const spanM = /<w:gridSpan\b[^>]*w:val="(\d+)"/i.exec(tcPr);
             const colspan = Math.max(1, Number(spanM?.[1] ?? "1") || 1);
-            const shdM = /<w:shd\b[^>]*w:fill="([0-9A-Fa-f]{6})"/i.exec(cXml);
+            const shdM = /<w:shd\b[^>]*w:fill="([0-9A-Fa-f]{6})"/i.exec(tcPr);
             const bg = shdM ? `#${shdM[1].toLowerCase()}` : "";
-            const runs = parseOoxmlRuns(cXml);
-            cells.push({runs, colspan, bg});
+            let vMerge: "none" | "restart" | "continue" = "none";
+            const vmM = /<w:vMerge\b([^>]*)\/?>/i.exec(tcPr);
+            if (vmM) {
+                const valM = /w:val="([^"]+)"/i.exec(vmM[1]);
+                vMerge = valM && valM[1].toLowerCase() === "restart" ? "restart" : "continue";
+            }
+            const paragraphs = parseOoxmlCellParagraphs(cXml);
+            cells.push({paragraphs, colspan, bg, vMerge});
         }
         if (cells.length > 0) rawRows.push(cells);
     }
     if (rawRows.length === 0) return null;
 
     const maxCols = Math.max(...rawRows.map(r => r.reduce((sum, c) => sum + c.colspan, 0)));
-    const rows: NodeJSON[] = rawRows.map(row => {
+    const grid: NodeJSON[][] = [];
+    const activeAnchors = new Map<number, {rowIdx: number; colspan: number}>();
+
+    const makeEmptySlave = (): NodeJSON => ({
+        type: "cell",
+        attrs: {spanned: true},
+        children: [{type: "cell-body", children: [{type: "paragraph", runs: []}]}],
+    });
+
+    rawRows.forEach((row, rIdx) => {
         const cellNodes: NodeJSON[] = [];
+        let colCursor = 0;
         for (const c of row) {
+            if (c.vMerge === "continue") {
+                const anchor = activeAnchors.get(colCursor);
+                if (anchor) {
+                    const anchorCell = grid[anchor.rowIdx]?.[colCursor];
+                    if (anchorCell) {
+                        const prevRs = Math.max(1, Number(anchorCell.attrs?.rowspan ?? 1) || 1);
+                        anchorCell.attrs = {...(anchorCell.attrs ?? {}), rowspan: prevRs + 1};
+                    }
+                    for (let k = 0; k < c.colspan; k++) {
+                        cellNodes.push(makeEmptySlave());
+                    }
+                    colCursor += c.colspan;
+                    continue;
+                }
+            } else {
+                for (let k = 0; k < c.colspan; k++) {
+                    activeAnchors.delete(colCursor + k);
+                }
+                if (c.vMerge === "restart") {
+                    activeAnchors.set(colCursor, {rowIdx: rIdx, colspan: c.colspan});
+                }
+            }
+
             cellNodes.push({
                 type: "cell",
                 attrs: {
                     ...(c.colspan > 1 ? {colspan: c.colspan} : {}),
                     ...(c.bg ? {backgroundColor: c.bg} : {}),
                 },
-                children: [{type: "cell-body", children: [{type: "paragraph", runs: c.runs}]}],
+                children: [{type: "cell-body", children: c.paragraphs}],
             });
             for (let k = 1; k < c.colspan; k++) {
-                cellNodes.push({
-                    type: "cell",
-                    children: [{type: "cell-body", children: [{type: "paragraph", runs: []}]}],
-                });
+                cellNodes.push(makeEmptySlave());
             }
+            colCursor += c.colspan;
         }
         while (cellNodes.length < maxCols) {
             cellNodes.push({
@@ -500,9 +632,10 @@ function parseOoxmlTable(tblXml: string): NodeJSON | null {
                 children: [{type: "cell-body", children: [{type: "paragraph", runs: []}]}],
             });
         }
-        return {type: "row", children: cellNodes};
+        grid.push(cellNodes);
     });
 
+    const rows: NodeJSON[] = grid.map(cellNodes => ({type: "row", children: cellNodes}));
     return {type: "table", attrs: {header: true}, children: rows};
 }
 

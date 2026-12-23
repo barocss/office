@@ -124,7 +124,7 @@ async function readZipEntry(zip: Uint8Array, targetPath: string): Promise<Uint8A
 
     const totalEntries = view.getUint16(eocdOffset + 10, true);
     let ptr = view.getUint32(eocdOffset + 16, true);
-    const normalizedTarget = targetPath.toLowerCase();
+    const normalizedTarget = targetPath.replace(/^\/+/, "").toLowerCase();
 
     for (let i = 0; i < totalEntries; i++) {
         if (ptr + 46 > zip.byteLength || view.getUint32(ptr, true) !== 0x02014b50) break;
@@ -136,7 +136,7 @@ async function readZipEntry(zip: Uint8Array, targetPath: string): Promise<Uint8A
         const localHeaderOffset = view.getUint32(ptr + 42, true);
         const name = decodeUtf8(zip.subarray(ptr + 46, ptr + 46 + nameLen));
 
-        if (name.toLowerCase() === normalizedTarget) {
+        if (name.replace(/^\/+/, "").toLowerCase() === normalizedTarget) {
             if (localHeaderOffset + 30 > zip.byteLength || view.getUint32(localHeaderOffset, true) !== 0x04034b50) {
                 return null;
             }
@@ -178,8 +178,10 @@ export interface WorkbookSheetExport {
     unit: SheetUnit;
 }
 
-function serializeWorksheetXml(unit: SheetUnit, maxRows = 200, maxCols = 52): string {
-    const entries = unit.readRange({row: 0, column: 0, rowCount: maxRows, columnCount: maxCols, limit: 10_000});
+function serializeWorksheetXml(unit: SheetUnit, maxRows?: number, maxCols?: number): string {
+    const rowCount = Math.max(200, maxRows ?? unit.rows ?? 1000);
+    const colCount = Math.max(52, maxCols ?? unit.columns ?? 52);
+    const entries = unit.readRange({row: 0, column: 0, rowCount, columnCount: colCount, limit: 100_000});
     const byRow = new Map<number, typeof entries>();
     const merges: string[] = [];
 
@@ -209,6 +211,15 @@ function serializeWorksheetXml(unit: SheetUnit, maxRows = 200, maxCols = 52): st
                         : "";
                     const val = e.cell.value;
                     if (formula) {
+                        if (typeof val === "number" && Number.isFinite(val)) {
+                            return `<c r="${ref}"><f>${escapeXml(formula)}</f><v>${val}</v></c>`;
+                        }
+                        if (typeof val === "boolean") {
+                            return `<c r="${ref}" t="b"><f>${escapeXml(formula)}</f><v>${val ? 1 : 0}</v></c>`;
+                        }
+                        if (typeof val === "string" && val !== "") {
+                            return `<c r="${ref}" t="str"><f>${escapeXml(formula)}</f><v>${escapeXml(val)}</v></c>`;
+                        }
                         return `<c r="${ref}"><f>${escapeXml(formula)}</f></c>`;
                     }
                     if (typeof val === "number" && Number.isFinite(val)) {
@@ -302,6 +313,11 @@ export interface ParsedXlsxCell {
     patch: SparseCellPatch;
 }
 
+export interface ParsedXlsxSheet {
+    name: string;
+    cells: ParsedXlsxCell[];
+}
+
 function parseSharedStrings(xml: string): string[] {
     const strings: string[] = [];
     const siRe = /<si\b[^>]*>([\s\S]*?)<\/si>/g;
@@ -316,17 +332,26 @@ function parseSharedStrings(xml: string): string[] {
     return strings;
 }
 
-/**
- * Imports the first worksheet of an OpenXML `.xlsx` binary archive into SheetUnit cell patches.
- */
-export async function xlsxBytesToCellPatches(bytes: Uint8Array): Promise<ParsedXlsxCell[]> {
-    const sheetXmlBytes = await readZipEntry(bytes, "xl/worksheets/sheet1.xml");
-    if (!sheetXmlBytes) throw new Error("Invalid .xlsx archive: missing xl/worksheets/sheet1.xml");
-    const ssBytes = await readZipEntry(bytes, "xl/sharedStrings.xml");
-    const sharedStrings = ssBytes ? parseSharedStrings(decodeUtf8(ssBytes)) : [];
-    const xml = decodeUtf8(sheetXmlBytes);
+function decodeScalarValue(cType: string, rawVal: string, sharedStrings: readonly string[]): string | number | boolean {
+    if (cType === "s") return sharedStrings[Number(rawVal)] ?? "";
+    if (cType === "b") return rawVal === "1" || rawVal.toLowerCase() === "true";
+    if (cType === "str" || cType === "e") return rawVal;
+    const num = Number(rawVal);
+    return rawVal !== "" && Number.isFinite(num) ? num : rawVal;
+}
 
-    const patches: ParsedXlsxCell[] = [];
+function parseWorksheetXml(xml: string, sharedStrings: readonly string[]): ParsedXlsxCell[] {
+    const byKey = new Map<string, ParsedXlsxCell>();
+    const upsertPatch = (row: number, col: number, nextPatch: SparseCellPatch) => {
+        const key = `${row}:${col}`;
+        const existing = byKey.get(key);
+        if (existing) {
+            existing.patch = {...existing.patch, ...nextPatch};
+        } else {
+            byKey.set(key, {row, col, patch: {...nextPatch}});
+        }
+    };
+
     const cellRe = /<c\b([^>]*)>([\s\S]*?)<\/c>/g;
     let cm: RegExpExecArray | null;
     while ((cm = cellRe.exec(xml)) !== null) {
@@ -340,46 +365,35 @@ export async function xlsxBytesToCellPatches(bytes: Uint8Array): Promise<ParsedX
         const typeM = /\bt="([^"]+)"/.exec(attrs);
         const cType = typeM?.[1] ?? "";
         const fM = /<f\b[^>]*>([\s\S]*?)<\/f>/.exec(inner);
+        const vM = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(inner);
+
         if (fM) {
-            patches.push({
-                row: coord.row,
-                col: coord.col,
-                patch: {formula: `=${unescapeXml(fM[1])}`, value: null},
+            const cachedVal = vM ? decodeScalarValue(cType, unescapeXml(vM[1]), sharedStrings) : null;
+            upsertPatch(coord.row, coord.col, {
+                formula: `=${unescapeXml(fM[1])}`,
+                value: cachedVal,
             });
             continue;
         }
 
         if (cType === "inlineStr") {
-            const tM = /<t\b[^>]*>([\s\S]*?)<\/t>/.exec(inner);
-            patches.push({
-                row: coord.row,
-                col: coord.col,
-                patch: {formula: "", value: tM ? unescapeXml(tM[1]) : ""},
-            });
+            const tRe = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
+            let combined = "";
+            let tm: RegExpExecArray | null;
+            while ((tm = tRe.exec(inner)) !== null) combined += unescapeXml(tm[1]);
+            upsertPatch(coord.row, coord.col, {formula: "", value: combined});
             continue;
         }
 
-        const vM = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(inner);
         if (!vM) continue;
         const rawVal = unescapeXml(vM[1]);
-        if (cType === "s") {
-            const str = sharedStrings[Number(rawVal)] ?? "";
-            patches.push({row: coord.row, col: coord.col, patch: {formula: "", value: str}});
-        } else if (cType === "b") {
-            patches.push({row: coord.row, col: coord.col, patch: {formula: "", value: rawVal === "1"}});
-        } else if (cType === "str") {
-            patches.push({row: coord.row, col: coord.col, patch: {formula: "", value: rawVal}});
-        } else {
-            const num = Number(rawVal);
-            patches.push({
-                row: coord.row,
-                col: coord.col,
-                patch: {formula: "", value: Number.isFinite(num) ? num : rawVal},
-            });
-        }
+        upsertPatch(coord.row, coord.col, {
+            formula: "",
+            value: decodeScalarValue(cType, rawVal, sharedStrings),
+        });
     }
 
-    // Parse merged cell ranges (<mergeCell ref="A1:B2"/>)
+    // Parse merged cell ranges (<mergeCell ref="A1:B2"/>) and coalesce anchor patch
     const mergeRe = /<mergeCell\b[^>]*ref="([A-Za-z]+\d+):([A-Za-z]+\d+)"/g;
     let mm: RegExpExecArray | null;
     while ((mm = mergeRe.exec(xml)) !== null) {
@@ -390,18 +404,84 @@ export async function xlsxBytesToCellPatches(bytes: Uint8Array): Promise<ParsedX
         const r1 = Math.max(s.row, e.row);
         const c0 = Math.min(s.col, e.col);
         const c1 = Math.max(s.col, e.col);
-        patches.push({
-            row: r0,
-            col: c0,
-            patch: {mergeRows: r1 - r0 + 1, mergeCols: c1 - c0 + 1, mergedBy: ""},
-        });
+        upsertPatch(r0, c0, {mergeRows: r1 - r0 + 1, mergeCols: c1 - c0 + 1, mergedBy: ""});
         for (let r = r0; r <= r1; r++) {
             for (let c = c0; c <= c1; c++) {
                 if (r === r0 && c === c0) continue;
-                patches.push({row: r, col: c, patch: {mergedBy: `${r0}:${c0}`, value: null, formula: ""}});
+                upsertPatch(r, c, {mergedBy: `${r0}:${c0}`, value: null, formula: ""});
             }
         }
     }
 
-    return patches;
+    return [...byKey.values()];
+}
+
+function resolveXlRelTarget(target: string): string {
+    const trimmed = target.trim();
+    if (trimmed.startsWith("/")) return trimmed.replace(/^\/+/, "");
+    if (trimmed.toLowerCase().startsWith("xl/")) return trimmed;
+    return `xl/${trimmed.replace(/^\.\//, "")}`;
+}
+
+/**
+ * Parses all worksheets (names + cell patches) in workbook order from an OpenXML `.xlsx` archive.
+ */
+export async function xlsxBytesToWorkbook(bytes: Uint8Array): Promise<ParsedXlsxSheet[]> {
+    const ssBytes = await readZipEntry(bytes, "xl/sharedStrings.xml");
+    const sharedStrings = ssBytes ? parseSharedStrings(decodeUtf8(ssBytes)) : [];
+
+    const wbBytes = await readZipEntry(bytes, "xl/workbook.xml");
+    const wbRelsBytes = await readZipEntry(bytes, "xl/_rels/workbook.xml.rels");
+
+    const relTargets = new Map<string, string>();
+    if (wbRelsBytes) {
+        const relXml = decodeUtf8(wbRelsBytes);
+        for (const rm of relXml.matchAll(/<Relationship\b([^>]*)\/?>/g)) {
+            const idM = /\bId="([^"]+)"/.exec(rm[1]);
+            const targetM = /\bTarget="([^"]+)"/.exec(rm[1]);
+            if (idM && targetM) relTargets.set(idM[1], resolveXlRelTarget(targetM[1]));
+        }
+    }
+
+    const sheets: ParsedXlsxSheet[] = [];
+    if (wbBytes) {
+        const wbXml = decodeUtf8(wbBytes);
+        let idx = 0;
+        for (const sm of wbXml.matchAll(/<sheet\b([^>]*)\/?>/g)) {
+            idx++;
+            const nameM = /\bname="([^"]*)"/.exec(sm[1]);
+            const ridM = /\br:id="([^"]+)"/.exec(sm[1]);
+            const name = nameM ? unescapeXml(nameM[1]) : `Sheet${idx}`;
+            const relPath = (ridM ? relTargets.get(ridM[1]) : undefined) ?? `xl/worksheets/sheet${idx}.xml`;
+            const wsBytes = await readZipEntry(bytes, relPath);
+            if (!wsBytes) continue;
+            sheets.push({
+                name,
+                cells: parseWorksheetXml(decodeUtf8(wsBytes), sharedStrings),
+            });
+        }
+    }
+
+    if (sheets.length === 0) {
+        const fallback = await readZipEntry(bytes, "xl/worksheets/sheet1.xml");
+        if (!fallback) throw new Error("Invalid .xlsx archive: missing xl/worksheets/sheet1.xml");
+        sheets.push({
+            name: "Sheet1",
+            cells: parseWorksheetXml(decodeUtf8(fallback), sharedStrings),
+        });
+    }
+
+    return sheets;
+}
+
+/**
+ * Imports a worksheet (defaults to index 0) of an OpenXML `.xlsx` binary archive into SheetUnit cell patches.
+ */
+export async function xlsxBytesToCellPatches(bytes: Uint8Array, sheetIndex = 0): Promise<ParsedXlsxCell[]> {
+    const workbook = await xlsxBytesToWorkbook(bytes);
+    const target = workbook[sheetIndex];
+    if (!target) {
+        throw new Error(`Worksheet index ${sheetIndex} out of range (sheets: ${workbook.length})`);
+    }
+    return target.cells;
 }

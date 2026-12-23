@@ -50,9 +50,20 @@ export function renderUnitViewerHtml(
     return renderWorkspaceViewerHtml(workspace, {...options, initialUnitId: unitId});
 }
 
+function formatLintSummary(preview: UnitVisualPreview | null): {ok: boolean; text: string} {
+    if (!preview) return {ok: true, text: "No Preview"};
+    return {
+        ok: preview.lint.ok,
+        text: preview.lint.ok
+            ? "Lint OK"
+            : `Errors: ${preview.lint.errorCount} · Warnings: ${preview.lint.warningCount}`,
+    };
+}
+
 /**
  * Renders a zero-framework, self-contained HTML viewer for all units in a Workspace.
- * Works both as a static `.html` export and as the page served by `startOfficeViewerServer`.
+ * Works both as a static `.html` export (with offline multi-unit & multi-slide switching)
+ * and as the page served by `startOfficeViewerServer`.
  */
 export function renderWorkspaceViewerHtml(
     workspace: Workspace,
@@ -72,13 +83,7 @@ export function renderWorkspaceViewerHtml(
         ? renderUnitPreviewSafe(workspace, activeUnit.id, {slideIndex, showLintOverlay})
         : null;
 
-    const lintOk = preview ? preview.lint.ok : true;
-    const lintSummary = preview
-        ? preview.lint.ok
-            ? "Lint OK"
-            : `Errors: ${preview.lint.errorCount} · Warnings: ${preview.lint.warningCount}`
-        : "No Preview";
-
+    const {ok: lintOk, text: lintSummary} = formatLintSummary(preview);
     const slideCount =
         preview && typeof preview.metadata?.slideCount === "number" ? preview.metadata.slideCount : 1;
 
@@ -91,25 +96,145 @@ export function renderWorkspaceViewerHtml(
                       const href = options.liveServerMode
                           ? `/?unit=${encodeURIComponent(u.id)}${showLintOverlay ? "&lint=1" : ""}`
                           : `#${encodeURIComponent(u.id)}`;
-                      return `<a class="ov-unit-item${isActive ? " active" : ""}" href="${href}" data-unit-id="${escapeHtml(u.id)}">
+                      return `<a class="ov-unit-item${isActive ? " active" : ""}" href="${href}" data-unit-id="${escapeHtml(u.id)}" data-unit-kind="${escapeHtml(u.kind)}" data-unit-title="${escapeHtml(u.title || u.id)}">
   <span class="ov-unit-kind">${escapeHtml(u.kind)}</span>
   <span class="ov-unit-title">${escapeHtml(u.title || u.id)}</span>
 </a>`;
                   })
                   .join("\n");
 
-    const slideNavHtml =
-        activeUnit && activeUnit.kind === "slide" && slideCount > 1 && options.liveServerMode
-            ? `<div class="ov-slide-nav">
+    let slideNavHtml = "";
+    let stageContent = "";
+    let offlineSwitchScript = "";
+
+    if (options.liveServerMode) {
+        slideNavHtml =
+            activeUnit && activeUnit.kind === "slide" && slideCount > 1
+                ? `<div class="ov-slide-nav">
   <a class="ov-btn${slideIndex <= 0 ? " disabled" : ""}" href="/?unit=${encodeURIComponent(activeUnit.id)}&slide=${Math.max(0, slideIndex - 1)}${showLintOverlay ? "&lint=1" : ""}">Prev</a>
   <span class="ov-slide-counter">Slide ${slideIndex + 1} / ${slideCount}</span>
   <a class="ov-btn${slideIndex >= slideCount - 1 ? " disabled" : ""}" href="/?unit=${encodeURIComponent(activeUnit.id)}&slide=${Math.min(slideCount - 1, slideIndex + 1)}${showLintOverlay ? "&lint=1" : ""}">Next</a>
 </div>`
-            : "";
+                : "";
+        stageContent = preview
+            ? `<div class="ov-svg-frame" data-unit-id="${escapeHtml(preview.unitId)}" data-unit-kind="${escapeHtml(preview.kind)}">${preview.svg}</div>`
+            : `<div class="ov-empty-stage">Select a unit to preview or add content via <code>@barocss/office-sdk</code>.</div>`;
+    } else if (units.length === 0) {
+        stageContent = `<div class="ov-empty-stage">Select a unit to preview or add content via <code>@barocss/office-sdk</code>.</div>`;
+    } else {
+        const panes = units.map(u => {
+            const isActive = activeUnit?.id === u.id;
+            const firstPreview =
+                isActive && preview
+                    ? preview
+                    : renderUnitPreviewSafe(workspace, u.id, {slideIndex: 0, showLintOverlay});
+            const lintInfo = formatLintSummary(firstPreview);
+            const totalSlides =
+                u.kind === "slide" && firstPreview && typeof firstPreview.metadata?.slideCount === "number"
+                    ? Math.max(1, firstPreview.metadata.slideCount)
+                    : 1;
+            const initSlide = isActive ? Math.min(slideIndex, totalSlides - 1) : 0;
 
-    const stageContent = preview
-        ? `<div class="ov-svg-frame" data-unit-id="${escapeHtml(preview.unitId)}" data-unit-kind="${escapeHtml(preview.kind)}">${preview.svg}</div>`
-        : `<div class="ov-empty-stage">Select a unit to preview or add content via <code>@barocss/office-sdk</code>.</div>`;
+            if (!firstPreview) {
+                return `<section class="ov-unit-pane" data-unit-pane="${escapeHtml(u.id)}" data-lint-ok="1" data-lint-text="No Preview"${isActive ? "" : " hidden"}><div class="ov-empty-stage">Preview unavailable for ${escapeHtml(u.title || u.id)}.</div></section>`;
+            }
+
+            if (u.kind === "slide" && totalSlides > 1) {
+                const slideFrames: string[] = [];
+                for (let sIdx = 0; sIdx < totalSlides; sIdx++) {
+                    const sPrev =
+                        isActive && sIdx === slideIndex && preview
+                            ? preview
+                            : sIdx === 0 && !isActive
+                              ? firstPreview
+                              : renderUnitPreviewSafe(workspace, u.id, {slideIndex: sIdx, showLintOverlay});
+                    if (!sPrev) continue;
+                    slideFrames.push(
+                        `<div class="ov-svg-frame" data-unit-id="${escapeHtml(u.id)}" data-unit-kind="slide" data-slide-frame="${sIdx}"${sIdx === initSlide ? "" : " hidden"}>${sPrev.svg}</div>`,
+                    );
+                }
+                return `<section class="ov-unit-pane" data-unit-pane="${escapeHtml(u.id)}" data-slide-count="${totalSlides}" data-slide-active="${initSlide}" data-lint-ok="${lintInfo.ok ? "1" : "0"}" data-lint-text="${escapeHtml(lintInfo.text)}"${isActive ? "" : " hidden"}>
+  <div class="ov-slide-nav">
+    <button type="button" class="ov-btn${initSlide <= 0 ? " disabled" : ""}" data-slide-step="-1">Prev</button>
+    <span class="ov-slide-counter" data-slide-counter>Slide ${initSlide + 1} / ${totalSlides}</span>
+    <button type="button" class="ov-btn${initSlide >= totalSlides - 1 ? " disabled" : ""}" data-slide-step="1">Next</button>
+  </div>
+  ${slideFrames.join("\n  ")}
+</section>`;
+            }
+
+            return `<section class="ov-unit-pane" data-unit-pane="${escapeHtml(u.id)}" data-lint-ok="${lintInfo.ok ? "1" : "0"}" data-lint-text="${escapeHtml(lintInfo.text)}"${isActive ? "" : " hidden"}>
+  <div class="ov-svg-frame" data-unit-id="${escapeHtml(firstPreview.unitId)}" data-unit-kind="${escapeHtml(firstPreview.kind)}">${firstPreview.svg}</div>
+</section>`;
+        });
+
+        stageContent = panes.join("\n");
+        offlineSwitchScript = `<script>
+(function () {
+  function selectUnit(unitId) {
+    if (!unitId) return;
+    var panes = document.querySelectorAll("[data-unit-pane]");
+    var matched = null;
+    for (var i = 0; i < panes.length; i++) {
+      if (panes[i].getAttribute("data-unit-pane") === unitId) matched = panes[i];
+    }
+    if (!matched) return;
+    for (var j = 0; j < panes.length; j++) {
+      panes[j].hidden = panes[j] !== matched;
+    }
+    var links = document.querySelectorAll(".ov-unit-item[data-unit-id]");
+    var activeLink = null;
+    for (var k = 0; k < links.length; k++) {
+      var on = links[k].getAttribute("data-unit-id") === unitId;
+      links[k].classList.toggle("active", on);
+      if (on) activeLink = links[k];
+    }
+    if (activeLink) {
+      var kindEl = document.querySelector("[data-active-kind]");
+      var titleEl = document.querySelector("[data-active-title]");
+      if (kindEl) kindEl.textContent = activeLink.getAttribute("data-unit-kind") || "";
+      if (titleEl) titleEl.textContent = activeLink.getAttribute("data-unit-title") || unitId;
+    }
+    var badge = document.querySelector("[data-active-lint]");
+    if (badge) {
+      badge.textContent = matched.getAttribute("data-lint-text") || "Lint OK";
+      badge.classList.toggle("err", matched.getAttribute("data-lint-ok") === "0");
+    }
+  }
+  document.addEventListener("click", function (ev) {
+    var unitLink = ev.target && ev.target.closest ? ev.target.closest(".ov-unit-item[data-unit-id]") : null;
+    if (unitLink) {
+      selectUnit(unitLink.getAttribute("data-unit-id") || "");
+    }
+    var target = ev.target && ev.target.closest ? ev.target.closest("[data-slide-step]") : null;
+    if (!target) return;
+    var pane = target.closest("[data-unit-pane]");
+    if (!pane) return;
+    var total = parseInt(pane.getAttribute("data-slide-count") || "1", 10);
+    var cur = parseInt(pane.getAttribute("data-slide-active") || "0", 10);
+    var step = parseInt(target.getAttribute("data-slide-step") || "0", 10);
+    var next = Math.max(0, Math.min(total - 1, cur + step));
+    pane.setAttribute("data-slide-active", String(next));
+    var frames = pane.querySelectorAll("[data-slide-frame]");
+    for (var i = 0; i < frames.length; i++) {
+      frames[i].hidden = parseInt(frames[i].getAttribute("data-slide-frame") || "0", 10) !== next;
+    }
+    var counter = pane.querySelector("[data-slide-counter]");
+    if (counter) counter.textContent = "Slide " + (next + 1) + " / " + total;
+    var prevBtn = pane.querySelector('[data-slide-step="-1"]');
+    var nextBtn = pane.querySelector('[data-slide-step="1"]');
+    if (prevBtn) prevBtn.classList.toggle("disabled", next <= 0);
+    if (nextBtn) nextBtn.classList.toggle("disabled", next >= total - 1);
+  });
+  window.addEventListener("hashchange", function () {
+    var h = decodeURIComponent((location.hash || "").replace(/^#/, ""));
+    if (h) selectUnit(h);
+  });
+  var initHash = decodeURIComponent((location.hash || "").replace(/^#/, ""));
+  if (initHash) selectUnit(initHash);
+})();
+</script>`;
+    }
 
     return `<!doctype html>
 <html lang="en" data-theme="${theme}">
@@ -225,6 +350,14 @@ export function renderWorkspaceViewerHtml(
       align-items: center;
       gap: 16px;
     }
+    .ov-unit-pane {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      max-width: 100%;
+    }
+    .ov-unit-pane[hidden], .ov-svg-frame[hidden] { display: none !important; }
     .ov-svg-frame {
       background: #ffffff;
       border: 1px solid var(--ov-border);
@@ -248,8 +381,8 @@ export function renderWorkspaceViewerHtml(
   <header class="ov-header">
     <div class="ov-brand">
       <span>BaroCSS Office Viewer</span>
-      ${activeUnit ? `<span class="ov-unit-kind">${escapeHtml(activeUnit.kind)}</span><span>${escapeHtml(activeUnit.title || activeUnit.id)}</span>` : ""}
-      <span class="ov-badge${lintOk ? "" : " err"}">${escapeHtml(lintSummary)}</span>
+      ${activeUnit ? `<span class="ov-unit-kind" data-active-kind>${escapeHtml(activeUnit.kind)}</span><span data-active-title>${escapeHtml(activeUnit.title || activeUnit.id)}</span>` : ""}
+      <span class="ov-badge${lintOk ? "" : " err"}" data-active-lint>${escapeHtml(lintSummary)}</span>
     </div>
     <div class="ov-actions">
       <button type="button" class="ov-btn" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'">Theme</button>
@@ -263,6 +396,7 @@ export function renderWorkspaceViewerHtml(
       ${stageContent}
     </main>
   </div>
+  ${offlineSwitchScript}
 </body>
 </html>`;
 }

@@ -40,7 +40,7 @@ export function findTextMatches(model: NodeJSON, query: string): FindMatch[] {
     const children = model.children ?? [];
     for (let i = 0; i < children.length; i++) {
         const node = children[i];
-        if (node.type === "table" || node.type === "list" || node.type === "callout" || node.type === "divider") {
+        if (node.type === "divider" || node.type === "page-break") {
             continue;
         }
         const text = extractNodeText(node).toLowerCase();
@@ -67,10 +67,27 @@ function runsToMarkdown(runs: readonly Run[] | undefined): string {
     if (!runs?.length) return "";
     return runs
         .map(run => {
-            if (!("text" in run)) return "";
+            if (!("text" in run)) {
+                if (run.type === "mention") {
+                    const label = typeof run.attrs?.label === "string" && run.attrs.label ? run.attrs.label : "mention";
+                    return `@${label}`;
+                }
+                if (run.type === "binding") {
+                    const cached = typeof run.attrs?.cachedValue === "string" && run.attrs.cachedValue ? run.attrs.cachedValue : "";
+                    const unitId = typeof run.attrs?.unitId === "string" ? run.attrs.unitId : "";
+                    const ref = typeof run.attrs?.ref === "string" ? run.attrs.ref : "A1";
+                    return cached || (unitId ? `{{${unitId}!${ref}}}` : `{{${ref}}}`);
+                }
+                if (run.type === "footnote") {
+                    const note = typeof run.attrs?.content === "string" ? run.attrs.content : "";
+                    return note ? `[${note}]` : "";
+                }
+                return "";
+            }
+            const m = run.marks ?? {};
+            if (m.suggestion === "delete") return "";
             let out = run.text;
             if (!out) return "";
-            const m = run.marks ?? {};
             if (m.code) out = `\`${out}\``;
             if (m.bold) out = `**${out}**`;
             if (m.italic) out = `*${out}*`;
@@ -85,9 +102,27 @@ function runsToHtml(runs: readonly Run[] | undefined): string {
     if (!runs?.length) return "";
     return runs
         .map(run => {
-            if (!("text" in run)) return "";
-            let out = escapeHtml(run.text);
+            if (!("text" in run)) {
+                if (run.type === "mention") {
+                    const label = typeof run.attrs?.label === "string" && run.attrs.label ? run.attrs.label : "mention";
+                    return `<span class="mention">@${escapeHtml(label)}</span>`;
+                }
+                if (run.type === "binding") {
+                    const cached = typeof run.attrs?.cachedValue === "string" && run.attrs.cachedValue ? run.attrs.cachedValue : "";
+                    const unitId = typeof run.attrs?.unitId === "string" ? run.attrs.unitId : "";
+                    const ref = typeof run.attrs?.ref === "string" ? run.attrs.ref : "A1";
+                    const label = cached || (unitId ? `{{${unitId}!${ref}}}` : `{{${ref}}}`);
+                    return `<span class="binding">${escapeHtml(label)}</span>`;
+                }
+                if (run.type === "footnote") {
+                    const note = typeof run.attrs?.content === "string" ? run.attrs.content : "";
+                    return note ? `<sup class="footnote">[${escapeHtml(note)}]</sup>` : "";
+                }
+                return "";
+            }
             const m = run.marks ?? {};
+            if (m.suggestion === "delete") return "";
+            let out = escapeHtml(run.text);
             if (m.code) out = `<code>${out}</code>`;
             if (m.bold) out = `<strong>${out}</strong>`;
             if (m.italic) out = `<em>${out}</em>`;
@@ -189,6 +224,22 @@ export function documentToMarkdown(model: NodeJSON): string {
                 lines.push(mdRows.join("\n"));
                 break;
             }
+            case "columns":
+            case "column": {
+                const nested = documentToMarkdown({type: "doc", children: node.children ?? []});
+                if (nested) lines.push(nested);
+                break;
+            }
+            case "embed": {
+                const title = typeof node.attrs?.title === "string" && node.attrs.title ? node.attrs.title : "";
+                const ref =
+                    (typeof node.attrs?.unitId === "string" && node.attrs.unitId) ||
+                    (typeof node.attrs?.targetUnitId === "string" && node.attrs.targetUnitId) ||
+                    (typeof node.attrs?.src === "string" && node.attrs.src) ||
+                    "embed";
+                lines.push(title ? `[${title}](${ref})` : `[Embed: ${ref}]`);
+                break;
+            }
             default:
                 lines.push(runsToMarkdown(node.runs));
                 break;
@@ -277,6 +328,23 @@ export function documentToHtml(model: NodeJSON, title = "Document"): string {
                     })
                     .join("");
                 bodyParts.push(`<table><tbody>${trs}</tbody></table>`);
+                break;
+            }
+            case "columns": {
+                const colsHtml = (node.children ?? [])
+                    .map(col => `<div class="column">${(col.children ?? []).map(c => `<p>${escapeHtml(extractNodeText(c))}</p>`).join("")}</div>`)
+                    .join("");
+                bodyParts.push(`<div class="columns" style="display:grid;grid-template-columns:repeat(${Math.max(2, (node.children ?? []).length)},1fr);gap:16px">${colsHtml}</div>`);
+                break;
+            }
+            case "embed": {
+                const title = typeof node.attrs?.title === "string" && node.attrs.title ? node.attrs.title : "";
+                const ref =
+                    (typeof node.attrs?.unitId === "string" && node.attrs.unitId) ||
+                    (typeof node.attrs?.targetUnitId === "string" && node.attrs.targetUnitId) ||
+                    (typeof node.attrs?.src === "string" && node.attrs.src) ||
+                    "embed";
+                bodyParts.push(`<div class="embed" data-embed-ref="${escapeHtml(ref)}">${escapeHtml(title || ref)}</div>`);
                 break;
             }
             default:

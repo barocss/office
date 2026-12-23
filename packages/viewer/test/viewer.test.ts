@@ -11,7 +11,7 @@ import {
     startOfficeViewerServer,
 } from "@barocss/office-viewer";
 
-test("renderWorkspaceViewerHtml and renderSnapshotViewerHtml render Docs, Sheets, and Slides", () => {
+test("renderWorkspaceViewerHtml and renderSnapshotViewerHtml render Docs, Sheets, and Slides with offline multi-unit and multi-slide panes", () => {
     const ws = new Workspace({actor: "viewer-test"});
     try {
         ws.createUnit({id: "doc-1", kind: "doc", title: "AI Report"});
@@ -20,6 +20,7 @@ test("renderWorkspaceViewerHtml and renderSnapshotViewerHtml render Docs, Sheets
         const office = createOffice(ws);
         office.doc("doc-1").appendSection({heading: "Executive Summary", level: 1, body: "Headless viewer works."});
         office.sheet("sheet-1").setTable("A1", ["Metric", "Value"], [["ARR", 120], ["Total", "=B2"]]);
+        office.slide("slide-1").addKpiSlide({title: "Opening Cover", cards: [{metric: "Q4", label: "Review"}], notes: "Q4 Review"});
         office.slide("slide-1").addKpiSlide({title: "KPI Overview", cards: [{metric: "120", label: "ARR"}]});
 
         const docHtml = renderWorkspaceViewerHtml(ws, {initialUnitId: "doc-1", showLintOverlay: true});
@@ -28,6 +29,13 @@ test("renderWorkspaceViewerHtml and renderSnapshotViewerHtml render Docs, Sheets
         assert(docHtml.includes("Executive Summary"));
         assert(docHtml.includes("AI Report"));
         assert(docHtml.includes("Revenue"));
+        // Static HTML export must pre-render all unit panes & multi-slide frames for offline switching
+        assert(docHtml.includes('data-unit-pane="doc-1"'));
+        assert(docHtml.includes('data-unit-pane="sheet-1"'));
+        assert(docHtml.includes('data-unit-pane="slide-1"'));
+        assert(docHtml.includes('data-slide-frame="0"'));
+        assert(docHtml.includes('data-slide-frame="1"'));
+        assert(docHtml.includes("KPI Overview"));
 
         const snapshot = exportWorkspaceSnapshot(ws);
         const sheetHtml = renderSnapshotViewerHtml(snapshot, {initialUnitId: "sheet-1", theme: "dark"});

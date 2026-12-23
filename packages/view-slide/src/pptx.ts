@@ -97,7 +97,7 @@ function shapePresetGeom(kind: SlideObjectView["shapeKind"]): string {
 }
 
 function serializeSlideObjectXml(obj: SlideObjectView, shapeId: number): string {
-    if (obj.hidden) return "";
+    if (obj.hidden || (obj.type as string) === "object-group") return "";
     const x = Math.round(obj.frame.x * PX_TO_EMU);
     const y = Math.round(obj.frame.y * PX_TO_EMU);
     const cx = Math.max(9525, Math.round(obj.frame.width * PX_TO_EMU));
@@ -179,7 +179,12 @@ function serializeSlideObjectXml(obj: SlideObjectView, shapeId: number): string 
 export function slidesToPptxBytes(deck: readonly SlideView[]): Uint8Array {
     const slides = deck.length > 0 ? deck : [];
     const slideOverrides = slides
-        .map((_, i) => `  <Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`)
+        .map((s, i) => {
+            const base = `  <Override PartName="/ppt/slides/slide${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>`;
+            return s.notes && s.notes.trim()
+                ? `${base}\n  <Override PartName="/ppt/notesSlides/notesSlide${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>`
+                : base;
+        })
         .join("\n");
 
     const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -262,9 +267,17 @@ ${sldIdLst}
     </p:spTree>
   </p:cSld>
 </p:sld>`;
+        const hasNotes = Boolean(slide.notes && slide.notes.trim());
+        const perSlideRelsXml = hasNotes
+            ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide${idx + 1}.xml"/>
+</Relationships>`
+            : slideRelsXml;
         entries.push({name: `ppt/slides/slide${idx + 1}.xml`, data: encodeUtf8(slideXml)});
-        entries.push({name: `ppt/slides/_rels/slide${idx + 1}.xml.rels`, data: encodeUtf8(slideRelsXml)});
-        if (slide.notes && slide.notes.trim()) {
+        entries.push({name: `ppt/slides/_rels/slide${idx + 1}.xml.rels`, data: encodeUtf8(perSlideRelsXml)});
+        if (hasNotes) {
             const notesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
   <p:cSld><p:spTree><p:sp><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>${escapeXml(slide.notes)}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld>
@@ -431,12 +444,15 @@ export async function pptxBytesToSlideNodes(bytes: Uint8Array): Promise<NodeJSON
             let headerFill = "#eff6ff";
             for (const tr of block.matchAll(/<a:tr\b[^>]*>([\s\S]*?)<\/a:tr>/g)) {
                 const row: string[] = [];
-                for (const tc of tr[1].matchAll(/<a:tc\b[^>]*>([\s\S]*?)<\/a:tc>/g)) {
+                for (const tc of tr[1].matchAll(/<a:tc\b([^>]*)>([\s\S]*?)<\/a:tc>/g)) {
+                    const tcAttrs = tc[1] ?? "";
+                    const tcBody = tc[2] ?? "";
                     if (rows.length === 0 && row.length === 0) {
-                        const hf = /<a:tcPr[\s\S]*?<a:srgbClr\s+val="([0-9A-Fa-f]{6})"/.exec(tc[1]);
+                        const hf = /<a:tcPr[\s\S]*?<a:srgbClr\s+val="([0-9A-Fa-f]{6})"/.exec(tcBody);
                         if (hf) headerFill = `#${hf[1].toLowerCase()}`;
                     }
-                    row.push(extractXmlParagraphs(tc[1]));
+                    const isMergedContinuation = /\bhMerge="(?:1|true)"/i.test(tcAttrs) || /\bvMerge="(?:1|true)"/i.test(tcAttrs);
+                    row.push(isMergedContinuation ? "" : extractXmlParagraphs(tcBody));
                 }
                 if (row.length > 0) rows.push(row);
             }
