@@ -6,7 +6,7 @@ import type {NumberFormatPreset} from "@barocss/office-sheet";
 import {appendSlide, createShapeNode, createTextBoxNode, extractSlideDeck} from "@barocss/office-slide";
 import {DocUnit, SheetUnit} from "@barocss/office-core";
 import type {Workspace} from "@barocss/office-core";
-import {BINDING_TOKEN_RE, formatBindingDisplay, listCrossUnitBindings} from "./binding.js";
+import {BINDING_TOKEN_RE, formatBindingDisplay, getWorkspaceNamedRangesMap, listCrossUnitBindings} from "./binding.js";
 import {DatabaseFacade} from "./database.js";
 import {FormFacade} from "./form.js";
 import {
@@ -287,7 +287,7 @@ export function searchWorkspace(workspace: Workspace, query: string, limit = 30)
                 columnCount: unit.columns,
                 limit: 10_000,
             });
-            const ev = new SafeFormulaEvaluator(unit, {sheets: sheetsMap});
+            const ev = new SafeFormulaEvaluator(unit, {sheets: sheetsMap, namedRanges: getWorkspaceNamedRangesMap(workspace)});
             for (const e of entries) {
                 const formula = typeof e.cell.formula === "string" ? e.cell.formula : "";
                 const evalVal = ev.evaluateCell(e.row, e.column);
@@ -509,7 +509,7 @@ export function summarizeWorkspace(workspace: Workspace): WorkspaceContextPack {
             });
         } else if (meta.kind === "sheet" && unit instanceof SheetUnit) {
             const entries = unit.readRange({row: 0, column: 0, rowCount: Math.min(50, unit.rows), columnCount: Math.min(16, unit.columns), limit: 2000});
-            const ev = new SafeFormulaEvaluator(unit, {sheets: sheetsMap});
+            const ev = new SafeFormulaEvaluator(unit, {sheets: sheetsMap, namedRanges: getWorkspaceNamedRangesMap(workspace)});
             let maxR = 0;
             let maxC = 0;
             let formulaCount = 0;
@@ -535,7 +535,7 @@ export function summarizeWorkspace(workspace: Workspace): WorkspaceContextPack {
                 rowCount: maxR + 1,
                 formulaCount,
                 previewRows,
-                lintOk: lintSheetUnit(unit, 200, 52, {sheets: sheetsMap}).ok,
+                lintOk: lintSheetUnit(unit, Math.max(200, unit.rows), Math.max(52, unit.columns), {sheets: sheetsMap, namedRanges: getWorkspaceNamedRangesMap(workspace)}).ok,
             });
         } else if ((meta.kind === "board" || (meta.kind === "slide" && meta.id.startsWith("board-"))) && unit instanceof DocUnit) {
             const deck = extractSlideDeck(unit);

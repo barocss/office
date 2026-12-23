@@ -1,6 +1,8 @@
 import type {NodeJSON} from "@barocss/doc-sync";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import {formSpecToSchemaNodes} from "@barocss/office-schemas";
+import {getAutomationEngine} from "./automations.js";
+import type {AutomationRunLog} from "./automations.js";
 import {syncCrossUnitBindings} from "./binding.js";
 import {DatabaseFacade} from "./database.js";
 import type {DatabaseColumn, DatabaseColumnType} from "./database.js";
@@ -912,7 +914,12 @@ export class FormFacade {
         }
 
         const sheet = this.ensureTargetSheet();
-        const existingEntries = sheet.readRange({row: 1, column: 0, rowCount: 999, columnCount: answerFields.length + 2, limit: 10_000});
+        const safeRows1 = Math.max(0, sheet.rows - 1);
+        const safeCols1 = Math.max(0, Math.min(sheet.columns, answerFields.length + 2));
+        const existingEntries =
+            safeRows1 > 0 && safeCols1 > 0
+                ? sheet.readRange({row: 1, column: 0, rowCount: safeRows1, columnCount: safeCols1, limit: 50_000})
+                : [];
         let maxRow = 0;
         for (const entry of existingEntries) {
             if (entry.cell.value !== null && entry.cell.value !== undefined && String(entry.cell.value) !== "") {
@@ -944,6 +951,24 @@ export class FormFacade {
             timestamp,
             syncedBindings: sync.updatedCount,
         };
+    }
+
+    async submitResponseAndAutomate(
+        answers: Record<string, string | number | boolean | null | undefined>,
+        options: {timestamp?: string} = {},
+    ): Promise<FormSubmitResult & {automationLogs: AutomationRunLog[]}> {
+        const result = this.submitResponse(answers, options);
+        const automationLogs = await getAutomationEngine(this.workspace).emit("form.submitted", {
+            unitId: this.unit.id,
+            answers: {...answers},
+            ...answers,
+            rowIndex: result.rowIndex,
+            recordId: result.recordId,
+            targetSheetId: result.targetSheetId,
+            targetDatabaseId: result.targetDatabaseId,
+            timestamp: result.timestamp,
+        });
+        return {...result, automationLogs};
     }
 
     listResponses(): FormResponseEntry[] {
@@ -986,7 +1011,12 @@ export class FormFacade {
         }
 
         const sheet = this.workspace.requireSheetUnit(spec.targetSheetId);
-        const entries = sheet.readRange({row: 1, column: 0, rowCount: 999, columnCount: answerFields.length + 2, limit: 10_000});
+        const safeRows2 = Math.max(0, sheet.rows - 1);
+        const safeCols2 = Math.max(0, Math.min(sheet.columns, answerFields.length + 2));
+        const entries =
+            safeRows2 > 0 && safeCols2 > 0
+                ? sheet.readRange({row: 1, column: 0, rowCount: safeRows2, columnCount: safeCols2, limit: 50_000})
+                : [];
         const rows = new Map<number, Map<number, string | number | boolean | null>>();
         for (const entry of entries) {
             const val = entry.cell.value;

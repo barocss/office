@@ -183,7 +183,7 @@ function extractBlockPlainText(node: NodeJSON): string {
 
 function captureSheetSnapshot(sheet: SheetUnit): Map<string, {row: number; col: number; patch: SparseCellPatch; serialized: string}> {
     const out = new Map<string, {row: number; col: number; patch: SparseCellPatch; serialized: string}>();
-    const entries = sheet.readRange({row: 0, column: 0, rowCount: 1000, columnCount: 52, limit: 20_000});
+    const entries = sheet.readRange({row: 0, column: 0, rowCount: sheet.rows, columnCount: sheet.columns, limit: 50_000});
     for (const e of entries) {
         const patch: SparseCellPatch = {...e.cell};
         out.set(`${e.row}:${e.column}`, {row: e.row, col: e.column, patch, serialized: JSON.stringify(patch)});
