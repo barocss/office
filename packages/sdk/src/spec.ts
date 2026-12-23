@@ -2433,7 +2433,7 @@ export class SpecFacade {
                 const opened = this.workspace.openUnit(emb.targetUnitId);
                 let cachedSnapshot: unknown;
 
-                if (emb.targetKind === "board" && opened instanceof DocUnit && opened.kind === "slide") {
+                if (emb.targetKind === "board" && opened instanceof DocUnit && (opened.kind === "slide" || opened.kind === "board")) {
                     const board = new BoardFacade(opened);
                     const svg = board.exportSvg();
                     const cards = board.listCards();
