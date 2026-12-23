@@ -148,6 +148,7 @@ export {
     DISCOVERY_META_TOOLS,
     classifyMcpTool,
     discoverMcpTools,
+    isMcpToolAllowedByToolset,
     resolveExposedMcpTools,
 } from "./mcp-discovery.js";
 export type {

@@ -135,8 +135,216 @@ function readFrame(attrs: Record<string, unknown> | undefined): SlideFrame {
 /**
  * Extracts all structured slides and their absolute-positioned objects from a DocUnit("slide").
  */
+function extractGraphicCanvasSlide(unit: DocUnit, root: NodeJSON): SlideView[] {
+    const children = root.children ?? [];
+    const objects: SlideObjectView[] = [];
+
+    const readGraphicTransformXY = (attrs: Record<string, unknown> | undefined): {x: number; y: number} => {
+        const tr = (attrs?.transform ?? {}) as {e?: number; f?: number};
+        return {
+            x: typeof tr.e === "number" ? tr.e : 80,
+            y: typeof tr.f === "number" ? tr.f : 80,
+        };
+    };
+    const readGraphicSize = (attrs: Record<string, unknown> | undefined, dw = 220, dh = 120): {width: number; height: number} => {
+        const sz = (attrs?.size ?? {}) as {width?: number; height?: number};
+        return {
+            width: typeof sz.width === "number" && sz.width > 0 ? sz.width : dw,
+            height: typeof sz.height === "number" && sz.height > 0 ? sz.height : dh,
+        };
+    };
+    const readPaintStroke = (kids: readonly NodeJSON[] | undefined): {fill?: string; stroke?: string; strokeWidth?: number} => {
+        let fill: string | undefined;
+        let stroke: string | undefined;
+        let strokeWidth: number | undefined;
+        for (const k of kids ?? []) {
+            if (k.type === "paint" && typeof k.attrs?.color === "string") fill = k.attrs.color;
+            if (k.type === "stroke") {
+                if (typeof k.attrs?.color === "string") stroke = k.attrs.color;
+                if (typeof k.attrs?.width === "number") strokeWidth = k.attrs.width;
+            }
+        }
+        return {fill, stroke, strokeWidth};
+    };
+
+    for (let idx = 0; idx < children.length; idx++) {
+        const child = children[idx];
+        const path = [idx];
+        const name = typeof child.attrs?.name === "string" ? child.attrs.name : "";
+        const {x, y} = readGraphicTransformXY(child.attrs);
+        const {width, height} = readGraphicSize(child.attrs);
+        const hidden = child.attrs?.visible === false;
+        const locked = child.attrs?.locked === true;
+
+        if (child.type === "object-group" && name.startsWith("conn:")) {
+            // Format: conn:<id>:<fromId>-><toId>:<style>:<dashed>
+            const parts = name.split(":");
+            const connId = parts[1] || String(idx);
+            const endpoints = (parts[2] || "").split("->");
+            const fromId = endpoints[0] || "";
+            const toId = endpoints[1] || "";
+            const styleRaw = parts[3] || "curved";
+            const connectorStyle: SlideConnectorStyle =
+                styleRaw === "straight" || styleRaw === "elbow" ? styleRaw : "curved";
+            const dashed = parts[4] === "1";
+            const pathChild = (child.children ?? []).find(c => c.type === "path");
+            const labelChild = (child.children ?? []).find(c => c.type === "label");
+            const ps = readPaintStroke(pathChild?.children ?? child.children);
+            objects.push({
+                path,
+                id: connId,
+                type: "shape",
+                shapeKind: "arrow",
+                frame: {x, y, width, height, rotation: 0, z: idx},
+                fromId,
+                toId,
+                connectorStyle,
+                dashed,
+                stroke: ps.stroke ?? "#4f46e5",
+                strokeWidth: ps.strokeWidth ?? 2,
+                label: readNodeText(labelChild),
+                hidden,
+                locked,
+            });
+            continue;
+        }
+
+        if (child.type === "object-group" && name.startsWith("freehand:")) {
+            // Format: freehand:<id>:<pts>
+            const firstColon = name.indexOf(":");
+            const secondColon = name.indexOf(":", firstColon + 1);
+            const fhId = secondColon > firstColon ? name.slice(firstColon + 1, secondColon) : String(idx);
+            const pts = secondColon > 0 ? name.slice(secondColon + 1) : "";
+            const pathChild = (child.children ?? []).find(c => c.type === "path");
+            const ps = readPaintStroke(pathChild?.children ?? child.children);
+            objects.push({
+                path,
+                id: fhId,
+                type: "shape",
+                shapeKind: "freehand",
+                points: pts,
+                frame: {x, y, width, height, rotation: 0, z: idx + 10},
+                stroke: ps.stroke ?? "#18181b",
+                strokeWidth: ps.strokeWidth ?? 3,
+                label: "",
+                hidden,
+                locked,
+            });
+            continue;
+        }
+
+        if (child.type === "frame" || (child.type === "object-group" && name.startsWith("frame:"))) {
+            const frameId = name.startsWith("frame:") ? name.slice("frame:".length) || String(idx) : String(idx);
+            const labelChild = (child.children ?? []).find(c => c.type === "label");
+            const ps = readPaintStroke(child.children);
+            objects.push({
+                path,
+                id: frameId,
+                type: "shape",
+                shapeKind: "frame",
+                frame: {x, y, width, height, rotation: 0, z: 0},
+                fill: ps.fill ?? "#f4f4f5",
+                stroke: ps.stroke ?? "#a1a1aa",
+                strokeWidth: ps.strokeWidth ?? 1.5,
+                dashed: true,
+                radius: 14,
+                label: readNodeText(labelChild) || (!name.startsWith("frame:") ? name : ""),
+                hidden,
+                locked,
+            });
+            continue;
+        }
+
+        if (child.type === "label") {
+            const textId = name.startsWith("text:") ? name.slice("text:".length) || String(idx) : String(idx);
+            objects.push({
+                path,
+                id: textId,
+                type: "shape",
+                shapeKind: "text",
+                frame: {x, y, width, height, rotation: 0, z: idx + 10},
+                fill: "#ffffff",
+                stroke: "#09090b",
+                strokeWidth: 0,
+                radius: 6,
+                label: readNodeText(child),
+                hidden,
+                locked,
+            });
+            continue;
+        }
+
+        if (child.type === "object-group") {
+            // Format: card:<id>:<sticky|mindmap> or generic object-group
+            const parts = name.startsWith("card:") ? name.split(":") : [];
+            const cardId = parts[1] || String(idx);
+            const isMindmap = parts[2] === "mindmap";
+            const rectChild = (child.children ?? []).find(c => c.type === "rectangle" || c.type === "ellipse");
+            const labelChild = (child.children ?? []).find(c => c.type === "label");
+            const ps = readPaintStroke(rectChild?.children ?? child.children);
+            const cornerRadius =
+                typeof rectChild?.attrs?.cornerRadius === "number"
+                    ? rectChild.attrs.cornerRadius
+                    : isMindmap
+                      ? 24
+                      : 10;
+            objects.push({
+                path,
+                id: cardId,
+                type: "shape",
+                shapeKind: rectChild?.type === "ellipse" ? "ellipse" : "rectangle",
+                frame: {x, y, width, height, rotation: 0, z: idx + 2},
+                fill: ps.fill ?? (isMindmap ? "#eef2ff" : "#fef08a"),
+                stroke: ps.stroke ?? (isMindmap ? "#4f46e5" : "#eab308"),
+                strokeWidth: ps.strokeWidth ?? 2,
+                radius: cornerRadius,
+                shadow: true,
+                label: readNodeText(labelChild) || (!name.startsWith("card:") ? name : ""),
+                hidden,
+                locked,
+            });
+            continue;
+        }
+
+        if (child.type === "rectangle" || child.type === "ellipse") {
+            const ps = readPaintStroke(child.children);
+            const radius = typeof child.attrs?.cornerRadius === "number" ? child.attrs.cornerRadius : 10;
+            objects.push({
+                path,
+                id: String(idx),
+                type: "shape",
+                shapeKind: child.type,
+                frame: {x, y, width, height, rotation: 0, z: idx + 2},
+                fill: ps.fill ?? "#fef08a",
+                stroke: ps.stroke ?? "#eab308",
+                strokeWidth: ps.strokeWidth ?? 2,
+                radius,
+                label: name,
+                hidden,
+                locked,
+            });
+        }
+    }
+
+    return [
+        {
+            rootIndex: 0,
+            slideNumber: 1,
+            title: unit.id,
+            notes: "",
+            layout: "blank",
+            transition: "none",
+            canvas: {width: 1280, height: 720, background: "#f8fafc"},
+            objects,
+        },
+    ];
+}
+
 export function extractSlideDeck(unit: DocUnit): SlideView[] {
     const root = unit.readModel();
+    if (root.type === "canvas") {
+        return extractGraphicCanvasSlide(unit, root);
+    }
     const children = root.children ?? [];
     const slides: SlideView[] = [];
 

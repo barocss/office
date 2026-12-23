@@ -1,6 +1,17 @@
 import type {NodeJSON} from "@barocss/doc-sync";
 import {createShapeNode, createSlideNode, createTextBoxNode} from "./model.js";
-import type {SlideObjectView, SlideShapeKind, SlideView} from "./model.js";
+import type {SlideChartDatum, SlideChartKind, SlideObjectView, SlideShapeKind, SlideView} from "./model.js";
+
+const PPTX_CHART_META_PREFIX = "barocss-chart:";
+
+interface SerializedPptxChartMeta {
+    kind?: SlideChartKind;
+    title?: string;
+    data?: SlideChartDatum[];
+    accentColor?: string;
+    sourceUnitId?: string;
+    sourceRange?: string;
+}
 
 const CRC32_TABLE = (() => {
     const table = new Uint32Array(256);
@@ -147,12 +158,21 @@ function serializeSlideObjectXml(obj: SlideObjectView, shapeId: number): string 
 
     if (obj.type === "chart") {
         const title = obj.chartTitle || "Chart";
+        const chartMeta: SerializedPptxChartMeta = {
+            kind: obj.chartKind ?? "bar",
+            title,
+            data: obj.chartData ?? [],
+            accentColor: obj.accentColor ?? "#2563eb",
+            sourceUnitId: obj.chartSourceUnitId ?? "",
+            sourceRange: obj.chartSourceRange ?? "",
+        };
+        const chartDescr = `${PPTX_CHART_META_PREFIX}${JSON.stringify(chartMeta)}`;
         const dataLines = (obj.chartData ?? []).map(d => `${d.label}: ${d.value}`);
         const paras = [title, ...dataLines]
             .map((line, idx) => `<a:p><a:r><a:rPr lang="ko-KR" sz="${idx === 0 ? 1800 : 1400}"${idx === 0 ? ' b="1"' : ""}/><a:t>${escapeXml(line)}</a:t></a:r></a:p>`)
             .join("");
         return `<p:sp>
-  <p:nvSpPr><p:cNvPr id="${shapeId}" name="Chart ${shapeId}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+  <p:nvSpPr><p:cNvPr id="${shapeId}" name="Chart ${shapeId}" descr="${escapeXml(chartDescr)}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
   <p:spPr>${xfrm}<a:prstGeom prst="roundRect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="F8FAFC"/></a:solidFill><a:ln w="19050"><a:solidFill><a:srgbClr val="CBD5E1"/></a:solidFill></a:ln></p:spPr>
   <p:txBody><a:bodyPr wrap="square"/><a:lstStyle/>${paras}</p:txBody>
 </p:sp>`;
@@ -402,9 +422,81 @@ function presetToShapeKind(prst: string): SlideShapeKind {
     return "rectangle";
 }
 
+function tryParseChartShape(
+    block: string,
+    text: string,
+    frame: {x: number; y: number; width: number; height: number; rotation: number},
+    z: number,
+): NodeJSON | null {
+    const descrMatch = /<p:cNvPr\b[^>]*\bdescr="([^"]*)"/.exec(block);
+    if (descrMatch) {
+        const descr = unescapeXml(descrMatch[1]);
+        if (descr.startsWith(PPTX_CHART_META_PREFIX)) {
+            try {
+                const parsed = JSON.parse(descr.slice(PPTX_CHART_META_PREFIX.length)) as SerializedPptxChartMeta;
+                const kind: SlideChartKind =
+                    parsed.kind === "line" || parsed.kind === "pie" ? parsed.kind : "bar";
+                const accentColor =
+                    typeof parsed.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(parsed.accentColor)
+                        ? parsed.accentColor
+                        : "#2563eb";
+                const data = Array.isArray(parsed.data)
+                    ? parsed.data
+                          .filter(d => d && typeof d.label === "string" && Number.isFinite(Number(d.value)))
+                          .map(d => ({label: d.label, value: Number(d.value)}))
+                    : [];
+                return {
+                    type: "chart",
+                    attrs: {
+                        kind,
+                        title: typeof parsed.title === "string" && parsed.title ? parsed.title : "Chart",
+                        dataJson: JSON.stringify(data),
+                        accentColor,
+                        sourceUnitId: typeof parsed.sourceUnitId === "string" ? parsed.sourceUnitId : "",
+                        sourceRange: typeof parsed.sourceRange === "string" ? parsed.sourceRange : "",
+                        lastSyncedAt: "",
+                        frame: {...frame, z},
+                        shadow: true,
+                    },
+                };
+            } catch {
+                // Fall through to name="Chart ..." heuristic
+            }
+        }
+    }
+    if (/<p:cNvPr\b[^>]*\bname="Chart\s+\d+"/i.test(block) && text) {
+        const lines = text.split("\n").map(l => l.trim()).filter(Boolean);
+        if (lines.length >= 2) {
+            const chartTitle = lines[0];
+            const data: SlideChartDatum[] = [];
+            for (let i = 1; i < lines.length; i++) {
+                const m = /^(.+?):\s*(-?\d+(?:\.\d+)?)$/.exec(lines[i]);
+                if (m) data.push({label: m[1].trim(), value: Number(m[2])});
+            }
+            if (data.length > 0) {
+                return {
+                    type: "chart",
+                    attrs: {
+                        kind: "bar",
+                        title: chartTitle,
+                        dataJson: JSON.stringify(data),
+                        accentColor: "#2563eb",
+                        sourceUnitId: "",
+                        sourceRange: "",
+                        lastSyncedAt: "",
+                        frame: {...frame, z},
+                        shadow: true,
+                    },
+                };
+            }
+        }
+    }
+    return null;
+}
+
 /**
  * Parses a standard OpenXML `.pptx` PowerPoint archive (stored or deflate-raw compressed)
- * into editable CRDT `slide` NodeJSON objects (backgrounds, text boxes, shapes, native tables, speaker notes).
+ * into editable CRDT `slide` NodeJSON objects (backgrounds, text boxes, shapes, native tables, native charts, speaker notes).
  */
 export async function pptxBytesToSlideNodes(bytes: Uint8Array): Promise<NodeJSON[]> {
     const entries = await readAllZipEntries(bytes);
@@ -469,11 +561,17 @@ export async function pptxBytesToSlideNodes(bytes: Uint8Array): Promise<NodeJSON
             }
         }
 
-        // 2. Parse shapes and text boxes (<p:sp>)
+        // 2. Parse charts, shapes, and text boxes (<p:sp>)
         for (const sp of xml.matchAll(/<p:sp\b[\s\S]*?<\/p:sp>/g)) {
             const block = sp[0];
             const frame = parseXfrmPx(block);
             const text = extractXmlParagraphs(block);
+            const chartNode = tryParseChartShape(block, text, frame, zCounter);
+            if (chartNode) {
+                zCounter += 1;
+                objects.push(chartNode);
+                continue;
+            }
             const isTxBox = /txBox="1"/.test(block) || /<a:noFill\s*\/>/.test(block) || /name="TextBox/i.test(block);
             const spPrMatch = /<p:spPr\b[^>]*>([\s\S]*?)<\/p:spPr>/.exec(block);
             const spPr = spPrMatch?.[1] ?? "";
