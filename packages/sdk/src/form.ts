@@ -730,14 +730,37 @@ export class FormFacade {
         if (this.isNativeFormSchema) {
             const children = this.unit.readModel().children ?? [];
             const idx = children.findIndex(c => c.type === "form-field" && c.attrs?.fieldId === fieldId);
-            if (idx >= 0 && children.length > 2) {
+            const fieldCount = children.filter(c => c.type === "form-field").length;
+            if (idx >= 0 && fieldCount > 1) {
+                const depUpdates: Array<{op: "update"; at: [number]; attrs: Record<string, unknown>}> = [];
+                for (let i = 0; i < children.length; i++) {
+                    if (i === idx || children[i].type !== "form-field") continue;
+                    if (children[i].attrs?.conditionFieldId === fieldId) {
+                        depUpdates.push({
+                            op: "update",
+                            at: [i],
+                            attrs: {conditionFieldId: "", conditionOp: "equals", conditionValue: ""},
+                        });
+                    }
+                }
+                if (depUpdates.length > 0) {
+                    this.unit.client.edit(depUpdates as never);
+                }
                 this.unit.client.edit([{op: "delete", at: [idx], count: 1}] as never);
                 return this.getSpec();
             }
         }
-        return this.setSpec({
-            fields: spec.fields.filter(f => f.id !== fieldId),
-        });
+        const cleaned = spec.fields
+            .filter(f => f.id !== fieldId)
+            .map(f => {
+                if (f.conditionFieldId !== fieldId) return f;
+                const copy = {...f};
+                delete copy.conditionFieldId;
+                delete copy.conditionOp;
+                delete copy.conditionValue;
+                return copy;
+            });
+        return this.setSpec({fields: cleaned});
     }
 
     moveField(fromIndex: number, toIndex: number): FormSpec {

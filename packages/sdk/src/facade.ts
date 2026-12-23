@@ -786,14 +786,10 @@ export class SlideFacade {
     async importPptxBytes(bytes: Uint8Array, options: {replace?: boolean} = {}): Promise<number> {
         const imported = await pptxBytesToSlideNodes(bytes);
         if (imported.length === 0) return 0;
-        const rootChildren = this.unit.readModel().children ?? [];
-        if (options.replace && rootChildren.length > 0) {
-            this.unit.edit([
-                {op: "delete", at: [0], count: rootChildren.length},
-                {op: "insert", at: [0], content: imported},
-            ]);
-        } else {
-            this.unit.edit([{op: "insert", at: [rootChildren.length], content: imported}]);
+        const oldCount = (this.unit.readModel().children ?? []).length;
+        this.unit.edit([{op: "insert", at: [oldCount], content: imported}]);
+        if (options.replace && oldCount > 0) {
+            this.unit.edit([{op: "delete", at: [0], count: oldCount}]);
         }
         return imported.length;
     }
