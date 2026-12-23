@@ -1,4 +1,5 @@
 import type {DocUnit, SheetUnit} from "@barocss/office-core";
+import type {OfficeUnitKind} from "@barocss/office-schemas";
 import type {CustomFormulaFn} from "@barocss/office-sheet";
 import type {OfficeSDK} from "./facade.js";
 import type {LintIssue} from "./lint.js";
@@ -6,7 +7,7 @@ import type {LintIssue} from "./lint.js";
 export interface OfficePluginLintContext {
     unit: DocUnit | SheetUnit;
     unitId: string;
-    kind: "doc" | "sheet" | "slide";
+    kind: OfficeUnitKind;
     office: OfficeSDK;
 }
 

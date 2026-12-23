@@ -563,7 +563,9 @@ export class FormFacade {
             const children = this.unit.readModel().children ?? [];
             const headerNode = children.find(c => c.type === "form-header");
             const fieldNodes = children.filter(c => c.type === "form-field");
-            if (headerNode && fieldNodes.length > 0) {
+            const hasExplicitTarget =
+                typeof headerNode?.attrs?.targetSheetId === "string" && headerNode.attrs.targetSheetId.trim().length > 0;
+            if (headerNode && (fieldNodes.length > 0 || hasExplicitTarget)) {
                 const a = (headerNode.attrs ?? {}) as Record<string, unknown>;
                 const title = typeof a.title === "string" && a.title ? a.title : meta?.title ?? "새 입력 폼";
                 const targetSheetId =

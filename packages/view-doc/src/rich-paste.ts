@@ -4,6 +4,29 @@ function escapeHtml(text: string): string {
     return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+function decodeHtmlEntities(input: string): string {
+    return input
+        .replace(/&nbsp;/gi, " ")
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;|&apos;/gi, "'")
+        .replace(/&lt;/gi, "<")
+        .replace(/&gt;/gi, ">")
+        .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex: string) => {
+            const cp = Number.parseInt(hex, 16);
+            return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : _m;
+        })
+        .replace(/&#(\d+);/g, (_m, dec: string) => {
+            const cp = Number.parseInt(dec, 10);
+            return Number.isFinite(cp) && cp > 0 ? String.fromCodePoint(cp) : _m;
+        })
+        .replace(/&amp;/gi, "&");
+}
+
+function extractCodeBlockLanguage(rawAttrsAndInner: string): string {
+    const m = /class=["'][^"']*?\blanguage-([a-zA-Z0-9_+-]+)/i.exec(rawAttrsAndInner);
+    return m ? m[1].toLowerCase() : "text";
+}
+
 /**
  * Formats a LaTeX expression into clean visual mathematical HTML without external runtime dependencies.
  * Handles common operators, Greek symbols, fractions, roots, superscripts, subscripts, and \text{}.
@@ -161,8 +184,11 @@ function parseElementToBlocks(el: Element): NodeJSON[] {
     }
     if (tag === "blockquote") return [{type: "quote", runs: collectRunsFromDomNode(el)}];
     if (tag === "pre") {
-        const text = (el.textContent ?? "").replace(/\r\n/g, "\n");
-        return [{type: "code-block", attrs: {language: "text"}, runs: [{text, marks: {}}]}];
+        const codeEl = el.querySelector("code");
+        const classAttr = `${el.getAttribute("class") ?? ""} ${codeEl?.getAttribute("class") ?? ""}`;
+        const language = extractCodeBlockLanguage(`class="${classAttr}"`);
+        const text = (el.textContent ?? "").replace(/\r\n/g, "\n").replace(/\n$/, "");
+        return [{type: "code-block", attrs: {language}, runs: text ? [{text, marks: {}}] : []}];
     }
     if (tag === "hr") return [{type: "divider"}];
 
@@ -213,7 +239,7 @@ function parseElementToBlocks(el: Element): NodeJSON[] {
 
     // Generic container (div, section, article, main, body): recurse if it contains block children
     const blockChildren = Array.from(el.children).filter(c =>
-        ["p", "div", "h1", "h2", "h3", "h4", "ul", "ol", "table", "blockquote", "pre", "hr", "section", "article"].includes(
+        ["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "table", "blockquote", "pre", "hr", "section", "article"].includes(
             c.tagName.toLowerCase(),
         ),
     );
@@ -229,8 +255,59 @@ function parseElementToBlocks(el: Element): NodeJSON[] {
     return runs.length > 0 ? [{type: "paragraph", runs}] : [];
 }
 
+function parseTableFallback(tableInner: string): NodeJSON | null {
+    const trRe = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+    const cellRe = /<(td|th)(\s+[^>]*)?>([\s\S]*?)<\/\1>/gi;
+    const rows: NodeJSON[] = [];
+    let maxCols = 0;
+    let hasTh = false;
+    let trMatch: RegExpExecArray | null;
+    while ((trMatch = trRe.exec(tableInner)) !== null) {
+        const rowHtml = trMatch[1];
+        const rowCells: NodeJSON[] = [];
+        cellRe.lastIndex = 0;
+        let cellMatch: RegExpExecArray | null;
+        while ((cellMatch = cellRe.exec(rowHtml)) !== null) {
+            const cellTag = cellMatch[1].toLowerCase();
+            if (cellTag === "th") hasTh = true;
+            const runs = parseInlineHtmlFallback(cellMatch[3]);
+            if (cellTag === "th") {
+                for (const r of runs) {
+                    if ("text" in r) r.marks = {...(r.marks ?? {}), bold: true};
+                }
+            }
+            rowCells.push(makeCell(runs));
+        }
+        if (rowCells.length > 0) {
+            maxCols = Math.max(maxCols, rowCells.length);
+            rows.push({type: "row", children: rowCells});
+        }
+    }
+    if (rows.length === 0 || maxCols === 0) return null;
+    for (const row of rows) {
+        while ((row.children?.length ?? 0) < maxCols) {
+            row.children?.push(makeCell([]));
+        }
+    }
+    return {type: "table", attrs: {header: hasTh || rows.length > 1}, children: rows};
+}
+
+function parseListFallback(listTag: "ul" | "ol", listInner: string): NodeJSON | null {
+    const listType = listTag === "ol" ? "numbered" : "bullet";
+    const liRe = /<li[^>]*>([\s\S]*?)<\/li>/gi;
+    const items: NodeJSON[] = [];
+    let liMatch: RegExpExecArray | null;
+    while ((liMatch = liRe.exec(listInner)) !== null) {
+        const runs = parseInlineHtmlFallback(liMatch[1]);
+        items.push({type: "list-item", attrs: {listType, level: 0}, runs});
+    }
+    return items.length > 0 ? {type: "list", children: items} : null;
+}
+
 /**
- * Pure-JS fallback HTML parser used in non-DOM test environments.
+ * Pure-JS fallback HTML parser used in non-DOM (Node.js / server / headless SDK) environments.
+ * Supports tables, grouped ordered/unordered lists, multiline code blocks with language detection,
+ * horizontal rules, headings (h1-h6), blockquotes, paragraphs, and rich inline marks/entities.
  */
 function fallbackHtmlToBlocks(html: string): NodeJSON[] {
     const cleaned = html
@@ -238,23 +315,65 @@ function fallbackHtmlToBlocks(html: string): NodeJSON[] {
         .replace(/<style[\s\S]*?<\/style>/gi, "")
         .trim();
     const out: NodeJSON[] = [];
-    const blockRe = /<(h1|h2|h3|p|blockquote|li|pre)[^>]*>([\s\S]*?)<\/\1>/gi;
+    const blockRe =
+        /<table(\s+[^>]*)?>([\s\S]*?)<\/table>|<(ul|ol)(\s+[^>]*)?>([\s\S]*?)<\/\3>|<pre(\s+[^>]*)?>([\s\S]*?)<\/pre>|<hr\s*\/?>|<(h1|h2|h3|h4|h5|h6|p|blockquote|li)(\s+[^>]*)?>([\s\S]*?)<\/\8>/gi;
+
     let m: RegExpExecArray | null;
     while ((m = blockRe.exec(cleaned)) !== null) {
-        const tag = m[1].toLowerCase();
-        const inner = m[2];
-        const runs = parseInlineHtmlFallback(inner);
-        if (runs.length === 0) continue;
-        if (tag === "h1") out.push({type: "heading1", runs});
-        else if (tag === "h2") out.push({type: "heading2", runs});
-        else if (tag === "h3") out.push({type: "heading3", runs});
-        else if (tag === "blockquote") out.push({type: "quote", runs});
-        else if (tag === "pre") out.push({type: "code-block", attrs: {language: "text"}, runs});
-        else if (tag === "li") out.push({type: "list", children: [{type: "list-item", attrs: {listType: "bullet", level: 0}, runs}]});
-        else out.push({type: "paragraph", runs});
+        if (m[2] !== undefined) {
+            const tbl = parseTableFallback(m[2]);
+            if (tbl) out.push(tbl);
+            continue;
+        }
+        if (m[3] !== undefined && m[5] !== undefined) {
+            const lst = parseListFallback(m[3].toLowerCase() as "ul" | "ol", m[5]);
+            if (lst) out.push(lst);
+            continue;
+        }
+        if (m[7] !== undefined) {
+            const preAttrs = m[6] ?? "";
+            const preInner = m[7];
+            const language = extractCodeBlockLanguage(`${preAttrs} ${preInner}`);
+            const codeContent = decodeHtmlEntities(
+                preInner
+                    .replace(/^<code[^>]*>/i, "")
+                    .replace(/<\/code>\s*$/i, "")
+                    .replace(/<br\s*\/?>/gi, "\n")
+                    .replace(/<[^>]+>/g, ""),
+            )
+                .replace(/\r\n/g, "\n")
+                .replace(/\n$/, "");
+            out.push({
+                type: "code-block",
+                attrs: {language},
+                runs: codeContent ? [{text: codeContent, marks: {}}] : [],
+            });
+            continue;
+        }
+        if (/^<hr\b/i.test(m[0])) {
+            out.push({type: "divider"});
+            continue;
+        }
+        if (m[8] !== undefined && m[10] !== undefined) {
+            const tag = m[8].toLowerCase();
+            const runs = parseInlineHtmlFallback(m[10]);
+            if (runs.length === 0) continue;
+            if (tag === "h1") out.push({type: "heading1", runs});
+            else if (tag === "h2") out.push({type: "heading2", runs});
+            else if (tag === "h3" || tag === "h4" || tag === "h5" || tag === "h6") out.push({type: "heading3", runs});
+            else if (tag === "blockquote") out.push({type: "quote", runs});
+            else if (tag === "li") {
+                out.push({type: "list", children: [{type: "list-item", attrs: {listType: "bullet", level: 0}, runs}]});
+            } else {
+                out.push({type: "paragraph", runs});
+            }
+        }
     }
+
     if (out.length === 0) {
-        const plain = cleaned.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        const plain = decodeHtmlEntities(cleaned.replace(/<[^>]+>/g, " "))
+            .replace(/\s+/g, " ")
+            .trim();
         if (plain) out.push({type: "paragraph", runs: [{text: plain, marks: {}}]});
     }
     return out;
@@ -262,18 +381,19 @@ function fallbackHtmlToBlocks(html: string): NodeJSON[] {
 
 function parseInlineHtmlFallback(html: string): Run[] {
     const runs: Run[] = [];
-    const tokenRe = /(<\/?(?:strong|b|em|i|u|s|del|code|sup|sub|a)(?:\s+[^>]*)?>)/gi;
-    const parts = html.split(tokenRe);
+    const normalized = html.replace(/<br\s*\/?>/gi, " ");
+    const tokenRe = /(<\/?(?:strong|b|em|i|u|s|del|strike|code|sup|sub|a)(?:\s+[^>]*)?>)/gi;
+    const parts = normalized.split(tokenRe);
     const marks: Marks = {};
     for (const part of parts) {
         if (!part) continue;
-        const open = /^<(strong|b|em|i|u|s|del|code|sup|sub|a)(?:\s+([^>]*))?>$/i.exec(part);
+        const open = /^<(strong|b|em|i|u|s|del|strike|code|sup|sub|a)(?:\s+([^>]*))?>$/i.exec(part);
         if (open) {
             const t = open[1].toLowerCase();
             if (t === "strong" || t === "b") marks.bold = true;
             if (t === "em" || t === "i") marks.italic = true;
             if (t === "u") marks.underline = true;
-            if (t === "s" || t === "del") marks.strike = true;
+            if (t === "s" || t === "del" || t === "strike") marks.strike = true;
             if (t === "code") marks.code = true;
             if (t === "sup") marks.superscript = true;
             if (t === "sub") marks.subscript = true;
@@ -283,26 +403,23 @@ function parseInlineHtmlFallback(html: string): Run[] {
             }
             continue;
         }
-        const close = /^<\/(strong|b|em|i|u|s|del|code|sup|sub|a)>$/i.exec(part);
+        const close = /^<\/(strong|b|em|i|u|s|del|strike|code|sup|sub|a)>$/i.exec(part);
         if (close) {
             const t = close[1].toLowerCase();
             if (t === "strong" || t === "b") delete marks.bold;
             if (t === "em" || t === "i") delete marks.italic;
             if (t === "u") delete marks.underline;
-            if (t === "s" || t === "del") delete marks.strike;
+            if (t === "s" || t === "del" || t === "strike") delete marks.strike;
             if (t === "code") delete marks.code;
             if (t === "sup") delete marks.superscript;
             if (t === "sub") delete marks.subscript;
             if (t === "a") delete marks.link;
             continue;
         }
-        const text = part
-            .replace(/<[^>]+>/g, "")
-            .replace(/&nbsp;/g, " ")
-            .replace(/&amp;/g, "&")
-            .replace(/&lt;/g, "<")
-            .replace(/&gt;/g, ">");
-        if (text) runs.push({text, marks: {...marks}});
+        const text = decodeHtmlEntities(part.replace(/<[^>]+>/g, "")).replace(/[ \t\r\n]+/g, " ");
+        if (text) {
+            runs.push({text, marks: {...marks}});
+        }
     }
     return runs;
 }

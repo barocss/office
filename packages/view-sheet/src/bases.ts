@@ -90,24 +90,46 @@ function inferColumnRole(header: string, col: number, validation: SheetValidatio
 
 /**
  * Extracts structured Bases records (Grid / Kanban / Timeline Gantt) directly from a CRDT SheetUnit
- * without maintaining any secondary store.
+ * without maintaining any secondary store. Evaluates formula-backed headers in row 0.
  */
 export function extractBaseDataset(
     unit: SheetUnit,
     evaluator: SafeFormulaEvaluator = new SafeFormulaEvaluator(unit),
-    maxRows = 64,
+    maxRows?: number,
     maxCols = 16,
 ): BaseDataset {
+    const safeMaxCols = Math.min(maxCols, unit.columns);
+    let resolvedMaxRows = maxRows !== undefined ? Math.min(maxRows, unit.rows) : undefined;
+    if (resolvedMaxRows === undefined) {
+        const sparseEntries = unit.readRange({
+            row: 0,
+            column: 0,
+            rowCount: unit.rows,
+            columnCount: safeMaxCols,
+            limit: 20_000,
+        });
+        let maxPopRow = 0;
+        for (const e of sparseEntries) {
+            if (e.row > maxPopRow) maxPopRow = e.row;
+        }
+        resolvedMaxRows = Math.min(unit.rows, Math.max(64, maxPopRow + 1));
+    }
+
     const columns: BaseColumnDef[] = [];
-    for (let c = 0; c < maxCols; c++) {
+    for (let c = 0; c < safeMaxCols; c++) {
         const headerCell = unit.getCell(0, c);
-        const rawHeader = headerCell.value !== null && headerCell.value !== undefined ? String(headerCell.value).trim() : "";
+        const evalHeader =
+            typeof headerCell.formula === "string" && headerCell.formula.trim() !== ""
+                ? evaluator.evaluateCell(0, c)
+                : headerCell.value;
+        const rawHeader =
+            evalHeader !== null && evalHeader !== undefined ? String(evalHeader).trim() : "";
         if (!rawHeader) {
             // Check if column has any populated data rows before skipping
             let anyVal = false;
-            for (let r = 1; r < Math.min(maxRows, 16); r++) {
+            for (let r = 1; r < Math.min(resolvedMaxRows, 16); r++) {
                 const cell = unit.getCell(r, c);
-                if (cell.value !== null && cell.value !== undefined && cell.value !== "" || cell.formula) {
+                if ((cell.value !== null && cell.value !== undefined && cell.value !== "") || cell.formula) {
                     anyVal = true;
                     break;
                 }
@@ -116,7 +138,7 @@ export function extractBaseDataset(
         }
         // Inspect first populated row for column validation
         let colVal: SheetValidationRule | null = null;
-        for (let r = 1; r < Math.min(maxRows, 16); r++) {
+        for (let r = 1; r < Math.min(resolvedMaxRows, 16); r++) {
             const parsed = parseValidationRule(unit.getCell(r, c).validation);
             if (parsed) {
                 colVal = parsed;
@@ -147,7 +169,7 @@ export function extractBaseDataset(
         for (const opt of statusColDef.validation.options) seenStatuses.add(opt);
     }
 
-    for (let r = 1; r < maxRows; r++) {
+    for (let r = 1; r < resolvedMaxRows; r++) {
         let hasAnyContent = false;
         let isSummaryRow = false;
         for (const colDef of columns) {
