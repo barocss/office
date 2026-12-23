@@ -60,6 +60,10 @@ export const READ_ONLY_MCP_TOOLS = new Set([
     "automation_list",
 ]);
 
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+    return typeof val === "object" && val !== null && !Array.isArray(val);
+}
+
 /**
  * Single source of truth for deciding whether an MCP tool invocation is strictly read-only.
  * Handles argument-conditional tools (`collab_audit_log`, `spec_clarify`, `office_sync_bindings`)
@@ -70,14 +74,12 @@ export function isReadOnlyMcpToolCall(
     args: Record<string, unknown> = {},
     depth = 0,
 ): boolean {
-    if (!name || depth > 5) return false;
+    if (!name || depth > 5 || !isPlainRecord(args)) return false;
     if (name === "office_invoke") {
         const targetTool = String(args.tool ?? "").trim();
         if (!targetTool || targetTool === "office_invoke") return false;
-        const targetArgs =
-            args.arguments && typeof args.arguments === "object"
-                ? (args.arguments as Record<string, unknown>)
-                : {};
+        if (args.arguments !== undefined && !isPlainRecord(args.arguments)) return false;
+        const targetArgs = isPlainRecord(args.arguments) ? args.arguments : {};
         return isReadOnlyMcpToolCall(targetTool, targetArgs, depth + 1);
     }
     if (name === "office_batch") {
@@ -86,12 +88,11 @@ export function isReadOnlyMcpToolCall(
             : [];
         if (steps.length === 0 || steps.length > 20) return false;
         return steps.every(step => {
-            const stepTool = typeof step?.tool === "string" ? step.tool.trim() : "";
+            if (!isPlainRecord(step)) return false;
+            const stepTool = typeof step.tool === "string" ? step.tool.trim() : "";
             if (!stepTool || stepTool === "office_batch") return false;
-            const stepArgs =
-                step.arguments && typeof step.arguments === "object"
-                    ? (step.arguments as Record<string, unknown>)
-                    : {};
+            if (step.arguments !== undefined && !isPlainRecord(step.arguments)) return false;
+            const stepArgs = isPlainRecord(step.arguments) ? step.arguments : {};
             return isReadOnlyMcpToolCall(stepTool, stepArgs, depth + 1);
         });
     }
@@ -103,7 +104,7 @@ export function isReadOnlyMcpToolCall(
         return !(typeof args.answer === "string" && args.answer.trim().length > 0);
     }
     if (name === "office_sync_bindings") {
-        return Boolean(args.dryRun);
+        return args.dryRun === true;
     }
     return false;
 }
@@ -197,10 +198,10 @@ export class ServerAuthGuard {
         }
         if (method === "tools/call") {
             const name = String(params?.name ?? "");
-            const args =
-                params?.arguments && typeof params.arguments === "object"
-                    ? (params.arguments as Record<string, unknown>)
-                    : {};
+            if (params?.arguments !== undefined && !isPlainRecord(params.arguments)) {
+                return false;
+            }
+            const args = isPlainRecord(params?.arguments) ? params.arguments : {};
             return isReadOnlyMcpToolCall(name, args);
         }
         return false;
