@@ -1,16 +1,29 @@
 import type {NodeJSON} from "@barocss/doc-sync";
 import {extractNodeText, extractOutline} from "@barocss/office-doc";
+import type {OfficeUnitKind} from "@barocss/office-schemas";
 import {SafeFormulaEvaluator, colIndexToLabel, formatCellValue} from "@barocss/office-sheet";
 import type {NumberFormatPreset} from "@barocss/office-sheet";
 import {appendSlide, createShapeNode, createTextBoxNode, extractSlideDeck} from "@barocss/office-slide";
 import {DocUnit, SheetUnit} from "@barocss/office-core";
 import type {Workspace} from "@barocss/office-core";
 import {BINDING_TOKEN_RE, formatBindingDisplay, listCrossUnitBindings} from "./binding.js";
-import {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
+import {DatabaseFacade} from "./database.js";
+import {FormFacade} from "./form.js";
+import {
+    lintDatabaseUnit,
+    lintDocUnit,
+    lintFormUnit,
+    lintNotebookUnit,
+    lintSheetUnit,
+    lintSlideUnit,
+    lintSpecUnit,
+} from "./lint.js";
+import {NotebookFacade} from "./notebook.js";
+import {SpecFacade} from "./spec.js";
 
 export interface WorkspaceSearchHit {
     unitId: string;
-    kind: "doc" | "sheet" | "slide";
+    kind: OfficeUnitKind;
     location: string;
     snippet: string;
     score: number;
@@ -46,6 +59,48 @@ export interface WorkspaceContextPack {
         title: string;
         slideCount: number;
         slides: Array<{slideNumber: number; title: string; objectCount: number; notes: string}>;
+        lintOk: boolean;
+    }>;
+    boards?: Array<{
+        unitId: string;
+        title: string;
+        nodeCount: number;
+        connectorCount: number;
+        lintOk: boolean;
+    }>;
+    databases?: Array<{
+        unitId: string;
+        title: string;
+        columnCount: number;
+        recordCount: number;
+        viewCount: number;
+        columns: string[];
+        lintOk: boolean;
+    }>;
+    notebooks?: Array<{
+        unitId: string;
+        title: string;
+        cellCount: number;
+        paramCount: number;
+        cells: Array<{name: string; type: string; outputKind: string}>;
+        lintOk: boolean;
+    }>;
+    specs?: Array<{
+        unitId: string;
+        title: string;
+        specKey: string;
+        status: string;
+        readinessScore: number;
+        sectionCount: number;
+        requirementCount: number;
+        lintOk: boolean;
+    }>;
+    forms?: Array<{
+        unitId: string;
+        title: string;
+        fieldCount: number;
+        responseCount: number;
+        targetId: string;
         lintOk: boolean;
     }>;
     bindings: {total: number; stale: number; errors: number};
@@ -107,22 +162,110 @@ const DECK_THEME_PALETTES = {
     },
 } as const;
 
+function collectWorkspaceSheetsMap(workspace: Workspace): Record<string, SheetUnit> {
+    const sheets: Record<string, SheetUnit> = {};
+    for (const m of workspace.listUnits()) {
+        if (m.kind === "sheet") {
+            const s = workspace.openUnit(m.id);
+            if (s instanceof SheetUnit) {
+                sheets[m.id] = s;
+                if (m.title) sheets[m.title] = s;
+            }
+        }
+    }
+    return sheets;
+}
+
+function extractNodeTextWithInlineBindings(node: NodeJSON): string {
+    const chunks: string[] = [];
+    const visitRuns = (runs: NonNullable<NodeJSON["runs"]>) => {
+        for (const r of runs) {
+            if ("text" in r) {
+                chunks.push(r.text);
+            } else if (r.type === "binding") {
+                const u = String(r.attrs?.unitId ?? "");
+                const ref = String(r.attrs?.ref ?? "");
+                const cached = String(r.attrs?.cachedValue ?? "");
+                chunks.push(cached ? `${cached} (${u}!${ref})` : `${u}!${ref}`);
+            } else if (r.type === "mention") {
+                chunks.push(String(r.attrs?.label ?? r.attrs?.id ?? ""));
+            } else if (Array.isArray(r.runs)) {
+                visitRuns(r.runs);
+            }
+        }
+    };
+    const visit = (cur: NodeJSON) => {
+        if (Array.isArray(cur.runs) && cur.runs.length > 0) {
+            visitRuns(cur.runs);
+        }
+        if (Array.isArray(cur.children)) {
+            for (const c of cur.children) {
+                visit(c);
+                chunks.push(" ");
+            }
+        }
+    };
+    visit(node);
+    const joined = chunks.join("").trim();
+    return joined || extractNodeText(node).trim();
+}
+
+function collectInlineBindingNodes(node: NodeJSON, out: Array<{token: string; label: string}>): void {
+    if (Array.isArray(node.runs)) {
+        for (const r of node.runs) {
+            if (!("text" in r) && r.type === "binding") {
+                const unitId = String(r.attrs?.unitId ?? "").trim();
+                const ref = String(r.attrs?.ref ?? "").trim();
+                const fmt = String(r.attrs?.format ?? "").trim();
+                const cached = String(r.attrs?.cachedValue ?? "").trim();
+                if (unitId && ref) {
+                    const fmtPart = fmt ? `:${fmt}` : "";
+                    const valPart = cached ? `=${cached}` : "";
+                    out.push({
+                        token: `{{${unitId}!${ref}${fmtPart}${valPart}}}`,
+                        label: `${unitId} · ${ref.toUpperCase()}`,
+                    });
+                }
+            } else if (!("text" in r) && Array.isArray(r.runs)) {
+                collectInlineBindingNodes({type: "span", runs: r.runs}, out);
+            }
+        }
+    }
+    if (Array.isArray(node.children)) {
+        for (const child of node.children) {
+            collectInlineBindingNodes(child, out);
+        }
+    }
+}
+
 /**
- * Unified semantic search across ALL Docs, Sheets (formulas + evaluated values), and Slides (text, labels, notes).
+ * Unified semantic search across ALL 8 Core Office Apps:
+ * Docs (text + inline binding CRDT runs), Sheets (formulas + cross-sheet evaluated values),
+ * Slides & Boards (titles, notes, shapes, tables, chart series), Databases, Notebooks, Specs, and Forms.
  */
 export function searchWorkspace(workspace: Workspace, query: string, limit = 30): WorkspaceSearchResult {
     const q = query.trim().toLowerCase();
     if (!q) return {query, totalHits: 0, hits: []};
 
     const hits: WorkspaceSearchHit[] = [];
+    const sheetsMap = collectWorkspaceSheetsMap(workspace);
 
     for (const meta of workspace.listUnits()) {
         const unit = workspace.openUnit(meta.id);
+        if (meta.title && meta.title.toLowerCase().includes(q)) {
+            hits.push({
+                unitId: meta.id,
+                kind: meta.kind,
+                location: "unit.title",
+                snippet: meta.title,
+                score: 4,
+            });
+        }
 
         if (meta.kind === "doc" && unit instanceof DocUnit) {
             const children = unit.readModel().children ?? [];
             children.forEach((node, idx) => {
-                const raw = formatBindingDisplay(extractNodeText(node).trim());
+                const raw = formatBindingDisplay(extractNodeTextWithInlineBindings(node));
                 const lower = raw.toLowerCase();
                 const pos = lower.indexOf(q);
                 if (pos >= 0) {
@@ -140,11 +283,11 @@ export function searchWorkspace(workspace: Workspace, query: string, limit = 30)
             const entries = unit.readRange({
                 row: 0,
                 column: 0,
-                rowCount: Math.max(200, unit.rows),
-                columnCount: Math.max(52, unit.columns),
+                rowCount: unit.rows,
+                columnCount: unit.columns,
                 limit: 10_000,
             });
-            const ev = new SafeFormulaEvaluator(unit);
+            const ev = new SafeFormulaEvaluator(unit, {sheets: sheetsMap});
             for (const e of entries) {
                 const formula = typeof e.cell.formula === "string" ? e.cell.formula : "";
                 const evalVal = ev.evaluateCell(e.row, e.column);
@@ -162,29 +305,164 @@ export function searchWorkspace(workspace: Workspace, query: string, limit = 30)
                     });
                 }
             }
-        } else if (meta.kind === "slide" && unit instanceof DocUnit) {
+        } else if ((meta.kind === "slide" || meta.kind === "board") && unit instanceof DocUnit) {
+            const hitKind: OfficeUnitKind = meta.kind === "board" || meta.id.startsWith("board-") ? "board" : "slide";
             const deck = extractSlideDeck(unit);
             for (const slide of deck) {
                 if (slide.title.toLowerCase().includes(q) || slide.notes.toLowerCase().includes(q)) {
                     hits.push({
                         unitId: meta.id,
-                        kind: "slide",
+                        kind: hitKind,
                         location: `slide[${slide.slideNumber}]`,
                         snippet: slide.title.toLowerCase().includes(q) ? slide.title : `노트: ${slide.notes.slice(0, 80)}`,
                         score: 3,
                     });
                 }
                 for (const obj of slide.objects) {
-                    const text = formatBindingDisplay((obj.text ?? obj.label ?? "").trim());
-                    if (text && text.toLowerCase().includes(q)) {
+                    const textParts: string[] = [formatBindingDisplay((obj.text ?? obj.label ?? "").trim())];
+                    if (obj.tableRows?.length) {
+                        textParts.push(obj.tableRows.map(r => r.join(" ")).join(" | "));
+                    }
+                    if (obj.chartTitle) textParts.push(obj.chartTitle);
+                    if (obj.chartData?.length) {
+                        textParts.push(obj.chartData.map(d => `${d.label}:${d.value}`).join(", "));
+                    }
+                    const combined = textParts.filter(Boolean).join(" · ").trim();
+                    if (combined && combined.toLowerCase().includes(q)) {
                         hits.push({
                             unitId: meta.id,
-                            kind: "slide",
+                            kind: hitKind,
                             location: `slide[${slide.slideNumber}].${obj.id}`,
-                            snippet: text.slice(0, 90),
+                            snippet: combined.slice(0, 96),
                             score: 2,
                         });
                     }
+                }
+            }
+        } else if (meta.kind === "database" && unit instanceof DocUnit) {
+            const db = new DatabaseFacade(workspace, unit);
+            const spec = db.getSpec();
+            for (const col of spec.columns) {
+                const colStr = `${col.name} ${col.type} ${(col.options ?? []).join(" ")}`.trim();
+                if (colStr.toLowerCase().includes(q)) {
+                    hits.push({
+                        unitId: meta.id,
+                        kind: "database",
+                        location: `column:${col.id}`,
+                        snippet: `[${col.type}] ${col.name}`,
+                        score: 3,
+                    });
+                }
+            }
+            for (const rec of spec.records) {
+                const fieldPairs = spec.columns.map(col => {
+                    const val = col.type === "rollup" ? db.resolveRollupValue(rec, col) : rec.values[col.id];
+                    const str = Array.isArray(val) ? val.join(", ") : val === null || val === undefined ? "" : String(val);
+                    return str ? `${col.name}: ${str}` : "";
+                });
+                const combined = fieldPairs.filter(Boolean).join(" · ");
+                if (combined.toLowerCase().includes(q)) {
+                    hits.push({
+                        unitId: meta.id,
+                        kind: "database",
+                        location: `record:${rec.id}`,
+                        snippet: combined.slice(0, 100),
+                        score: 2,
+                    });
+                }
+            }
+        } else if (meta.kind === "notebook" && unit instanceof DocUnit) {
+            const nb = new NotebookFacade(workspace, unit);
+            const spec = nb.getSpec();
+            for (const cell of spec.cells) {
+                const combined = `${cell.name} ${cell.source} ${cell.outputJson}`.trim();
+                if (combined.toLowerCase().includes(q)) {
+                    hits.push({
+                        unitId: meta.id,
+                        kind: "notebook",
+                        location: `cell:${cell.name || cell.id}`,
+                        snippet: `[${cell.type}] ${cell.name}: ${cell.source.replace(/\s+/g, " ").slice(0, 72)}`,
+                        score: 2,
+                    });
+                }
+            }
+        } else if (meta.kind === "spec" && unit instanceof DocUnit) {
+            const specFacade = new SpecFacade(workspace, unit);
+            const doc = specFacade.getSpec();
+            const hdrText = `${doc.header.specKey} ${doc.header.title} ${doc.header.summary} ${doc.header.owner}`.trim();
+            if (hdrText.toLowerCase().includes(q)) {
+                hits.push({
+                    unitId: meta.id,
+                    kind: "spec",
+                    location: `header (${doc.header.specKey})`,
+                    snippet: `${doc.header.specKey}: ${doc.header.title}`,
+                    score: 3,
+                });
+            }
+            for (const sec of doc.sections) {
+                const secText = `${sec.title} ${sec.body}`.trim();
+                if (secText.toLowerCase().includes(q)) {
+                    hits.push({
+                        unitId: meta.id,
+                        kind: "spec",
+                        location: `section:${sec.sectionKey}`,
+                        snippet: `${sec.title} — ${sec.body.replace(/\s+/g, " ").slice(0, 76)}`,
+                        score: 2,
+                    });
+                }
+            }
+            for (const req of doc.requirements) {
+                const acText = req.acceptanceCriteria.map(a => a.text).join(" ");
+                const reqText = `${req.reqId} ${req.title} ${req.userStory} ${acText}`.trim();
+                if (reqText.toLowerCase().includes(q)) {
+                    hits.push({
+                        unitId: meta.id,
+                        kind: "spec",
+                        location: req.reqId,
+                        snippet: `[${req.reqId}] ${req.title}`,
+                        score: 3,
+                    });
+                }
+            }
+            for (const dec of doc.decisions) {
+                const decText = `${dec.decisionId} ${dec.title} ${dec.decision} ${dec.context}`.trim();
+                if (decText.toLowerCase().includes(q)) {
+                    hits.push({
+                        unitId: meta.id,
+                        kind: "spec",
+                        location: dec.decisionId,
+                        snippet: `[${dec.decisionId}] ${dec.title}: ${dec.decision.slice(0, 64)}`,
+                        score: 2,
+                    });
+                }
+            }
+        } else if (meta.kind === "form" && unit instanceof DocUnit) {
+            const form = new FormFacade(workspace, unit);
+            const spec = form.getSpec();
+            for (const field of spec.fields) {
+                const fText = `${field.label} ${(field.options ?? []).join(" ")} ${field.placeholder ?? ""}`.trim();
+                if (fText.toLowerCase().includes(q)) {
+                    hits.push({
+                        unitId: meta.id,
+                        kind: "form",
+                        location: `field:${field.id}`,
+                        snippet: `[${field.type}] ${field.label}`,
+                        score: 2,
+                    });
+                }
+            }
+            for (const resp of form.listResponses()) {
+                const ansStr = Object.entries(resp.answers)
+                    .map(([k, v]) => `${k}=${String(v ?? "")}`)
+                    .join(" · ");
+                if (ansStr.toLowerCase().includes(q)) {
+                    hits.push({
+                        unitId: meta.id,
+                        kind: "form",
+                        location: `response[${resp.rowIndex}]`,
+                        snippet: ansStr.slice(0, 96),
+                        score: 2,
+                    });
                 }
             }
         }
@@ -195,21 +473,29 @@ export function searchWorkspace(workspace: Workspace, query: string, limit = 30)
 }
 
 /**
- * Generates a token-efficient structured AI Context Pack summarizing the entire multi-unit office workspace.
+ * Generates a token-efficient structured AI Context Pack summarizing the entire multi-unit office workspace
+ * across all 8 Core Office Apps.
  */
 export function summarizeWorkspace(workspace: Workspace): WorkspaceContextPack {
     const docs: WorkspaceContextPack["docs"] = [];
     const sheets: WorkspaceContextPack["sheets"] = [];
     const slides: WorkspaceContextPack["slides"] = [];
+    const boards: NonNullable<WorkspaceContextPack["boards"]> = [];
+    const databases: NonNullable<WorkspaceContextPack["databases"]> = [];
+    const notebooks: NonNullable<WorkspaceContextPack["notebooks"]> = [];
+    const specs: NonNullable<WorkspaceContextPack["specs"]> = [];
+    const forms: NonNullable<WorkspaceContextPack["forms"]> = [];
+    const sheetsMap = collectWorkspaceSheetsMap(workspace);
+    const allUnits = workspace.listUnits();
 
-    for (const meta of workspace.listUnits()) {
+    for (const meta of allUnits) {
         const unit = workspace.openUnit(meta.id);
         if (meta.kind === "doc" && unit instanceof DocUnit) {
             const model = unit.readModel();
             const children = model.children ?? [];
             const excerpt = children
                 .slice(0, 4)
-                .map(c => formatBindingDisplay(extractNodeText(c).trim()))
+                .map(c => formatBindingDisplay(extractNodeTextWithInlineBindings(c)))
                 .filter(Boolean)
                 .join(" · ")
                 .slice(0, 220);
@@ -222,8 +508,8 @@ export function summarizeWorkspace(workspace: Workspace): WorkspaceContextPack {
                 lintOk: lintDocUnit(unit).ok,
             });
         } else if (meta.kind === "sheet" && unit instanceof SheetUnit) {
-            const entries = unit.readRange({row: 0, column: 0, rowCount: 50, columnCount: 16, limit: 2000});
-            const ev = new SafeFormulaEvaluator(unit);
+            const entries = unit.readRange({row: 0, column: 0, rowCount: Math.min(50, unit.rows), columnCount: Math.min(16, unit.columns), limit: 2000});
+            const ev = new SafeFormulaEvaluator(unit, {sheets: sheetsMap});
             let maxR = 0;
             let maxC = 0;
             let formulaCount = 0;
@@ -249,7 +535,18 @@ export function summarizeWorkspace(workspace: Workspace): WorkspaceContextPack {
                 rowCount: maxR + 1,
                 formulaCount,
                 previewRows,
-                lintOk: lintSheetUnit(unit).ok,
+                lintOk: lintSheetUnit(unit, 200, 52, {sheets: sheetsMap}).ok,
+            });
+        } else if ((meta.kind === "board" || (meta.kind === "slide" && meta.id.startsWith("board-"))) && unit instanceof DocUnit) {
+            const deck = extractSlideDeck(unit);
+            const objs = deck[0]?.objects ?? [];
+            const connectors = objs.filter(o => o.type === "shape" && (o.shapeKind === "arrow" || o.shapeKind === "line"));
+            boards.push({
+                unitId: meta.id,
+                title: meta.title,
+                nodeCount: objs.length - connectors.length,
+                connectorCount: connectors.length,
+                lintOk: lintSlideUnit(unit).ok,
             });
         } else if (meta.kind === "slide" && unit instanceof DocUnit) {
             const deck = extractSlideDeck(unit);
@@ -265,22 +562,76 @@ export function summarizeWorkspace(workspace: Workspace): WorkspaceContextPack {
                 })),
                 lintOk: lintSlideUnit(unit).ok,
             });
+        } else if (meta.kind === "database" && unit instanceof DocUnit) {
+            const db = new DatabaseFacade(workspace, unit);
+            const spec = db.getSpec();
+            databases.push({
+                unitId: meta.id,
+                title: meta.title || spec.title,
+                columnCount: spec.columns.length,
+                recordCount: spec.records.length,
+                viewCount: spec.views.length,
+                columns: spec.columns.map(c => `${c.name} (${c.type})`),
+                lintOk: lintDatabaseUnit(workspace, unit).ok,
+            });
+        } else if (meta.kind === "notebook" && unit instanceof DocUnit) {
+            const nb = new NotebookFacade(workspace, unit);
+            const spec = nb.getSpec();
+            notebooks.push({
+                unitId: meta.id,
+                title: meta.title || spec.title,
+                cellCount: spec.cells.length,
+                paramCount: (spec.params ?? []).length,
+                cells: spec.cells.map(c => ({name: c.name, type: c.type, outputKind: c.outputKind})),
+                lintOk: lintNotebookUnit(workspace, unit).ok,
+            });
+        } else if (meta.kind === "spec" && unit instanceof DocUnit) {
+            const specFacade = new SpecFacade(workspace, unit);
+            const doc = specFacade.getSpec();
+            const specLint = specFacade.lint();
+            specs.push({
+                unitId: meta.id,
+                title: meta.title || doc.header.title,
+                specKey: doc.header.specKey,
+                status: doc.header.status,
+                readinessScore: specLint.readinessScore,
+                sectionCount: doc.sections.length,
+                requirementCount: doc.requirements.length,
+                lintOk: lintSpecUnit(workspace, unit).ok,
+            });
+        } else if (meta.kind === "form" && unit instanceof DocUnit) {
+            const form = new FormFacade(workspace, unit);
+            const spec = form.getSpec();
+            forms.push({
+                unitId: meta.id,
+                title: meta.title || spec.title,
+                fieldCount: spec.fields.filter(f => f.type !== "page_break").length,
+                responseCount: form.listResponses().length,
+                targetId: spec.targetDatabaseId || spec.targetSheetId || "auto",
+                lintOk: lintFormUnit(workspace, unit).ok,
+            });
         }
     }
 
     const b = listCrossUnitBindings(workspace);
     return {
-        unitCount: docs.length + sheets.length + slides.length,
+        unitCount: allUnits.length,
         docs,
         sheets,
         slides,
+        boards,
+        databases,
+        notebooks,
+        specs,
+        forms,
         bindings: {total: b.totalBindings, stale: b.staleCount, errors: b.errorCount},
     };
 }
 
 /**
  * Automatically synthesizes a clean, Lint-verified executive Slide Deck directly from a Docs unit
- * (preserving live {{sheet!Cell}} KPI bindings into structured KPI cards!).
+ * (preserving both `{{unit!ref}}` tokens and native inline `binding` CRDT runs into structured KPI cards,
+ * and replacing existing slides safely without transiently emptying the slide container).
  */
 export function generateDeckFromDoc(workspace: Workspace, options: GenerateDeckFromDocOptions): GenerateDeckResult {
     const docUnit = workspace.openUnit(options.docUnitId);
@@ -302,10 +653,11 @@ export function generateDeckFromDoc(workspace: Workspace, options: GenerateDeckF
 
     let currentSec: {heading: string; points: string[]} | null = null;
     for (const node of children) {
-        const raw = extractNodeText(node).trim();
+        collectInlineBindingNodes(node, discoveredBindings);
+        const raw = extractNodeTextWithInlineBindings(node);
         if (!raw) continue;
 
-        // Collect live {{sheet!...}} bindings for a dedicated KPI slide
+        // Collect live {{sheet!...}} / {{nb!...}} bindings for a dedicated KPI slide
         for (const m of raw.matchAll(BINDING_TOKEN_RE)) {
             discoveredBindings.push({
                 token: m[0],
@@ -340,13 +692,7 @@ export function generateDeckFromDoc(workspace: Workspace, options: GenerateDeckF
         }
     }
 
-    if (options.replace) {
-        const existingCount = slideUnit.readModel().children?.length ?? 0;
-        if (existingCount > 0) {
-            slideUnit.edit([{op: "delete", at: [0], count: existingCount}]);
-        }
-    }
-
+    const existingCount = options.replace ? (slideUnit.readModel().children?.length ?? 0) : 0;
     let created = 0;
 
     // 1. Cover Slide
@@ -418,9 +764,14 @@ export function generateDeckFromDoc(workspace: Workspace, options: GenerateDeckF
         created++;
     }
 
-    // 3. Dedicated Live KPI Slide if any {{sheet!...}} bindings were found in the Doc!
+    // 3. Dedicated Live KPI Slide if any {{sheet!...}} / {{nb!...}} or native inline binding CRDT runs were found!
     if (discoveredBindings.length > 0) {
-        const unique = discoveredBindings.slice(0, 3);
+        const seenTokens = new Set<string>();
+        const unique = discoveredBindings.filter(b => {
+            if (seenTokens.has(b.token)) return false;
+            seenTokens.add(b.token);
+            return true;
+        }).slice(0, 3);
         const gap = 28;
         const cardW = Math.floor((1120 - gap * (unique.length - 1)) / unique.length);
         const objects: NodeJSON[] = [
@@ -453,10 +804,15 @@ export function generateDeckFromDoc(workspace: Workspace, options: GenerateDeckF
         appendSlide(slideUnit, {
             title: "실시간 시트 KPI",
             background: palette.bg,
-            notes: "Sheets 셀에 실시간 바인딩된 KPI 카드 슬라이드",
+            notes: "Sheets·Notebook 셀에 실시간 바인딩된 KPI 카드 슬라이드",
             objects,
         });
         created++;
+    }
+
+    // Boundary-safe replace: remove old slides AFTER new slides are appended
+    if (options.replace && existingCount > 0) {
+        slideUnit.edit([{op: "delete", at: [0], count: existingCount}]);
     }
 
     const finalLint = lintSlideUnit(slideUnit);

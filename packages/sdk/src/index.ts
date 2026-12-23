@@ -121,7 +121,15 @@ export type {
     WorkspaceSearchHit,
     WorkspaceSearchResult,
 } from "./intelligence.js";
-export {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
+export {
+    lintDatabaseUnit,
+    lintDocUnit,
+    lintFormUnit,
+    lintNotebookUnit,
+    lintSheetUnit,
+    lintSlideUnit,
+    lintSpecUnit,
+} from "./lint.js";
 export type {LintIssue, LintSeverity, UnitLintReport, WorkspaceLintReport} from "./lint.js";
 export type {
     OfficePlugin,

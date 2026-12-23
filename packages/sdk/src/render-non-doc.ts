@@ -1,4 +1,6 @@
+import {DocUnit} from "@barocss/office-core";
 import type {Workspace} from "@barocss/office-core";
+import {extractSlideDeck} from "@barocss/office-slide";
 import {WorkflowFacade} from "./workflow.js";
 import {FlagsFacade} from "./flags.js";
 import {ApiSpecFacade} from "./api-spec.js";
@@ -8,6 +10,17 @@ import {DashboardFacade} from "./dashboard.js";
 import {DesignFacade} from "./design.js";
 import {IssueTrackerFacade} from "./issue.js";
 import {ScheduleFacade} from "./schedule.js";
+import {DatabaseFacade} from "./database.js";
+import {NotebookFacade} from "./notebook.js";
+import {FormFacade} from "./form.js";
+import {SpecFacade} from "./spec.js";
+import {
+    lintDatabaseUnit,
+    lintFormUnit,
+    lintNotebookUnit,
+    lintSlideUnit,
+    lintSpecUnit,
+} from "./lint.js";
 import type {RenderPreviewOptions, UnitVisualPreview} from "./render.js";
 import type {UnitLintReport} from "./lint.js";
 
@@ -65,6 +78,419 @@ export function renderNonDocUnitSvg(
     unitId: string,
     options: RenderPreviewOptions = {},
 ): UnitVisualPreview | null {
+    if (kind === "board") {
+        const unit = workspace.openUnit(unitId);
+        if (!(unit instanceof DocUnit)) return null;
+        const lint = lintSlideUnit(unit);
+        const deck = extractSlideDeck(unit);
+        const slide = deck[0];
+        const objects = slide ? slide.objects.filter(o => !o.hidden) : [];
+        const frames = objects.filter(o => o.type === "shape" && o.shapeKind === "frame");
+        const freehands = objects.filter(o => o.type === "shape" && o.shapeKind === "freehand");
+        const connectors = objects.filter(o => o.type === "shape" && (o.shapeKind === "arrow" || o.shapeKind === "line"));
+        const cards = objects.filter(
+            o =>
+                !(o.type === "shape" && (o.shapeKind === "arrow" || o.shapeKind === "line" || o.shapeKind === "frame" || o.shapeKind === "freehand")),
+        );
+        const allBounds = [...frames, ...cards, ...freehands];
+        let minX = 0;
+        let minY = 0;
+        let maxX = 880;
+        let maxY = 420;
+        if (allBounds.length > 0) {
+            minX = Math.min(...allBounds.map(c => c.frame.x)) - 44;
+            minY = Math.min(...allBounds.map(c => c.frame.y)) - 44;
+            maxX = Math.max(...allBounds.map(c => c.frame.x + c.frame.width)) + 44;
+            maxY = Math.max(...allBounds.map(c => c.frame.y + c.frame.height)) + 44;
+        }
+        const width = Math.max(920, Math.round(maxX - minX) + 72);
+        const height = Math.max(460, Math.round(maxY - minY) + 120);
+        const offsetX = 36 - minX;
+        const offsetY = 96 - minY;
+        const cardById = new Map(cards.map(c => [c.id, c]));
+
+        const parts: string[] = [
+            `<defs><marker id="bd-arr" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M 1 1 L 9 5 L 1 9 z" fill="#4f46e5"/></marker></defs>`,
+        ];
+        for (const fr of frames) {
+            const fx = fr.frame.x + offsetX;
+            const fy = fr.frame.y + offsetY;
+            parts.push(
+                `<rect x="${fx}" y="${fy}" width="${fr.frame.width}" height="${fr.frame.height}" rx="14" fill="${escXml(fr.fill || "#f4f4f5")}" fill-opacity="0.65" stroke="${escXml(fr.stroke || "#a1a1aa")}" stroke-width="1.5" stroke-dasharray="6 4"/>`,
+                `<text x="${fx + 14}" y="${fy + 22}" font-family="${FONT_STACK}" font-size="12" font-weight="700" fill="#52525b">${escXml(fr.label || "섹션")}</text>`,
+            );
+        }
+        for (const conn of connectors) {
+            const src = conn.fromId ? cardById.get(conn.fromId) : undefined;
+            const dst = conn.toId ? cardById.get(conn.toId) : undefined;
+            if (!src || !dst) continue;
+            const x1 = src.frame.x + src.frame.width + offsetX;
+            const y1 = src.frame.y + src.frame.height / 2 + offsetY;
+            const x2 = dst.frame.x + offsetX;
+            const y2 = dst.frame.y + dst.frame.height / 2 + offsetY;
+            const mx = (x1 + x2) / 2;
+            const dash = conn.dashed ? `stroke-dasharray="7 5"` : "";
+            parts.push(
+                `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${mx.toFixed(1)} ${y1.toFixed(1)}, ${mx.toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${escXml(conn.stroke || "#4f46e5")}" stroke-width="2" ${dash} marker-end="url(#bd-arr)"/>`,
+            );
+            if (conn.label) {
+                parts.push(
+                    `<text x="${mx.toFixed(1)}" y="${((y1 + y2) / 2 - 6).toFixed(1)}" text-anchor="middle" font-family="${FONT_STACK}" font-size="11" font-weight="600" fill="#334155">${escXml(conn.label)}</text>`,
+                );
+            }
+        }
+        for (const c of cards) {
+            const cx = c.frame.x + offsetX;
+            const cy = c.frame.y + offsetY;
+            const label = (c.type === "text-box" ? c.text : c.label) ?? "";
+            const rx = (c.radius ?? 12) >= 20 ? 22 : 10;
+            parts.push(
+                `<rect x="${cx}" y="${cy}" width="${c.frame.width}" height="${c.frame.height}" rx="${rx}" fill="${escXml(c.fill || "#fef08a")}" stroke="${escXml(c.stroke || "#cbd5e1")}" stroke-width="1.8"/>`,
+                `<text x="${(cx + c.frame.width / 2).toFixed(1)}" y="${(cy + c.frame.height / 2 + 5).toFixed(1)}" text-anchor="middle" font-family="${FONT_STACK}" font-size="13" font-weight="600" fill="#0f172a">${escXml(clip(label.replace(/\n+/g, " · "), 32))}</text>`,
+            );
+        }
+        for (const fh of freehands) {
+            if (!fh.points) continue;
+            const ox = fh.frame.x + offsetX;
+            const oy = fh.frame.y + offsetY;
+            const pts = fh.points
+                .split(/\s+/)
+                .map(pair => {
+                    const [px, py] = pair.split(",").map(Number);
+                    return Number.isFinite(px) && Number.isFinite(py) ? `${Math.round(ox + px)},${Math.round(oy + py)}` : "";
+                })
+                .filter(Boolean)
+                .join(" ");
+            if (pts) {
+                parts.push(
+                    `<polyline points="${pts}" fill="none" stroke="${escXml(fh.stroke || "#18181b")}" stroke-width="${fh.strokeWidth ?? 2.5}" stroke-linecap="round"/>`,
+                );
+            }
+        }
+        const title = workspace.getUnitMeta(unitId)?.title || unitId;
+        return {
+            unitId,
+            kind: workspace.getUnitMeta(unitId)?.kind ?? "board",
+            width,
+            height,
+            svg: frameSvg(
+                width,
+                height,
+                title,
+                `Infinite Board & Mindmap · ${cards.length} nodes · ${connectors.length} connectors · ${frames.length} frames`,
+                lint,
+                parts,
+                options.showLintOverlay,
+            ),
+            lint,
+            metadata: {cardCount: cards.length, connectorCount: connectors.length, frameCount: frames.length},
+        };
+    }
+
+    if (kind === "database") {
+        const unit = workspace.openUnit(unitId);
+        if (!(unit instanceof DocUnit)) return null;
+        const db = new DatabaseFacade(workspace, unit);
+        const spec = db.getSpec();
+        const lint = lintDatabaseUnit(workspace, unit);
+        const cols = spec.columns.slice(0, 10);
+        const recs = spec.records.slice(0, 12);
+        const colW = 156;
+        const width = Math.max(920, 72 + Math.max(1, cols.length) * colW);
+        const rowH = 34;
+        const parts: string[] = [];
+
+        // Views pills row
+        let vx = 36;
+        for (const v of spec.views.slice(0, 6)) {
+            const pillText = `${v.type.toUpperCase()} · ${v.name}`;
+            const pw = Math.max(88, pillText.length * 7.4 + 20);
+            parts.push(
+                `<rect x="${vx}" y="92" width="${pw.toFixed(1)}" height="24" rx="12" fill="#eff6ff" stroke="#bfdbfe"/>`,
+                `<text x="${(vx + pw / 2).toFixed(1)}" y="108" text-anchor="middle" font-family="${FONT_STACK}" font-size="11" font-weight="600" fill="#1d4ed8">${escXml(clip(pillText, 24))}</text>`,
+            );
+            vx += pw + 8;
+        }
+
+        const tableY = 128;
+        const tableW = Math.max(1, cols.length) * colW;
+        parts.push(`<rect x="36" y="${tableY}" width="${tableW}" height="${rowH}" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>`);
+        cols.forEach((col, cIdx) => {
+            const cx = 36 + cIdx * colW;
+            if (cIdx > 0) {
+                parts.push(`<line x1="${cx}" y1="${tableY}" x2="${cx}" y2="${tableY + rowH * (recs.length + 1)}" stroke="#e2e8f0"/>`);
+            }
+            parts.push(
+                `<text x="${cx + 10}" y="${tableY + 15}" font-family="${MONO_STACK}" font-size="9.5" font-weight="700" fill="#64748b">${escXml(col.type.toUpperCase())}</text>`,
+                `<text x="${cx + 10}" y="${tableY + 29}" font-family="${FONT_STACK}" font-size="12" font-weight="700" fill="#0f172a">${escXml(clip(col.name, 18))}</text>`,
+            );
+        });
+
+        recs.forEach((rec, rIdx) => {
+            const ry = tableY + (rIdx + 1) * rowH;
+            parts.push(
+                `<rect x="36" y="${ry}" width="${tableW}" height="${rowH}" fill="${rIdx % 2 === 0 ? "#ffffff" : "#f8fafc"}" stroke="#e2e8f0"/>`,
+            );
+            cols.forEach((col, cIdx) => {
+                const cx = 36 + cIdx * colW;
+                const rawVal = col.type === "rollup" ? db.resolveRollupValue(rec, col) : rec.values[col.id];
+                const textVal =
+                    Array.isArray(rawVal)
+                        ? rawVal.join(", ")
+                        : typeof rawVal === "boolean"
+                          ? rawVal
+                              ? "☑ true"
+                              : "☐ false"
+                          : rawVal === null || rawVal === undefined
+                            ? ""
+                            : String(rawVal);
+                parts.push(
+                    `<text x="${cx + 10}" y="${ry + 21}" font-family="${FONT_STACK}" font-size="12" fill="#334155">${escXml(clip(textVal, 19))}</text>`,
+                );
+            });
+        });
+
+        const height = Math.max(360, tableY + (recs.length + 1) * rowH + 44);
+        return {
+            unitId,
+            kind: "database",
+            width,
+            height,
+            svg: frameSvg(
+                width,
+                height,
+                `${spec.icon ? `${spec.icon} ` : ""}${spec.title}`,
+                `Relational Database · ${spec.columns.length} columns · ${spec.records.length} records · ${spec.views.length} views`,
+                lint,
+                parts,
+                options.showLintOverlay,
+            ),
+            lint,
+            metadata: {
+                columnCount: spec.columns.length,
+                recordCount: spec.records.length,
+                viewCount: spec.views.length,
+            },
+        };
+    }
+
+    if (kind === "notebook") {
+        const unit = workspace.openUnit(unitId);
+        if (!(unit instanceof DocUnit)) return null;
+        const nb = new NotebookFacade(workspace, unit);
+        const spec = nb.getSpec();
+        const lint = lintNotebookUnit(workspace, unit);
+        const width = 960;
+        const parts: string[] = [];
+        let cursorY = 96;
+
+        if (spec.params && spec.params.length > 0) {
+            const paramSummary = spec.params.map(p => `${p.name}=${p.value}`).join(" · ");
+            parts.push(
+                `<rect x="36" y="${cursorY}" width="${width - 72}" height="30" rx="8" fill="#f5f3ff" stroke="#ddd6fe"/>`,
+                `<text x="50" y="${cursorY + 20}" font-family="${MONO_STACK}" font-size="11.5" font-weight="600" fill="#5b21b6">Params: ${escXml(clip(paramSummary, 96))}</text>`,
+            );
+            cursorY += 42;
+        }
+
+        const typeColors: Record<string, {bg: string; fg: string}> = {
+            sql: {bg: "#dbeafe", fg: "#1d4ed8"},
+            js: {bg: "#fef3c7", fg: "#b45309"},
+            markdown: {bg: "#f1f5f9", fg: "#334155"},
+        };
+
+        for (const cell of spec.cells.slice(0, 8)) {
+            const tc = typeColors[cell.type] ?? typeColors.sql;
+            const srcPreview = cell.source.replace(/\s+/g, " ").trim();
+            let outLine = `output: ${cell.outputKind}`;
+            if (cell.outputJson) {
+                try {
+                    const parsed = JSON.parse(cell.outputJson) as Record<string, unknown>;
+                    if (cell.outputKind === "scalar") {
+                        outLine = `→ ${String(parsed.value ?? cell.outputJson)}`;
+                    } else if (cell.outputKind === "table" && Array.isArray(parsed.rows)) {
+                        const cols = Array.isArray(parsed.columns) ? parsed.columns.join(", ") : "";
+                        outLine = `→ Table (${parsed.rows.length} rows · [${cols}])`;
+                    } else if (cell.outputKind === "chart") {
+                        outLine = `→ Chart (${String(parsed.kind ?? "bar")} · ${String(parsed.title ?? "")})`;
+                    } else if (cell.outputKind === "error") {
+                        outLine = `⚠ ${String(parsed.error ?? parsed.message ?? cell.outputJson)}`;
+                    }
+                } catch {
+                    outLine = `→ ${cell.outputJson}`;
+                }
+            }
+            const cardH = 68;
+            parts.push(
+                `<rect x="36" y="${cursorY}" width="${width - 72}" height="${cardH}" rx="9" fill="#fafafa" stroke="${cell.outputKind === "error" ? "#fca5a5" : "#e2e8f0"}"/>`,
+                `<rect x="48" y="${cursorY + 10}" width="58" height="20" rx="5" fill="${tc.bg}"/>`,
+                `<text x="77" y="${cursorY + 24}" text-anchor="middle" font-family="${MONO_STACK}" font-size="10" font-weight="700" fill="${tc.fg}">${escXml(cell.type.toUpperCase())}</text>`,
+                `<text x="116" y="${cursorY + 24}" font-family="${MONO_STACK}" font-size="12" font-weight="700" fill="#0f172a">${escXml(clip(cell.name || cell.id, 26))}</text>`,
+                `<text x="330" y="${cursorY + 24}" font-family="${MONO_STACK}" font-size="11.5" fill="#475569">${escXml(clip(srcPreview, 62))}</text>`,
+                `<text x="48" y="${cursorY + 50}" font-family="${FONT_STACK}" font-size="12" font-weight="600" fill="${cell.outputKind === "error" ? "#dc2626" : "#059669"}">${escXml(clip(outLine, 96))}</text>`,
+            );
+            cursorY += cardH + 10;
+        }
+
+        const height = Math.max(360, cursorY + 32);
+        return {
+            unitId,
+            kind: "notebook",
+            width,
+            height,
+            svg: frameSvg(
+                width,
+                height,
+                spec.title,
+                `Data Notebook (SQL + JS DAG) · ${spec.cells.length} cells · ${(spec.params ?? []).length} params`,
+                lint,
+                parts,
+                options.showLintOverlay,
+            ),
+            lint,
+            metadata: {cellCount: spec.cells.length, paramCount: (spec.params ?? []).length},
+        };
+    }
+
+    if (kind === "form") {
+        const unit = workspace.openUnit(unitId);
+        if (!(unit instanceof DocUnit)) return null;
+        const form = new FormFacade(workspace, unit);
+        const spec = form.getSpec();
+        const responses = form.listResponses();
+        const lint = lintFormUnit(workspace, unit);
+        const width = 900;
+        const fields = spec.fields.slice(0, 10);
+        const parts: string[] = [];
+        let cursorY = 96;
+
+        for (const f of fields) {
+            if (f.type === "page_break") {
+                parts.push(
+                    `<line x1="48" y1="${cursorY + 14}" x2="${width - 48}" y2="${cursorY + 14}" stroke="#cbd5e1" stroke-dasharray="6 4"/>`,
+                    `<text x="${width / 2}" y="${cursorY + 18}" text-anchor="middle" font-family="${FONT_STACK}" font-size="11" font-weight="700" fill="#64748b">PAGE BREAK · ${escXml(clip(f.label, 36))}</text>`,
+                );
+                cursorY += 32;
+                continue;
+            }
+            const reqMark = f.required ? " *" : "";
+            const metaBits = [
+                f.type.toUpperCase(),
+                f.options?.length ? `options: ${f.options.join("/")}` : "",
+                f.conditionFieldId ? `if ${f.conditionFieldId} ${f.conditionOp ?? "="} ${f.conditionValue ?? ""}` : "",
+            ]
+                .filter(Boolean)
+                .join(" · ");
+            parts.push(
+                `<rect x="36" y="${cursorY}" width="${width - 72}" height="48" rx="8" fill="#fafafa" stroke="#e2e8f0"/>`,
+                `<text x="52" y="${cursorY + 21}" font-family="${FONT_STACK}" font-size="13" font-weight="700" fill="#0f172a">${escXml(clip(`${f.label}${reqMark}`, 44))}</text>`,
+                `<text x="52" y="${cursorY + 38}" font-family="${MONO_STACK}" font-size="10.5" fill="#64748b">${escXml(clip(metaBits, 88))}</text>`,
+            );
+            cursorY += 56;
+        }
+
+        const targetId = spec.targetDatabaseId || spec.targetSheetId || "auto";
+        const height = Math.max(340, cursorY + 36);
+        return {
+            unitId,
+            kind: "form",
+            width,
+            height,
+            svg: frameSvg(
+                width,
+                height,
+                spec.title,
+                `Form Builder · ${spec.fields.filter(f => f.type !== "page_break").length} fields · ${responses.length} responses → ${targetId}`,
+                lint,
+                parts,
+                options.showLintOverlay,
+            ),
+            lint,
+            metadata: {
+                fieldCount: spec.fields.length,
+                responseCount: responses.length,
+                targetId,
+            },
+        };
+    }
+
+    if (kind === "spec") {
+        const unit = workspace.openUnit(unitId);
+        if (!(unit instanceof DocUnit)) return null;
+        const specFacade = new SpecFacade(workspace, unit);
+        const doc = specFacade.getSpec();
+        const specLint = specFacade.lint();
+        const lint = lintSpecUnit(workspace, unit);
+        const width = 960;
+        const parts: string[] = [];
+
+        // Header readiness & sign-off status bar
+        parts.push(
+            `<rect x="36" y="94" width="${width - 72}" height="40" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>`,
+            `<text x="52" y="119" font-family="${MONO_STACK}" font-size="12" font-weight="700" fill="#0f172a">${escXml(doc.header.specKey)} · ${escXml(doc.header.templateKind.toUpperCase())} · status: ${escXml(doc.header.status)} · Readiness ${specLint.readinessScore}%</text>`,
+        );
+        let sx = width - 52;
+        for (const so of [...doc.signoffs].reverse().slice(0, 4)) {
+            const bg = so.status === "approved" ? "#dcfce7" : so.status === "changes_requested" ? "#fee2e2" : "#f1f5f9";
+            const fg = so.status === "approved" ? "#15803d" : so.status === "changes_requested" ? "#b91c1c" : "#475569";
+            const pill = `${so.role}:${so.status}`;
+            const pw = Math.max(76, pill.length * 6.8 + 16);
+            sx -= pw;
+            parts.push(
+                `<rect x="${sx.toFixed(1)}" y="102" width="${pw.toFixed(1)}" height="24" rx="12" fill="${bg}"/>`,
+                `<text x="${(sx + pw / 2).toFixed(1)}" y="118" text-anchor="middle" font-family="${MONO_STACK}" font-size="10" font-weight="700" fill="${fg}">${escXml(pill)}</text>`,
+            );
+            sx -= 8;
+        }
+
+        let cursorY = 148;
+        for (const req of doc.requirements.slice(0, 6)) {
+            const acDone = req.acceptanceCriteria.filter(a => a.done).length;
+            const acTotal = req.acceptanceCriteria.length;
+            parts.push(
+                `<rect x="36" y="${cursorY}" width="${width - 72}" height="42" rx="8" fill="#ffffff" stroke="#cbd5e1"/>`,
+                `<rect x="48" y="${cursorY + 10}" width="78" height="22" rx="6" fill="#eff6ff"/>`,
+                `<text x="87" y="${cursorY + 25}" text-anchor="middle" font-family="${MONO_STACK}" font-size="10.5" font-weight="700" fill="#1d4ed8">${escXml(req.reqId)}</text>`,
+                `<text x="138" y="${cursorY + 26}" font-family="${FONT_STACK}" font-size="12.5" font-weight="600" fill="#0f172a">${escXml(clip(req.title, 48))}</text>`,
+                `<text x="${width - 52}" y="${cursorY + 25}" text-anchor="end" font-family="${MONO_STACK}" font-size="11" fill="#64748b">${escXml(req.priority)} · ${escXml(req.status)} · AC ${acDone}/${acTotal}</text>`,
+            );
+            cursorY += 50;
+        }
+
+        for (const sec of doc.sections.slice(0, 4)) {
+            parts.push(
+                `<rect x="36" y="${cursorY}" width="${width - 72}" height="34" rx="7" fill="#fafafa" stroke="#e2e8f0"/>`,
+                `<text x="52" y="${cursorY + 22}" font-family="${FONT_STACK}" font-size="12" font-weight="700" fill="#334155">§ ${escXml(clip(sec.title, 30))}</text>`,
+                `<text x="290" y="${cursorY + 22}" font-family="${FONT_STACK}" font-size="11.5" fill="#64748b">${escXml(clip(sec.body.replace(/\s+/g, " ").trim() || "(empty)", 66))}</text>`,
+            );
+            cursorY += 40;
+        }
+
+        const height = Math.max(380, cursorY + 32);
+        return {
+            unitId,
+            kind: "spec",
+            width,
+            height,
+            svg: frameSvg(
+                width,
+                height,
+                doc.header.title,
+                `Spec Studio · ${doc.sections.length} sections · ${doc.requirements.length} requirements · ${doc.decisions.length} decisions`,
+                lint,
+                parts,
+                options.showLintOverlay,
+            ),
+            lint,
+            metadata: {
+                specKey: doc.header.specKey,
+                readinessScore: specLint.readinessScore,
+                sectionCount: doc.sections.length,
+                requirementCount: doc.requirements.length,
+            },
+        };
+    }
+
     if (kind === "workflow") {
         const wf = new WorkflowFacade(workspace, unitId);
         const spec = wf.getSpec();

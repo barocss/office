@@ -64,7 +64,15 @@ import {listCrossUnitBindings, resolveSheetChartData, syncCrossUnitBindings} fro
 import type {BindingSyncReport} from "./binding.js";
 import {generateDeckFromDoc, searchWorkspace, summarizeWorkspace} from "./intelligence.js";
 import type {GenerateDeckFromDocOptions, GenerateDeckResult, WorkspaceContextPack, WorkspaceSearchResult} from "./intelligence.js";
-import {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
+import {
+    lintDatabaseUnit,
+    lintDocUnit,
+    lintFormUnit,
+    lintNotebookUnit,
+    lintSheetUnit,
+    lintSlideUnit,
+    lintSpecUnit,
+} from "./lint.js";
 import type {LintIssue, UnitLintReport, WorkspaceLintReport} from "./lint.js";
 import type {
     OfficePlugin,
@@ -497,11 +505,19 @@ export class SheetFacade {
     }
 
     lint(): UnitLintReport {
-        return lintSheetUnit(this.unit);
+        return lintSheetUnit(this.unit, Math.max(200, this.unit.rows), Math.max(52, this.unit.columns), {
+            sheets: this.sheets,
+            namedRanges: this.namedRanges,
+            customFunctions: this.customFunctions,
+        });
     }
 
     pivot(groupByCol: number, valueCol: number): PivotSummaryResult {
-        return computePivotSummary(this.unit, {groupByCol, valueCol});
+        return computePivotSummary(this.unit, {
+            groupByCol,
+            valueCol,
+            evaluator: this.createEvaluator(),
+        });
     }
 }
 
@@ -678,12 +694,13 @@ export class SlideFacade {
 
     /**
      * Self-correction helper for AI agents: clamps out-of-bounds objects inside the 1280×720 canvas
-     * and nudges overlapping sibling objects apart cleanly.
+     * and nudges overlapping sibling objects apart cleanly (ignoring smart connectors, frames, and freehands).
      */
     autoFixLayout(slideIndex?: number): number {
         const deck = this.listSlides();
         const targets = slideIndex !== undefined ? [deck[slideIndex]].filter(Boolean) : deck;
         let fixes = 0;
+        const isOverlay = (kind?: string) => kind === "line" || kind === "arrow" || kind === "frame" || kind === "freehand";
 
         for (const slide of targets) {
             const {width: cw, height: ch} = slide.canvas;
@@ -692,9 +709,10 @@ export class SlideFacade {
 
             // 1. Clamp inside canvas + expand height if text overflows
             for (const item of boxes) {
+                if (isOverlay(item.obj.shapeKind)) continue;
                 let dirty = false;
                 const txt = item.obj.type === "text-box" ? (item.obj.text ?? "") : (item.obj.label ?? "");
-                if (txt.length > 0 && item.obj.shapeKind !== "line" && item.obj.shapeKind !== "arrow") {
+                if (txt.length > 0) {
                     const fontSize = item.obj.fontSize ?? (item.f.y < 180 && item.f.width > 500 ? 40 : 22);
                     const charsPerLine = Math.max(4, Math.floor((item.f.width - 24) / (fontSize * 0.62)));
                     const lines = txt.split("\n").reduce((acc, l) => acc + Math.max(1, Math.ceil(l.length / charsPerLine)), 0);
@@ -725,7 +743,7 @@ export class SlideFacade {
                 for (let j = i + 1; j < boxes.length; j++) {
                     const a = boxes[i];
                     const b = boxes[j];
-                    if (a.obj.shapeKind === "line" || b.obj.shapeKind === "line") continue;
+                    if (isOverlay(a.obj.shapeKind) || isOverlay(b.obj.shapeKind)) continue;
                     // Skip intentional shape card containing a text-box
                     const aContainsB =
                         b.f.x >= a.f.x - 4 && b.f.y >= a.f.y - 4 && b.f.x + b.f.width <= a.f.x + a.f.width + 4 && b.f.y + b.f.height <= a.f.y + a.f.height + 4;
@@ -746,6 +764,10 @@ export class SlideFacade {
                         }
                     }
                 }
+            }
+            const latestSlide = extractSlideDeck(this.unit)[slide.slideNumber - 1];
+            if (fixes > 0 && latestSlide) {
+                syncSlideConnectors(this.unit, latestSlide);
             }
         }
         return fixes;
@@ -806,7 +828,7 @@ export class SlideFacade {
 
 /**
  * High-level semantic Facade for Univer Boards-style CRDT Infinite Whiteboards & Mindmaps.
- * Backed by DocUnit("slide") so Boards share full CRDT sync, Worktree, and SVG Preview support.
+ * Backed by DocUnit("board" | "slide") so Boards share full CRDT sync, Worktree, and SVG Preview support.
  */
 export class BoardFacade {
     readonly unit: DocUnit;
@@ -1290,6 +1312,10 @@ export class BoardFacade {
   ${freehandSvg}
 </svg>`;
     }
+
+    lint(): UnitLintReport {
+        return lintSlideUnit(this.unit);
+    }
 }
 
 interface WorkspacePluginRegistry {
@@ -1443,8 +1469,8 @@ export class OfficeSDK {
 
     board(unitId: string): BoardFacade {
         const u = this.workspace.openUnit(unitId);
-        if (!(u instanceof DocUnit) || u.kind !== "slide") {
-            throw new Error(`Unit ${unitId} is not a Board/Slide DocUnit("slide")`);
+        if (!(u instanceof DocUnit) || (u.kind !== "slide" && u.kind !== "board")) {
+            throw new Error(`Unit ${unitId} is not a Board/Slide DocUnit("board" | "slide")`);
         }
         return new BoardFacade(u);
     }
@@ -1553,31 +1579,39 @@ export class OfficeSDK {
         const u = this.workspace.openUnit(unitId);
         const base: UnitLintReport =
             u instanceof SheetUnit
-                ? lintSheetUnit(u, 200, 52, {
+                ? lintSheetUnit(u, Math.max(200, u.rows), Math.max(52, u.columns), {
                       sheets: this.collectSheetUnitsMap(),
                       customFunctions: this.customFormulas,
                   })
-                : u.kind === "slide"
+                : u.kind === "slide" || u.kind === "board"
                   ? lintSlideUnit(u)
-                  : u.kind === "workflow"
-                    ? this.workflow(unitId).lint()
-                    : u.kind === "flags"
-                      ? this.flags(unitId).lint()
-                      : u.kind === "api"
-                        ? this.api(unitId).lint()
-                        : u.kind === "timeline"
-                          ? this.timeline(unitId).lint()
-                          : u.kind === "diagram"
-                            ? this.diagram(unitId).lint()
-                            : u.kind === "dashboard"
-                              ? this.dashboard(unitId).lint()
-                              : u.kind === "design"
-                                ? this.design(unitId).lint()
-                                : u.kind === "issue"
-                                  ? this.issue(unitId).lint()
-                                  : u.kind === "schedule"
-                                    ? this.schedule(unitId).lint()
-                                    : lintDocUnit(u);
+                  : u.kind === "form"
+                    ? lintFormUnit(this.workspace, u)
+                    : u.kind === "database"
+                      ? lintDatabaseUnit(this.workspace, u)
+                      : u.kind === "notebook"
+                        ? lintNotebookUnit(this.workspace, u)
+                        : u.kind === "spec"
+                          ? lintSpecUnit(this.workspace, u)
+                          : u.kind === "workflow"
+                            ? this.workflow(unitId).lint()
+                            : u.kind === "flags"
+                              ? this.flags(unitId).lint()
+                              : u.kind === "api"
+                                ? this.api(unitId).lint()
+                                : u.kind === "timeline"
+                                  ? this.timeline(unitId).lint()
+                                  : u.kind === "diagram"
+                                    ? this.diagram(unitId).lint()
+                                    : u.kind === "dashboard"
+                                      ? this.dashboard(unitId).lint()
+                                      : u.kind === "design"
+                                        ? this.design(unitId).lint()
+                                        : u.kind === "issue"
+                                          ? this.issue(unitId).lint()
+                                          : u.kind === "schedule"
+                                            ? this.schedule(unitId).lint()
+                                            : lintDocUnit(u);
 
         if (this.pluginLintRules.length === 0) return base;
         const extraIssues: LintIssue[] = [];

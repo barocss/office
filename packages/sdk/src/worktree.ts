@@ -17,6 +17,14 @@ export interface WorktreeUnitDiff {
     afterSvg?: string;
 }
 
+const CORE_STRUCTURED_WORKTREE_KINDS = new Set<OfficeUnitKind>([
+    "form",
+    "board",
+    "database",
+    "notebook",
+    "spec",
+]);
+
 const NON_DOC_WORKTREE_KINDS = new Set<OfficeUnitKind>([
     "workflow",
     "flags",
@@ -102,8 +110,8 @@ function djb2Hash(input: string): string {
 }
 
 function readAllSheetEntries(sheet: SheetUnit) {
-    const rowCount = Math.max(200, sheet.rows);
-    const columnCount = Math.max(52, sheet.columns);
+    const rowCount = sheet.rows;
+    const columnCount = sheet.columns;
     return sheet.readRange({row: 0, column: 0, rowCount, columnCount, limit: 50_000});
 }
 
@@ -144,10 +152,10 @@ function fingerprintDoc(doc: DocUnit): string {
 }
 
 /**
- * Isolated Office Worktree (Git Worktree pattern for Docs, Sheets, and Slides).
+ * Isolated Office Worktree (Git Worktree pattern for all 8 Core Office Apps & studios).
  * - Snapshots base fingerprints for 3-way staleness / conflict detection.
  * - Tracks Sheet cell additions, updates, AND deletions across full grid bounds.
- * - Explicitly merges Doc, Sheet, and Slide units with selective or full merge support.
+ * - Captures before/after SVG previews for structured domain units (form, board, database, notebook, spec, studios).
  */
 export class OfficeWorktree {
     readonly id: string;
@@ -174,6 +182,7 @@ export class OfficeWorktree {
         // doc-sync actor regex allows /^[\w~-]+$/ (no dots or colons)
         const safeActor = `${this.author}_${this.id}`.replace(/[^a-zA-Z0-9_-]/g, "_");
         this.shadowWorkspace = new Workspace({actor: safeActor});
+        const sourceSdk = new OfficeSDK(source);
 
         for (const meta of source.listUnits()) {
             const liveUnit = source.openUnit(meta.id);
@@ -223,9 +232,13 @@ export class OfficeWorktree {
                 if (meta.kind === "slide") {
                     this.baseSlideCounts.set(meta.id, extractSlideDeck(liveUnit).length);
                 }
-                if (NON_DOC_WORKTREE_KINDS.has(meta.kind)) {
+                if (
+                    NON_DOC_WORKTREE_KINDS.has(meta.kind) ||
+                    CORE_STRUCTURED_WORKTREE_KINDS.has(meta.kind) ||
+                    meta.id.startsWith("board-")
+                ) {
                     try {
-                        const baseSvg = new OfficeSDK(source).renderPreview(meta.id, {showLintOverlay: false}).svg;
+                        const baseSvg = sourceSdk.renderPreview(meta.id, {showLintOverlay: false}).svg;
                         this.baseSvgs.set(meta.id, baseSvg);
                     } catch {
                         // Best-effort base preview capture
@@ -322,7 +335,7 @@ export class OfficeWorktree {
                         });
                     }
                 }
-            } else if (u instanceof DocUnit && meta.kind === "slide") {
+            } else if (u instanceof DocUnit && meta.kind === "slide" && !meta.id.startsWith("board-")) {
                 const before = this.baseDocModels.get(meta.id);
                 const after = u.readModel();
                 if (before && JSON.stringify(before) !== JSON.stringify(after)) {
@@ -347,11 +360,7 @@ export class OfficeWorktree {
                 }
             } else if (
                 u instanceof DocUnit &&
-                (meta.kind === "form" ||
-                    meta.kind === "board" ||
-                    meta.kind === "database" ||
-                    meta.kind === "notebook" ||
-                    meta.kind === "spec")
+                (CORE_STRUCTURED_WORKTREE_KINDS.has(meta.kind) || (meta.kind === "slide" && meta.id.startsWith("board-")))
             ) {
                 const before = this.baseDocModels.get(meta.id);
                 const after = u.readModel();
@@ -435,15 +444,19 @@ export class OfficeWorktree {
                             details.push(`[${String(dec.attrs?.decisionId ?? "DEC")}] ${String(dec.attrs?.title ?? "")}`);
                         }
                     } else {
-                        const delta = afterChildren.length - beforeChildren.length;
-                        summary = isNew
-                            ? `보드 생성 (노드 ${afterChildren.length}개)`
-                            : delta !== 0
-                              ? `보드 노드 ${delta > 0 ? `+${delta}` : delta}개 변경 (총 ${afterChildren.length}개)`
-                              : `보드 수정 (노드 ${afterChildren.length}개)`;
-                        for (const node of afterChildren.slice(0, 8)) {
-                            details.push(`[${node.type}]`);
+                        const afterDeck = extractSlideDeck(u);
+                        const objCount = afterDeck[0]?.objects.length ?? afterChildren.length;
+                        summary = isNew ? `보드 생성 (오브젝트 ${objCount}개)` : `보드 수정 (오브젝트 ${objCount}개)`;
+                        for (const obj of (afterDeck[0]?.objects ?? []).slice(0, 8)) {
+                            details.push(`[${obj.shapeKind ?? obj.type}] ${(obj.label || obj.text || obj.id).slice(0, 36)}`);
                         }
+                    }
+
+                    let afterSvg: string | undefined;
+                    try {
+                        afterSvg = this.sdk.renderPreview(meta.id, {showLintOverlay: false}).svg;
+                    } catch {
+                        afterSvg = undefined;
                     }
 
                     unitDiffs.push({
@@ -452,6 +465,8 @@ export class OfficeWorktree {
                         summary,
                         changeCount,
                         details,
+                        beforeSvg: this.baseSvgs.get(meta.id),
+                        afterSvg,
                     });
                 }
             } else if (u instanceof DocUnit && NON_DOC_WORKTREE_KINDS.has(meta.kind)) {
