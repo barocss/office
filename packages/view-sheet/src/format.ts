@@ -73,34 +73,66 @@ export function formatCellValue(value: EvalValue, numberFormat?: string): string
 }
 
 /**
- * Shifts relative A1 cell references in a formula by (dRow, dCol), respecting $ absolute anchors.
+ * Shifts relative A1 cell references in a formula by (dRow, dCol), respecting $ absolute anchors,
+ * double-quoted string literals, single-quoted sheet names (`'Q1'!B2`), unquoted sheet prefixes (`Sheet2!B2`),
+ * and named-range identifiers (`TAX_A1`).
  * Example: shiftFormulaReferences("=SUM($B$2:B4)+C2", 1, 0) -> "=SUM($B$2:B5)+C3"
  */
 export function shiftFormulaReferences(formula: string, dRow: number, dCol: number): string {
     if (!formula.trim().startsWith("=")) return formula;
-    // Skip quoted string literals while shifting A1 refs
     let out = "";
     let i = 0;
     while (i < formula.length) {
+        // 1. Preserve double-quoted string literals (supporting Excel "" escaped quotes)
         if (formula[i] === '"') {
             let j = i + 1;
-            while (j < formula.length && formula[j] !== '"') j++;
-            out += formula.slice(i, j + 1);
+            while (j < formula.length) {
+                if (formula[j] === '"') {
+                    if (formula[j + 1] === '"') {
+                        j += 2;
+                        continue;
+                    }
+                    break;
+                }
+                j++;
+            }
+            out += formula.slice(i, Math.min(formula.length, j + 1));
             i = j + 1;
             continue;
         }
-        const rest = formula.slice(i);
-        const m = /^(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d*)(?![A-Za-z0-9_(])/.exec(rest);
-        if (m) {
-            const [full, absCol, colLetters, absRow, rowDigits] = m;
-            const colIdx = colLabelToIndex(colLetters);
-            const rowIdx = Number(rowDigits) - 1;
-            if (colIdx >= 0 && rowIdx >= 0) {
-                const nextCol = absCol ? colIdx : Math.max(0, colIdx + dCol);
-                const nextRow = absRow ? rowIdx : Math.max(0, rowIdx + dRow);
-                out += `${absCol}${colIndexToLabel(nextCol)}${absRow}${nextRow + 1}`;
-                i += full.length;
-                continue;
+        // 2. Preserve single-quoted sheet names (e.g. 'Q1'!B2, 'Sales ''26'!C4)
+        if (formula[i] === "'") {
+            let j = i + 1;
+            while (j < formula.length) {
+                if (formula[j] === "'") {
+                    if (formula[j + 1] === "'") {
+                        j += 2;
+                        continue;
+                    }
+                    break;
+                }
+                j++;
+            }
+            out += formula.slice(i, Math.min(formula.length, j + 1));
+            i = j + 1;
+            continue;
+        }
+        // 3. Do not match mid-identifier substrings (e.g. `eet2` inside `Sheet2!B2` or `A1` inside `TAX_A1`)
+        const prevChar = i > 0 ? formula[i - 1] : "";
+        if (!prevChar || !/[A-Za-z0-9_$]/.test(prevChar)) {
+            const rest = formula.slice(i);
+            const m = /^(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d*)(?![A-Za-z0-9_(!])/.exec(rest);
+            if (m) {
+                const [full, absCol, colLetters, absRow, rowDigits] = m;
+                const colIdx = colLabelToIndex(colLetters);
+                const rowIdx = Number(rowDigits) - 1;
+                if (colIdx >= 0 && rowIdx >= 0) {
+                    const nextCol = absCol ? colIdx : Math.max(0, colIdx + dCol);
+                    const nextRow = absRow ? rowIdx : Math.max(0, rowIdx + dRow);
+                    out += `${absCol}${colIndexToLabel(nextCol)}${absRow}${nextRow + 1}`;
+                    i += full.length;
+                    continue;
+                }
             }
         }
         out += formula[i];
@@ -116,9 +148,13 @@ function escapeCsvCell(raw: string): string {
 
 /**
  * Exports populated cells from a SheetUnit as RFC-4180 CSV text.
+ * Clamps safely to `unit.rows × unit.columns` and scans full sparse sheet bounds by default.
  */
-export function sheetToCsv(unit: SheetUnit, maxRows = 200, maxCols = 52): string {
-    const entries = unit.readRange({row: 0, column: 0, rowCount: maxRows, columnCount: maxCols, limit: 10_000});
+export function sheetToCsv(unit: SheetUnit, maxRows?: number, maxCols?: number): string {
+    const rowCount = Math.max(0, Math.min(unit.rows, maxRows ?? unit.rows));
+    const columnCount = Math.max(0, Math.min(unit.columns, maxCols ?? unit.columns));
+    if (rowCount === 0 || columnCount === 0) return "";
+    const entries = unit.readRange({row: 0, column: 0, rowCount, columnCount, limit: 50_000});
     if (entries.length === 0) return "";
     let lastRow = 0;
     let lastCol = 0;
@@ -134,6 +170,7 @@ export function sheetToCsv(unit: SheetUnit, maxRows = 200, maxCols = 52): string
         lastCol = Math.max(lastCol, e.column);
         grid.set(`${e.row}:${e.column}`, raw);
     }
+    if (grid.size === 0) return "";
     const lines: string[] = [];
     for (let r = 0; r <= lastRow; r++) {
         const cols: string[] = [];

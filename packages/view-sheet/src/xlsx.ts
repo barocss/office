@@ -179,8 +179,10 @@ export interface WorkbookSheetExport {
 }
 
 function serializeWorksheetXml(unit: SheetUnit, maxRows?: number, maxCols?: number): string {
-    const rowCount = Math.max(200, maxRows ?? unit.rows ?? 1000);
-    const colCount = Math.max(52, maxCols ?? unit.columns ?? 52);
+    const unitRows = Math.max(1, unit.rows ?? 1000);
+    const unitCols = Math.max(1, unit.columns ?? 52);
+    const rowCount = Math.max(1, Math.min(unitRows, maxRows ?? unitRows));
+    const colCount = Math.max(1, Math.min(unitCols, maxCols ?? unitCols));
     const entries = unit.readRange({row: 0, column: 0, rowCount, columnCount: colCount, limit: 100_000});
     const byRow = new Map<number, typeof entries>();
     const merges: string[] = [];

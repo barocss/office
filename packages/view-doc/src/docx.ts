@@ -198,11 +198,29 @@ function unescapeXml(text: string): string {
         .replace(/&amp;/g, "&");
 }
 
-function serializeRunsToOoxml(runs: readonly Run[] | undefined): string {
+interface DocxSerializerContext {
+    registerHyperlink(url: string): string;
+}
+
+function serializeRunsToOoxml(
+    runs: readonly Run[] | undefined,
+    ctx: DocxSerializerContext,
+    insideHyperlink = false,
+): string {
     if (!runs?.length) return "";
     return runs
         .map(run => {
             if (!("text" in run)) {
+                if (run.type === "link") {
+                    const url = typeof run.attrs?.url === "string" ? run.attrs.url.trim() : "";
+                    const innerRuns = (run as {runs?: readonly Run[]}).runs;
+                    if (url && /^https?:\/\/\S+$/.test(url) && !insideHyperlink) {
+                        const rId = ctx.registerHyperlink(url);
+                        const innerXml = serializeRunsToOoxml(innerRuns, ctx, true);
+                        return innerXml ? `<w:hyperlink r:id="${rId}">${innerXml}</w:hyperlink>` : "";
+                    }
+                    return serializeRunsToOoxml(innerRuns, ctx, insideHyperlink);
+                }
                 if (run.type === "mention") {
                     const label = typeof run.attrs?.label === "string" ? run.attrs.label : "mention";
                     return `<w:r><w:rPr><w:b/><w:color w:val="2563EB"/></w:rPr><w:t xml:space="preserve">@${escapeXml(label)}</w:t></w:r>`;
@@ -227,6 +245,9 @@ function serializeRunsToOoxml(runs: readonly Run[] | undefined): string {
             }
             const m = run.marks ?? {};
             if (m.suggestion === "delete") return "";
+            const linkUrl = !insideHyperlink && typeof m.link === "string" && /^https?:\/\/\S+$/.test(m.link.trim())
+                ? m.link.trim()
+                : "";
             const rPr: string[] = [];
             if (m.bold) rPr.push("<w:b/>");
             if (m.italic) rPr.push("<w:i/>");
@@ -250,30 +271,35 @@ function serializeRunsToOoxml(runs: readonly Run[] | undefined): string {
                 rPr.push('<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/>');
             }
             const prXml = rPr.length > 0 ? `<w:rPr>${rPr.join("")}</w:rPr>` : "";
-            return `<w:r>${prXml}<w:t xml:space="preserve">${escapeXml(run.text)}</w:t></w:r>`;
+            const runXml = `<w:r>${prXml}<w:t xml:space="preserve">${escapeXml(run.text)}</w:t></w:r>`;
+            if (linkUrl) {
+                const rId = ctx.registerHyperlink(linkUrl);
+                return `<w:hyperlink r:id="${rId}">${runXml}</w:hyperlink>`;
+            }
+            return runXml;
         })
         .join("");
 }
 
-function serializeBlockToOoxml(node: NodeJSON): string {
+function serializeBlockToOoxml(node: NodeJSON, ctx: DocxSerializerContext): string {
     switch (node.type) {
         case "heading1":
-            return `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>${serializeRunsToOoxml(node.runs)}</w:p>`;
+            return `<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>${serializeRunsToOoxml(node.runs, ctx)}</w:p>`;
         case "heading2":
-            return `<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>${serializeRunsToOoxml(node.runs)}</w:p>`;
+            return `<w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr>${serializeRunsToOoxml(node.runs, ctx)}</w:p>`;
         case "heading3":
-            return `<w:p><w:pPr><w:pStyle w:val="Heading3"/></w:pPr>${serializeRunsToOoxml(node.runs)}</w:p>`;
+            return `<w:p><w:pPr><w:pStyle w:val="Heading3"/></w:pPr>${serializeRunsToOoxml(node.runs, ctx)}</w:p>`;
         case "page-break":
             return `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
         case "divider":
             return `<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="CBD5E1"/></w:pBdr></w:pPr></w:p>`;
         case "quote":
-            return `<w:p><w:pPr><w:ind w:left="480"/><w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="2563EB"/></w:pBdr></w:pPr>${serializeRunsToOoxml(node.runs)}</w:p>`;
+            return `<w:p><w:pPr><w:ind w:left="480"/><w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="2563EB"/></w:pBdr></w:pPr>${serializeRunsToOoxml(node.runs, ctx)}</w:p>`;
         case "code-block":
             return `<w:p><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F1F5F9"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New"/></w:rPr><w:t xml:space="preserve">${escapeXml(extractNodeText(node))}</w:t></w:r></w:p>`;
         case "task": {
             const prefix = node.attrs?.checked === true ? "☑ " : "☐ ";
-            return `<w:p><w:r><w:t xml:space="preserve">${prefix}</w:t></w:r>${serializeRunsToOoxml(node.runs)}</w:p>`;
+            return `<w:p><w:r><w:t xml:space="preserve">${prefix}</w:t></w:r>${serializeRunsToOoxml(node.runs, ctx)}</w:p>`;
         }
         case "equation": {
             const latex = typeof node.attrs?.latex === "string" ? node.attrs.latex : "";
@@ -290,7 +316,7 @@ function serializeBlockToOoxml(node: NodeJSON): string {
                     const level = Math.max(0, Number(item.attrs?.level ?? 0) || 0);
                     const leftTwips = 360 + level * 360;
                     const marker = numbered ? `${idx + 1}. ` : "• ";
-                    return `<w:p><w:pPr><w:ind w:left="${leftTwips}"/></w:pPr><w:r><w:t xml:space="preserve">${marker}</w:t></w:r>${serializeRunsToOoxml(item.runs)}</w:p>`;
+                    return `<w:p><w:pPr><w:ind w:left="${leftTwips}"/></w:pPr><w:r><w:t xml:space="preserve">${marker}</w:t></w:r>${serializeRunsToOoxml(item.runs, ctx)}</w:p>`;
                 })
                 .join("");
         }
@@ -299,19 +325,19 @@ function serializeBlockToOoxml(node: NodeJSON): string {
             const headerXml = node.type === "toggle"
                 ? `<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>${escapeXml(String(node.attrs?.title ?? "토글 섹션"))}</w:t></w:r></w:p>`
                 : "";
-            const bodyXml = (node.children ?? []).map(serializeBlockToOoxml).join("");
+            const bodyXml = (node.children ?? []).map(c => serializeBlockToOoxml(c, ctx)).join("");
             return headerXml + bodyXml;
         }
         case "columns":
         case "column": {
-            return (node.children ?? []).map(serializeBlockToOoxml).join("");
+            return (node.children ?? []).map(c => serializeBlockToOoxml(c, ctx)).join("");
         }
         case "figure": {
-            return (node.children ?? []).map(serializeBlockToOoxml).join("");
+            return (node.children ?? []).map(c => serializeBlockToOoxml(c, ctx)).join("");
         }
         case "image-block":
         case "image": {
-            const inlineXml = serializeRunsToOoxml(node.runs);
+            const inlineXml = serializeRunsToOoxml(node.runs, ctx);
             if (inlineXml) return `<w:p>${inlineXml}</w:p>`;
             const alt = typeof node.attrs?.alt === "string" && node.attrs.alt ? node.attrs.alt : "Image";
             const src = typeof node.attrs?.src === "string" && node.attrs.src ? ` (${node.attrs.src})` : "";
@@ -371,7 +397,7 @@ function serializeBlockToOoxml(node: NodeJSON): string {
                         const tcPrXml = tcPr.length > 0 ? `<w:tcPr>${tcPr.join("")}</w:tcPr>` : "";
                         const cellBlocks = cell.children?.[0]?.children ?? [];
                         const inner = cellBlocks.length > 0
-                            ? cellBlocks.map(serializeBlockToOoxml).join("")
+                            ? cellBlocks.map(b => serializeBlockToOoxml(b, ctx)).join("")
                             : "<w:p/>";
                         outCells.push(`<w:tc>${tcPrXml}${inner}</w:tc>`);
                         cIdx += cs;
@@ -392,7 +418,7 @@ function serializeBlockToOoxml(node: NodeJSON): string {
                 pPr.push(`<w:ind w:left="${Math.round(style.indent * 360)}"/>`);
             }
             const pPrXml = pPr.length > 0 ? `<w:pPr>${pPr.join("")}</w:pPr>` : "";
-            return `<w:p>${pPrXml}${serializeRunsToOoxml(node.runs)}</w:p>`;
+            return `<w:p>${pPrXml}${serializeRunsToOoxml(node.runs, ctx)}</w:p>`;
         }
     }
 }
@@ -410,10 +436,18 @@ const ROOT_RELS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
 </Relationships>`;
 
-const WORD_RELS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+function buildWordRelsXml(hyperlinks: ReadonlyArray<{id: string; url: string}>): string {
+    const extraRels = hyperlinks
+        .map(
+            h =>
+                `  <Relationship Id="${h.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${escapeXml(h.url)}" TargetMode="External"/>`,
+        )
+        .join("\n");
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${extraRels ? `\n${extraRels}` : ""}
 </Relationships>`;
+}
 
 const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -439,16 +473,28 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
  * Serializes a DocOffice CRDT document model into a valid OpenXML `.docx` binary (Uint8Array).
  */
 export function documentToDocxBytes(model: NodeJSON): Uint8Array {
-    const bodyContent = (model.children ?? []).map(serializeBlockToOoxml).join("");
+    const hyperlinks: Array<{id: string; url: string}> = [];
+    const urlToRelId = new Map<string, string>();
+    const ctx: DocxSerializerContext = {
+        registerHyperlink(url: string): string {
+            const existing = urlToRelId.get(url);
+            if (existing) return existing;
+            const id = `rId${hyperlinks.length + 2}`;
+            urlToRelId.set(url, id);
+            hyperlinks.push({id, url});
+            return id;
+        },
+    };
+    const bodyContent = (model.children ?? []).map(node => serializeBlockToOoxml(node, ctx)).join("");
     const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <w:body>${bodyContent}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body>
 </w:document>`;
 
     return createZipStore([
         {name: "[Content_Types].xml", data: encodeUtf8(CONTENT_TYPES_XML)},
         {name: "_rels/.rels", data: encodeUtf8(ROOT_RELS_XML)},
-        {name: "word/_rels/document.xml.rels", data: encodeUtf8(WORD_RELS_XML)},
+        {name: "word/_rels/document.xml.rels", data: encodeUtf8(buildWordRelsXml(hyperlinks))},
         {name: "word/styles.xml", data: encodeUtf8(STYLES_XML)},
         {name: "word/document.xml", data: encodeUtf8(documentXml)},
     ]);
@@ -456,13 +502,16 @@ export function documentToDocxBytes(model: NodeJSON): Uint8Array {
 
 // ── OpenXML DOCX Parser ──────────────────────────────────────────────────
 
-function parseOoxmlRuns(pXml: string): Run[] {
+function parseSingleOoxmlRunList(xmlFragment: string, linkUrl?: string): Run[] {
     const runs: Run[] = [];
     const runRe = /<w:r\b[^>]*>([\s\S]*?)<\/w:r>/g;
     let m: RegExpExecArray | null;
-    while ((m = runRe.exec(pXml)) !== null) {
+    while ((m = runRe.exec(xmlFragment)) !== null) {
         const inner = m[1];
         const marks: Marks = {};
+        if (linkUrl && /^https?:\/\/\S+$/.test(linkUrl)) {
+            marks.link = linkUrl;
+        }
         const rPrMatch = /<w:rPr\b[^>]*>([\s\S]*?)<\/w:rPr>/.exec(inner);
         if (rPrMatch) {
             const pr = rPrMatch[1];
@@ -493,13 +542,32 @@ function parseOoxmlRuns(pXml: string): Run[] {
     return runs;
 }
 
-function parseOoxmlParagraph(pXml: string): NodeJSON {
+function parseOoxmlRuns(pXml: string, hyperlinkRels?: ReadonlyMap<string, string>): Run[] {
+    if (!/<w:hyperlink\b/i.test(pXml)) {
+        return parseSingleOoxmlRunList(pXml);
+    }
+    const runs: Run[] = [];
+    const tokenRe = /<w:hyperlink\b([^>]*)>([\s\S]*?)<\/w:hyperlink>|<w:r\b[^>]*>[\s\S]*?<\/w:r>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = tokenRe.exec(pXml)) !== null) {
+        if (m[1] !== undefined && m[2] !== undefined) {
+            const ridM = /\br:id="([^"]+)"/i.exec(m[1]);
+            const url = ridM && hyperlinkRels ? hyperlinkRels.get(ridM[1]) : undefined;
+            runs.push(...parseSingleOoxmlRunList(m[2], url));
+        } else {
+            runs.push(...parseSingleOoxmlRunList(m[0]));
+        }
+    }
+    return runs;
+}
+
+function parseOoxmlParagraph(pXml: string, hyperlinkRels?: ReadonlyMap<string, string>): NodeJSON {
     if (/<w:br\b[^>]*w:type="page"/i.test(pXml)) {
         return {type: "page-break"};
     }
     const styleM = /<w:pStyle\b[^>]*w:val="([^"]+)"/i.exec(pXml);
     const styleVal = (styleM?.[1] ?? "").toLowerCase();
-    const runs = parseOoxmlRuns(pXml);
+    const runs = parseOoxmlRuns(pXml, hyperlinkRels);
 
     if (styleVal === "heading1" || styleVal === "title" || styleVal === "1") {
         return {type: "heading1", runs};
@@ -519,7 +587,7 @@ function parseOoxmlParagraph(pXml: string): NodeJSON {
         : {type: "paragraph", runs};
 }
 
-function parseOoxmlCellParagraphs(cXml: string): NodeJSON[] {
+function parseOoxmlCellParagraphs(cXml: string, hyperlinkRels?: ReadonlyMap<string, string>): NodeJSON[] {
     const tcPrRemoved = cXml.replace(/<w:tcPr\b[^>]*>[\s\S]*?<\/w:tcPr>/gi, "");
     const paragraphs: NodeJSON[] = [];
     const pRe = /<w:p(?:\s[^>]*|\/)?>([\s\S]*?<\/w:p>)?/gi;
@@ -532,16 +600,16 @@ function parseOoxmlCellParagraphs(cXml: string): NodeJSON[] {
         if (fullTag.endsWith("/>")) {
             paragraphs.push({type: "paragraph", runs: []});
         } else {
-            paragraphs.push({type: "paragraph", runs: parseOoxmlRuns(fullTag)});
+            paragraphs.push({type: "paragraph", runs: parseOoxmlRuns(fullTag, hyperlinkRels)});
         }
     }
     if (paragraphs.length === 0) {
-        return [{type: "paragraph", runs: parseOoxmlRuns(tcPrRemoved)}];
+        return [{type: "paragraph", runs: parseOoxmlRuns(tcPrRemoved, hyperlinkRels)}];
     }
     return paragraphs;
 }
 
-function parseOoxmlTable(tblXml: string): NodeJSON | null {
+function parseOoxmlTable(tblXml: string, hyperlinkRels?: ReadonlyMap<string, string>): NodeJSON | null {
     interface ParsedRawCell {
         paragraphs: NodeJSON[];
         colspan: number;
@@ -569,7 +637,7 @@ function parseOoxmlTable(tblXml: string): NodeJSON | null {
                 const valM = /w:val="([^"]+)"/i.exec(vmM[1]);
                 vMerge = valM && valM[1].toLowerCase() === "restart" ? "restart" : "continue";
             }
-            const paragraphs = parseOoxmlCellParagraphs(cXml);
+            const paragraphs = parseOoxmlCellParagraphs(cXml, hyperlinkRels);
             cells.push({paragraphs, colspan, bg, vMerge});
         }
         if (cells.length > 0) rawRows.push(cells);
@@ -647,6 +715,25 @@ export async function docxBytesToDocumentNodes(bytes: Uint8Array): Promise<NodeJ
     if (!docXmlBytes) {
         throw new Error("Invalid .docx archive: missing word/document.xml");
     }
+    const relsBytes = await readZipEntry(bytes, "word/_rels/document.xml.rels");
+    const hyperlinkRels = new Map<string, string>();
+    if (relsBytes) {
+        const relsXml = decodeUtf8(relsBytes);
+        for (const rm of relsXml.matchAll(/<Relationship\b([^>]*)\/?>/gi)) {
+            const attrs = rm[1];
+            const idM = /\bId="([^"]+)"/i.exec(attrs);
+            const targetM = /\bTarget="([^"]+)"/i.exec(attrs);
+            const typeM = /\bType="([^"]+)"/i.exec(attrs);
+            if (idM && targetM) {
+                const target = unescapeXml(targetM[1]).trim();
+                const isHyperlink = (typeM && /\/hyperlink$/i.test(typeM[1])) || /^https?:\/\//i.test(target);
+                if (isHyperlink && /^https?:\/\/\S+$/.test(target)) {
+                    hyperlinkRels.set(idM[1], target);
+                }
+            }
+        }
+    }
+
     const xml = decodeUtf8(docXmlBytes);
     const bodyM = /<w:body\b[^>]*>([\s\S]*?)<\/w:body>/i.exec(xml);
     const body = bodyM ? bodyM[1] : xml;
@@ -664,7 +751,7 @@ export async function docxBytesToDocumentNodes(bytes: Uint8Array): Promise<NodeJ
             const endTbl = body.indexOf("</w:tbl>", nextTbl);
             if (endTbl < 0) break;
             const tblXml = body.slice(nextTbl, endTbl + 8);
-            const tblNode = parseOoxmlTable(tblXml);
+            const tblNode = parseOoxmlTable(tblXml, hyperlinkRels);
             if (tblNode) nodes.push(tblNode);
             pos = endTbl + 8;
         } else {
@@ -684,7 +771,7 @@ export async function docxBytesToDocumentNodes(bytes: Uint8Array): Promise<NodeJ
                 const endP = body.indexOf("</w:p>", tagClose);
                 if (endP < 0) break;
                 const pXml = body.slice(nextP, endP + 6);
-                nodes.push(parseOoxmlParagraph(pXml));
+                nodes.push(parseOoxmlParagraph(pXml, hyperlinkRels));
                 pos = endP + 6;
             }
         }

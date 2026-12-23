@@ -15,10 +15,11 @@ import {OFFICE_SCHEDULE_SCHEMA_VERSION} from "./schedule.js";
 import {OFFICE_TIMELINE_SCHEMA_VERSION} from "./timeline.js";
 import {OFFICE_WORKFLOW_SCHEMA_VERSION} from "./workflow.js";
 import {OFFICE_BOARD_SCHEMA_VERSION, OFFICE_SLIDE_SCHEMA_VERSION} from "./slide.js";
-import type {OfficeUnitKind, OfficeUnitMeta} from "./workspace.js";
+import type {OfficeUnitKind, OfficeUnitMeta, ProjectRecord, UnitClassification} from "./workspace.js";
 
 export const WORKSPACE_SNAPSHOT_SCHEMA_VERSION = 2;
 export const LEGACY_FORM_SPEC_PREFIX = "BAROCSS_FORM_V1:";
+const FORM_PAGE_BREAK_SENTINEL = "__BAROCSS_PAGE_BREAK__";
 
 export interface LegacyFormFieldLike {
     id?: string;
@@ -38,6 +39,7 @@ export interface LegacyFormSpecLike {
     title?: string;
     description?: string;
     targetSheetId?: string;
+    targetDatabaseId?: string;
     submitLabel?: string;
     fields?: LegacyFormFieldLike[];
 }
@@ -47,6 +49,11 @@ export interface SerializedSnapshotUnit {
     kind: OfficeUnitKind;
     title: string;
     schemaVersion?: string;
+    rows?: number;
+    columns?: number;
+    folderId?: string | null;
+    teamspaceId?: string | null;
+    classification?: UnitClassification;
     children?: NodeJSON[];
     cells?: Array<{row: number; col: number; cell: Record<string, unknown>}>;
 }
@@ -54,6 +61,8 @@ export interface SerializedSnapshotUnit {
 export interface SerializedWorkspaceSnapshot {
     version?: number;
     units: SerializedSnapshotUnit[];
+    projects?: ProjectRecord[];
+    namedRanges?: Record<string, string>;
 }
 
 export interface SchemaMigrationReport {
@@ -98,22 +107,37 @@ function expectedSchemaVersion(kind: OfficeUnitKind): string {
 
 /**
  * Converts a FormSpec-like object into native OFFICE_FORM_SCHEMA CRDT nodes
- * (`form-header` + `form-field[]`).
+ * (`form-header` + `form-field[]`), encoding `page_break` steps via `__BAROCSS_PAGE_BREAK__`
+ * sentinel and preserving `targetDatabaseId` fallback in `targetSheetId`.
  */
 export function formSpecToSchemaNodes(spec: LegacyFormSpecLike, fallbackTitle = "새 입력 폼"): NodeJSON[] {
+    const resolvedTargetId =
+        typeof spec.targetSheetId === "string" && spec.targetSheetId
+            ? spec.targetSheetId
+            : typeof spec.targetDatabaseId === "string"
+              ? spec.targetDatabaseId
+              : "";
     const header: NodeJSON = {
         type: "form-header",
         attrs: {
             title: typeof spec.title === "string" && spec.title ? spec.title : fallbackTitle,
             description: typeof spec.description === "string" ? spec.description : "",
-            targetSheetId: typeof spec.targetSheetId === "string" ? spec.targetSheetId : "",
+            targetSheetId: resolvedTargetId,
             submitLabel: typeof spec.submitLabel === "string" && spec.submitLabel ? spec.submitLabel : "응답 제출",
         },
         runs: [{text: typeof spec.title === "string" && spec.title ? spec.title : fallbackTitle, marks: {}}],
     };
 
     const fieldNodes: NodeJSON[] = (spec.fields ?? []).map((f, idx) => {
-        const fieldType = typeof f.type === "string" && VALID_FIELD_TYPES.has(f.type) ? f.type : "text";
+        const isPageBreak = f.type === "page_break";
+        const rawPlaceholder = typeof f.placeholder === "string" ? f.placeholder : "";
+        const isAlreadyEncodedBreak =
+            rawPlaceholder === FORM_PAGE_BREAK_SENTINEL || rawPlaceholder.startsWith(`${FORM_PAGE_BREAK_SENTINEL}:`);
+        const subtitle = rawPlaceholder.trim();
+        const encodedPlaceholder = isPageBreak && !isAlreadyEncodedBreak
+            ? (subtitle ? `${FORM_PAGE_BREAK_SENTINEL}:${subtitle}` : FORM_PAGE_BREAK_SENTINEL)
+            : rawPlaceholder;
+        const fieldType = !isPageBreak && typeof f.type === "string" && VALID_FIELD_TYPES.has(f.type) ? f.type : "text";
         const conditionOp = typeof f.conditionOp === "string" && VALID_CONDITION_OPS.has(f.conditionOp) ? f.conditionOp : "equals";
         return {
             type: "form-field",
@@ -121,11 +145,11 @@ export function formSpecToSchemaNodes(spec: LegacyFormSpecLike, fallbackTitle = 
                 fieldId: typeof f.id === "string" && f.id ? f.id : `f-${idx + 1}`,
                 label: typeof f.label === "string" && f.label ? f.label : `질문 ${idx + 1}`,
                 fieldType,
-                required: Boolean(f.required),
-                placeholder: typeof f.placeholder === "string" ? f.placeholder : "",
-                optionsJson: JSON.stringify(Array.isArray(f.options) ? f.options : []),
-                pattern: typeof f.pattern === "string" ? f.pattern : "",
-                defaultValue: typeof f.defaultValue === "string" ? f.defaultValue : "",
+                required: isPageBreak ? false : Boolean(f.required),
+                placeholder: encodedPlaceholder,
+                optionsJson: JSON.stringify(!isPageBreak && Array.isArray(f.options) ? f.options : []),
+                pattern: !isPageBreak && typeof f.pattern === "string" ? f.pattern : "",
+                defaultValue: !isPageBreak && typeof f.defaultValue === "string" ? f.defaultValue : "",
                 conditionFieldId: typeof f.conditionFieldId === "string" ? f.conditionFieldId : "",
                 conditionOp,
                 conditionValue: typeof f.conditionValue === "string" ? f.conditionValue : "",
