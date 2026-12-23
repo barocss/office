@@ -90,7 +90,15 @@ function tokenize(expr: string): Token[] {
         if (ch === '"') {
             let s = "";
             i++;
-            while (i < expr.length && expr[i] !== '"') {
+            while (i < expr.length) {
+                if (expr[i] === '"') {
+                    if (expr[i + 1] === '"') {
+                        s += '"';
+                        i += 2;
+                        continue;
+                    }
+                    break;
+                }
                 s += expr[i++];
             }
             if (expr[i] !== '"') throw new FormulaError("#ERROR!");
@@ -125,7 +133,7 @@ function tokenize(expr: string): Token[] {
             i += 2;
             continue;
         }
-        if ("+-*/=<>&^".includes(ch)) {
+        if ("+-*/=<>&^%".includes(ch)) {
             tokens.push({type: "op", value: ch});
             i++;
             continue;
@@ -147,18 +155,24 @@ type AstNode =
     | {kind: "lit"; value: EvalValue}
     | {kind: "ref"; sheet?: string; coord: CellCoord}
     | {kind: "range"; sheet?: string; start: CellCoord; end: CellCoord}
-    | {kind: "unary"; op: "-" | "+"; arg: AstNode}
+    | {kind: "unary"; op: "-" | "+" | "%"; arg: AstNode}
     | {kind: "binary"; op: string; left: AstNode; right: AstNode}
     | {kind: "call"; fn: string; args: AstNode[]};
 
 class Parser {
     private readonly tokens: Token[];
     private readonly namedRanges: Record<string, string>;
+    private readonly expandingNames: Set<string>;
     private pos = 0;
 
-    constructor(tokens: Token[], namedRanges: Record<string, string> = {}) {
+    constructor(
+        tokens: Token[],
+        namedRanges: Record<string, string> = {},
+        expandingNames: Set<string> = new Set(),
+    ) {
         this.tokens = tokens;
         this.namedRanges = namedRanges;
+        this.expandingNames = expandingNames;
     }
 
     private peek(): Token | undefined {
@@ -220,7 +234,16 @@ class Parser {
             this.next();
             return {kind: "unary", op: t.value, arg: this.parseUnary()};
         }
-        return this.parsePrimary();
+        return this.parsePostfix();
+    }
+
+    private parsePostfix(): AstNode {
+        let node = this.parsePrimary();
+        while (this.peek()?.type === "op" && (this.peek() as {type: "op"; value: string}).value === "%") {
+            this.next();
+            node = {kind: "unary", op: "%", arg: node};
+        }
+        return node;
     }
 
     private parsePrimary(): AstNode {
@@ -268,8 +291,11 @@ class Parser {
             // Named range lookup (e.g. =SUM(Q4_REVENUE), =B2 * TAX_RATE)
             const namedTarget = this.namedRanges[upper];
             if (namedTarget) {
+                if (this.expandingNames.has(upper)) throw new FormulaError("#CYCLE!");
+                const nextExpanding = new Set(this.expandingNames);
+                nextExpanding.add(upper);
                 const subTokens = tokenize(namedTarget);
-                return new Parser(subTokens).parse();
+                return new Parser(subTokens, this.namedRanges, nextExpanding).parse();
             }
 
             // Cell ref or range A1:B4
@@ -439,6 +465,7 @@ export class SafeFormulaEvaluator {
         if (!child) {
             child = new SafeFormulaEvaluator(target, {
                 sheets: this.sheets,
+                namedRanges: this.namedRanges,
                 customFunctions: this.customFunctions,
                 sharedVisiting: this.visiting,
                 sharedEvaluators: this.evaluators,
@@ -572,6 +599,7 @@ export class SafeFormulaEvaluator {
                 throw new FormulaError("#VALUE!");
             case "unary": {
                 const v = toNumber(this.evalNode(node.arg));
+                if (node.op === "%") return v / 100;
                 return node.op === "-" ? -v : v;
             }
             case "binary": {

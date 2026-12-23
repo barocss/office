@@ -534,9 +534,81 @@ export function duplicateSlideObjects(
 
 export function deleteSlideObjects(unit: DocUnit, objectPaths: readonly number[][]): void {
     if (objectPaths.length === 0) return;
-    // Delete in descending child index order so earlier paths never shift
-    const sorted = [...objectPaths].sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0));
-    unit.edit(sorted.map(at => ({op: "delete", at, count: 1})));
+    const model = unit.readModel();
+    const bySlide = new Map<number, Set<number>>();
+    for (const p of objectPaths) {
+        if (p.length !== 2) continue;
+        const [slideIdx, childIdx] = p;
+        const slide = model.children?.[slideIdx];
+        if (!slide || slide.type !== "slide") continue;
+        const child = slide.children?.[childIdx];
+        if (!child || child.type === "slide-title" || child.type === "speaker-notes") continue;
+        let set = bySlide.get(slideIdx);
+        if (!set) {
+            set = new Set<number>();
+            bySlide.set(slideIdx, set);
+        }
+        set.add(childIdx);
+    }
+    if (bySlide.size === 0) return;
+
+    const edits: EditOp[] = [];
+    for (const [slideIdx, toDelete] of bySlide.entries()) {
+        const slideChildren = model.children?.[slideIdx]?.children ?? [];
+        const deletedIds = new Set<string>([...toDelete].map(cIdx => `${slideIdx}.${cIdx}`));
+
+        // Cascade-delete smart connectors attached to any deleted object on this slide
+        for (let cIdx = 0; cIdx < slideChildren.length; cIdx++) {
+            if (toDelete.has(cIdx)) continue;
+            const child = slideChildren[cIdx];
+            if (child.type !== "shape") continue;
+            const fromId = typeof child.attrs?.fromId === "string" ? child.attrs.fromId : "";
+            const toId = typeof child.attrs?.toId === "string" ? child.attrs.toId : "";
+            if ((fromId && deletedIds.has(fromId)) || (toId && deletedIds.has(toId))) {
+                toDelete.add(cIdx);
+            }
+        }
+
+        // Compute post-deletion ID remapping for surviving objects so surviving connectors stay bound
+        const oldToNewId = new Map<string, string>();
+        let nextIdx = 0;
+        for (let cIdx = 0; cIdx < slideChildren.length; cIdx++) {
+            if (toDelete.has(cIdx)) continue;
+            oldToNewId.set(`${slideIdx}.${cIdx}`, `${slideIdx}.${nextIdx}`);
+            nextIdx++;
+        }
+
+        const connectorRemaps: Array<{newIdx: number; fromId: string; toId: string}> = [];
+        nextIdx = 0;
+        for (let cIdx = 0; cIdx < slideChildren.length; cIdx++) {
+            if (toDelete.has(cIdx)) continue;
+            const child = slideChildren[cIdx];
+            if (child.type === "shape") {
+                const fromId = typeof child.attrs?.fromId === "string" ? child.attrs.fromId : "";
+                const toId = typeof child.attrs?.toId === "string" ? child.attrs.toId : "";
+                const nextFrom = fromId ? (oldToNewId.get(fromId) ?? fromId) : "";
+                const nextTo = toId ? (oldToNewId.get(toId) ?? toId) : "";
+                if (nextFrom !== fromId || nextTo !== toId) {
+                    connectorRemaps.push({newIdx: nextIdx, fromId: nextFrom, toId: nextTo});
+                }
+            }
+            nextIdx++;
+        }
+
+        const sortedDeletes = [...toDelete].sort((a, b) => b - a);
+        for (const cIdx of sortedDeletes) {
+            edits.push({op: "delete", at: [slideIdx, cIdx], count: 1});
+        }
+        for (const remap of connectorRemaps) {
+            edits.push({
+                op: "update",
+                at: [slideIdx, remap.newIdx],
+                attrs: {fromId: remap.fromId, toId: remap.toId},
+            });
+        }
+    }
+
+    if (edits.length > 0) unit.edit(edits);
 }
 
 export function updateTextBoxStyle(
@@ -842,7 +914,7 @@ export function updateSlideNotes(unit: DocUnit, slideRootIndex: number, notes: s
 }
 
 export function deleteSlideObject(unit: DocUnit, objectPath: number[]): void {
-    unit.edit([{op: "delete", at: objectPath, count: 1}]);
+    deleteSlideObjects(unit, [objectPath]);
 }
 
 /**
