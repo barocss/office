@@ -7,7 +7,7 @@ import {extractSlideDeck} from "@barocss/office-slide";
 import type {SlideObjectView} from "@barocss/office-slide";
 import {DocUnit, SheetUnit} from "@barocss/office-core";
 import type {Workspace} from "@barocss/office-core";
-import {formatBindingDisplay} from "./binding.js";
+import {formatBindingDisplay, getWorkspaceNamedRangesMap} from "./binding.js";
 import {lintDocUnit, lintSheetUnit, lintSlideUnit} from "./lint.js";
 import type {UnitLintReport} from "./lint.js";
 import {renderNonDocUnitSvg} from "./render-non-doc.js";
@@ -840,6 +840,7 @@ export function renderUnitPreview(
             evaluatorOptions: {
                 ...options.evaluatorOptions,
                 sheets: {...sheets, ...(options.evaluatorOptions?.sheets ?? {})},
+                namedRanges: {...getWorkspaceNamedRangesMap(workspace), ...(options.evaluatorOptions?.namedRanges ?? {})},
             },
         });
     }

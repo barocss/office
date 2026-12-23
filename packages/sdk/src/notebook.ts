@@ -2693,10 +2693,19 @@ export class NotebookFacade {
     readCellBindingValue(cellNameOrId: string, formatOverride?: string): {value: string; error?: string} {
         const spec = this.getSpec();
         const needle = cellNameOrId.trim();
+        let fieldKey = "";
         let cell = spec.cells.find(c => c.name === needle || c.id === needle);
         if (!cell) {
             const lower = needle.toLowerCase();
             cell = spec.cells.find(c => c.name.toLowerCase() === lower || c.id.toLowerCase() === lower);
+        }
+        if (!cell && needle.includes(".")) {
+            const dotIdx = needle.indexOf(".");
+            const cellPart = needle.slice(0, dotIdx).trim();
+            fieldKey = needle.slice(dotIdx + 1).trim();
+            cell =
+                spec.cells.find(c => c.name === cellPart || c.id === cellPart) ??
+                spec.cells.find(c => c.name.toLowerCase() === cellPart.toLowerCase() || c.id.toLowerCase() === cellPart.toLowerCase());
         }
         if (!cell) {
             return {value: "#REF!", error: `Notebook cell not found: ${cellNameOrId}`};
@@ -2723,12 +2732,33 @@ export class NotebookFacade {
 
         if (cell.outputKind === "scalar") {
             const parsed = parseCellOutput(cell);
+            if (fieldKey && parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                const rec = parsed as Record<string, unknown>;
+                const key =
+                    Object.keys(rec).find(k => k === fieldKey) ??
+                    Object.keys(rec).find(k => k.toLowerCase() === fieldKey.toLowerCase());
+                if (!key) {
+                    return {value: "#REF!", error: `Notebook field not found: ${cellNameOrId}`};
+                }
+                return {value: formatScalarForBinding(rec[key], formatOverride)};
+            }
             return {value: formatScalarForBinding(parsed, formatOverride)};
         }
 
         if (cell.outputKind === "table") {
             const parsed = parseCellOutput(cell) as NotebookTableOutput | null;
             if (!parsed || !Array.isArray(parsed.rows)) return {value: "0 rows"};
+            if (fieldKey) {
+                if (parsed.rows.length === 0) return {value: ""};
+                const matchedCol =
+                    parsed.columns.find(c => c === fieldKey) ??
+                    parsed.columns.find(c => c.toLowerCase() === fieldKey.toLowerCase()) ??
+                    Object.keys(parsed.rows[0] ?? {}).find(k => k.toLowerCase() === fieldKey.toLowerCase());
+                if (!matchedCol) {
+                    return {value: "#REF!", error: `Notebook column not found: ${cellNameOrId}`};
+                }
+                return {value: formatScalarForBinding(parsed.rows[0][matchedCol], formatOverride)};
+            }
             if (parsed.columns.length === 1 && parsed.rows.length === 1) {
                 const onlyVal = parsed.rows[0][parsed.columns[0]];
                 return {value: formatScalarForBinding(onlyVal, formatOverride)};
