@@ -2,6 +2,7 @@ import type {NodeJSON} from "@barocss/doc-sync";
 import {DocUnit, SheetUnit, Workspace} from "@barocss/office-core";
 import {SafeFormulaEvaluator, formatCellValue} from "@barocss/office-sheet";
 import {addChart, appendSlide, extractSlideDeck} from "@barocss/office-slide";
+import {DatabaseFacade} from "./database.js";
 
 export type NotebookCellType = "markdown" | "sql" | "js";
 export type NotebookOutputKind = "none" | "scalar" | "table" | "chart" | "error";
@@ -528,14 +529,14 @@ interface ExtractedWorkspaceTable extends NotebookTableOutput {
     colIdToName?: Map<string, string>;
 }
 
-function readSheetTable(sheet: SheetUnit): ExtractedWorkspaceTable {
+function readSheetTable(sheet: SheetUnit, sheetsMap?: Record<string, SheetUnit>): ExtractedWorkspaceTable {
     const rowCount = Math.max(0, Math.min(sheet.rows, 2000));
     const columnCount = Math.max(0, Math.min(sheet.columns, 100));
     if (rowCount === 0 || columnCount === 0) return {columns: [], rows: []};
     const entries = sheet.readRange({row: 0, column: 0, rowCount, columnCount, limit: 50_000});
     if (entries.length === 0) return {columns: [], rows: []};
 
-    const evaluator = new SafeFormulaEvaluator(sheet);
+    const evaluator = new SafeFormulaEvaluator(sheet, sheetsMap ? {sheets: sheetsMap} : undefined);
     let maxCol = -1;
     const populatedRows = new Set<number>();
 
@@ -581,10 +582,51 @@ function readSheetTable(sheet: SheetUnit): ExtractedWorkspaceTable {
     return {columns, rows};
 }
 
-function readDatabaseTable(docUnit: DocUnit): ExtractedWorkspaceTable {
+function readDatabaseTable(workspace: Workspace, docUnit: DocUnit): ExtractedWorkspaceTable {
     const children = docUnit.readModel().children ?? [];
     const colNodes = children.filter(c => c.type === "db-column");
     const recNodes = children.filter(c => c.type === "db-record");
+
+    if (colNodes.length > 0) {
+        const db = new DatabaseFacade(workspace, docUnit);
+        const spec = db.getSpec();
+        const usedNames = new Map<string, number>();
+        const colIdToName = new Map<string, string>();
+        const resolvedCols = spec.columns.map(col => {
+            let name = col.name.trim() || col.id;
+            const seen = usedNames.get(name) ?? 0;
+            usedNames.set(name, seen + 1);
+            if (seen > 0) name = `${name}_${seen + 1}`;
+            colIdToName.set(col.id, name);
+            return {col, name};
+        });
+        const columns = resolvedCols.map(c => c.name);
+        const rows: NotebookRow[] = spec.records.map(rec => {
+            const row: NotebookRow = {};
+            for (const {col, name} of resolvedCols) {
+                if (col.type === "rollup") {
+                    const rolled = db.resolveRollupValue(rec, col);
+                    row[name] = typeof rolled === "number" ? rolled : coerceCellValue(rolled);
+                    continue;
+                }
+                const raw = rec.values[col.id] !== undefined ? rec.values[col.id] : rec.values[col.name];
+                if (col.type === "number" || col.type === "rating") {
+                    if (raw === null || raw === undefined || raw === "") {
+                        row[name] = null;
+                    } else {
+                        const n = typeof raw === "number" ? raw : Number(String(raw).replace(/,/g, ""));
+                        row[name] = Number.isFinite(n) ? n : coerceCellValue(raw);
+                    }
+                } else if (col.type === "checkbox") {
+                    row[name] = Boolean(raw);
+                } else {
+                    row[name] = coerceCellValue(raw);
+                }
+            }
+            return row;
+        });
+        return {columns, rows, colIdToName};
+    }
 
     interface ColMeta {
         colId: string;
@@ -662,17 +704,29 @@ function readDatabaseTable(docUnit: DocUnit): ExtractedWorkspaceTable {
 }
 
 function collectWorkspaceTables(workspace: Workspace): Map<string, ExtractedWorkspaceTable> {
-    const map = new Map<string, ExtractedWorkspaceTable>();
-    for (const meta of workspace.listUnits()) {
+    const sheetsMap: Record<string, SheetUnit> = {};
+    const metas = workspace.listUnits();
+    for (const meta of metas) {
         if (meta.kind === "sheet") {
             const unit = workspace.openUnit(meta.id);
             if (unit instanceof SheetUnit) {
-                map.set(meta.id, readSheetTable(unit));
+                sheetsMap[meta.id] = unit;
+                if (meta.title) sheetsMap[meta.title] = unit;
+            }
+        }
+    }
+
+    const map = new Map<string, ExtractedWorkspaceTable>();
+    for (const meta of metas) {
+        if (meta.kind === "sheet") {
+            const unit = workspace.openUnit(meta.id);
+            if (unit instanceof SheetUnit) {
+                map.set(meta.id, readSheetTable(unit, sheetsMap));
             }
         } else if (meta.kind === "database") {
             const unit = workspace.openUnit(meta.id);
             if (unit instanceof DocUnit) {
-                map.set(meta.id, readDatabaseTable(unit));
+                map.set(meta.id, readDatabaseTable(workspace, unit));
             }
         }
     }
@@ -900,6 +954,7 @@ interface ParsedSqlQuery {
     joins: SqlJoinClause[];
     where?: SqlWhereExpr;
     groupBy: string[];
+    having?: SqlWhereExpr;
     orderBy: SqlOrderByItem[];
     limit?: number;
     offset: number;
@@ -1099,6 +1154,12 @@ class SqlParser {
             }
         }
 
+        let having: SqlWhereExpr | undefined;
+        if (this.isKeyword("HAVING")) {
+            this.advance();
+            having = this.parseWhereOr(true);
+        }
+
         const orderBy: SqlOrderByItem[] = [];
         if (this.isKeyword("ORDER")) {
             this.advance();
@@ -1152,7 +1213,7 @@ class SqlParser {
             throw new Error(`Unexpected SQL token "${this.peek().value}" at position ${this.peek().pos}`);
         }
 
-        return {distinct, selectItems, fromTable, tableAlias, joins, where, groupBy, orderBy, limit, offset};
+        return {distinct, selectItems, fromTable, tableAlias, joins, where, groupBy, having, orderBy, limit, offset};
     }
 
     private parseSelectItem(): SqlSelectItem {
@@ -1217,35 +1278,61 @@ class SqlParser {
         return {column, alias};
     }
 
-    private parseWhereOr(): SqlWhereExpr {
-        let left = this.parseWhereAnd();
+    private parseWhereOr(allowAgg = false): SqlWhereExpr {
+        let left = this.parseWhereAnd(allowAgg);
         while (this.isKeyword("OR")) {
             this.advance();
-            const right = this.parseWhereAnd();
+            const right = this.parseWhereAnd(allowAgg);
             left = {kind: "or", left, right};
         }
         return left;
     }
 
-    private parseWhereAnd(): SqlWhereExpr {
-        let left = this.parseWhereAtom();
+    private parseWhereAnd(allowAgg = false): SqlWhereExpr {
+        let left = this.parseWhereAtom(allowAgg);
         while (this.isKeyword("AND")) {
             this.advance();
-            const right = this.parseWhereAtom();
+            const right = this.parseWhereAtom(allowAgg);
             left = {kind: "and", left, right};
         }
         return left;
     }
 
-    private parseWhereAtom(): SqlWhereExpr {
+    private parseWhereAtom(allowAgg = false): SqlWhereExpr {
         if (this.peek().kind === "punct" && this.peek().value === "(") {
             this.advance();
-            const inner = this.parseWhereOr();
+            const inner = this.parseWhereOr(allowAgg);
             this.expectPunct(")");
             return inner;
         }
 
-        const column = this.parseIdent("WHERE column");
+        let column: string;
+        const tok = this.peek();
+        if (
+            allowAgg &&
+            tok.kind === "ident" &&
+            SQL_AGG_FNS.has(tok.upper as SqlAggFn) &&
+            this.peek(1).kind === "punct" &&
+            this.peek(1).value === "("
+        ) {
+            const agg = tok.upper as SqlAggFn;
+            this.advance();
+            this.advance();
+            let argCol: string;
+            if (this.peek().kind === "punct" && this.peek().value === "*") {
+                if (agg !== "COUNT") {
+                    throw new Error(`Wildcard "*" is only supported in COUNT(*), not ${agg}(*)`);
+                }
+                this.advance();
+                argCol = "*";
+            } else {
+                argCol = this.parseIdent(`${agg} argument column`);
+            }
+            this.expectPunct(")");
+            column = `__AGG__:${agg}:${argCol}`;
+        } else {
+            column = this.parseIdent(allowAgg ? "HAVING column" : "WHERE column");
+        }
 
         // IS [NOT] NULL
         if (this.isKeyword("IS")) {
@@ -1823,6 +1910,7 @@ function executeSqlQuery(
     interface ProjectedEntry {
         outRow: NotebookRow;
         sourceRow: NotebookRow;
+        groupRows: NotebookRow[];
     }
 
     let projected: ProjectedEntry[] = [];
@@ -1845,7 +1933,7 @@ function executeSqlQuery(
                     outRow[sel.outputName] = groupRows[0][sel.resolvedCol!] ?? null;
                 }
             }
-            projected.push({outRow, sourceRow: groupRows[0]});
+            projected.push({outRow, sourceRow: groupRows[0], groupRows});
         }
     } else if (hasAggregate) {
         const outRow: NotebookRow = {};
@@ -1856,18 +1944,41 @@ function executeSqlQuery(
                 outRow[sel.outputName] = filtered.length > 0 ? (filtered[0][sel.resolvedCol!] ?? null) : null;
             }
         }
-        projected.push({outRow, sourceRow: filtered[0] ?? {}});
+        projected.push({outRow, sourceRow: filtered[0] ?? {}, groupRows: filtered});
     } else {
         projected = filtered.map(row => {
             const outRow: NotebookRow = {};
             for (const sel of resolvedSelects) {
                 outRow[sel.outputName] = row[sel.resolvedCol!] ?? null;
             }
-            return {outRow, sourceRow: row};
+            return {outRow, sourceRow: row, groupRows: [row]};
         });
     }
 
     const outColumns = resolvedSelects.map(s => s.outputName);
+
+    // 2b. HAVING filter (supports output aliases, aggregate expressions like COUNT(*) / SUM(col), and grouped columns)
+    if (parsed.having) {
+        projected = projected.filter(entry => {
+            const havingRow: NotebookRow = {...entry.sourceRow, ...entry.outRow};
+            const resolveHavingCol = (ref: string): string => {
+                if (ref.startsWith("__AGG__:")) {
+                    const firstColon = ref.indexOf(":", "__AGG__:".length);
+                    const agg = ref.slice("__AGG__:".length, firstColon) as SqlAggFn;
+                    const argCol = ref.slice(firstColon + 1);
+                    havingRow[ref] = computeAggregate(agg, argCol, entry.groupRows, resolveCol);
+                    return ref;
+                }
+                const exactOut = outColumns.find(c => c === ref);
+                if (exactOut) return exactOut;
+                const low = ref.toLowerCase();
+                const ciOut = outColumns.find(c => c.toLowerCase() === low);
+                if (ciOut) return ciOut;
+                return resolveCol(ref);
+            };
+            return evalWhereExpr(parsed.having!, havingRow, resolveHavingCol);
+        });
+    }
 
     // 3. DISTINCT
     if (parsed.distinct) {
@@ -2599,16 +2710,9 @@ export class NotebookFacade {
             return {value: firstLine ?? ""};
         }
 
-        // Auto-evaluate if the executable cell has not been run yet
+        // Auto-evaluate (including any un-evaluated upstream executable cells) if not run yet
         if (cell.outputKind === "none" && !cell.outputJson) {
-            const ran = this.runCell(cell.id);
-            cell = {
-                ...cell,
-                outputKind: ran.outputKind,
-                outputJson: ran.outputJson,
-                lastRunAt: ran.lastRunAt,
-                durationMs: ran.durationMs,
-            };
+            cell = this.resolveAndEvaluateCell(cell.id);
         }
 
         if (cell.outputKind === "error") {
